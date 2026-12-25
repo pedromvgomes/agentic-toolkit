@@ -42,6 +42,9 @@ type OpenStep struct {
 	// LandsOn is the fix each finding of the step's `loop run` review lands
 	// on, by fingerprint. A finding that lands on none is absent.
 	LandsOn map[string]Landing
+	// DocsBase is the commit the step's `loop run` review read the repository's
+	// own documents at, and is empty when the step holds none.
+	DocsBase string
 }
 
 // Landing is the recorded fix a finding lands on: the commit that last wrote
@@ -151,6 +154,7 @@ func openStepOf(ledger obj) OpenStep {
 		if _, present := reviewed["fingerprints"]; present {
 			step.Reviewed, step.ReviewedFingerprints = ledgerdoc.AsStrings(reviewed["fingerprints"]), true
 		}
+		step.DocsBase = ledgerdoc.AsString(reviewed["docs_base"])
 		lands, _ := reviewed["lands_on"].(obj)
 		step.LandsOn = map[string]Landing{}
 		for fp, raw := range lands {

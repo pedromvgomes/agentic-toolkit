@@ -536,8 +536,8 @@ A note has a repo note's front matter, `paths:` and `include:`, and no other
 key. Its `include:` is `instructions/<name>` or `rules/<name>`, naming a
 definition the same stack lists, so the rule a stack renders into `CLAUDE.md`
 and the rule a review holds a change to are one file. The default stack ships
-its git, comment and footer rules this way, as the notes `git`, `comments` and
-`footers`. No adapter writes a file for a review note.
+its git and comment rules this way, as the notes `git` and `comments`, and one
+note for each of [the repo's own documents](#the-repos-own-documents). No adapter writes a file for a review note.
 
 A review resolves the stacks the entry manifest names **at the origin base**,
 never the branch's own:
@@ -572,7 +572,32 @@ never the branch's own:
 is pinned at. In `--json` they are listed under `stack_notes`, each with
 `name`, `path`, `stack_url`, `stack_path` and `stack_sha`. See ADR 0050.
 
-Nothing is read by default. A repo with no notes, and no stack carrying any,
+### The repo's own documents
+
+The default stack knows three documents a repo may carry to state its own rules:
+
+| Document | States | Written by |
+|---|---|---|
+| `docs/THREAT_MODEL.md` | who is trusted, which input is not, what may be logged, which risks are accepted | `write-threat-model` |
+| `docs/ARCHITECTURE.md` | the modules and the invariants a change must keep | `write-architecture` |
+| `DESIGN.md` | the visual design system, in the DESIGN.md format | `write-design` |
+
+Adding the file is all a repo does. The `repository-documents` instruction tells
+a session when to read each, and the review notes `threat-model`, `architecture`
+and `design` tell reviewers to. A document the repo lacks changes nothing.
+
+Every review writes the base's Markdown files to a directory beside the copy
+under review, on a pull request as they stand at the tip of the branch it merges
+into, and names it in the prompt under "Base documents", so a note
+can point at a document by its path instead of including its text. Instruction
+files such as `CLAUDE.md` are left out, as they are from the copy. A document
+therefore governs reviews once it has merged, and a branch cannot excuse itself
+by editing it. A repo note can point at any other Markdown file the same way.
+
+`SECURITY.md` is for people reporting a vulnerability, not for agents:
+`write-threat-model` creates it too when the repo has none. See ADR 0066.
+
+Nothing else is read by default. A repo with no notes, and no stack carrying any,
 gets no repo section in its prompts; the reviewer still reads the whole tree. A review manifest that sets
 `conventions:` is refused: move each document it lists into a note's
 `include:`.

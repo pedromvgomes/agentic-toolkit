@@ -318,7 +318,7 @@ func threadLocation(t Thread) string {
 	if t.Path == "" {
 		return "a thread on this pull request"
 	}
-	return t.Path
+	return onOneLine(t.Path)
 }
 
 // truncate cuts a body to a budget and says that it was cut, so a model does

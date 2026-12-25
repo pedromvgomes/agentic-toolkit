@@ -1,6 +1,8 @@
 # Review notes replace convention docs
 
-Amended by `docs/adr/0050-a-stack-may-carry-review-notes.md` for where notes come from.
+Amended by `docs/adr/0050-a-stack-may-carry-review-notes.md` for where notes come from,
+and by `docs/adr/0066-a-repository-states-its-rules-in-documents-a-review-reads-at-the-base.md` for the
+documents a review is given beside its notes.
 
 Amends `docs/adr/0007-untrusted-heads-are-closed-structurally.md` for the documents a review is
 held against.

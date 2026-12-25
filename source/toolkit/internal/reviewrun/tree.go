@@ -22,6 +22,9 @@ type Root struct {
 	Code string
 	// Work is the review workdir: empty, and in no repository.
 	Work string
+	// BaseDocs holds the repository's Markdown documents as they stand at the
+	// origin base, beside Code and never inside it. Empty when the base has none.
+	BaseDocs string
 	// Skipped lists what the tree held and the copy does not.
 	Skipped []Skipped
 	// Files is how many blobs were written.
@@ -139,6 +142,35 @@ func buildRoot(dir, head string, materialise bool) (*Root, error) {
 		}
 	}
 	return root, nil
+}
+
+// addBaseDocs puts the Markdown documents base holds in the root, for a
+// Review note that points at a document of the repository instead of carrying it.
+//
+// Code holds the branch's copy of the same documents, and a branch must not
+// write the rules its own change is judged against (ADR 0045). Every document is
+// written rather than the ones a note names, so a note needs no key an older
+// agtk would refuse (ADR 0066).
+func (r *Root) addBaseDocs(dir, base string, materialise bool) error {
+	out, err := git(dir, "ls-tree", "-r", "-z", "--full-tree", base)
+	if err != nil {
+		return fmt.Errorf("list the documents at the base: %w", err)
+	}
+	entries, _ := classifyEntries(parseLsTree(out))
+	var docs []treeEntry
+	for _, e := range entries {
+		if strings.HasSuffix(strings.ToLower(e.Path), ".md") {
+			docs = append(docs, e)
+		}
+	}
+	if len(docs) == 0 {
+		return nil
+	}
+	r.BaseDocs = filepath.Join(r.parent, "base-docs")
+	if !materialise {
+		return nil
+	}
+	return writeBlobs(dir, r.BaseDocs, docs)
 }
 
 // copyUntracked adds the reviewable untracked files to the review root.

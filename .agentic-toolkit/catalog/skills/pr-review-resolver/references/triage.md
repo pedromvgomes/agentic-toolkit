@@ -70,6 +70,7 @@ that yield nothing").
 | Nothing reaches the scenario, or nobody loses by it, whatever its `harm` | `dismiss`, `not_worth_fixing: true`, evidence = the callers or code that show it |
 | Code at a cited `path:line` makes the scenario impossible | `dismiss`, evidence = that code |
 | A convention finding whose cited rule does not say what the finding claims | `dismiss`, evidence = the rule's `path:line` |
+| A security finding whose whole harm `docs/THREAT_MODEL.md` lists as an accepted risk, under the condition it states, when the change does not touch that file | `dismiss`, evidence = that entry's `path:line` |
 | A failure that meets every condition in "Findings that yield nothing": `harm` `none`, and whoever can write the input already holds what the failure gives | `dismiss`, `no_gain: true`, `no_gain_because` = who writes the input and what the failure gives them, evidence = where the input is set |
 | The same argument, but `harm` other than `none` | `escalate` |
 | Neither the code nor the finding settles whether the scenario happens, or whether anything reaches it | `escalate` |
@@ -84,8 +85,14 @@ checker refuses any other decision for it.
 A dismissal with no `path:line` that exists at HEAD and supports the reason is not a dismissal;
 the checker refuses it.
 
-The line has to stop the scenario on every path it can take. None of these does, and a dismissal
-resting on one is an escalation:
+When the change edits `docs/THREAT_MODEL.md`, the phase has no origin base, or the file has moved on at
+the tip of the branch the pull request merges into, no dismissal cites that
+file, whatever it rests on, since the change may have written the line. Cite evidence outside it that
+settles the scenario, or escalate. The one exception, never for a no-gain dismissal, is a finding outside
+the security categories whose `harm` is `none`, such as one about the document's wording.
+
+A line of code cited as evidence has to stop the scenario on every path it can take. None of these
+does, and a dismissal resting on one is an escalation:
 
 - A guard in one caller, when the scenario can arrive through another. Find every caller before
   citing one.
@@ -312,7 +319,8 @@ as `reachable_by` is. The list is empty for normal use, and never left out.
 - **One condition alone, or a `harm` of `security` or `data`: it is fixed**, however rare.
 - A finding its owner answered about ends as they answered, however many conditions it lists.
 
-A reachable finding that leaks, corrupts or bypasses access is always fixed. When either fails,
+A reachable finding that leaks, corrupts or bypasses access is always fixed. The one exception is a
+harm the threat model accepts, as the decision table says. When either fails,
 the finding is dismissed with `not_worth_fixing: true`, `not_worth_because` (what was searched and
 not found, or why nobody loses anything) and evidence citing the callers or code that show it.
 That holds whatever the `harm`, because harm nobody can cause is not harm, but never for a
@@ -710,6 +718,10 @@ next pass reviews those commits like any fix.
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
   ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
   record.
+- No finding is dismissed on evidence in `docs/THREAT_MODEL.md` when that file changed between the
+  origin base and HEAD, or when there is no origin base to compare against: a change cannot accept its
+  own risk. On the `pr` phase it is also refused, which is no violation, when the file differs from the one
+  the pass's `loop run` review read at the tip of the base branch. Only a finding outside the security categories whose `harm` is stated as `none` is exempt.
 - A finding worth fixing that lands on an earlier fix ends as its chain's `next_fix` says, and
   `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
   violation.
@@ -746,7 +758,7 @@ told apart by the first line of stderr:
 
 A violation is a commit outside the range, a commit nothing names, uncommitted changes, a
 dismissal citing a line that does not exist, a prompt-injection finding
-dismissed, a no-gain dismissal the rules forbid, a fix or a dismissal its `needs` do not allow, an overturned dismissal with no fix reported, an ill-shaped document.
+dismissed, a no-gain or accepted-risk dismissal the rules forbid, a fix or a dismissal its `needs` do not allow, an overturned dismissal with no fix reported, an ill-shaped document.
 Correct what `record` names and run it again on the same open step (ADR 0063). Never triage or
 check the findings again: everything the refused report validly judged is locked as first given,
 and a report that changes it is a violation itself.
