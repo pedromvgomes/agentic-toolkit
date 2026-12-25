@@ -1114,16 +1114,303 @@
       "path": "docs/spikes/caller-named-tools/seed.sh",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e274e43f47bf7c91a504657c13886245825e4d10",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 40,
+        "failure_scenario": "A caller starts `/plan-initiative <new request>` with `AGTK_FINISH_TOOL` set. `settle-decisions` edits CONTEXT.md and adds an ADR. After approval the issues are returned through the result tool and none is posted. The session reaches 'Put the documents the interview changed in a pull request', whose body must name the plan's issue by number. That number does not exist, so it applies 'Skip a step that needs the issue posted, and name it' and opens no pull request. The caller's container is reclaimed and the glossary and ADR edits go with it.",
+        "fingerprint": "827325e92c1a",
+        "issue": "The rule to skip any step that needs a posted issue collides with the documents pull request. `settle-decisions` requires that pull request's body to name the plan's issue by `owner/repo#N`, and `/plan-initiative` opens it only once the Initiative and its Features are written. With `AGTK_FINISH_TOOL` set and a new Initiative, no such number exists, so the rule reads as telling the session to skip the pull request. `docs/CONSUMER-GUIDE.md` promises the opposite ('They still open the documents pull request'). When it is skipped, the CONTEXT.md and ADR changes from the interview are lost with the session's worktree.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+        "roots": [
+          5052992615
+        ],
+        "severity": "AMBER",
+        "start_line": 38,
+        "suggestion": "State the exception in the instruction: the documents pull request is still opened, and its body names the plan by its title or temporary name when the issue has no number."
+      },
+      "fingerprint": "827325e92c1a",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/settle-decisions/SKILL.md",
+        ".agentic-toolkit/catalog/commands/plan-initiative.md",
+        "source/toolkit/internal/cli/tests/caller_named_tools_stack_render_test.go"
+      ],
+      "harm": "data",
+      "issue": null,
+      "line": 38,
+      "loses": "The maintainer loses the CONTEXT.md and ADR changes when the worktree is reclaimed.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:979",
+      "reason": "The documents pull request no longer depends on a posted issue: it names an unnumbered issue by title and is opened either way.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestReturnedIssuesStillGetTheDocumentsPullRequest",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "d0edb888de5777984693f3ecc62dfd34ee766364",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "`/plan-initiative` runs write-feature with `AGTK_ASK_TOOL` set while another session also publishes mockups. The other session pushes to `mockups` between this block's `git fetch` and its `git push origin HEAD:refs/heads/mockups`. The push is refused as non-fast-forward, but nothing in the block checks it: `git rev-parse HEAD` and `echo \"$sha\"` print the local-only commit and `git worktree remove --force` ends the call with status 0. The session builds `blob/<sha>/...` links from the printed value and asks for approval with links GitHub cannot resolve. If it does follow the 'fetched, rebased and pushed again' rule, the worktree is already gone and the rebased commit has a different sha from the one printed.",
+        "fingerprint": "a98c92c83dd0",
+        "issue": "The publish block prints the commit id whether or not the push succeeded, then removes the worktree, so the call exits 0 and hands over a sha that may not exist on the remote. With `AGTK_ASK_TOOL` set, that printed sha is what the approval question's permalinks are built from, and it is later embedded in the Feature's body. The owner can be asked to approve, and the issue can carry, picture links that return 404.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5052992811
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Print the sha only after a successful push, for example `git -C \"$tmp\" push origin HEAD:refs/heads/mockups && git -C \"$tmp\" rev-parse HEAD`. Keep the worktree when the push fails, and say that the permalink uses the sha printed after the push that landed."
+      },
+      "fingerprint": "a98c92c83dd0",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "The maintainer is asked to approve pictures whose links return 404.",
+      "needs": [
+        {
+          "condition": "the remote refuses the push, for example because another session pushed to mockups first",
+          "line": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md:115"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": ".agentic-toolkit/catalog/commands/plan-initiative.md:392",
+      "reason": "The commit id is printed only after the push lands; a failed commit or push exits 1 and keeps the worktree.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "669c7329c32ee4a0c9bba96832cfb7181ef3c859",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 73,
+        "failure_scenario": "An operator with AGTK_SIGNING_KEY_B64 and AGTK_USAGE_TOKEN exported, as a cloud session has, runs a trial from README.md. The session has the git, Go and `gh api` permissions the README says each trial also allowed. It runs `env` or a Go test while diagnosing something, or because text it read told it to. The private key and ingest token then land in results/stream.jsonl, and the session can also send them out with `gh api`. Trigger: the documented manual `./run.sh --remote ...` invocation in docs/spikes/caller-named-tools/README.md.",
+        "fingerprint": "a84c86ef0108",
+        "issue": "The trial session is started with every credential variable of the operator's environment. The `env -u` list removes only Claude session variables. AGTK_USAGE_TOKEN, AGTK_SIGNING_KEY_B64 and AGTK_CODE_REVIEW_RELAY stay readable by the model, and no trial needs the first two. docs/THREAT_MODEL.md (\"Mechanisms to reuse\") says a model run \"gets no credential it does not need\", and names usagetoken.Withhold and provider.WithholdCredentials for this. The README warns that nothing confines the session, but a warning does not withhold the credential. The commit-signing key is listed under \"What we protect\". This is developer tooling, so it is not RED.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5052992625
+        ],
+        "severity": "AMBER",
+        "start_line": 72,
+        "suggestion": "Mirror the existing withholding lists (internal/provider/credentials.go and usagetoken.EnvVar): add `-u AGTK_USAGE_TOKEN -u AGTK_SIGNING_KEY_B64`, plus `-u AGTK_CODE_REVIEW_RELAY` where the trial does not need the relay. Keep only the GitHub token the trial uses."
+      },
+      "fingerprint": "a84c86ef0108",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/run.sh",
+        "docs/spikes/caller-named-tools/README.md"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 72,
+      "loses": "The operator has their signing key and ingest token exposed to the trial session.",
+      "needs": [
+        {
+          "condition": "the session prints or sends its environment",
+          "line": "docs/spikes/caller-named-tools/run.sh:126"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": "docs/spikes/caller-named-tools/README.md:36",
+      "reason": "run.sh unsets the ingest token and the signing key for both claude calls.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the kit has no test suite; checked by hand with stubs",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:sensitive-logging",
+      "commit": "41d5ae0909b658c0d3c2187700eed43c60d85274",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:sensitive-logging",
+        "end_line": 130,
+        "failure_scenario": "An operator runs any trial from README.md. `--output-format stream-json --verbose` writes each tool call and tool result to $TRIAL_ROOT/<run>/results/stream.jsonl, server.py appends each question's full arguments to calls.jsonl, and prompt.txt holds the prompt. If a command in the session prints the environment, a token or a config file, that secret is stored under ~/.cache/agtk-caller-tools-trials. Nothing removes it, and the README does not say the results can hold secrets. Trigger: the documented manual invocation of run.sh.",
+        "fingerprint": "9677140302ec",
+        "issue": "The kit saves the whole session transcript, the prompt and every tool call's arguments to files that are kept indefinitely, with the default umask and no redaction. docs/THREAT_MODEL.md (\"Logs, output and usage rows\") says prompts, tool inputs, file contents and credentials are never recorded, local files included, and its only exception is a review. The change adds a recorder of exactly those things without an exception in that document. Any secret the session prints stays on disk in plaintext. This is developer tooling, so it is not RED.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5052992636
+        ],
+        "severity": "AMBER",
+        "start_line": 126,
+        "suggestion": "Set `umask 077` at the top of run.sh, and say in the README that the results hold prompts, tool inputs and possibly secrets and must be deleted after judging. Have the owner record this kit as an exception to the logging rule in docs/THREAT_MODEL.md."
+      },
+      "fingerprint": "9677140302ec",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/run.sh",
+        "docs/spikes/caller-named-tools/README.md"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 126,
+      "loses": "The operator keeps any secret the session printed on disk without being told.",
+      "needs": [
+        {
+          "condition": "a command in the session prints a secret",
+          "line": "docs/spikes/caller-named-tools/run.sh:129"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": "docs/spikes/caller-named-tools/README.md:36",
+      "reason": "umask 077 keeps a run's files to the account, and the README says what they hold and to delete them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the kit has no test suite; checked by hand with stubs",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "41d5ae0909b658c0d3c2187700eed43c60d85274",
+        "time": "2026-12-25T07:04:45Z"
+      },
+      "accepted_by": "\"Accept it again\"",
+      "category": "security:information-disclosure",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:information-disclosure",
+        "end_line": 76,
+        "failure_scenario": "A caller sets AGTK_ASK_TOOL and starts /plan-initiative on a public repository. write-feature step 2 draws a screen \"with its real copy where the plan has it\", for example with an unannounced product name or a customer's name from the request. Step 3 commits it and pushes it to `mockups` on origin. Only then does the question reach the maintainer. They answer that the name must not appear. The skill pushes a new commit, and the first one stays public in the branch history, which the skill says never to rewrite. Trigger: .agentic-toolkit/catalog/commands/plan-initiative.md section 6, which invokes write-feature.",
+        "fingerprint": "423dd21d8154",
+        "issue": "With AGTK_ASK_TOOL set, the skill publishes mockups to GitHub before anyone has approved them, and the publication cannot be undone. The only visibility handling is for private repositories, where the question says the pictures need a signed-in viewer. In a public repository nobody is told, before or after the push, that unapproved pictures are now public. The skill also forbids deleting the branch or rewriting its history, so a rejected picture stays world-readable. Without the variable, the user's yes comes before any push; this path removes that check. The medium confidence is because the swap is stated as intended, so the open point is whether the owner accepts it for public repositories.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5052992618
+        ],
+        "severity": "AMBER",
+        "start_line": 71,
+        "suggestion": "Read the repository's visibility before the push. In a public repository, first ask through the question tool for consent to publish the draft pictures, describing each screen in text and saying that they stay public even if rejected. Push only after that answer."
+      },
+      "fingerprint": "423dd21d8154",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": null,
+      "reason": "The owner keeps push-then-ask for public repositories, as decided when the item was detailed.",
+      "risk": "In a public repository, text drawn into a mockup is public once pushed and stays readable on the mockups branch even when the picture is declined.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "1b86f706d000",
+      "fix_files": [],
+      "line": 11,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:unpinned-dependency",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "c4d0b163b18b",
+      "fix_files": [],
+      "line": 85,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": "docs/spikes/caller-named-tools/seed.sh",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "c8d5502163b725c4f2a33e371dbe965284413c0d",
-    "pass": 2,
-    "review_base": "dc17fd5572541439b3dacaa3250d5a7082076185",
-    "started": "2026-12-25T05:58:54Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "3186053fecff97beb8e39e2549f222eacc7058ce",
   "phase": "pr",
   "steps": [
@@ -1146,6 +1433,28 @@
       "head_before": "dc17fd5572541439b3dacaa3250d5a7082076185",
       "pass": 1,
       "recorded": "2026-12-25T05:54:40Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "e274e43f47bf7c91a504657c13886245825e4d10",
+        "d0edb888de5777984693f3ecc62dfd34ee766364",
+        "669c7329c32ee4a0c9bba96832cfb7181ef3c859",
+        "41d5ae0909b658c0d3c2187700eed43c60d85274"
+      ],
+      "fingerprints": [
+        "423dd21d8154",
+        "827325e92c1a",
+        "9677140302ec",
+        "a84c86ef0108",
+        "a98c92c83dd0"
+      ],
+      "head_after": "41d5ae0909b658c0d3c2187700eed43c60d85274",
+      "head_before": "c8d5502163b725c4f2a33e371dbe965284413c0d",
+      "pass": 2,
+      "recorded": "2026-12-25T07:04:48Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
