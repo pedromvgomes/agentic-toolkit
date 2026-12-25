@@ -1,0 +1,17 @@
+{
+  "branch": "test/review-loop-live-trial",
+  "created": "2026-12-25T00:12:42Z",
+  "entries": [],
+  "max": 1,
+  "open": {
+    "head": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-25T00:12:42Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
