@@ -1219,6 +1219,14 @@ as unpriced with its token counts, never costed at zero.
 _Avoid_: pricing, rate card, cost table
 
 ## Flagged ambiguities
+**"Severity"** — the term is a **Finding**'s RED, AMBER or GREEN. The whole-repository review of the
+`repo-code-review` skill files issues instead, and rates each critical, high, medium or low: say
+**issue severity** for that one. RED reads as critical or high, AMBER as medium, GREEN as low.
+
+**"Verdict"** — the term is the memory store's still-true, now-false or unchecked. What a verifier
+of the `repo-code-review` skill answers about a reported finding (confirmed, refuted or uncertain)
+is a **finding verdict**.
+
 **"Marker"** — the bare noun is a **Signal** synonym to avoid; the HTML comment that carries a
 **Fingerprint** is a **Fingerprint marker**, always both words.
 

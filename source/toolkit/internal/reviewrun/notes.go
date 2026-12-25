@@ -27,6 +27,9 @@ type Note struct {
 	Path string
 	// Body is the note's text, without its front matter.
 	Body string
+	// Paths are the doublestar globs the note applies to; empty applies it to
+	// every review.
+	Paths []string
 	// Includes are the documents the note names that the origin base holds,
 	// in the order the note names them. A Stack's note includes Definitions
 	// of its own Stack, each named as the note names it.
@@ -161,11 +164,23 @@ type noteSource struct {
 // checked whether or not it applies, so a broken note is refused on the first
 // review rather than on the first one that touches its paths.
 func readNotes(dir, originBase string, changed []string, stack []StackNote) (notes []Note, missing []string, err error) {
+	return notesWhere(dir, originBase, stack, func(globs []string) bool { return noteApplies(globs, changed) })
+}
+
+// AllNotes reads every Review note at ref, whatever paths it applies to, in
+// the order a review gives them: the Stacks' notes in stack, then the repo's
+// own. It answers a caller that has no change to match a note's paths against.
+func AllNotes(dir, ref string, stack []StackNote) (notes []Note, missing []string, err error) {
+	return notesWhere(dir, ref, stack, func([]string) bool { return true })
+}
+
+// notesWhere is readNotes for the notes whose paths applies accepts.
+func notesWhere(dir, originBase string, stack []StackNote, applies func(globs []string) bool) (notes []Note, missing []string, err error) {
 	sources, err := listNotes(dir, originBase)
 	if err != nil {
 		return nil, nil, err
 	}
-	notes = stackNotes(stack, sources, changed)
+	notes = stackNotes(stack, sources, applies)
 	for _, src := range sources {
 		kinds := make([]string, len(src.include))
 		for i, inc := range src.include {
@@ -175,10 +190,10 @@ func readNotes(dir, originBase string, changed []string, stack []StackNote) (not
 			}
 			kinds[i] = kind
 		}
-		if !noteApplies(src.paths, changed) {
+		if !applies(src.paths) {
 			continue
 		}
-		note := Note{Name: noteStem(src.path), Path: src.path, Body: src.body}
+		note := Note{Name: noteStem(src.path), Path: src.path, Body: src.body, Paths: src.paths}
 		for i, inc := range src.include {
 			if kinds[i] == "" {
 				// The note says this document holds rules; skipping it in
@@ -197,9 +212,9 @@ func readNotes(dir, originBase string, changed []string, stack []StackNote) (not
 	return notes, missing, nil
 }
 
-// stackNotes returns the Stacks' notes that apply to a change touching
-// changed and that no repo note in repo replaces, in name order.
-func stackNotes(stack []StackNote, repo []noteSource, changed []string) []Note {
+// stackNotes returns the Stacks' notes whose paths applies accepts and that no
+// repo note in repo replaces, in name order.
+func stackNotes(stack []StackNote, repo []noteSource, applies func(globs []string) bool) []Note {
 	replaced := make(map[string]bool, len(repo))
 	for _, src := range repo {
 		replaced[noteStem(src.path)] = true
@@ -209,7 +224,7 @@ func stackNotes(stack []StackNote, repo []noteSource, changed []string) []Note {
 
 	var out []Note
 	for _, n := range sorted {
-		if replaced[n.Name] || !noteApplies(n.Paths, changed) {
+		if replaced[n.Name] || !applies(n.Paths) {
 			continue
 		}
 		from := n.Stack
@@ -217,6 +232,7 @@ func stackNotes(stack []StackNote, repo []noteSource, changed []string) []Note {
 			Name:     n.Name,
 			Path:     n.label(),
 			Body:     n.Body,
+			Paths:    n.Paths,
 			Includes: append([]NoteInclude(nil), n.Includes...),
 			Stack:    &from,
 		})

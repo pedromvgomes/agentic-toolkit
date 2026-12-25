@@ -107,6 +107,10 @@ func reviewScenarios() []reviewScenario {
 	return []reviewScenario{
 		{"signals", inEmptyDir, []string{"code-review", "signals"}, "", 0, "migrations"},
 
+		{"notes of a repo with none", inProject, []string{"code-review", "notes"}, "", 0, ""},
+		{"notes at a ref that does not resolve", inProject, []string{"code-review", "notes", "--ref", "no-such-ref"}, "", 1, ""},
+		{"notes outside a repository", inEmptyDir, []string{"code-review", "notes"}, "", 1, ""},
+
 		{"panels", inProject, []string{"code-review", "panels"}, "", 0, "manifest:"},
 		{"panels json", inProject, []string{"code-review", "panels", "--json"}, "", 0, "{"},
 		{"panels in a posting context", inProject, []string{"code-review", "panels", "--context", "pr", "--base", "HEAD"}, "", 0, "manifest:"},
@@ -297,6 +301,7 @@ func TestACodeReviewUsageErrorExitsTwoAndWritesNothingToStdoutUnderTheApp(t *tes
 		{"code-review", "panels", "extra"},
 		{"code-review", "panels", "--panel", "secured"},
 		{"code-review", "panels", "--pr", "7"},
+		{"code-review", "notes", "extra"},
 		{"code-review", "signals", "extra"},
 		{"code-review", "signals", "--json"},
 	} {
