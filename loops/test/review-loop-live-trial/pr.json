@@ -209,6 +209,7 @@
   "phase": "pr",
   "questions": [
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "7c6795d600a1",
       "id": "6xcxd3ibmsbk",
@@ -217,9 +218,11 @@
         "direct",
         "stop"
       ],
-      "pass": 1
+      "pass": 1,
+      "thread": 5051208763
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "3bfeb452d32b",
       "id": "f5iqlscbqmlr",
@@ -228,9 +231,11 @@
         "direct",
         "stop"
       ],
-      "pass": 1
+      "pass": 1,
+      "thread": 5051208768
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "98a4fcfdb033",
       "id": "6sglmt2rsyit",
@@ -239,9 +244,11 @@
         "direct",
         "stop"
       ],
-      "pass": 1
+      "pass": 1,
+      "thread": 5051208772
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "b2ccb8d01114",
       "id": "oyk6p4qhegex",
@@ -250,7 +257,8 @@
         "direct",
         "stop"
       ],
-      "pass": 1
+      "pass": 1,
+      "thread": 5051208776
     }
   ],
   "steps": [
