@@ -389,16 +389,113 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/sessions.go:51-55",
+        "source/toolkit/internal/collector/sessions.go:61-77",
+        "source/toolkit/internal/collector/server.go:257-267",
+        "source/toolkit/internal/collector/server.go:140",
+        "source/toolkit/go.mod:10",
+        "source/toolkit/internal/collector/sessions_moved_test.go:31-41"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 77,
+        "failure_scenario": "The user sets `usage.request_timeout: 2s`; config.go:103-109 accepts any positive value up to 1h. A session starts in a checkout on a stalled mount, so git does not answer. The server reads the request with a 2s read deadline from its start. handleSessions then starts a 2s resolve timeout slightly later. At 2s the background read started after body EOF gets a timeout error and cancels r.Context(). ResolveIdentity returns nil, line 75 sees r.Context().Err() != nil and returns without PutSessionCutShort. The client, still waiting under its 5s registerTimeout, gets 200 and prints 'the daemon answered 200'. The session is unregistered and its usage rows are dropped. The timeout test misses this because it sets s.timeout = 50ms after New, leaving ReadTimeout unset or longer. I read the net/http behaviour from knowledge and could not run it here.",
+        "fingerprint": "1d21fc572548",
+        "issue": "The early return treats any ended request context as a client that gave up. The HTTP server's ReadTimeout is also usage.request_timeout (server.go:140). When that deadline passes while the handler still runs, net/http's background read fails and cancels r.Context() although the client is still connected. With request_timeout at or below resolveTimeout (3s), the read deadline is set before the resolve deadline, so a slow lookup ends in this return. Nothing is stored, the handler answers an implicit 200, and all the session's events are dropped as unregistered. This defeats the cut-short handling the change adds.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5062042953
+        ],
+        "severity": "AMBER",
+        "start_line": 75
+      },
+      "fingerprint": "1d21fc572548",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 75,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": null,
+      "reason": "No read deadline is armed while the identity is resolved. handleSessions reads the body to its end first, and at that end net/http runs startBackgroundRead, which clears the read deadline before it reads (net/http/server.go:737 in Go 1.27.5). Only a client that has gone ends the request context. The merge of main moved the store call into putRegistration, after this check, and changes none of it. sessions_moved_test.go covers the case over a real connection: one second for both timeouts, a git that outlasts the bound, and 204 with a stored session.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "2c4e3f0555d11933b8d4bc073f354a4a606f9112",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/children.go:84-104",
+        "source/toolkit/internal/sessioninit/sessioninit.go:97-116",
+        "source/toolkit/internal/usagestate/sessions.go:82-96"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "1) A client uses the documented registration (docs/CONSUMER-GUIDE.md:1192) and posts {session_id:c, parent_session_id:s, await_parent:true} before launching `claude --session-id c`. 2) Claude c's SessionStart hook runs `agtk session init CLAUDE`, which posts {session_id:c} with no await_parent, with or without a parent. 3) handleSessions -> putRegistration -> startChild(c, \"\", false): children.go:89-96 takes the waiting child immediately, runs workAt(parent) before the parent's skill_activated export has arrived, deletes c.sessions[c] and returns. 4) Rows of c exported afterwards meet no child in place(), so parent_prompt_id and parent_skill are null. TestRegisteringAChildAgainSettlesTheEarlierRegistrationAtOnce (await_parent false) pins this unstamped result. Trigger: the hook side is source/toolkit/internal/cli/session.go. I found no in-tree caller that posts await_parent:true, only the documented HTTP API.",
+        "fingerprint": "dd84d20f4175",
+        "issue": "A session's own session-start hook erases the await_parent state of the registration made when the session was started. The change keeps parent_session_id in the store when a later registration names none, but startChild is still called with the raw body. RegistrationBody from `agtk session init` never sets await_parent, so startChild settles the waiting child at once and deletes it. The settlement happens before the parent's events have had their ten seconds to arrive. Every later row of the session then leaves with null parent_prompt_id and parent_skill. The cost is silently unattributed or charged to an older prompt, although ADR 0058 says a session's own hook does not erase the link agtk registered.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5062043019
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "dd84d20f4175",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "Whoever reads skill cost: a session registered with await_parent whose own hook runs agtk session init loses its parent prompt and skill, and nothing reports it.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1192",
+      "reason": "startChild was given the raw body of the second registration, so a session that its own hook registered again was settled at once and forgotten, while the store kept its parent. A registration that names no other parent and does not ask to wait leaves the child as it is.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "e7ad32c2be37287bec3264f97e520a9b1afdd497",
-    "pass": 5,
-    "review_base": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
-    "started": "2026-12-26T18:01:43Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -485,6 +582,22 @@
       "pass": 4,
       "recorded": "2026-12-26T17:33:11Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "2c4e3f0555d11933b8d4bc073f354a4a606f9112"
+      ],
+      "fingerprints": [
+        "1d21fc572548",
+        "dd84d20f4175"
+      ],
+      "head_after": "2c4e3f0555d11933b8d4bc073f354a4a606f9112",
+      "head_before": "e7ad32c2be37287bec3264f97e520a9b1afdd497",
+      "pass": 5,
+      "recorded": "2026-12-26T18:08:07Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
