@@ -106,7 +106,7 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 	}, nil
 }
 
-// Stack is a chain of pull requests, each based on the head branch of the one
+// Stack is a GitHub stack: pull requests each based on the head branch of the one
 // below it.
 type Stack struct {
 	Number int
