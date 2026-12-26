@@ -128,7 +128,7 @@ func TestApplyWholeOp_WritesAndSkipsUnchanged(t *testing.T) {
 	m := fsops.NewManifestState()
 
 	var out bytes.Buffer
-	if err := ops.ApplyWholeOp(op, m, &out); err != nil {
+	if err := ops.ApplyWholeOp(op, m, m, &out); err != nil {
 		t.Fatalf("ApplyWholeOp: %v", err)
 	}
 	if !strings.Contains(out.String(), "wrote ") {
@@ -143,7 +143,7 @@ func TestApplyWholeOp_WritesAndSkipsUnchanged(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := ops.ApplyWholeOp(op, m, &out); err != nil {
+	if err := ops.ApplyWholeOp(op, m, m, &out); err != nil {
 		t.Fatalf("ApplyWholeOp (repeat): %v", err)
 	}
 	if !strings.Contains(out.String(), "unchanged ") {

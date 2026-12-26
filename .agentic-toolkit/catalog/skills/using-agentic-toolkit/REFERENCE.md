@@ -450,6 +450,12 @@ with `exists and is not tracked by agtk; rerun with --force to overwrite`. Delet
 does not reset anything — it escalates every previously-rendered file to untracked, so the next
 render refuses on all of them.
 
+The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
+the execute bit of its source, differs from that record; it does not read the mode on disk, so
+`agtk status` does not notice a manual `chmod`. A rendered file is replaced, never written through:
+a symbolic link at its name becomes a regular file. A directory that a link leads outside
+`.claude/` (the project for Codex) or into `.git` fails the render.
+
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers
 survives verbatim, and a hand-edit inside them is overwritten by the next render with no warning.

@@ -97,9 +97,13 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		return Drift{}, err
 	}
 
-	planned := make(map[string]string, len(ops))
+	if err := wholeOps.CheckContainment(roots.ScopeRoot, ops); err != nil {
+		return Drift{}, err
+	}
+
+	planned := make(map[string]fsops.WholeOp, len(ops))
 	for _, op := range ops {
-		planned[op.RelPath] = fsops.ContentHash(op.Content)
+		planned[op.RelPath] = op
 	}
 
 	d := Drift{Ephemeral: manifest.Ephemeral}
@@ -134,21 +138,13 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 			d.New = append(d.New, rel)
 			continue
 		}
-		// Tracked but content has shifted in the plan: a re-render
-		// would write different bytes. Surface as Modified too only
-		// when on-disk content matches the manifest (otherwise the
-		// user-modification signal already covers it).
-		if recorded := manifest.Files[rel]; recorded != planned[rel] {
-			abs := absPath(roots.ScopeRoot, rel)
-			if raw, err := os.ReadFile(abs); err == nil && fsops.ContentHash(raw) == recorded { // #nosec G304 -- reads the file agtk is diffing, at the path the invoker named
-				if !slices.Contains(d.Modified, rel) {
-					d.Modified = append(d.Modified, rel)
-				}
-			}
+		// Tracked, and a render would replace it: the planned content or
+		// execute bit differs from what was rendered, or a link holds the
+		// name. A hand edit or a missing file is already listed.
+		if planned[rel].NeedsWrite(manifest) && !slices.Contains(d.Modified, rel) && !slices.Contains(d.Missing, rel) {
+			d.Modified = append(d.Modified, rel)
 		}
 	}
-
-	d.Modified = withMissingExecuteBits(d.Modified, ops, manifest)
 
 	// Manifest entries the plan no longer covers.
 	for _, rel := range trackedKeys {
@@ -169,17 +165,6 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		}
 	}
 	return d, nil
-}
-
-// withMissingExecuteBits adds to modified each tracked, planned file to which a
-// render would add the execute bit.
-func withMissingExecuteBits(modified []string, ops []fsops.WholeOp, manifest fsops.ManifestState) []string {
-	for _, op := range ops {
-		if _, tracked := manifest.Files[op.RelPath]; tracked && op.LacksExecuteBit() && !slices.Contains(modified, op.RelPath) {
-			modified = append(modified, op.RelPath)
-		}
-	}
-	return modified
 }
 
 func absPath(scopeRoot, rel string) string {

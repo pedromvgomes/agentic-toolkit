@@ -109,6 +109,9 @@ func Render(plan *resolver.Plan, opts Options) error {
 		return err
 	}
 
+	if err := wholeOps.CheckContainment(rts.ProjectRoot, ops); err != nil {
+		return err
+	}
 	if !opts.Force {
 		if cerrs := wholeOps.DetectCollisions(ops, manifest); len(cerrs) > 0 {
 			return errors.Join(cerrs...)
@@ -129,7 +132,7 @@ func Render(plan *resolver.Plan, opts Options) error {
 		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
 	}
 	for _, op := range ops {
-		if err := wholeOps.ApplyWholeOp(op, newManifest, opts.Stdout); err != nil {
+		if err := wholeOps.ApplyWholeOp(op, manifest, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
 		}
 	}

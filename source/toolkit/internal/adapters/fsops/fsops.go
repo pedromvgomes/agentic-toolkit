@@ -1,7 +1,8 @@
 // Package fsops provides the whole-owned-file write/track machinery shared
 // by every platform adapter: render an entry (and, for bundles, copy its
 // companion files verbatim, execute bit included), record what was written in a sidecar
-// .agtk-manifest.json keyed by path relative to the tracked root, refuse to
+// .agtk-manifest.json keyed by path relative to the tracked root, replace
+// files by rename and never write through a link, refuse to
 // overwrite anything on disk that isn't already tracked (unless the caller
 // forces it), and remove files a re-render no longer plans to write.
 //
@@ -11,6 +12,7 @@
 package fsops
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,9 +20,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -53,27 +57,24 @@ func (op WholeOp) mode() os.FileMode {
 	return 0o644
 }
 
-// LacksExecuteBit reports whether op is executable and the file on disk is
-// not. The reverse is not drift: the extra bit breaks nothing, and a mount that
-// shows every file as executable would never compare clean. A file that cannot
-// be stated lacks nothing.
-func (op WholeOp) LacksExecuteBit() bool {
-	if !op.Executable {
-		return false
+// NeedsWrite reports whether a render replaces the file at op.AbsPath, given
+// the manifest of the render before it. Only a regular file is current: a
+// link is replaced, never read through. Whether the file should be executable
+// is compared with what that manifest recorded and never with the mode on
+// disk, which a umask or a mount can hold at something else.
+func (op WholeOp) NeedsWrite(old ManifestState) bool {
+	info, err := os.Lstat(op.AbsPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return true
 	}
-	info, err := os.Stat(op.AbsPath)
-	return err == nil && !executable(info)
-}
-
-// addExecuteBit lets whoever may read the file at p run it, leaving its other
-// permission bits as they are.
-func addExecuteBit(p string) error {
-	info, err := os.Stat(p)
-	if err != nil {
-		return err
+	existing, err := os.ReadFile(op.AbsPath)
+	if err != nil || string(existing) != string(op.Content) {
+		return true
 	}
-	perm := info.Mode().Perm()
-	return os.Chmod(p, perm|perm&0o444>>2)
+	if _, tracked := old.Files[op.RelPath]; !tracked {
+		return op.Executable
+	}
+	return old.Executables[op.RelPath] != op.Executable
 }
 
 func executable(info fs.FileInfo) bool { return info.Mode().Perm()&0o111 != 0 }
@@ -356,47 +357,108 @@ func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState) []error {
 		if _, tracked := manifest.Files[op.RelPath]; tracked {
 			continue
 		}
-		if _, err := os.Stat(op.AbsPath); err == nil {
+		if _, err := os.Lstat(op.AbsPath); err == nil {
 			errs = append(errs, fmt.Errorf("%s: %s exists and is not tracked by agtk; rerun with --force to overwrite", o.Prefix, op.AbsPath))
 		}
 	}
 	return errs
 }
 
-// ApplyWholeOp writes one op, updating newManifest with its hash.
-// Idempotent: a file with identical content that lacks no execute bit is
-// skipped (still tracked).
-func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Writer) error {
-	hash := ContentHash(op.Content)
-	newManifest.Files[op.RelPath] = hash
+// CheckContainment refuses every op whose directory, as far as it exists,
+// resolves outside root or into a .git directory: a committed link there
+// would otherwise place a rendered file, executable ones included, among
+// files no branch can commit, such as git's hooks. root itself may be a link.
+// It runs over the whole plan before anything is written.
+func (o Ops) CheckContainment(root string, ops []WholeOp) error {
+	root = filepath.Clean(root)
+	realRoot := resolveRoot(root)
+	var errs []error
+	for _, op := range ops {
+		if err := checkDir(root, realRoot, op.AbsPath); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", o.Prefix, err))
+		}
+	}
+	return errors.Join(errs...)
+}
 
-	existing, err := os.ReadFile(op.AbsPath)
-	current := err == nil && string(existing) == string(op.Content)
-	if current && !op.LacksExecuteBit() {
-		if stdout != nil {
-			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
+// checkDir applies CheckContainment to the nearest directory above dest, below
+// root, that exists. A dangling link exists, and fails to resolve.
+func checkDir(root, realRoot, dest string) error {
+	for dir := filepath.Dir(dest); dir != root; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); err != nil {
+			continue
+		}
+		parent, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return fmt.Errorf("resolve %s: %w", dir, err)
+		}
+		if !contained(realRoot, filepath.Join(parent, filepath.Base(dest))) {
+			return fmt.Errorf("%s leads outside %s or into a .git directory; not writing %s", dir, root, dest)
 		}
 		return nil
 	}
+	return nil
+}
 
-	if err := os.MkdirAll(filepath.Dir(op.AbsPath), 0o755); err != nil { // #nosec G301 -- 0755: a directory of agent assets in the user's repo, meant to be committed
-		return fmt.Errorf("%s: mkdir %s: %w", o.Prefix, filepath.Dir(op.AbsPath), err)
+// resolveRoot resolves the tracked root too, so a consumer who symlinks their
+// render root somewhere is not mistaken for an escape.
+func resolveRoot(root string) string {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return filepath.Clean(root)
 	}
-	var werr error
-	if !current {
-		werr = os.WriteFile(op.AbsPath, op.Content, op.mode()) // #nosec G306 -- 0644 or 0755: an agent asset in the user's repo, meant to be committed and read or run by tools
+	return realRoot
+}
+
+// contained reports whether full, a path whose directory is symlink-resolved,
+// lies inside realRoot and in no .git directory.
+func contained(realRoot, full string) bool {
+	return withinRoot(realRoot, full) && !linkfs.InGitDir(filepath.ToSlash(strings.TrimPrefix(full, realRoot)))
+}
+
+// ApplyWholeOp writes one op, recording its hash and execute bit in
+// newManifest. Idempotent: a file NeedsWrite finds current is skipped (still
+// tracked). The caller runs CheckContainment first.
+func (o Ops) ApplyWholeOp(op WholeOp, oldManifest, newManifest ManifestState, stdout io.Writer) error {
+	newManifest.Files[op.RelPath] = ContentHash(op.Content)
+	verb := "unchanged"
+	if op.NeedsWrite(oldManifest) {
+		if err := os.MkdirAll(filepath.Dir(op.AbsPath), 0o755); err != nil { // #nosec G301 -- 0755: a directory of agent assets in the user's repo, meant to be committed
+			return fmt.Errorf("%s: mkdir %s: %w", o.Prefix, filepath.Dir(op.AbsPath), err)
+		}
+		if err := replaceFile(op.AbsPath, op.Content, op.mode()); err != nil {
+			// The record keeps describing the file still on disk, so the
+			// next render tries again.
+			newManifest.Executables.set(op.RelPath, oldManifest.Executables[op.RelPath])
+			return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, err)
+		}
+		verb = "wrote"
 	}
-	// WriteFile keeps an existing file's mode.
-	if werr == nil && op.LacksExecuteBit() {
-		werr = addExecuteBit(op.AbsPath)
-	}
-	if werr != nil {
-		return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, werr)
-	}
+	newManifest.Executables.set(op.RelPath, op.Executable)
 	if stdout != nil {
-		fmt.Fprintf(stdout, "wrote %s\n", op.AbsPath)
+		fmt.Fprintf(stdout, "%s %s\n", verb, op.AbsPath)
 	}
 	return nil
+}
+
+// replaceFile puts content at dest by renaming a new file over it, so whatever
+// holds the name, a link included, is replaced and never written through, and
+// a failed write leaves it as it was. mode is subject to the umask.
+func replaceFile(dest string, content []byte, mode os.FileMode) error {
+	tmp := filepath.Join(filepath.Dir(dest), ".agtk-"+rand.Text()+".tmp")
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) // #nosec G302 G304 -- 0644 or 0755 beside a planned destination: an agent asset meant to be committed and read or run by tools
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(content)
+	err = errors.Join(werr, f.Close())
+	if err == nil {
+		err = os.Rename(tmp, dest)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // RemoveStale deletes paths tracked by oldManifest but absent from
@@ -424,11 +486,11 @@ func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Write
 // knows to prune. A path refused as an escape is dropped, so a tampered
 // entry fails one render rather than every one after it.
 func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, stdout io.Writer) []error {
-	// Resolve the root itself too, so a consumer who symlinks their
-	// render root somewhere is not mistaken for an escape.
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		realRoot = filepath.Clean(root)
+	realRoot := resolveRoot(root)
+	// retain carries an entry that is still on disk into the new manifest.
+	retain := func(relPath string) {
+		newManifest.Files[relPath] = oldManifest.Files[relPath]
+		newManifest.Executables.set(relPath, oldManifest.Executables[relPath])
 	}
 
 	var errs []error
@@ -445,20 +507,20 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 				continue
 			}
 			errs = append(errs, fmt.Errorf("%s: resolve stale %s: %w", o.Prefix, full, perr))
-			newManifest.Files[relPath] = oldManifest.Files[relPath]
+			retain(relPath)
 			continue
 		}
 		// Resolve only the parent: the entry itself may legitimately be
 		// a symlink, and removing it unlinks the name rather than
 		// whatever it points at.
 		resolved := filepath.Join(parent, filepath.Base(full))
-		if !withinRoot(realRoot, resolved) {
-			errs = append(errs, fmt.Errorf("%s: manifest entry %q resolves outside %s; not removed", o.Prefix, relPath, root))
+		if !contained(realRoot, resolved) {
+			errs = append(errs, fmt.Errorf("%s: manifest entry %q resolves outside %s or into a .git directory; not removed", o.Prefix, relPath, root))
 			continue
 		}
 		if rerr := os.Remove(resolved); rerr != nil && !gone(rerr) {
 			errs = append(errs, fmt.Errorf("%s: remove stale %s: %w", o.Prefix, resolved, rerr))
-			newManifest.Files[relPath] = oldManifest.Files[relPath]
+			retain(relPath)
 		} else if stdout != nil {
 			fmt.Fprintf(stdout, "removed %s\n", resolved)
 		}
@@ -494,14 +556,14 @@ func (o Ops) ReportDryRunWholeOps(stdout io.Writer, ops []WholeOp, root string, 
 		return
 	}
 	for _, op := range ops {
-		existing, err := os.ReadFile(op.AbsPath)
+		_, err := os.Lstat(op.AbsPath)
 		switch {
 		case err != nil:
 			fmt.Fprintf(stdout, "would write %s\n", op.AbsPath)
-		case string(existing) == string(op.Content) && !op.LacksExecuteBit():
-			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
-		default:
+		case op.NeedsWrite(manifest):
 			fmt.Fprintf(stdout, "would update %s\n", op.AbsPath)
+		default:
+			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
 		}
 	}
 	for relPath := range manifest.Files {
@@ -537,11 +599,43 @@ type ManifestState struct {
 	// with none leaves it empty and omitted, and a reader that does not
 	// know the field ignores it.
 	Ephemeral []string `json:"ephemeral,omitempty"`
+
+	// Executables holds each tracked file rendered executable. A manifest
+	// without the field records none, and a reader that does not know it
+	// ignores it.
+	Executables PathSet `json:"executables,omitempty"`
+}
+
+// PathSet is a set of manifest keys, written as a sorted list.
+type PathSet map[string]bool
+
+func (s PathSet) set(relPath string, member bool) {
+	if member {
+		s[relPath] = true
+	} else {
+		delete(s, relPath)
+	}
+}
+
+// MarshalJSON implements json.Marshaler.
+func (s PathSet) MarshalJSON() ([]byte, error) {
+	return json.Marshal(slices.Sorted(maps.Keys(s)))
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (s *PathSet) UnmarshalJSON(raw []byte) error {
+	var list []string
+	err := json.Unmarshal(raw, &list)
+	*s = PathSet{}
+	for _, relPath := range list {
+		(*s)[relPath] = true
+	}
+	return err
 }
 
 // NewManifestState returns an empty manifest at the current version.
 func NewManifestState() ManifestState {
-	return ManifestState{Version: manifestVersion, Files: map[string]string{}}
+	return ManifestState{Version: manifestVersion, Files: map[string]string{}, Executables: PathSet{}}
 }
 
 // ReadManifest reads the manifest under root, or an empty one if it
