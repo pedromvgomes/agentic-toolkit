@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -294,6 +295,85 @@ func TestARunOfAnAgentIsPlacedByItsOwnStart(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestAnEventReceivedTwiceIsHeldOnce(t *testing.T) {
+	first, second := requestObs("p", "g", 1), requestObs("p", "g", 2)
+	l := newLabels()
+	l.record([]observation{second, completedObs("p", "g", 3), first, first, completedObs("p", "g", 3), second}, labelsEpoch)
+	g := l.sessions["s"].agents["g"]
+	if len(g.sightings) != 2 || len(g.completions) != 1 {
+		t.Errorf("held %d sightings and %d completions, want 2 and 1", len(g.sightings), len(g.completions))
+	}
+}
+
+func TestSightingsWithOneStampStartARunWhicheverArrivesFirst(t *testing.T) {
+	named := func(prompt, parent string) observation { return startedByAgent(parent, requestObs(prompt, "g", 1)) }
+	for _, tc := range []struct {
+		name string
+		obs  []observation
+		want sighting
+	}{
+		{"one names a parent", []observation{named("p", ""), named("q", "h")}, sighting{promptID: "q", parentID: "h"}},
+		{"both name the same parent", []observation{named("p", "h"), named("q", "h")}, sighting{promptID: "p", parentID: "h"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bothOrders(t, tc.obs, func(t *testing.T, l *labels) {
+				tc.want.stamp = stamp{at: sec(1)}
+				if got, ok := l.sessions["s"].agents["g"].start(sec(1)); !ok || got != tc.want {
+					t.Errorf("start = %+v, %v, want %+v", got, ok, tc.want)
+				}
+			})
+		})
+	}
+}
+
+func TestRunsMatchAScanOfEveryEvent(t *testing.T) {
+	// The times are a nanosecond apart, the least a Time can tell apart.
+	const times = 200
+	tick := func(n int) time.Time { return labelsEpoch.Add(time.Duration(n)) }
+	rng := rand.New(rand.NewPCG(1, 2))
+	var sightings []sighting
+	var completions []time.Time
+	l := newLabels()
+	for range 300 {
+		at := tick(rng.IntN(times))
+		if rng.IntN(6) == 0 {
+			o := completedObs("p", "g", 0)
+			o.timestamp = at
+			completions = append(completions, at)
+			l.record([]observation{o}, labelsEpoch)
+			continue
+		}
+		o := startedByAgent([]string{"", "h", "i"}[rng.IntN(3)], requestObs([]string{"p", "q"}[rng.IntN(2)], "g", 0))
+		o.timestamp, o.sequence = at, int64(rng.IntN(3))
+		sightings = append(sightings, sighting{stamp{o.timestamp, o.sequence}, o.promptID, o.parentAgentID})
+		l.record([]observation{o}, labelsEpoch)
+	}
+	sameRun := func(from, at time.Time) bool {
+		return !from.After(at) && !slices.ContainsFunc(completions, func(c time.Time) bool {
+			return !c.Before(from) && c.Before(at)
+		})
+	}
+	g := l.sessions["s"].agents["g"]
+	for n := range times + 1 {
+		at := tick(n)
+		var want sighting
+		wantOK := false
+		for _, seen := range sightings {
+			if sameRun(seen.at, at) && (!wantOK || seen.compare(want) < 0) {
+				want, wantOK = seen, true
+			}
+		}
+		if got, ok := g.start(at); got != want || ok != wantOK {
+			t.Errorf("start(%d) = %+v, %v, want %+v, %v", n, got, ok, want, wantOK)
+		}
+		for m := range times + 1 {
+			if got, want := g.sameRun(tick(m), at), sameRun(tick(m), at); got != want {
+				t.Errorf("sameRun(%d, %d) = %v, want %v", m, n, got, want)
+			}
+		}
 	}
 }
 

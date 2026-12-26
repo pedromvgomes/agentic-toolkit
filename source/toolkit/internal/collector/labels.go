@@ -36,9 +36,11 @@ type stamp struct {
 	sequence int64
 }
 
-func (s stamp) before(o stamp) bool {
-	return cmp.Or(s.at.Compare(o.at), cmp.Compare(s.sequence, o.sequence)) < 0
+func (s stamp) compare(o stamp) int {
+	return cmp.Or(s.at.Compare(o.at), cmp.Compare(s.sequence, o.sequence))
 }
+
+func (s stamp) before(o stamp) bool { return s.compare(o) < 0 }
 
 // promptLabels is one prompt. It is open only once its user_prompt arrives;
 // an activation can arrive before that.
@@ -55,6 +57,7 @@ type promptLabels struct {
 // are told apart on reading. Its activations are its own, whichever prompt they
 // name: an agent that outlives its prompt reports the newer one.
 type agentLabels struct {
+	// sightings and completions are sorted and hold no duplicates.
 	sightings   []sighting
 	completions []time.Time
 	activations []activation
@@ -75,6 +78,22 @@ type sighting struct {
 	promptID string
 	// parentID is the subagent that started the agent, empty for the main agent.
 	parentID string
+}
+
+// compare orders sightings by stamp. Of two with an equal stamp, one that names
+// a parent comes first, and no two that differ are equal, so the order they
+// arrive in never decides which starts a run.
+func (s sighting) compare(o sighting) int {
+	return cmp.Or(s.stamp.compare(o.stamp), cmp.Compare(o.parentID, s.parentID), cmp.Compare(s.promptID, o.promptID))
+}
+
+// insert returns the sorted slice s with v in its place, or s when it holds v.
+func insert[T any](s []T, v T, compare func(T, T) int) []T {
+	i, found := slices.BinarySearchFunc(s, v, compare)
+	if found {
+		return s
+	}
+	return slices.Insert(s, i, v)
 }
 
 type toolCall struct {
@@ -121,9 +140,9 @@ func (l *labels) record(observations []observation, now time.Time) {
 				s.agents[o.agentID] = a
 			}
 			if o.kind == subagentCompletedEvent {
-				a.completions = append(a.completions, o.timestamp)
+				a.completions = insert(a.completions, o.timestamp, time.Time.Compare)
 			} else {
-				a.sightings = append(a.sightings, seen)
+				a.sightings = insert(a.sightings, seen, sighting.compare)
 			}
 		}
 		switch o.kind {
@@ -215,23 +234,33 @@ func (l *labels) origin(sessionID string, w work) (promptID, skill string) {
 	}
 }
 
+// ended returns how many runs of the agent had ended before at. An event stamped
+// as its completion is part of the run that ended.
+func (a *agentLabels) ended(at time.Time) int {
+	n, _ := slices.BinarySearchFunc(a.completions, at, time.Time.Compare)
+	return n
+}
+
 // sameRun reports whether at is no earlier than from and in the same run of the
-// agent. An event stamped as its completion is part of the run that ended.
+// agent.
 func (a *agentLabels) sameRun(from, at time.Time) bool {
-	return !from.After(at) && !slices.ContainsFunc(a.completions, func(c time.Time) bool {
-		return !c.Before(from) && c.Before(at)
-	})
+	return !from.After(at) && a.ended(from) == a.ended(at)
 }
 
 // start returns the earliest sighting of the run the agent was in at the time,
 // and false when it was not seen at work in one by then.
 func (a *agentLabels) start(at time.Time) (first sighting, ok bool) {
-	for _, seen := range a.sightings {
-		if a.sameRun(seen.at, at) && (!ok || seen.before(first.stamp)) {
-			first, ok = seen, true
-		}
+	i := 0
+	if n := a.ended(at); n > 0 {
+		// The run begins after the completion, so a nanosecond later at the earliest.
+		i, _ = slices.BinarySearchFunc(a.sightings, a.completions[n-1].Add(1), func(seen sighting, from time.Time) int {
+			return seen.at.Compare(from)
+		})
 	}
-	return first, ok
+	if i == len(a.sightings) || a.sightings[i].at.After(at) {
+		return sighting{}, false
+	}
+	return a.sightings[i], true
 }
 
 // activations returns those of the agent that did w, in the run w is part of.
