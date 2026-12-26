@@ -395,6 +395,23 @@ ignore rule reaches whatever is committed underneath. The memory store's
 default sits in the Toolkit namespace, not in a rendered root, for exactly this reason — see **Toolkit namespace**
 in [CONTEXT.md](../CONTEXT.md).
 
+### Before your first render
+
+Move the MCP servers, hooks and permissions you already have into definitions, or the render
+replaces them. In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`, agtk owns each
+key it renders, as a whole: entries you wrote under that key, before the first render or since,
+are gone after the next one. Keys agtk does not render are preserved. There is no refusal and no
+`--force` check for this, and `--dry-run` names the files without listing what a render drops.
+
+- **Claude Code.** The keys are `mcpServers` in `.mcp.json`, and `hooks`, `permissions` and every
+  other key a settings definition names in `settings.json`.
+- **Codex.** The keys are dotted paths: `mcp_servers`, `hooks`, `features.hooks` and every key a
+  settings definition names. A key that names a table claims the whole table.
+
+This applies to `--scope user` too, where the files in your home directory are usually not under
+version control, so nothing restores them. Claude Code's user scope writes no MCP servers; Codex's
+does.
+
 ## A custom review manifest
 
 A repo that declares no review manifest gets the built-in one, and `agtk

@@ -417,7 +417,7 @@ env:
 **Path:** `.agentic-toolkit/catalog/settings/<name>.yaml`  
 **Shape:** YAML manifest (no body)
 
-A setting carries an arbitrary fragment that adapters merge into the platform's settings file (e.g. Claude Code's `settings.json`). The fragment is intentionally untyped: agtk does not validate the platform's settings vocabulary — adapters do, at render time. Top-level keys in `value` map 1:1 to top-level keys in the rendered settings file. Override semantics are last-preset-wins on the whole definition (not on individual `value` keys); adapters track agtk-managed top-level keys via a `_meta.agtk.managed` marker so user-edited keys are preserved across re-renders.
+A setting carries an arbitrary fragment that adapters merge into the platform's settings file (e.g. Claude Code's `settings.json`). The fragment is intentionally untyped: agtk does not validate the platform's settings vocabulary — adapters do, at render time. Top-level keys in `value` map 1:1 to top-level keys in the rendered settings file. Override semantics are last-preset-wins on the whole definition (not on individual `value` keys); adapters record the keys agtk renders in a `_meta.agtk.managed` marker. agtk owns each of those keys as a whole: a render replaces it, hand-written entries included, and preserves the keys agtk does not render.
 
 ### Frontmatter fields beyond Common
 
