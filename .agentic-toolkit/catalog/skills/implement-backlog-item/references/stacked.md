@@ -218,16 +218,18 @@ git rebase --onto "origin/$base" "$base_commit" "$branch" &&
 was squashed into `$source`. Naming anything else there replays the work below a second time.
 
 Conflicts are handled as `rebase.md` says, its stop included. The new list must have the subjects of the old
-one, in the same order; otherwise **stop** without a push. Then write the new ids into the table, `$base` at
-`$now` into the `Base:` line and `$now` into `Last checked`, as one write. When `$base` is `$source`, the
-`Source:` line gets `$now` too. Last, move the remote branch, where there is one:
+one, in the same order; otherwise **stop** without a push. Then move the remote branch, where there is one:
 
 ```bash
 [ -z "$pushed" ] || git push --force-with-lease="$branch:$pushed" origin "$branch"
 ```
 
 The lease is pinned to the tip read before the rebase, for the reason `rebase.md` gives. A refused push →
-**stop**. Every test suite runs after a move, one that ran before it included.
+**stop**, with the progress comment as it was, so it still describes the branch the remote holds. Once the
+push is through, write the new ids into the table, `$base` at `$now` into the `Base:` line and `$now` into
+`Last checked`, as one write. When `$base` is `$source`, the `Source:` line gets `$now` too.
+
+Every test suite runs after a move, one that ran before it included.
 
 ### The review
 
