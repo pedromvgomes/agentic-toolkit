@@ -1899,7 +1899,7 @@ func TestOpenPRTakesTheBaseImplementBacklogItemPasses(t *testing.T) {
 			t.Errorf("open-pr cannot be told its base: it lacks %q", want)
 		}
 	}
-	if reviewer := readRendered(t, apply, ".claude/agents/wrap-session-reviewer.md"); !strings.Contains(reviewer, "`git merge-base HEAD 'origin/<base_branch>'`") {
+	if reviewer := readRendered(t, apply, ".claude/agents/wrap-session-reviewer/AGENT.md"); !strings.Contains(reviewer, "`git merge-base HEAD 'origin/<base_branch>'`") {
 		t.Error("wrap-session-reviewer has the shell expand what the base's name holds")
 	}
 	for _, unsafe := range []string{"--base <base>", `--base "<base>"`} {
