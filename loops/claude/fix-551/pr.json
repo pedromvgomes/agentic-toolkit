@@ -139,12 +139,68 @@
       "path": "source/toolkit/internal/adapters/claude/diff.go",
       "reason": "An MCP server renders to .mcp.json only.",
       "severity": "GREEN"
-    }
-  ],
-  "max": 5,
-  "open": {
-    "findings": {
-      "3f3d9f457cbd": {
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "7c0b88080e95689e7dd292b8f6c3a63c2ec5a1f0",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/memory/candidates/20261226-a-stack-only-plan-reports-claude-as-its-platforms.md:12"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A Curate run reads this Candidate (`agtk memory curate` rules on everything in candidates/) and promotes it to a Note. A later session asks how to tell a dropped platform from a stack-only plan and is told that status.go already guards on `plan.EntryManifest`. It then adds a message blaming `platforms:` to `ephemeralOnDroppedPlatforms`, trusting a guard that does not exist. `agtk --source X --stack default status` then blames a manifest it never read. If the Curator checks the claim instead, it rejects the Candidate and the true half of the finding is lost.",
+        "fingerprint": "54c68e5469de",
+        "issue": "The staged Candidate says `ephemeralOnDroppedPlatforms` checks `plan.EntryManifest` before concluding that a platform was dropped. The function has no such check: it only tests `slices.Contains(plan.EffectivePlatforms(), p)`, and it handles the stack-only case by wording its message without mentioning `platforms:`. No file under internal/cli reads `plan.EntryManifest` outside tests. The Candidate records a false fact about the code in the repo's memory store, and cites the function as the pattern to copy.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/memory/candidates/20261226-a-stack-only-plan-reports-claude-as-its-platforms.md",
+        "roots": [
+          5060459995
+        ],
+        "severity": "AMBER",
+        "start_line": 12
+      },
+      "fingerprint": "54c68e5469de",
+      "fix_files": [
+        ".agentic-toolkit/memory/candidates/20261226-a-stack-only-plan-reports-claude-as-its-platforms.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 12,
+      "loses": "A later session trusts a guard that does not exist",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": ".agentic-toolkit/memory/candidates/20261226-a-stack-only-plan-reports-claude-as-its-platforms.md",
+      "reachable_by": "source/toolkit/internal/cli/status.go:300",
+      "reason": "The candidate claimed a check the function does not make.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "documentation only: no behaviour to test",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "7a58fab4671dafa514edb1402e07c4bbd8a8fa80",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/render.go:131"
+      ],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "An entry manifest with `platforms: [claude, codex]` (or the default Claude only) composes a skill whose frontmatter has `platforms: [codex]`. `agtk render` narrows the plan and writes nothing to .claude/skills for it, so the Claude sidecar has no entry. `agtk status` then runs `claude.Diff` on the un-narrowed plan, finds `skills/<name>/SKILL.md` planned but untracked, prints `would write skills/<name>/SKILL.md` and exits 1. Running `agtk render` again changes nothing, so a check that relies on the status exit code can never pass.",
         "fingerprint": "3f3d9f457cbd",
@@ -157,54 +213,35 @@
         "severity": "AMBER",
         "start_line": 1
       },
-      "54c68e5469de": {
-        "category": "correctness",
-        "failure_scenario": "A Curate run reads this Candidate (`agtk memory curate` rules on everything in candidates/) and promotes it to a Note. A later session asks how to tell a dropped platform from a stack-only plan and is told that status.go already guards on `plan.EntryManifest`. It then adds a message blaming `platforms:` to `ephemeralOnDroppedPlatforms`, trusting a guard that does not exist. `agtk --source X --stack default status` then blames a manifest it never read. If the Curator checks the claim instead, it rejects the Candidate and the true half of the finding is lost.",
-        "fingerprint": "54c68e5469de",
-        "issue": "The staged Candidate says `ephemeralOnDroppedPlatforms` checks `plan.EntryManifest` before concluding that a platform was dropped. The function has no such check: it only tests `slices.Contains(plan.EffectivePlatforms(), p)`, and it handles the stack-only case by wording its message without mentioning `platforms:`. No file under internal/cli reads `plan.EntryManifest` outside tests. The Candidate records a false fact about the code in the repo's memory store, and cites the function as the pattern to copy.",
-        "origin": "introduced",
-        "path": ".agentic-toolkit/memory/candidates/20261226-a-stack-only-plan-reports-claude-as-its-platforms.md",
-        "roots": [
-          5060459995
-        ],
-        "severity": "AMBER",
-        "start_line": 12
-      }
-    },
-    "head": "515e8bb37dc02b07748463b5f7ae92499ac427b9",
-    "locks": {
-      "3f3d9f457cbd": {
-        "category": "correctness",
-        "finding": "yes",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "preexisting",
-        "severity": "AMBER"
-      },
-      "54c68e5469de": {
-        "category": "correctness",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      }
-    },
-    "pass": 2,
-    "review_base": "1861a36f8adda16711c215dca16911120996278d",
-    "started": "2026-12-26T12:24:55Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2026-12-26T12:28:48Z",
-        "errors": [
-          "commit 29e5cbc27473 is in this step's range and neither a reported fix nor other_commits names it"
-        ],
-        "head": "29e5cbc274735d2e7ec455399f80ad9c039ed3ca"
-      }
-    ]
-  },
+      "fingerprint": "3f3d9f457cbd",
+      "fix_files": [
+        "source/toolkit/internal/cli/status.go",
+        "source/toolkit/internal/cli/tests/status_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "A repository with a Codex-only definition never gets a clean status",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/status.go",
+      "reachable_by": "source/toolkit/internal/cli/status.go:111",
+      "reason": "Status compared Claude with the plan before it is narrowed to Claude, which a render never writes.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestStatusIsCleanAfterRenderingACodexOnlySkill",
+      "tracked": null
+    }
+  ],
+  "max": 5,
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -222,6 +259,30 @@
       "head_before": "1861a36f8adda16711c215dca16911120996278d",
       "pass": 1,
       "recorded": "2026-12-26T12:22:01Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "7a58fab4671dafa514edb1402e07c4bbd8a8fa80",
+        "7c0b88080e95689e7dd292b8f6c3a63c2ec5a1f0",
+        "29e5cbc274735d2e7ec455399f80ad9c039ed3ca"
+      ],
+      "fingerprints": [
+        "3f3d9f457cbd",
+        "54c68e5469de"
+      ],
+      "head_after": "29e5cbc274735d2e7ec455399f80ad9c039ed3ca",
+      "head_before": "515e8bb37dc02b07748463b5f7ae92499ac427b9",
+      "other_commits": [
+        {
+          "commit": "29e5cbc274735d2e7ec455399f80ad9c039ed3ca",
+          "reason": "The review's GREEN remark on the Setting type's comment, which has no thread"
+        }
+      ],
+      "pass": 2,
+      "recorded": "2026-12-26T12:31:37Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
