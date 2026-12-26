@@ -1008,12 +1008,19 @@
       "path": "source/toolkit/internal/cli/backlog_state.go",
       "reason": "",
       "severity": "GREEN"
-    }
-  ],
-  "max": 5,
-  "open": {
-    "findings": {
-      "3dc321e693c2": {
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:accepted-risk-widened",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:102"
+      ],
+      "finding": {
         "category": "security:accepted-risk-widened",
         "failure_scenario": "1. An unattended session implementing item 42 is steered by text it read, such as a fetched page or a dependency's docs. It commits a hostile test target or agent-directed text on feat/backlog-42-x and opens PR 50. 2. The posted review files a `security:prompt-injection` finding. The item 42 session stops with 'left for a person' (implement-backlog-item/references/review.md:46) and PR 50 stays open. 3. The Factory or a person starts item 43, blocked by 42, with `--unattended --stack-on 50`. This is the documented entry point (docs/FEATURE-FLOW.md, 'A stacked run'). 4. DecideStack (source/toolkit/internal/backlog/stack.go) checks only fork, closed, predecessors and stack membership. It exits 0 with base feat/backlog-42-x and says nothing about the finding. 5. The session creates its branch from that head, its implementers read the flagged files, and step 7 runs every test suite, including the hostile one, with the session's GH_TOKEN and signing key available. The author of the steering text needed no write access to the repository.",
         "fingerprint": "3dc321e693c2",
@@ -1026,7 +1033,102 @@
         "severity": "RED",
         "start_line": 102
       },
-      "442c87514a67": {
+      "fingerprint": "3dc321e693c2",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "996ba8f35962060bfb2a5082ddce8adbd1e59f15",
+        "fingerprints": [
+          "da828b0fc3d5",
+          "7946ea4b8173",
+          "bbb7d427c55b"
+        ]
+      },
+      "line": 102,
+      "loses": "The owner, who confirms the risk on the reason written there.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:102",
+      "reason": "Lands on the row that already replaced a refusal, which the owner had removed. The owner decided the risk stands in the session that built this, and the behaviour is unchanged. The row's reason was wrong and is corrected in c3b8d6d.",
+      "risk": null,
+      "severity": "RED",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:accepted-risk",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:102"
+      ],
+      "finding": {
+        "category": "security:accepted-risk",
+        "failure_scenario": "On a repository whose default branch requires review, an account with plain write access, or a lower item's unattended session steered by injected text, pushes code to `feat/backlog-42-x` and opens PR 50. A posted review flags it RED or `security:prompt-injection`. The caller starts `/implement-backlog-item owner/repo#43 --stack-on 50 --unattended ...`. `DecideStack` checks only fork, closed state and predecessors, so it allows the run. Step 7 then runs every test suite of the unmerged branch with the session's GitHub and model credentials in scope, although nothing was merged or approved.",
+        "fingerprint": "9dae28bc7d14",
+        "issue": "The change adds a newly accepted risk to the threat model. review-notes/threat-model.md says such an edit settles nothing about this change and must be confirmed by the owner. It loosens the position that an unattended session starts only from merged work: it may now run a pull request's unmerged code with its own credentials, even when a review has flagged that code. The stated reason is that a write-access account can already change what sessions run. That does not hold where the default branch is protected, because pushing a feature branch then takes less than landing code on the source.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5059602348
+        ],
+        "severity": "AMBER",
+        "start_line": 102
+      },
+      "fingerprint": "9dae28bc7d14",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "996ba8f35962060bfb2a5082ddce8adbd1e59f15",
+        "fingerprints": [
+          "da828b0fc3d5",
+          "7946ea4b8173",
+          "bbb7d427c55b"
+        ]
+      },
+      "line": 102,
+      "loses": "The owner, who confirms the risk on the reason written there.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:102",
+      "reason": "Lands on the row that already replaced a refusal, which the owner had removed. The owner decided the risk stands in the session that built this, and the behaviour is unchanged. The row's reason was wrong and is corrected in c3b8d6d.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e6a5e0ecfaec4e6e94d9abd0b347e3809df282a5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md:285"
+      ],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "The stack is [50, 51]. Item 44, whose only predecessor is item 42 (PR 50), is started with `--stack-on 50`. PR 50 merges before or during the run while 51 stays open. `agtk backlog stack` answers `stack_on_state: merged`, `base: main`, `above: [51]` (`readStackPlace` appends every later entry regardless of merge state). Step 3 accepts this and ignores `above`. The session implements, tests and reviews the item on main. Step 8 then stops because `above` is not empty, although the pull request would simply have opened against main. Restarting with the same argument stops again.",
         "fingerprint": "442c87514a67",
@@ -1039,64 +1141,34 @@
         "severity": "AMBER",
         "start_line": 283
       },
-      "9dae28bc7d14": {
-        "category": "security:accepted-risk",
-        "failure_scenario": "On a repository whose default branch requires review, an account with plain write access, or a lower item's unattended session steered by injected text, pushes code to `feat/backlog-42-x` and opens PR 50. A posted review flags it RED or `security:prompt-injection`. The caller starts `/implement-backlog-item owner/repo#43 --stack-on 50 --unattended ...`. `DecideStack` checks only fork, closed state and predecessors, so it allows the run. Step 7 then runs every test suite of the unmerged branch with the session's GitHub and model credentials in scope, although nothing was merged or approved.",
-        "fingerprint": "9dae28bc7d14",
-        "issue": "The change adds a newly accepted risk to the threat model. review-notes/threat-model.md says such an edit settles nothing about this change and must be confirmed by the owner. It loosens the position that an unattended session starts only from merged work: it may now run a pull request's unmerged code with its own credentials, even when a review has flagged that code. The stated reason is that a write-access account can already change what sessions run. That does not hold where the default branch is protected, because pushing a feature branch then takes less than landing code on the source.",
-        "origin": "introduced",
-        "path": "docs/THREAT_MODEL.md",
-        "roots": [
-          5059602348
-        ],
-        "severity": "AMBER",
-        "start_line": 102
-      }
-    },
-    "head": "996ba8f35962060bfb2a5082ddce8adbd1e59f15",
-    "locks": {
-      "3dc321e693c2": {
-        "category": "security:accepted-risk-widened",
-        "finding": "yes",
-        "harm": "security",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "RED"
-      },
-      "442c87514a67": {
-        "category": "correctness",
-        "finding": "yes",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "9dae28bc7d14": {
-        "category": "security:accepted-risk",
-        "finding": "yes",
-        "harm": "security",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      }
-    },
-    "pass": 2,
-    "review_base": "73be962e20fd581460f0929f21ca484faf3bb791",
-    "started": "2026-12-26T08:21:03Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2026-12-26T08:21:36Z",
-        "errors": [
-          "commit 0a10496920ad is in this step's range and neither a reported fix nor other_commits names it",
-          "commit 6ead06024151 is in this step's range and neither a reported fix nor other_commits names it"
-        ],
-        "head": "6ead06024151d033ba8a9cb8f5f6dfac6a628d9b"
-      }
-    ]
-  },
+      "fingerprint": "442c87514a67",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md",
+        ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stopping.md"
+      ],
+      "harm": "none",
+      "issue": null,
+      "line": 283,
+      "loses": "Whoever queued the item: a finished run stops with no pull request.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md:285",
+      "reason": "The stop applied after the named pull request had merged, when the item joins no stack.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestImplementBacklogItemKnowsTheStackedRun",
+      "tracked": null
+    }
+  ],
+  "max": 5,
+  "open": null,
   "origin_base": "aece2d91ceb56a9869b1a43229d1a005fd2a7b34",
   "phase": "pr",
   "steps": [
@@ -1128,6 +1200,40 @@
       ],
       "pass": 1,
       "recorded": "2026-12-26T08:15:15Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "0a10496920adad7e61b0b5a7d3c762e3e1b4d64f",
+        "e6a5e0ecfaec4e6e94d9abd0b347e3809df282a5",
+        "c3b8d6ddb3e142915d70993ace36621132c6cb20",
+        "6ead06024151d033ba8a9cb8f5f6dfac6a628d9b"
+      ],
+      "fingerprints": [
+        "3dc321e693c2",
+        "442c87514a67",
+        "9dae28bc7d14"
+      ],
+      "head_after": "6ead06024151d033ba8a9cb8f5f6dfac6a628d9b",
+      "head_before": "996ba8f35962060bfb2a5082ddce8adbd1e59f15",
+      "other_commits": [
+        {
+          "commit": "c3b8d6ddb3e142915d70993ace36621132c6cb20",
+          "reason": "Corrects the reason in the threat model's accepted-risk row, without closing the two findings on it."
+        },
+        {
+          "commit": "0a10496920adad7e61b0b5a7d3c762e3e1b4d64f",
+          "reason": "Came in from main with the merge."
+        },
+        {
+          "commit": "6ead06024151d033ba8a9cb8f5f6dfac6a628d9b",
+          "reason": "Merges main, which had moved on."
+        }
+      ],
+      "pass": 2,
+      "recorded": "2026-12-26T08:22:01Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
