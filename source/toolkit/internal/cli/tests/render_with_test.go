@@ -1006,3 +1006,24 @@ func TestStatusOfAStackAloneDoesNotBlameThePlatformsField(t *testing.T) {
 		t.Errorf("status = %q, want the Codex stack named and no mention of platforms:", stdout)
 	}
 }
+
+// A dropped platform's sidecar that does not parse hides whether a stack is
+// live there, so status reports it rather than answering ok.
+func TestStatusReportsAnUnreadableSidecarOfADroppedPlatform(t *testing.T) {
+	for kept, sidecar := range map[string]string{"claude": ".agents", "codex": ".claude"} {
+		t.Run(kept, func(t *testing.T) {
+			work, cache, url, _ := withWorkdir(t)
+			writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
+				"stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nplatforms:\n  - "+kept+"\n")
+			if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			writeFile(t, filepath.Join(work, sidecar, ".agtk-manifest.json"), "{not json")
+
+			stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+			if err == nil || !strings.Contains(stdout, "parse manifest") {
+				t.Errorf("status over an unreadable sidecar: err=%v, output %q", err, stdout)
+			}
+		})
+	}
+}

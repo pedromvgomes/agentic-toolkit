@@ -160,12 +160,9 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 			d.HasInstructions = true
 		case definitions.CategoryHook, definitions.CategorySetting:
 			d.HasSettings = true
-		case definitions.CategoryMCP:
-			// Renders to .mcp.json, never to settings.json.
-		case definitions.CategoryWorkflow:
-			// Touches neither CLAUDE.md nor settings.json (ADR 0031).
-		case definitions.CategoryReviewNote:
-			// Touches neither CLAUDE.md nor settings.json (ADR 0050).
+		case definitions.CategoryMCP, definitions.CategoryWorkflow, definitions.CategoryReviewNote:
+			// Touches neither file: an MCP server renders to .mcp.json, and a
+			// workflow (ADR 0031) or a review note (ADR 0050) renders nothing.
 		}
 	}
 	return d, nil
