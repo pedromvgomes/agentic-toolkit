@@ -48,13 +48,13 @@ again, since the progress comment records where the commits start and not which 
 After step 1's own checks:
 
 ```bash
-agtk backlog stack --help 2>/dev/null | grep -qF 'agtk backlog stack owner/repo#N --stack-on <PR>'
-agtk backlog closes --help 2>/dev/null | grep -qF 'agtk backlog closes owner/repo#N [--stack-on <PR>]'
-agtk backlog state --help 2>/dev/null | grep -qF 'agtk:built'
+agtk backlog stack --help 2>/dev/null | grep -qF 'agtk backlog stack owner/repo#N --stack-on <PR>' &&
+agtk backlog closes --help 2>/dev/null | grep -qF 'agtk backlog closes owner/repo#N [--stack-on <PR>]' &&
+agtk backlog state --help 2>/dev/null | grep -qF 'agtk:built' &&
 agtk code-review run --help 2>/dev/null | grep -qF -- '--rules-base string'
 ```
 
-Match the lines, not the exit status, as step 1 says. A line that finds nothing → **stop**: this `agtk`
+Match the lines, not the exit status of `--help`, as step 1 says. A line that finds nothing fails the call → **stop**: this `agtk`
 cannot carry out a stacked run. A run that learns only at step 4, from the `Base:` line, that it is stacked
 runs these checks then, before anything else.
 
@@ -128,9 +128,9 @@ Follow "A restart" in `references/restart.md` in this order, with these differen
 ```bash
 line="$(grep -m1 '^Base: ' "$work/progress.md" || grep -m1 '^Source: ' "$work/progress.md")"
 recorded="$(sed -nE 's/^(Base|Source): `[^`]+` at `([0-9a-f]+)`$/\2/p' <<<"$line")"
-[[ "$recorded" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
-git merge-base --is-ancestor "$recorded" "$branch"
-git log --reverse --first-parent --format='%h %s' "$recorded..$branch"
+[[ "$recorded" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] &&
+  git merge-base --is-ancestor "$recorded" "$branch" &&
+  git log --reverse --first-parent --format='%h %s' "$recorded..$branch"
 ```
 
 The `Source:` line counts only when there is no `Base:` line at all. A commit id that is not well formed, or
@@ -166,9 +166,9 @@ never pushed, and an error proves nothing: either → **stop**. Then take the re
 its commits, with `$base` the pull request's base read again:
 
 ```bash
-git reset --keep "origin/$branch"
-recorded="$(git merge-base "origin/$base" HEAD)"
-git log --reverse --first-parent --format='%h %s' "$recorded..HEAD"
+git reset --keep "origin/$branch" &&
+  recorded="$(git merge-base "origin/$base" HEAD)" &&
+  git log --reverse --first-parent --format='%h %s' "$recorded..HEAD"
 ```
 
 Match them with the table's commits, in order and one to one, by subject. The subject of an old commit comes
@@ -191,10 +191,10 @@ pull request open, skip it.
 First take `$recorded` and the list of commits from "The item's own commits". Then:
 
 ```bash
-git fetch origin
-now="$(git rev-parse --verify "refs/remotes/origin/$base^{commit}")"
-pushed="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || true)"
-[ -z "$pushed" ] || git merge-base --is-ancestor "$pushed" "$branch"
+git fetch origin &&
+  now="$(git rev-parse --verify "refs/remotes/origin/$base^{commit}")" &&
+  pushed="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || true)" &&
+  { [ -z "$pushed" ] || git merge-base --is-ancestor "$pushed" "$branch"; }
 ```
 
 A remote branch that is no ancestor of the local one holds commits this run lacks → the **stop** of
@@ -211,8 +211,8 @@ agtk code-review loop report --phase local >"$work/review-before-move.md"
 Then replay the item's own commits, and no others, onto the branch to build on:
 
 ```bash
-git rebase --onto "origin/$base" "$recorded" "$branch"
-git log --reverse --first-parent --format='%h %s' "origin/$base..$branch"
+git rebase --onto "origin/$base" "$recorded" "$branch" &&
+  git log --reverse --first-parent --format='%h %s' "origin/$base..$branch"
 ```
 
 `$recorded` is the old end of the work below, so this holds whether the branch below grew, was rewritten, or

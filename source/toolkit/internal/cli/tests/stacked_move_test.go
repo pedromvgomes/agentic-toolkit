@@ -42,10 +42,10 @@ git push -q origin ` + lowerBranch)
 	return m
 }
 
-// attempt runs a bash script with every command's failure ending it.
-func (m *movedItem) attempt(dir, script string, env ...string) (string, error) {
+// bash runs bash with args in dir, on a git configuration of its own.
+func (m *movedItem) bash(dir string, args, env []string) (string, error) {
 	m.t.Helper()
-	cmd := exec.Command("bash", "-euo", "pipefail", "-c", script)
+	cmd := exec.Command("bash", args...)
 	cmd.Dir = dir
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + m.home, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(m.home, "gitconfig"), "GIT_TERMINAL_PROMPT=0"}, env...)
@@ -55,7 +55,7 @@ func (m *movedItem) attempt(dir, script string, env ...string) (string, error) {
 
 func (m *movedItem) in(dir, script string) string {
 	m.t.Helper()
-	out, err := m.attempt(dir, script)
+	out, err := m.bash(dir, []string{"-euo", "pipefail", "-c", script}, nil)
 	if err != nil {
 		m.t.Fatalf("%s\n%v\n%s", script, err, out)
 	}
@@ -86,7 +86,8 @@ func (m *movedItem) progress(lines ...string) {
 
 func (m *movedItem) move(base string) (string, error) {
 	m.t.Helper()
-	return m.attempt(m.repo, stackedMoveScript(m.t), "work="+m.work, "branch="+itemBranch, "base="+base)
+	return m.bash(m.repo, []string{"-c", stackedMoveScript(m.t)},
+		[]string{"work=" + m.work, "branch=" + itemBranch, "base=" + base})
 }
 
 // assertMoved holds the branch, here and on the remote, to the item's own two
@@ -112,7 +113,10 @@ func (m *movedItem) assertMoved(base string) {
 var bashBlock = regexp.MustCompile("(?s)```bash\n(.*?)```")
 
 // stackedMoveScript is every git command of the two sections of stacked.md a
-// move follows, in the order they are written.
+// move follows, in the order they are written. They share one shell, so that
+// variables carry over, and only the exit status of a whole block ends it: a
+// session sees no more of a Bash call than that, so a check that fails in the
+// middle of a block has to fail the block.
 func stackedMoveScript(t *testing.T) string {
 	t.Helper()
 	text := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog",
@@ -126,7 +130,7 @@ func stackedMoveScript(t *testing.T) string {
 		body, _, _ = strings.Cut(body, "\n### ")
 		for _, block := range bashBlock.FindAllStringSubmatch(body, -1) {
 			if !strings.Contains(block[1], "agtk ") {
-				script = append(script, block[1])
+				script = append(script, "{\n"+block[1]+"} || exit 1")
 			}
 		}
 	}
