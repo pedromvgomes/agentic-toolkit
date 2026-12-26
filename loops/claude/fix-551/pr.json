@@ -1,17 +1,170 @@
 {
   "branch": "claude/fix-551",
   "created": "2026-12-26T12:18:39Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9813b623fad22652b9e291ec235acdd3ed232af4",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/status.go:300"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The user renders `--with kit.yaml` under `platforms: [claude, codex]`, then drops codex from the manifest. They run `agtk --source S --stack default status`. loadResolveInput (lock.go:181-186) returns a plan with no EntryManifest, so status prints \"ephemeral stack live on codex: kit \u2014 run `agtk render` without --source and --stack to remove it\". They run `agtk render`. renderPlatforms iterates only over claude and exits 0, and `.codex/config.toml` still carries the stack's MCP servers and hooks. Repeating the same status prints the same ineffective instruction.",
+        "fingerprint": "f7b6d0d20b16",
+        "issue": "For a `--source`/`--stack` status, the message says a plain `agtk render` removes the stack left on Codex. This branch never reads the entry manifest, so it cannot know that. If the manifest does not name codex, the advised render succeeds without touching Codex, and the ephemeral hooks and MCP servers stay configured even though the user followed the instruction.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/status.go",
+        "roots": [
+          5060436451
+        ],
+        "severity": "AMBER",
+        "start_line": 315
+      },
+      "fingerprint": "f7b6d0d20b16",
+      "fix_files": [
+        "source/toolkit/internal/cli/status.go",
+        "source/toolkit/internal/cli/tests/render_with_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 315,
+      "loses": "Someone follows the advice and the stack stays configured",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/status.go",
+      "reachable_by": "source/toolkit/internal/cli/status.go:126",
+      "reason": "Status of a stack alone reads no entry manifest, so it cannot know a plain render reaches codex.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestStatusOfAStackAloneDoesNotBlameThePlatformsField",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9813b623fad22652b9e291ec235acdd3ed232af4",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/status.go:300"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A manifest has `platforms: [claude, codex]`. The user runs `agtk render --with kit.yaml`, then deletes the whole `platforms:` block to return to the Claude-only default. `agtk status` (runStatus, status.go:126) finds the Codex sidecar's ephemeral record and prints \"ephemeral stack live on codex, which platforms: does not name: ... add codex to platforms: and run `agtk render` to remove it\". The user adds `platforms:\\n  - codex`. EntryManifest.EffectivePlatforms (stack/entrymanifest.go:117-122) now returns only codex, so `agtk render` no longer renders Claude. Status skips claude.Diff (status.go:110), so it prints `ok` while `.claude/`, `CLAUDE.md` and `.mcp.json` go stale.",
+        "fingerprint": "943bd1ef64a5",
+        "issue": "The recovery instruction is wrong when the entry manifest has no `platforms:` field. An absent field means `[claude]`, so following \"add codex to platforms:\" literally creates `platforms: [codex]`, which removes Claude as a render target. Claude's files then stop being updated. Status also skips the Claude diff for a plan that does not target Claude, so the stale files are not reported.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/status.go",
+        "roots": [
+          5060436453
+        ],
+        "severity": "AMBER",
+        "start_line": 319
+      },
+      "fingerprint": "943bd1ef64a5",
+      "fix_files": [
+        "source/toolkit/internal/cli/status.go",
+        "source/toolkit/internal/cli/tests/render_with_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 319,
+      "loses": "Someone follows the advice and Claude is no longer rendered",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/status.go",
+      "reachable_by": "source/toolkit/internal/cli/status.go:126",
+      "reason": "With no platforms: field, adding only the dropped platform removes the default one.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestStatusReportsAnEphemeralStackLeftOnADroppedPlatform",
+      "tracked": null
+    },
+    {
+      "category": "conventions:domain-vocabulary",
+      "commit": "515e8bb37dc02b07748463b5f7ae92499ac427b9",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "6fc4e9600648",
+      "fix_files": [
+        "source/toolkit/internal/schemadoc/schemadoc.go",
+        "docs/SCHEMA.md"
+      ],
+      "line": 131,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/schemadoc/schemadoc.go",
+      "reason": "The glossary term is Stack.",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness",
+      "commit": "48df0805abc0907ef18b5379a858e7a049c6f54d",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "993fb0419005",
+      "fix_files": [
+        "source/toolkit/internal/adapters/claude/diff.go",
+        "source/toolkit/internal/adapters/claude/tests/diff_test.go"
+      ],
+      "line": 1,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/adapters/claude/diff.go",
+      "reason": "An MCP server renders to .mcp.json only.",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "1861a36f8adda16711c215dca16911120996278d",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-26T12:18:39Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "9813b623fad22652b9e291ec235acdd3ed232af4",
+        "48df0805abc0907ef18b5379a858e7a049c6f54d",
+        "515e8bb37dc02b07748463b5f7ae92499ac427b9"
+      ],
+      "fingerprints": [
+        "943bd1ef64a5",
+        "f7b6d0d20b16"
+      ],
+      "head_after": "515e8bb37dc02b07748463b5f7ae92499ac427b9",
+      "head_before": "1861a36f8adda16711c215dca16911120996278d",
+      "pass": 1,
+      "recorded": "2026-12-26T12:22:01Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
