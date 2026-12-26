@@ -180,8 +180,32 @@ func TestRegistrationStoresNoCwdAndOnlyTheBodysProject(t *testing.T) {
 	}
 
 	want(t, register(t, base, `{"session_id":"a","monitoring_environment":"CLAUDE_CLOUD"}`), 204)
-	if sess, _, _ = s.store.GetSession("a"); sess.MonitoringEnvironment != "CLAUDE_CLOUD" || sess.ParentSessionID != "" {
+	if sess, _, _ = s.store.GetSession("a"); sess.MonitoringEnvironment != "CLAUDE_CLOUD" || sess.ParentSessionID != "p" {
 		t.Errorf("re-registering did not replace: %+v", sess)
+	}
+}
+
+func TestARegistrationWhoseClientGaveUpLeavesTheEarlierEntry(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	repo := "o/r"
+	resolve := func(context.Context, string, usageidentity.LookupEnv) usageidentity.Identity {
+		if repo == "" {
+			cancel()
+		}
+		return usageidentity.Identity{Repo: optional(repo)}
+	}
+	s, base := start(t, t.TempDir(), resolve)
+	body := `{"session_id":"s","monitoring_environment":"LOCAL"}`
+	want(t, register(t, base, body), 204)
+
+	repo = ""
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(body)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	s.handleSessions(httptest.NewRecorder(), req)
+
+	if sess, ok, err := s.store.GetSession("s"); err != nil || !ok || sess.Repo != "o/r" {
+		t.Errorf("session s = %+v, %v, %v, want the repo of the first registration", sess, ok, err)
 	}
 }
 

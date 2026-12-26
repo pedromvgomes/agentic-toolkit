@@ -45,10 +45,16 @@ type sessionsDoc struct {
 }
 
 // PutSession stores sess under id, bound to the Store's destination, replacing
-// any entry already there.
+// any entry already there. A sess naming no parent keeps the parent of an
+// entry with the same destination, however long that entry has been idle: a
+// session's parent does not change, and whoever registers it again, on resume
+// for one, need not know it.
 func (s *Store) PutSession(id string, sess Session) error {
 	sess.Destination = s.dest
 	return s.updateSessions(func(m map[string]Session) bool {
+		if old := m[id]; sess.ParentSessionID == "" && old.Destination == sess.Destination {
+			sess.ParentSessionID = old.ParentSessionID
+		}
 		m[id] = sess
 		return true
 	})

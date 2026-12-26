@@ -17,8 +17,8 @@ const maxRegistration = 64 << 10
 // accepts.
 var environments = []string{"LOCAL", "GHA", "CLAUDE_CLOUD", "AGENTIC_FACTORY"}
 
-// registrationBody is the JSON a client posts to register a session.
-type registrationBody struct {
+// RegistrationBody is the JSON a client posts to register a session.
+type RegistrationBody struct {
 	SessionID             string `json:"session_id"`
 	ParentSessionID       string `json:"parent_session_id"`
 	Cwd                   string `json:"cwd"`
@@ -27,14 +27,17 @@ type registrationBody struct {
 }
 
 // handleSessions registers a session, replacing any registration under the
-// same id. The Project and repo are resolved once, here; the working
-// directory is used for that and kept nowhere.
+// same id, except that PutSession keeps a parent the new one does not name.
+// The Project and repo are resolved once, here; the working directory is used
+// for that and kept nowhere. Nothing is stored for a client that gives up
+// while they are resolved: the identity cut short has no repo and would
+// replace a complete entry.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
 		return
 	}
-	var b registrationBody
+	var b RegistrationBody
 	if err := json.Unmarshal(raw, &b); err != nil || b.SessionID == "" || !slices.Contains(environments, b.MonitoringEnvironment) {
 		http.Error(w, "invalid registration", http.StatusBadRequest)
 		return
@@ -53,6 +56,9 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		return "", false
 	})
+	if r.Context().Err() != nil {
+		return
+	}
 	sess := usagestate.Session{
 		MonitoringEnvironment: b.MonitoringEnvironment,
 		ParentSessionID:       b.ParentSessionID,

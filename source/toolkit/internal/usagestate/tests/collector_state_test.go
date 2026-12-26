@@ -110,11 +110,38 @@ func TestRegisteringASessionAgainReplacesItAndItSurvivesReopening(t *testing.T) 
 	if err != nil || !ok {
 		t.Fatalf("GetSession after reopen = %v, %v", ok, err)
 	}
-	if got.Project != "p2" || got.Repo != "o/r2" || got.MonitoringEnvironment != "CLOUD" || got.ParentSessionID != "" || !got.LastSeen.Equal(second.LastSeen) {
+	if got.Project != "p2" || got.Repo != "o/r2" || got.MonitoringEnvironment != "CLOUD" || got.ParentSessionID != "par" || !got.LastSeen.Equal(second.LastSeen) {
 		t.Fatalf("session = %+v, want the second registration", got)
 	}
 	if _, ok, _ := re.GetSession("other"); ok {
 		t.Fatal("an unregistered id was found")
+	}
+}
+
+func TestRegisteringASessionAgainKeepsItsParentUnlessItNamesOne(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := s.WithDestination("sha256:aa"), s.WithDestination("sha256:bb")
+	for _, tc := range []struct {
+		name   string
+		again  *usagestate.Store
+		parent string
+		idle   time.Duration
+		want   string
+	}{
+		{name: "none named", again: a, want: "par"},
+		{name: "another named", again: a, parent: "new", want: "new"},
+		{name: "another destination", again: b, want: ""},
+		{name: "idle past the limit", again: a, idle: 2 * usagestate.SessionIdle, want: "par"},
+	} {
+		if err := a.PutSession(tc.name, usagestate.Session{ParentSessionID: "par", LastSeen: t0}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.again.PutSession(tc.name, usagestate.Session{ParentSessionID: tc.parent, LastSeen: t0.Add(tc.idle)}); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok, err := s.GetSession(tc.name); err != nil || !ok || got.ParentSessionID != tc.want {
+			t.Errorf("%s: parent %q (%v, %v), want %q", tc.name, got.ParentSessionID, ok, err, tc.want)
+		}
 	}
 }
 
