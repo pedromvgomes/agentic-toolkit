@@ -1257,7 +1257,8 @@ stacks:
 ```
 
 Local skills follow the same bundle layout as published ones
-(`<dir>/SKILL.md` with companion files alongside). You pick the folder
+(`<dir>/SKILL.md` with companion files alongside; a companion that is
+executable renders executable). You pick the folder
 under `.agentic-toolkit/definitions/skills/` — there's no further naming step.
 
 A companion file inside a skill or agent bundle may be a relative symbolic

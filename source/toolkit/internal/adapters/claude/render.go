@@ -33,8 +33,8 @@
 // note renders nothing either: it is read by a Review, not by Claude Code
 // (ADR 0050).
 //
-// Bundle companion files (skills/agents) are copied verbatim from
-// PlannedDefinition.SourceFS, walking path.Dir(EntryPath) and skipping
+// Bundle companion files (skills/agents) are copied verbatim, execute bit
+// included, from PlannedDefinition.SourceFS, walking path.Dir(EntryPath) and skipping
 // the entry file itself (which is reconstructed from the parsed
 // Definition).
 package claude

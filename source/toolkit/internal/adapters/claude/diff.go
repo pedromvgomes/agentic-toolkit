@@ -21,9 +21,10 @@ type Drift struct {
 	// that no longer exist on disk.
 	Missing []string
 
-	// Modified lists tracked file paths whose on-disk content hash
-	// differs from the manifest record (manual edit or external
-	// rewrite).
+	// Modified lists tracked file paths a render would rewrite: the
+	// on-disk content hash differs from the manifest record (manual edit
+	// or external rewrite), or the planned content or execute bit differs
+	// from what is on disk.
 	Modified []string
 
 	// New lists file paths the plan would create that are not currently
@@ -147,6 +148,8 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		}
 	}
 
+	d.Modified = withWrongModes(d.Modified, ops, manifest)
+
 	// Manifest entries the plan no longer covers.
 	for _, rel := range trackedKeys {
 		if _, ok := planned[rel]; !ok {
@@ -166,6 +169,17 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		}
 	}
 	return d, nil
+}
+
+// withWrongModes adds to modified each tracked, planned file whose execute bit
+// a render would correct.
+func withWrongModes(modified []string, ops []fsops.WholeOp, manifest fsops.ManifestState) []string {
+	for _, op := range ops {
+		if _, tracked := manifest.Files[op.RelPath]; tracked && op.ModeWrong() && !slices.Contains(modified, op.RelPath) {
+			modified = append(modified, op.RelPath)
+		}
+	}
+	return modified
 }
 
 func absPath(scopeRoot, rel string) string {

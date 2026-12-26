@@ -1,6 +1,6 @@
 // Package fsops provides the whole-owned-file write/track machinery shared
 // by every platform adapter: render an entry (and, for bundles, copy its
-// companion files verbatim), record what was written in a sidecar
+// companion files verbatim, execute bit included), record what was written in a sidecar
 // .agtk-manifest.json keyed by path relative to the tracked root, refuse to
 // overwrite anything on disk that isn't already tracked (unless the caller
 // forces it), and remove files a re-render no longer plans to write.
@@ -42,7 +42,26 @@ type WholeOp struct {
 	// FromAction marks a file written by a copy action rather than by the
 	// definition's own entry or companion files.
 	FromAction bool
+	// Executable marks a copy of a source file that has an execute bit.
+	Executable bool
 }
+
+func (op WholeOp) mode() os.FileMode {
+	if op.Executable {
+		return 0o755
+	}
+	return 0o644
+}
+
+// ModeWrong reports whether the file on disk is executable when op is not, or
+// the reverse. The other permission bits are the user's and their umask's, so
+// they never count. A file that cannot be stated is not wrong.
+func (op WholeOp) ModeWrong() bool {
+	info, err := os.Stat(op.AbsPath)
+	return err == nil && executable(info) != op.Executable
+}
+
+func executable(info fs.FileInfo) bool { return info.Mode().Perm()&0o111 != 0 }
 
 // Ops binds the shared machinery to one adapter's error-message prefix.
 type Ops struct {
@@ -53,8 +72,8 @@ type Ops struct {
 // "claude", "codex").
 func New(prefix string) Ops { return Ops{Prefix: prefix} }
 
-// BuildBundleOps renders an entry file plus a verbatim copy of every
-// companion file under path.Dir(d.EntryPath) in d.SourceFS. root is the
+// BuildBundleOps renders an entry file plus a verbatim copy, execute bit
+// included, of every companion file under path.Dir(d.EntryPath) in d.SourceFS. root is the
 // tracked root the manifest keys are relative to; dirName/entryFilename
 // place the bundle at <root>/<dirName>/<d.Name>/<entryFilename>.
 //
@@ -124,20 +143,15 @@ func (o Ops) BuildBundleOps(
 		}
 		rel := strings.TrimPrefix(p, bundleDir)
 		rel = strings.TrimPrefix(rel, "/")
-		var raw []byte
-		var rerr error
-		if dirent.Type()&fs.ModeSymlink != 0 {
-			raw, rerr = readLinkedCompanion(d, p)
-		} else {
-			raw, rerr = fs.ReadFile(d.SourceFS, p)
-		}
+		raw, info, rerr := readCompanion(d, p, dirent)
 		if rerr != nil {
 			return rerr
 		}
 		ops = append(ops, WholeOp{
-			RelPath: path.Join(bundleRel, rel),
-			AbsPath: filepath.Join(root, dirName, d.Name, filepath.FromSlash(rel)),
-			Content: raw,
+			RelPath:    path.Join(bundleRel, rel),
+			AbsPath:    filepath.Join(root, dirName, d.Name, filepath.FromSlash(rel)),
+			Content:    raw,
+			Executable: executable(info),
 		})
 		return nil
 	})
@@ -147,22 +161,36 @@ func (o Ops) BuildBundleOps(
 	return ops, nil
 }
 
-// readLinkedCompanion returns the bytes of the regular file the companion
-// link at p in d.SourceFS resolves to in d.RepoFS, reading only the canonical
-// name linkfs.Resolve returns.
-func readLinkedCompanion(d resolver.PlannedDefinition, p string) ([]byte, error) {
-	if d.RepoFS == nil {
-		return nil, fmt.Errorf("%s is a symbolic link and the bundle has no repository to resolve it in", p)
+// readCompanion returns the bytes of the companion at p in d.SourceFS and
+// what is known of the file they come from, which for a link is its target.
+func readCompanion(d resolver.PlannedDefinition, p string, dirent fs.DirEntry) ([]byte, fs.FileInfo, error) {
+	if dirent.Type()&fs.ModeSymlink != 0 {
+		return readLinkedCompanion(d, p)
 	}
-	canonical, _, err := linkfs.Resolve(d.RepoFS, path.Join(d.SourceDir, p))
+	info, err := dirent.Info()
 	if err != nil {
-		return nil, fmt.Errorf("symbolic link %s: %w", p, err)
+		return nil, nil, err
+	}
+	raw, err := fs.ReadFile(d.SourceFS, p)
+	return raw, info, err
+}
+
+// readLinkedCompanion returns the bytes and the file info of the regular file
+// the companion link at p in d.SourceFS resolves to in d.RepoFS, reading only
+// the canonical name linkfs.Resolve returns.
+func readLinkedCompanion(d resolver.PlannedDefinition, p string) ([]byte, fs.FileInfo, error) {
+	if d.RepoFS == nil {
+		return nil, nil, fmt.Errorf("%s is a symbolic link and the bundle has no repository to resolve it in", p)
+	}
+	canonical, info, err := linkfs.Resolve(d.RepoFS, path.Join(d.SourceDir, p))
+	if err != nil {
+		return nil, nil, fmt.Errorf("symbolic link %s: %w", p, err)
 	}
 	raw, err := fs.ReadFile(d.RepoFS, canonical)
 	if err != nil {
-		return nil, fmt.Errorf("symbolic link %s: %w", p, err)
+		return nil, nil, fmt.Errorf("symbolic link %s: %w", p, err)
 	}
-	return raw, nil
+	return raw, info, nil
 }
 
 // BuildActionOps expands d's copy actions into one WholeOp per file, placed
@@ -196,7 +224,7 @@ func (o Ops) BuildActionOps(d resolver.PlannedDefinition, root, dirName string) 
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s: copy from %q: %w", o.Prefix, bundleRel, c.From, err)
 		}
-		add := func(srcPath, rel string) error {
+		add := func(srcPath, rel string, info fs.FileInfo) error {
 			raw, rerr := fs.ReadFile(d.RepoFS, srcPath)
 			if rerr != nil {
 				return rerr
@@ -206,11 +234,12 @@ func (o Ops) BuildActionOps(d resolver.PlannedDefinition, root, dirName string) 
 				AbsPath:    filepath.Join(root, dirName, d.Name, filepath.FromSlash(rel)),
 				Content:    raw,
 				FromAction: true,
+				Executable: executable(info),
 			})
 			return nil
 		}
 		if !info.IsDir() {
-			if err := add(c.From, c.To); err != nil {
+			if err := add(c.From, c.To, info); err != nil {
 				return nil, fmt.Errorf("%s: %s: copy %q: %w", o.Prefix, bundleRel, c.From, err)
 			}
 			continue
@@ -225,7 +254,11 @@ func (o Ops) BuildActionOps(d resolver.PlannedDefinition, root, dirName string) 
 			if dirent.IsDir() {
 				return nil
 			}
-			return add(p, path.Join(c.To, strings.TrimPrefix(p, c.From+"/")))
+			fileInfo, ierr := dirent.Info()
+			if ierr != nil {
+				return ierr
+			}
+			return add(p, path.Join(c.To, strings.TrimPrefix(p, c.From+"/")), fileInfo)
 		})
 		if werr != nil {
 			return nil, fmt.Errorf("%s: %s: copy %q: %w", o.Prefix, bundleRel, c.From, werr)
@@ -316,13 +349,15 @@ func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState) []error {
 }
 
 // ApplyWholeOp writes one op, updating newManifest with its hash.
-// Idempotent: identical existing content is skipped (still tracked).
+// Idempotent: a file with identical content and the right execute bit is
+// skipped (still tracked).
 func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Writer) error {
 	hash := ContentHash(op.Content)
 	newManifest.Files[op.RelPath] = hash
 
 	existing, err := os.ReadFile(op.AbsPath)
-	if err == nil && string(existing) == string(op.Content) {
+	current := err == nil && string(existing) == string(op.Content)
+	if current && !op.ModeWrong() {
 		if stdout != nil {
 			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
 		}
@@ -332,8 +367,16 @@ func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Write
 	if err := os.MkdirAll(filepath.Dir(op.AbsPath), 0o755); err != nil { // #nosec G301 -- 0755: a directory of agent assets in the user's repo, meant to be committed
 		return fmt.Errorf("%s: mkdir %s: %w", o.Prefix, filepath.Dir(op.AbsPath), err)
 	}
-	if err := os.WriteFile(op.AbsPath, op.Content, 0o644); err != nil { // #nosec G306 -- 0644: an agent asset in the user's repo, meant to be committed and read by tools
-		return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, err)
+	var werr error
+	if !current {
+		werr = os.WriteFile(op.AbsPath, op.Content, op.mode()) // #nosec G306 -- 0644 or 0755: an agent asset in the user's repo, meant to be committed and read or run by tools
+	}
+	// WriteFile keeps an existing file's mode.
+	if werr == nil && op.ModeWrong() {
+		werr = os.Chmod(op.AbsPath, op.mode()) // #nosec G302 -- 0755 only for a file executable in its source
+	}
+	if werr != nil {
+		return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, werr)
 	}
 	if stdout != nil {
 		fmt.Fprintf(stdout, "wrote %s\n", op.AbsPath)
@@ -440,7 +483,7 @@ func (o Ops) ReportDryRunWholeOps(stdout io.Writer, ops []WholeOp, root string, 
 		switch {
 		case err != nil:
 			fmt.Fprintf(stdout, "would write %s\n", op.AbsPath)
-		case string(existing) == string(op.Content):
+		case string(existing) == string(op.Content) && !op.ModeWrong():
 			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
 		default:
 			fmt.Fprintf(stdout, "would update %s\n", op.AbsPath)
