@@ -454,7 +454,7 @@ The sidecar also lists the files rendered executable. A render rewrites a file w
 the execute bit of its source, differs from that record; it does not read the mode on disk, so
 `agtk status` does not notice a manual `chmod`. A rendered file is replaced, never written through:
 a symbolic link at its name becomes a regular file. A directory that a link leads outside
-`.claude/` (the project for Codex) or into `.git` fails the render.
+`.claude/` (the project for Codex) or into `.git` fails the render, except under `--scope user`.
 
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers

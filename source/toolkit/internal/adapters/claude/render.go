@@ -116,7 +116,7 @@ func Render(plan *resolver.Plan, opts Options) error {
 		return err
 	}
 
-	if err := wholeOps.CheckContainment(roots.ScopeRoot, ops); err != nil {
+	if err := checkContainment(opts.Scope, roots, ops); err != nil {
 		return err
 	}
 	if !opts.Force {

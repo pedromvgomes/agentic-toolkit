@@ -134,3 +134,19 @@ func gitSnapshot(t *testing.T, root string) string {
 	}
 	return b.String()
 }
+
+func TestAUserScopeRenderFollowsTheUsersOwnDirectoryLink(t *testing.T) {
+	src := fstest.MapFS{"run.sh": &fstest.MapFile{Data: []byte("x"), Mode: 0o755}}
+	d := pdSkill("s", "desc", "body\n", "skills/s", "default", src)
+	d.EntryPath = "SKILL.md"
+	home, dotfiles := t.TempDir(), t.TempDir()
+	if err := os.Symlink(dotfiles, filepath.Join(home, ".agents")); err != nil {
+		t.Fatal(err)
+	}
+	if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeUser, ProjectRoot: home}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dotfiles, "skills", "s", "run.sh")); err != nil {
+		t.Error(err)
+	}
+}

@@ -24,7 +24,8 @@ type Drift struct {
 	// Modified lists tracked file paths a render would rewrite: the
 	// on-disk content hash differs from the manifest record (manual edit
 	// or external rewrite), or the planned content differs from what is on
-	// disk, or a planned script lacks its execute bit there.
+	// disk, or the planned execute bit from the one the manifest records,
+	// or a link holds the name.
 	Modified []string
 
 	// New lists file paths the plan would create that are not currently
@@ -97,7 +98,7 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		return Drift{}, err
 	}
 
-	if err := wholeOps.CheckContainment(roots.ScopeRoot, ops); err != nil {
+	if err := checkContainment(opts.Scope, roots, ops); err != nil {
 		return Drift{}, err
 	}
 

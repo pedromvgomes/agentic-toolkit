@@ -109,8 +109,11 @@ func Render(plan *resolver.Plan, opts Options) error {
 		return err
 	}
 
-	if err := wholeOps.CheckContainment(rts.ProjectRoot, ops); err != nil {
-		return err
+	// Under user scope only the user can place a link, so theirs are followed.
+	if opts.Scope != ScopeUser {
+		if err := wholeOps.CheckContainment(rts.ProjectRoot, ops); err != nil {
+			return err
+		}
 	}
 	if !opts.Force {
 		if cerrs := wholeOps.DetectCollisions(ops, manifest); len(cerrs) > 0 {

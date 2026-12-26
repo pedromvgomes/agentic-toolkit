@@ -213,3 +213,13 @@ func frontmatterPlusBody(frontmatter any, body string) ([]byte, error) {
 	}
 	return []byte(b.String()), nil
 }
+
+// checkContainment refuses a project render that a committed link would lead
+// out of .claude. Under user scope only the user can place a link, so one that
+// leads a directory to their dotfiles is followed.
+func checkContainment(scope Scope, roots scopeRoots, ops []fsops.WholeOp) error {
+	if scope == ScopeUser {
+		return nil
+	}
+	return wholeOps.CheckContainment(roots.ScopeRoot, ops)
+}

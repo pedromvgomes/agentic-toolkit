@@ -307,3 +307,24 @@ func TestARenderRefusesADirectoryLinkThatLeavesTheRoot(t *testing.T) {
 		})
 	}
 }
+
+func TestAUserScopeRenderFollowsTheUsersOwnDirectoryLink(t *testing.T) {
+	home, dotfiles := t.TempDir(), t.TempDir()
+	opts := claude.Options{Scope: claude.ScopeUser, ScopeRoot: filepath.Join(home, ".claude"), ProjectRoot: home}
+	if err := os.MkdirAll(opts.ScopeRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, filepath.Join(opts.ScopeRoot, "skills")); err != nil {
+		t.Fatal(err)
+	}
+	plan := scriptPlan(0o755)
+	if err := claude.Render(plan, opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dotfiles, "s", "pre-commit")); err != nil {
+		t.Error(err)
+	}
+	if d, err := claude.Diff(plan, opts); err != nil || !d.Clean() {
+		t.Errorf("drift after render: %+v, %v", d, err)
+	}
+}
