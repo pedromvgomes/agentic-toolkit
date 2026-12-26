@@ -209,6 +209,50 @@ func TestARegistrationWhoseClientGaveUpLeavesTheEarlierEntry(t *testing.T) {
 	}
 }
 
+func TestARegistrationWhoseLookupTimesOutKeepsTheStoredIdentity(t *testing.T) {
+	// A cwd of "slow" answers only when the lookup's context ends.
+	resolve := func(ctx context.Context, cwd string, lookup usageidentity.LookupEnv) usageidentity.Identity {
+		var id usageidentity.Identity
+		switch cwd {
+		case "slow":
+			<-ctx.Done()
+		case "repo":
+			id.Repo = optional("o/r")
+		}
+		project, _ := lookup(usageidentity.ProjectEnv)
+		if project == "" {
+			project = cwd
+		}
+		id.Project = &project
+		return id
+	}
+	s, base := start(t, t.TempDir(), resolve)
+	s.timeout = 50 * time.Millisecond
+	other := s.store.WithDestination("sha256:other")
+	if err := other.PutSession("moved", usagestate.Session{Project: "theirs", Repo: "their/repo", LastSeen: fixedNow}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct{ id, first, cwd, project, wantProject, wantRepo string }{
+		{id: "kept", first: "repo", cwd: "slow", wantProject: "repo", wantRepo: "o/r"},
+		{id: "blank", first: "repo", cwd: "slow", project: " ", wantProject: "repo", wantRepo: "o/r"},
+		{id: "named", first: "repo", cwd: "slow", project: "body", wantProject: "body", wantRepo: "o/r"},
+		{id: "moved", cwd: "slow", wantProject: "slow"},
+		{id: "new", cwd: "slow", wantProject: "slow"},
+		{id: "gone", first: "repo", cwd: "none", wantProject: "none"},
+	} {
+		body := `{"session_id":"` + c.id + `","monitoring_environment":"LOCAL","cwd":"`
+		if c.first != "" {
+			want(t, register(t, base, body+c.first+`"}`), 204)
+		}
+		want(t, register(t, base, body+c.cwd+`","project":"`+c.project+`"}`), 204)
+		sess, ok, err := s.store.GetSession(c.id)
+		if err != nil || !ok || sess.Project != c.wantProject || sess.Repo != c.wantRepo {
+			t.Errorf("session %s = %+v, %v, %v, want project %q repo %q", c.id, sess, ok, err, c.wantProject, c.wantRepo)
+		}
+	}
+}
+
 func TestRegistrationsSurviveANewServerOnTheSameDirectory(t *testing.T) {
 	dir := t.TempDir()
 	_, base := start(t, dir, nil)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
@@ -29,9 +30,10 @@ type RegistrationBody struct {
 // handleSessions registers a session, replacing any registration under the
 // same id, except that PutSession keeps a parent the new one does not name.
 // The Project and repo are resolved once, here; the working directory is used
-// for that and kept nowhere. Nothing is stored for a client that gives up
-// while they are resolved: the identity cut short has no repo and would
-// replace a complete entry.
+// for that and kept nowhere. A lookup cut short has no repo and must not
+// replace a complete entry: nothing is stored for a client that gives up, and
+// when the request timeout ends the lookup, the repo of an entry with the same
+// destination is kept, and so is its Project unless the body names one.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
@@ -70,7 +72,21 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if id.Repo != nil {
 		sess.Repo = *id.Repo
 	}
-	err := s.store.PutSession(b.SessionID, sess)
+	var err error
+	if ctx.Err() != nil && id.Repo == nil {
+		var old usagestate.Session
+		var found bool
+		old, found, err = s.store.GetSession(b.SessionID)
+		if found && old.Destination == s.dest {
+			sess.Repo = old.Repo
+			if strings.TrimSpace(b.Project) == "" {
+				sess.Project = old.Project
+			}
+		}
+	}
+	if err == nil {
+		err = s.store.PutSession(b.SessionID, sess)
+	}
 	if err == nil {
 		_, err = s.store.EvictSessions(s.now())
 	}
