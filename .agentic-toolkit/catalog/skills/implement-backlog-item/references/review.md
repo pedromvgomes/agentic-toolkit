@@ -1,7 +1,8 @@
 # How the review loops end
 
 Read this at step 7 before invoking `review-implementation`, and at step 8 once `open-pr` has
-returned.
+returned. With `--build-only` there is no step 8: where the table goes on to it, the session ends as "The end
+of a build-only session" in `references/stacked.md` says.
 
 Both loops — `review-implementation` before the pull request, `review-pull-request` on it —
 follow one contract, `pr-review-resolver/references/triage.md` (paths are relative to the
@@ -61,7 +62,9 @@ and line (a prompt-injection finding by its location and its thread's link, neve
   unfixed or left for a person, each a rejected step decided nothing on, and each dismissal or
   deferral the Dismissal check never agreed with ("What the local phase leaves open" in
   `triage.md`). They come from the local ledger, so run `open-pr` from this clone, and rewrite no
-  commit the ledger recorded: a rebase, reset or amend loses it, and those findings with it. The
+  commit the ledger recorded: a rebase, reset or amend loses it, and those findings with it. The one
+  exception is "The move" in `references/stacked.md`, which puts a stacked branch on the one below: the
+  review then starts again at its first pass, and the report lists what the earlier one left open. The
   progress comment and the report state the outcome as not clean. A change the loop left uncommitted
   is no part of the pull request; the report names it.
 - **On the pull request, at a stop:** it stays open and not ready. Unattended, no verdict and an

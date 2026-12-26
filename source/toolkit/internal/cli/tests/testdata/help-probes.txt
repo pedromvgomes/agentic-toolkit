@@ -5,5 +5,7 @@ guard footers
 backlog verify
 backlog state
 backlog closes
+backlog stack
+code-review run
 memory hits fold
 pr wait

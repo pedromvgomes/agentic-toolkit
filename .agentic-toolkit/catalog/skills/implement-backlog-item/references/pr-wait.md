@@ -63,7 +63,8 @@ asked, so go on to the wait.
   Report what `pending` and `failing` name and what was tried. `failing` can be non-empty: the
   wait holds a failure until the checks still running finish, and the cap ended it first. A check nobody saw finish has not passed.
 - **4, head moved** → somebody else pushed to the branch. Pull it before fixing anything, and
-  run the wait again on the new head, with its own cap.
+  run the wait again on the new head, with its own cap. In a stacked run GitHub may have rewritten the
+  branch instead: read section 9 of `references/stacked.md` before pulling.
 - **5, closed** → the pull request was closed or merged. **Stop** and report which. A merge
   closed the item through its `Closes` line, so unattended, the comment goes on and no label
   does.
@@ -144,6 +145,9 @@ and been reported, and the run went on past it: a state label it could not creat
 "Changing the item's state label" where the item is labelled.
 
 ## Bringing the branch current
+
+In a stacked run this holds only once the pull request's base is the source. Until then its base is never
+merged in: section 9 of `references/stacked.md` says what to do instead.
 
 Once the pull request is open, a branch that is behind or conflicting with its source, where the
 repository requires it current, is brought current by merging the source into it — never rebased,

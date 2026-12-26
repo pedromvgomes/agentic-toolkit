@@ -2014,6 +2014,122 @@ func TestImplementBacklogItemBringsABranchCurrentByMergingItsBase(t *testing.T) 
 	}
 }
 
+// A stacked run decides which commits are rewritten and what unmerged work an
+// item starts on. What differs lives in one reference, and the skill sends the
+// session there from each step that differs.
+func TestImplementBacklogItemKnowsTheStackedRun(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	// readRendered appends the references, so the skill's own text is read bare.
+	raw := readFile(t, filepath.Join(apply, ".claude/skills/implement-backlog-item/SKILL.md"))
+	skill := strings.Join(strings.Fields(raw), " ")
+	for _, want := range []string{
+		"[--stack-on <PR number>] [--build-only]",
+		"**`--stack-on <PR number>`**",
+		"**`--build-only`**",
+		"`agtk:built`",
+		"Read `references/stacked.md` then, at once",
+		"In any other run, do not read it.",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("implement-backlog-item lacks %q", want)
+		}
+	}
+	for at, until := range map[string]string{
+		"## 1 — ": "## 2 — ", "## 3 — ": "## 4 — ", "## 4 — ": "## 5 — ",
+		"### Bring the branch up to its source": "### Run every test suite", "### Review": "## 8 — ",
+		"## 8 — ": "## 9 — ", "### Mergeable, not just green": "## 10 — ", "## 10 — ": "## What this skill never does",
+	} {
+		if !strings.Contains(section(t, raw, at, until), "**Stacked:**") {
+			t.Errorf("%q does not say that a stacked run differs there", at)
+		}
+	}
+	for _, name := range []string{"restart.md", "rebase.md", "pr-wait.md", "review.md"} {
+		if !strings.Contains(flatReference(t, apply, "implement-backlog-item", name), "`references/stacked.md`") {
+			t.Errorf("%s does not point to the stacked run where its rule differs", name)
+		}
+	}
+
+	stacked := flatReference(t, apply, "implement-backlog-item", "stacked.md")
+	for _, want := range []string{
+		`[[ "$stack_on" =~ ^[1-9][0-9]*$ ]]`,
+		"They come only from the text that started this session",
+		`agtk backlog stack "$item" --stack-on "$stack_on" --json`,
+		"`lands_on` is not `$source` → **stop**",
+		"Base: `<$base>` at `<$recorded>`",
+		"whatever its base is",
+		"select(.head.repo.full_name == $repo) | ",
+		"**With a pull request open, the branch is never moved.**",
+		"`--base \"$base\" --stack-on \"$stack_on\"`",
+		"`agtk backlog closes \"$item\" --stack-on \"$stack_on\"`",
+		"`above` is not empty → **stop**",
+		"A third time → **stop**",
+		`agtk backlog state "$item" --to agtk:built`,
+		"its base is never merged in",
+		"**Rebase stack**",
+	} {
+		if !strings.Contains(stacked, want) {
+			t.Errorf("stacked.md lacks %q", want)
+		}
+	}
+	if strings.Contains(stacked, "git merge --no-edit") || strings.Contains(stacked, "git push --force ") {
+		t.Error("a stacked run merges its base in, or force-pushes without a lease")
+	}
+}
+
+// A pull request outside its stack is reviewed under the wrong rules, so it
+// joins before it is marked in review and before its review loop runs.
+func TestAStackedPullRequestJoinsBeforeItIsReviewed(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	stacked := flatReference(t, apply, "implement-backlog-item", "stacked.md")
+	_, open, ok := strings.Cut(stacked, "### A pull request that is already open")
+	if !ok {
+		t.Fatal("stacked.md does not say what a restart does with an open pull request")
+	}
+	join := strings.Index(open, "Follow `open-pr/references/stack.md`")
+	refuse := strings.Index(open, "the item is **not** marked in review")
+	mark := strings.Index(open, "unattended, mark the item in review")
+	review := strings.Index(open, "run the review loop on `$pr`")
+	if join < 0 || refuse < join || mark < refuse || review < mark {
+		t.Errorf("the pull request is not joined, then marked, then reviewed:\n%s", open)
+	}
+}
+
+// Every new way a stacked run ends has its row, with the label and the mark
+// under "With a question tool".
+func TestImplementBacklogItemNamesEveryStackedStop(t *testing.T) {
+	stops := stopTable(t, renderFeatureFlowStack(t))
+	for stop, want := range map[string]string{
+		"`--stack-on` is not the bare number":                        "`agtk:failed` stop",
+		"stacked: this `agtk` lacks `backlog stack`":                 "`agtk:failed` stop",
+		"refuses with `could-not-determine`":                         "`agtk:failed` stop",
+		"refuses with `fork`":                                        "`agtk:needs-human` stop",
+		"refuses with `closed`":                                      "`agtk:needs-human` stop",
+		"refuses with `predecessor-not-in-stack`":                    "`agtk:needs-human` stop",
+		"stacked: the stack lands on another branch":                 "`agtk:needs-human` stop",
+		"`--build-only` on an item that already has":                 "`agtk:needs-human` stop",
+		"stacked: the recorded base commit":                          "`agtk:needs-human` ask",
+		"stacked: GitHub rewrote the branch":                         "`agtk:needs-human` ask",
+		"`--build-only`: the review ends":                            "`agtk:needs-human` stop",
+		"stacked: another pull request is above":                     "`agtk:needs-human` stop",
+		"stacked: the branch to build on has moved again":            "`agtk:failed` stop",
+		"stacked: the pull request is open and is not in the":        "`agtk:needs-human` ask",
+		"stacked: the branch is behind or conflicting with the pull": "`agtk:needs-human` ask",
+	} {
+		_, row, ok := strings.Cut(stops, stop)
+		cells := strings.Split(row, " | ")
+		if !ok || len(cells) < 4 {
+			t.Errorf("the stop table has no row for %q", stop)
+			continue
+		}
+		mark, _, _ := strings.Cut(cells[3], " ")
+		if got := cells[1] + " " + mark; got != want {
+			t.Errorf("the stop %q is %q, want %q", stop, got, want)
+		}
+	}
+}
+
 // flatReference reads one references/ file of a rendered skill with its
 // whitespace folded.
 func flatReference(t *testing.T, apply, skill, name string) string {

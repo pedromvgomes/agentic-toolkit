@@ -130,15 +130,22 @@ re-queues the item once the stop is dealt with.
 |---|---|---|---|---|
 | Arguments | the item is not `owner/repo#N` | — (no item to write to; output only) | — | stop |
 | Arguments | `--unattended` without `--sha256` | `agtk:failed` | the run was started without the hash it must compare against | stop |
+| Arguments | `--stack-on` is not the bare number of a pull request | `agtk:failed` | the option as it was given, and the form it takes | stop |
 | 1 | `agtk backlog verify`, or its `--sha256` flag, is missing | `agtk:failed` | the `agtk` here cannot verify an item, so nothing was read as work | stop |
+| 1 | stacked: this `agtk` lacks `backlog stack`, `closes --stack-on`, the state `agtk:built` or `code-review run --rules-base` | `agtk:failed` | which of them is missing, and that `agtk` needs updating | stop |
 | 1 | this checkout is not `$repo` | `agtk:failed` | the run started in another repository's checkout | stop |
 | 2 | verify refused, `could-not-determine` | `agtk:failed` | verify could not read the item, with its reason (no token, GraphQL refused and no `--sha256`, a read failed) | stop |
 | 2 | verify refused, `not-trusted` | `agtk:needs-human` | the item is not trusted, with its reason; a person has to look at it and re-queue it | stop |
 | 2 | verify refused as `body-hash-mismatch`, or the printed hash differs from `--sha256` or from the hash of the printed body | `agtk:needs-human` | the body is not the body the Factory verified; a person re-reads and re-queues it | stop |
 | 3 | `agtk backlog list` fails, or does not list the item | `agtk:failed` | the item's predecessors could not be read | stop |
 | 3 | a predecessor is not done | `agtk:needs-human` | the item was queued before its predecessors were done, naming them by number | stop |
+| 3, 8 | stacked: `agtk backlog stack` refuses with `could-not-determine`, the branch to build on is not on the remote, or the item's open pull requests cannot be read (step 4 included) | `agtk:failed` | what could not be read, with the reason | stop |
+| 3, 8 | stacked: `agtk backlog stack` refuses with `fork` | `agtk:needs-human` | the named pull request, whose branch is in another repository | stop |
+| 3, 8 | stacked: `agtk backlog stack` refuses with `closed` | `agtk:needs-human` | the named pull request, closed without merging | stop |
+| 3, 8 | stacked: `agtk backlog stack` refuses with `predecessor-not-in-stack` | `agtk:needs-human` | each predecessor that is neither done nor in the stack at or below the named pull request, by number | stop |
+| 3, 8 | stacked: the stack lands on another branch than the body's `Source:` line names | `agtk:needs-human` | both branches, and the named pull request | stop |
 | 4 | the body has no well-formed `Source:` line | `agtk:needs-info` | the body names no branch to start from | stop |
-| 4 | the branch name is outside the `feat/backlog-<number>-` pattern, or is the source | `agtk:needs-human` | the name, and why it cannot be this item's | stop |
+| 4 | the branch name is outside the `feat/backlog-<number>-` pattern, or is the source or the branch to build on | `agtk:needs-human` | the name, and why it cannot be this item's | stop |
 | 4 | a fresh start finds its branch already existing with no progress comment naming it | `agtk:needs-human` | the branch, which holds work nobody recorded | ask |
 | 4 | the progress comment and the branch disagree: the branch is gone, or a local copy diverged from the remote's | `agtk:needs-human` | what the comment lists and what the branch holds | stop |
 | 4 | a commit the progress comment lists is not on the branch | `agtk:needs-human` | what the comment lists and what the branch holds | ask |
@@ -146,6 +153,9 @@ re-queues the item once the stop is dealt with.
 | 4 | more than one open pull request for the branch into the source | `agtk:needs-human` | a link to each | ask |
 | 4 | every task is committed and the review loop on the pull request already open comes back no verdict or an unchecked thread (stalled, asked and capped go on to step 9; rejected and left for a person are step 8's rows) | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text | stop |
 | 4, 7 | a review ledger has a step open that `agtk code-review loop begin --resume` refuses to resume, because HEAD no longer descends from where it began | `agtk:failed` before the pull request exists, `agtk:needs-human` after | the phase, and the commits the step cannot account for | stop |
+| 4 | `--build-only` on an item that already has a pull request | `agtk:needs-human` | the pull request, and that nothing is left to build ahead of its turn | stop |
+| 4, 7 | stacked: the recorded base commit is not a full commit id or not an ancestor of the branch, or the commits past it are not those the table lists | `agtk:needs-human` | the recorded commit, what the comment lists and what the branch holds | ask |
+| 4, 9 | stacked: GitHub rewrote the branch, and this clone holds unpushed work or the commits do not match the table one to one | `agtk:needs-human` | the pull request, and the commits that are unpushed or do not match | ask |
 | 5 | the body changed and which work survives the edit cannot be established | `agtk:needs-human` | the tasks it could and could not match, and what the branch holds | ask |
 | 5 | the progress comment cannot be written | `agtk:failed` | the run has nowhere to keep its place | stop |
 | 6 | the remote refuses a plain push of the branch | `agtk:needs-human` | the branch, and the commits on it this run does not hold; somebody else's work may be on it | stop |
@@ -155,7 +165,11 @@ re-queues the item once the stop is dealt with.
 | 7 | the rebase onto the source needs a judgement about which side wins | `agtk:needs-human` | the branch, the source's new head, and the files in conflict | ask |
 | 7 | after the rebase, the remote refuses its `--force-with-lease` push | `agtk:needs-human` | the branch, the source's new head, and the commits the remote holds | stop |
 | 7 | the remote holds a commit the local branch lacks, or the commit count does not match after the rebase | `agtk:needs-human` | the branch, and the commits that do not match | stop |
+| 7 | `--build-only`: the review ends left for a person | `agtk:needs-human` | each such finding's file and line, never its text | stop |
 | 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked | ask |
+| 8 | stacked: another pull request is above the named one before this one is opened | `agtk:needs-human` | the named pull request and each one above it | stop |
+| 8 | stacked: the branch to build on has moved again after two returns to step 7 | `agtk:failed` | the branch, and the commits it was at each time | stop |
+| 4, 8, 10 | stacked: the pull request is open and is not in the stack: `open-pr` or a restart could not join it, or its base is neither the source nor the branch of the pull request below | `agtk:needs-human` | the pull request, that it is not in the stack, what GitHub answered, and whether it has been reviewed | ask |
 | 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why | stop |
 | 8 | no pull request is found for the branch, or more than one | `agtk:needs-human` | the branch, and a link to each pull request found | stop |
 | 8 | `open-pr`'s review loop comes back no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line | stop |
@@ -174,6 +188,7 @@ re-queues the item once the stop is dealt with.
 | 9 | reads failed on three polls in a row (exit 6) | `agtk:needs-human` | GitHub did not answer, and the pull request's state when it last did | stop |
 | 9 | a suppression or a removed test that is genuinely justified | `agtk:needs-human` | the finding, and why a suppression looks justified | ask |
 | 9 | the branch needs a merge of its source whose conflicts need a judgement about which side wins | `agtk:needs-human` | the pull request, and the files in conflict | ask |
+| 9 | stacked: the branch is behind or conflicting with the pull request below | `agtk:needs-human` | the pull request, and that **Rebase stack** on its page on GitHub brings it current | ask |
 | 9 | the branch must be current with its source and the repository requires a linear history, so only a rebase would do | `agtk:needs-human` | the pull request, and the rule that requires a linear history | stop |
 
 No review finding is a stop by being escalated: the Fixer settles every escalation itself, as

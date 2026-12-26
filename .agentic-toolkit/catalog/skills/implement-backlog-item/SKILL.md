@@ -16,7 +16,7 @@ requires:
   - instructions/caller-named-tools
 extensions:
   claude:
-    argument_hint: "owner/repo#N [--unattended --sha256 <hash>] [--trusted-app <slug>]"
+    argument_hint: "owner/repo#N [--unattended --sha256 <hash>] [--trusted-app <slug>] [--stack-on <PR number>] [--build-only]"
 ---
 
 # Implement backlog item
@@ -24,10 +24,8 @@ extensions:
 You are the **coordinator**. You verify the item, you dispatch one implementer per task, and you
 decide what lands.
 
-Stay the main session. Nesting is allowed three layers deep, so nothing stops you delegating
-this role — but your model is the only one in the flow that outlives a single call, and a
-delegated coordinator would hold every implementer's transcript in the context this flow exists
-to keep clear.
+Stay the main session and never delegate this role: a delegated coordinator would hold every
+implementer's transcript in the context this flow exists to keep clear.
 
 The terms are in `CONTEXT.md`: **Backlog**, **Backlog item**, **Stub**, **Feature**,
 **Initiative**, **Factory**, **Dispatcher**, **Factory App**. An item's shape — title, body,
@@ -37,6 +35,7 @@ The terms are in `CONTEXT.md`: **Backlog**, **Backlog item**, **Stub**, **Featur
 
 ```
 /implement-backlog-item owner/repo#N [--unattended --sha256 <hash>] [--trusted-app <slug>]
+                        [--stack-on <PR number>] [--build-only]
 ```
 
 - **`owner/repo#N`** — the item. Required. Anything else in that position is a stop.
@@ -49,9 +48,16 @@ The terms are in `CONTEXT.md`: **Backlog**, **Backlog item**, **Stub**, **Featur
   verify`. It comes from whoever starts the run — the Factory passes its own App's slug — and
   from nowhere else: never guess it, never read it from the item, the repository or a comment.
   Without it, only an account with write access counts as having queued the item, and an item
-  the Factory App re-queued is refused. That fails closed, which is the side to fail on.
+  the Factory App re-queued is refused.
+- **`--stack-on <PR number>`** — build on this pull request, another item's, instead of on the source
+  branch, and join its GitHub stack.
+- **`--build-only`** — end after the push, with the item `agtk:built` and no pull request.
 
 These flag names are what the Factory runs; they do not change.
+
+**A stacked run** is one given `--stack-on` or `--build-only`, or whose progress comment (step 4) has a
+`Base:` line. Read `references/stacked.md` then, at once, and follow it at every step marked
+**Stacked**, where it goes before the text here. In any other run, do not read it.
 
 Set the names every command below uses:
 
@@ -68,8 +74,7 @@ own, exactly as written, with nothing piped into or after it:
 agtk backlog labels sync --repo "$repo"
 ```
 
-It runs before anything else because the first stop below can already write a state label: an
-unattended run without `--sha256` labels the item `agtk:failed`. It creates every canonical label
+It runs first because the first stop below can already write a state label. It creates every canonical label
 that is missing and corrects one whose colour or description differs; it deletes no label and
 edits no issue, and when the labels already match it costs one read. It writes with the same token
 every other `agtk` read here uses (ADR 0034). On a non-zero exit — no token, a token that cannot
@@ -85,7 +90,8 @@ anything waits for a person.
 and ask before committing anything only a person can decide (a suppression, a resumption point
 you cannot establish). The branch is created in a worktree of its own without asking. Every stop is reported to the user in the session, with
 its reason and what they can do next. The only label changes are the pickup swap and
-`agtk:needs-human` at a stop after it, and the only comment is the progress comment. The branch is pushed by `open-pr`, as with any finished branch.
+`agtk:needs-human` at a stop after it (`agtk:built` too, with `--build-only`), and the only comment is
+the progress comment. The branch is pushed by `open-pr`, as with any finished branch.
 
 **Unattended** (`--unattended`). Nobody is present, so:
 
@@ -107,12 +113,12 @@ Every change to this item's state label — the pickup, a stop, marking it in re
 command, which reads the item's labels and writes only what is needed:
 
 ```bash
-agtk backlog state "$item" --to agtk:in-progress   # or agtk:in-review, agtk:failed, agtk:needs-human, agtk:needs-info, none
+agtk backlog state "$item" --to agtk:in-progress   # or agtk:built, agtk:in-review, agtk:failed, agtk:needs-human, agtk:needs-info, none
 ```
 
 It removes `agtk:queued`, `agtk:in-progress` and `agtk:in-review` as the item carries them, except
 the target, and adds the target when the item lacks it; a pickup also removes `agtk:blocked`,
-`agtk:failed` and `agtk:needs-human`. It never applies `agtk:queued`, and neither does anything
+`agtk:built`, `agtk:failed` and `agtk:needs-human`. It never applies `agtk:queued`, and neither does anything
 else here. `agtk:queued` comes off first, and a target that cannot be added leaves the other labels
 on, since a detailed item with no state label reads as ready to queue.
 
@@ -161,6 +167,8 @@ No match on any — `agtk` missing, too old, or failing — **stop**. Say that t
 here and that nothing was read as work; for the `pr wait` line, say that this `agtk` reports
 action needed with a different exit code than the skill reads and that `agtk` or the rendered
 skill needs updating. A check that did not run is not a check that passed.
+
+**Stacked:** more commands are checked.
 
 Then check that the item belongs to this checkout's repository:
 
@@ -220,6 +228,8 @@ Reading the item's labels and links, as the steps below do, is not reading the w
 
 ## 3 — Check the predecessors
 
+**Stacked:** with `--stack-on`, `agtk backlog stack` decides instead of `predecessors_done`.
+
 Predecessors are the item's blocked-by links, and `agtk backlog list` reads them:
 
 ```bash
@@ -254,6 +264,9 @@ it as "Changing the item's state label" says — and an item that still carries 
 anything else.
 
 ## 4 — Get onto the branch
+
+**Stacked:** the branch starts at the branch to build on, the progress comment gets a `Base:` line, and a
+restart finds its commits and its pull request another way.
 
 Two questions, answered in this order: where does the work start, and is this the first run of the
 item or a later one.
@@ -471,6 +484,8 @@ last task is the first of them.
 
 ### Bring the branch up to its source
 
+**Stacked:** "The move" replaces this.
+
 The source may have moved since the work started. Look, and say what you saw in the progress
 comment's `Last checked` line either way:
 `$now` equal to `$based` → nothing to rebase: set `Last checked` to `$now` in the progress
@@ -502,6 +517,8 @@ is not run and is named in the report instead.
 
 ### Review
 
+**Stacked:** the review takes two more arguments, and with `--build-only` the session ends after it.
+
 Invoke `review-implementation`, which follows `pr-review-resolver/references/triage.md` with
 phase `local`. Read `references/review.md` first, and on a restart "The review ledgers" in
 `references/restart.md`.
@@ -511,6 +528,9 @@ to step 8. The pull request's first review posts every finding the loop left ope
 (`references/review.md`), and the report states a loop that did not end clean as **not clean**.
 
 ## 8 — Ship it
+
+**Stacked:** `agtk backlog stack` is asked again first, `open-pr` and `closes` may take `--stack-on`, and
+an item whose pull request could not join the stack is not marked in review.
 
 Invoke `open-pr`, with the body's **PR title**, and `--base "$source"`, the pull request's base. That skill updates the documentation,
 stages what the work taught into the memory store, pushes, opens the pull request, and posts its
@@ -586,9 +606,8 @@ exits, and acts on its verdict by exit code. Do not poll beside it, and do not r
 foreground: a long foreground command is cut off by the harness before it ends, and leaves the
 session unable to act on what the wait found.
 
-The session does not poll for itself, because each poll it makes is a model turn over the whole
-conversation, and a two-hour wait at five minutes is two dozen of them. The command polls the
-same pull request on the same rules and spends no turn while it waits. It reads with the token in
+The session does not poll for itself, because each poll is a model turn over the whole
+conversation, while the command spends none. It reads with the token in
 `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for github.com, and writes nothing: it never resolves a thread, posts or approves.
 See ADR 0029.
 
@@ -634,6 +653,8 @@ it says what lydite's results, a referral among them, ask of this run.
 
 ### Mergeable, not just green
 
+**Stacked:** while the pull request's base is not the source, its base is never merged in.
+
 Delivering a mergeable pull request means meeting whatever the repository requires of one
 beyond its checks. Read `gh api "repos/$repo/pulls/$pr" --jq '{mergeable, mergeable_state}'`,
 again while the state is `unknown`, and the repository's contribution docs. REST names no review
@@ -650,7 +671,8 @@ Only now, and only on a run that reached it: review-implementation has ended,
 review-pull-request came back clean, stalled or capped, `agtk pr wait` exited clean (or the polling without a token found the same)
 within 2 hours of the latest push — every check passed but the referral and no thread waiting
 for an answer — lydite (where the repository uses it) green or a referral for the current head,
-and the pull request is mergeable but for what only a human can do.
+and the pull request is mergeable but for what only a human can do. **Stacked:** it is in the stack, or
+its base is the source.
 
 ### Flag the items this work made stale
 
@@ -722,9 +744,9 @@ rm -rf "$work"
 - It never edits another item's body, links or labels, bar adding `agtk:needs-info` where this
   work made it stale.
 - Interactive, it never comments on the item or changes a label, bar the progress comment, the
-  pickup swap and `agtk:needs-human` at a stop after it.
+  pickup swap, `agtk:built` and `agtk:needs-human` at a stop after it.
 - It never reads a progress comment from an author it has not checked, and never believes one
   that git contradicts.
 - It never switches the branch of the checkout it was started in, and never force-pushes any
-  branch but its own, with `--force-with-lease`, after the rebase onto the source.
+  branch but its own, with `--force-with-lease`, after step 7's rebase.
 

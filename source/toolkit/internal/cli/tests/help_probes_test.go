@@ -51,6 +51,33 @@ func TestBacklogClosesHelpCarriesTheUsageLine(t *testing.T) {
 	}
 }
 
+// stackedRunProbes are the lines a stacked run of implement-backlog-item greps
+// for, by the command whose help it reads.
+var stackedRunProbes = map[string]string{
+	"backlog stack":   "agtk backlog stack owner/repo#N --stack-on <PR>",
+	"backlog closes":  "agtk backlog closes owner/repo#N [--stack-on <PR>]",
+	"backlog state":   "agtk:built",
+	"code-review run": "--rules-base string",
+}
+
+func TestTheHelpAStackedRunProbesCarriesWhatItReads(t *testing.T) {
+	stacked := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog",
+		"skills", "implement-backlog-item", "references", "stacked.md"))
+	for command, want := range stackedRunProbes {
+		res := runBinary(t, append(strings.Fields(command), "--help")...)
+		if !strings.Contains(res.Stdout, want) {
+			t.Errorf("%s --help does not carry %q on stdout:\n%s", command, want, res.Stdout)
+		}
+		quoted := "'" + want + "'"
+		if strings.HasPrefix(want, "-") {
+			quoted = "-- " + quoted
+		}
+		if probe := "agtk " + command + " --help 2>/dev/null | grep -qF " + quoted; !strings.Contains(stacked, probe) {
+			t.Errorf("a stacked run does not check `%s`", probe)
+		}
+	}
+}
+
 // prWaitExit8Probe is the fragment the implement-backlog-item and
 // merge-dependabot skills grep for before they act on `agtk pr wait` exit codes.
 const prWaitExit8Probe = "8  action needed:"
