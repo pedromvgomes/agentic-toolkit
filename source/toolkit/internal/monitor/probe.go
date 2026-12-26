@@ -13,10 +13,10 @@ import (
 
 const probeTimeout = 2 * time.Second
 
-// probeClient never follows a redirect and never uses a proxy: a listener on
-// the port could otherwise send the probe to any host and have that host's
-// answer read as the port's identity. A 3xx falls to the non-200 check.
-var probeClient = &http.Client{
+// loopbackClient never follows a redirect and never uses a proxy: a listener on
+// the port could otherwise send a request, and what it carries, to any host and
+// have that host's answer read as the port's. A 3xx is returned as it is.
+var loopbackClient = &http.Client{
 	Transport:     &http.Transport{Proxy: nil},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
@@ -59,7 +59,7 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 	if err != nil {
 		return Result{Kind: Foreign}
 	}
-	resp, err := probeClient.Do(req) // #nosec G107 -- loopback or a test server
+	resp, err := loopbackClient.Do(req) // #nosec G107 -- loopback or a test server
 	if err != nil {
 		// A timeout means something accepted the connection and said nothing.
 		if ctx.Err() != nil {
