@@ -12,7 +12,7 @@ anchors:
   - path: .agentic-toolkit/catalog/skills/detail-backlog-item/SKILL.md
     blob: 015448c8480f
   - path: docs/adr/0069-a-feature-is-one-stack-whose-items-open-in-turn.md
-    blob: ab80d76f9ffc
+    blob: 3fb7447fc8ca
 confidence: verified
 ---
 
@@ -28,6 +28,9 @@ assume each item merges before the next starts. What has to change together:
 - **Closing the Feature.** `onlyOpenChild` (`source/toolkit/internal/backlog/closes.go:71`) adds the
   Feature only when the item is its sole open sub-issue, which never holds while lower pull requests
   in the stack are open. Each item's own `Closes` line is unaffected.
+- **Staleness.** A direct dependent is flagged `agtk:needs-info` only when the finished work contradicts
+  what it rests on (`implement-backlog-item/SKILL.md:670-684`), and it then has to be detailed again
+  before it can start (`:695-697`).
 
 The review side is [[local-review-loop-measures-from-the-default-branch]]. A second session on an
 item needs it queued again: [[restart-needs-the-item-requeued]].

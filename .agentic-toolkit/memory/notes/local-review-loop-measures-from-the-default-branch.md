@@ -1,34 +1,40 @@
 ---
 name: local-review-loop-measures-from-the-default-branch
 kind: gotcha
-description: "On a branch stacked on another unmerged branch, the local review loop's first pass also reviews the parent's commits: it measures from the default branch and loop run has no --base."
+description: "On a branch stacked on another unmerged branch, a local review also reads the parent's commits unless --base and --rules-base are passed: nothing detects the stack locally, and implement-backlog-item passes neither."
 anchors:
   - path: source/toolkit/internal/cli/codereview_loop_run.go
-    blob: 2ee1b298691f
+    blob: e8517262b527
   - path: source/toolkit/internal/cli/codereview.go
-    blob: c4ba32aeae0d
+    blob: ac98471b0865
   - path: source/toolkit/internal/review/git.go
     blob: fdd731d68717
   - path: .agentic-toolkit/catalog/skills/review-implementation/SKILL.md
-    blob: a3c835d25804
+    blob: 4eb00493670f
+  - path: .agentic-toolkit/catalog/skills/implement-backlog-item/SKILL.md
+    blob: 259851f50389
   - path: .agentic-toolkit/catalog/agents/wrap-session-reviewer/AGENT.md
     blob: 539958f63c0c
 confidence: verified
 ---
 
-`agtk code-review loop run` takes only `--local`, `--pr`, `--panel` and `--json`
-(`source/toolkit/internal/cli/codereview_loop_run.go:75-83`). On the first local pass `loopRunTarget`
-leaves the base empty (`:247-250`), so `resolveTarget` calls `review.DetectBase`
-(`source/toolkit/internal/cli/codereview.go:164-165`), which tries `origin/HEAD` first
-(`source/toolkit/internal/review/git.go:319`).
+With no `--base`, `resolveTarget` calls `review.DetectBase`
+(`source/toolkit/internal/cli/codereview.go:172-176`), which tries `origin/HEAD` first
+(`source/toolkit/internal/review/git.go:319`). With no `--rules-base` there is no separate rules base
+(`codereview.go:189-192`). So a stacked branch is measured from the default branch, silently.
 
-Two neighbours make the same assumption:
+`agtk code-review loop run --local` takes both flags, and hands the first pass whatever they named,
+empty included (`source/toolkit/internal/cli/codereview_loop_run.go:306-311`). Name them on every run
+until the first pass is recorded; after that `refuseRecordedBases` (`:157-184`) makes a flag whose base
+the ledger holds a usage error. `--pr` refuses both (`:107-109`).
 
-- `review-implementation` runs pass 1 over the whole branch and names `--base` only from pass 2
-  (`.agentic-toolkit/catalog/skills/review-implementation/SKILL.md:88-92`).
-- `wrap-session-reviewer` takes its merge base against the default branch
-  (`.agentic-toolkit/catalog/agents/wrap-session-reviewer/AGENT.md:39-42`).
+Who passes them:
 
-ADR 0069 (`docs/adr/0069-a-feature-is-one-stack-whose-items-open-in-turn.md:26-28`) decides that a
-stacked review compares with the pull request below; as of this note the code does not. See
-[[backlog-flow-builds-only-on-merged-predecessors]].
+- `review-implementation` takes both or neither from its caller, for pass 1
+  (`.agentic-toolkit/catalog/skills/review-implementation/SKILL.md:43-45`, `:96-98`).
+- `implement-backlog-item` invokes it without naming either
+  (`.agentic-toolkit/catalog/skills/implement-backlog-item/SKILL.md:505-507`).
+- `wrap-session-reviewer` has no such input: its merge base is always against the default branch
+  (`.agentic-toolkit/catalog/agents/wrap-session-reviewer/AGENT.md:39-45`).
+
+The rest of the flow's assumptions are in [[backlog-flow-builds-only-on-merged-predecessors]].
