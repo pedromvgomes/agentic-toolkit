@@ -1548,9 +1548,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Both conditions hold and neither follows from the other: a running subagent loses its earlier sightings only through a Collector restart during its run, and any event of it after the restart but before the next prompt opens places its start before that prompt. The harm is silent: the row is sent with its tokens, and only the prompt and skill labels of the rest of one run can be wrong.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/server.go:117",
@@ -1607,13 +1608,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-26T16:32:33Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -1744,6 +1739,19 @@
       "pass": 5,
       "recorded": "2026-12-26T16:31:41Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "b151471fcb43"
+      ],
+      "head_after": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
+      "head_before": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
+      "pass": 5,
+      "recorded": "2026-12-26T16:32:36Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
