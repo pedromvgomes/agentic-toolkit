@@ -138,8 +138,12 @@ func TestLoopRunKeepsTheRulesBaseOfItsFirstPass(t *testing.T) {
 		"empty --rules-base": {rulesBaseNamed: true},
 	} {
 		_, _, err := loopRunIn(t, work, a, clientSeam{}, later.run)
+		flag := "--base"
+		if a.rulesBaseNamed {
+			flag = "--rules-base"
+		}
 		var usage *flagUsageError
-		if !errors.As(err, &usage) || !strings.Contains(err.Error(), "the ledger holds the phase's bases") {
+		if !errors.As(err, &usage) || !strings.HasSuffix(err.Error(), "run a later pass without "+flag) {
 			t.Errorf("a later pass given %s: %v, want a usage error", name, err)
 		}
 	}
@@ -263,5 +267,34 @@ func TestAPassThatIsNotStackedHoldsNoRulesBase(t *testing.T) {
 	}
 	if got, ok := storedLedger(t, work, "local")["rules_base"]; ok {
 		t.Errorf("the phase holds the rules base %v", got)
+	}
+}
+
+// Each flag is held to its own recorded base, so a rules base the first pass was
+// not given can be named on a later one, whose origin base stays the ledger's.
+func TestLoopRunTakesARulesBaseOnALaterPassWhoseLedgerHoldsOnlyAnOriginBase(t *testing.T) {
+	t.Parallel()
+	work, landing, lower := stackedLoopRepo(t)
+	engine := &cannedEngine{review: reviewFor(true)}
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{base: "lower", baseNamed: true}, clientSeam{}, engine.run); err != nil {
+		t.Fatalf("the first pass failed: %v\n%s", err, stderr)
+	}
+	recordLocalPass(t, work, []string{commitTo(t, work, "c.go", "package a\n")}, lower)
+
+	both := loopRunArgs{base: "lower", baseNamed: true, rulesBase: "main", rulesBaseNamed: true}
+	_, _, err := loopRunIn(t, work, both, clientSeam{}, engine.run)
+	var usage *flagUsageError
+	if !errors.As(err, &usage) || !strings.HasSuffix(err.Error(), "run a later pass without --base") {
+		t.Errorf("a later pass given both flags: %v, want a usage error naming --base alone", err)
+	}
+	if open := storedLedger(t, work, "local")["open"]; open != nil || len(engine.calls) != 1 {
+		t.Errorf("a refused run opened %v and left %d reviews", open, len(engine.calls))
+	}
+
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{rulesBase: "main", rulesBaseNamed: true}, clientSeam{}, engine.run); err != nil {
+		t.Fatalf("the later pass failed: %v\n%s", err, stderr)
+	}
+	if got := engine.calls[1]; got.RulesBase != landing || got.OriginBase != lower {
+		t.Errorf("the later pass read rules %q and origin %s, want %s and %s", got.RulesBase, got.OriginBase, landing, lower)
 	}
 }

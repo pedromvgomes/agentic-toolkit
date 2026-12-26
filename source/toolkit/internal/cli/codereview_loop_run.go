@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"go.vipengele.org/cli/spec"
 
@@ -31,7 +32,8 @@ const (
 		"`code-review run` takes them. Name them on every run until the first pass is\n" +
 		"recorded: `triage record` then keeps the base from its review document and\n" +
 		"the rules base this command read the rules at, later passes take them from\n" +
-		"the ledger, and either flag is a usage error. They are refused with --pr.\n" +
+		"the ledger, and a flag whose base the ledger holds is a usage error. Both\n" +
+		"are refused with --pr.\n" +
 		"--pr reviews the open pull request and posts to it, and is refused\n" +
 		"unless its head branch is the one checked out, which the ledger is\n" +
 		"kept for, and HEAD is that branch's head on GitHub: a commit only this\n" +
@@ -75,9 +77,9 @@ type loopRunArgs struct {
 	pr    int
 	panel string
 	json  bool
-	// base and rulesBase are the refs --base and --rules-base named for a phase
-	// whose ledger holds no origin base, and the Named fields say whether the
-	// command line named them at all.
+	// base and rulesBase are the refs --base and --rules-base named, each for a
+	// phase whose ledger does not hold that base, and the Named fields say
+	// whether the command line named them at all.
 	base, rulesBase           string
 	baseNamed, rulesBaseNamed bool
 }
@@ -148,9 +150,10 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 	return recordLoopPass(env, o, phase, p, res)
 }
 
-// refuseRecordedBases refuses --base and --rules-base once the ledger holds the
-// base each would name: every pass of a phase is judged against the same ones.
-// It runs before a pass is opened, so a refusal leaves the ledger as it was.
+// refuseRecordedBases refuses --base once the ledger holds an origin base, and
+// --rules-base once it holds a rules base: a base the phase has recorded judges
+// every later pass. Each flag is held to its own, so a rules base an earlier pass
+// was not given can still be named. It runs before a pass is opened, so a refusal leaves the ledger as it was.
 func refuseRecordedBases(env *Env, a loopRunArgs, phase string) error {
 	if !a.baseNamed && !a.rulesBaseNamed {
 		return nil
@@ -166,10 +169,18 @@ func refuseRecordedBases(env *Env, a loopRunArgs, phase string) error {
 		return nil
 	}
 	defer ledger.Release()
-	if ledger.OriginBase() != "" || (a.rulesBaseNamed && ledger.RulesBase() != "") {
-		return &flagUsageError{msg: "the ledger holds the phase's bases, which its first pass recorded: run a later pass without --base and --rules-base"}
+	var settled []string
+	if a.baseNamed && ledger.OriginBase() != "" {
+		settled = append(settled, "--base")
 	}
-	return nil
+	if a.rulesBaseNamed && ledger.RulesBase() != "" {
+		settled = append(settled, "--rules-base")
+	}
+	if len(settled) == 0 {
+		return nil
+	}
+	flags := strings.Join(settled, " and ")
+	return &flagUsageError{msg: fmt.Sprintf("the ledger holds what %s would name: run a later pass without %s", flags, flags)}
 }
 
 // loopOptions is the ledger's options for a command run in env.

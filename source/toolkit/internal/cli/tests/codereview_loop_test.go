@@ -249,7 +249,7 @@ func TestCodeReviewLoopKeepsTheRulesBaseOfAPassBeginOpened(t *testing.T) {
 	}
 	for _, flag := range []string{"--base", "--rules-base"} {
 		if _, stderr, code := r.run("run", "--local", flag, landing); code != usageErrorExit ||
-			!strings.Contains(stderr, "the ledger holds the phase's bases") {
+			!strings.Contains(stderr, "the ledger holds what "+flag+" would name") {
 			t.Errorf("loop run %s after pass 1 exited %d, want %d:\n%s", flag, code, usageErrorExit, stderr)
 		}
 	}
