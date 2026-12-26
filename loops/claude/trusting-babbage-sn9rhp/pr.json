@@ -101,16 +101,57 @@
       "path": "docs/CONSUMER-GUIDE.md",
       "reason": "Both documents state the condition the code checks and promise no fallback to an older version.",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": {
+        "head": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
+        "time": "2026-12-26T06:57:32Z"
+      },
+      "accepted_by": "Accept as it is (Recommended)",
+      "category": "correctness:breaking-change",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness:breaking-change",
+        "failure_scenario": "A consumer followed docs/releases/v0.6.0.md:7-11, which tells users to add the plannotator stack at `@main`, and today lists `.agentic-toolkit/catalog/stacks/plannotator.yaml@main` beside `default.yaml@main`. After this merges, they edit any unrelated manifest line and run `agtk sync`. The digest differs, so source/toolkit/internal/cli/sync.go:69-74 re-locks live. `stack.ParseInFS` fails on the missing file (resolver.go:702-704) and the command exits 1, so none of their other stacks can be updated either. Searching the guide or docs/MIGRATION.md for `plannotator` finds nothing. Only the old release notes mention it, and those still tell them to add it.",
+        "fingerprint": "dec33f39d238",
+        "issue": "The change deletes the published `plannotator.yaml` stack and both of its hooks outright. The only consumer-facing text is a generic pitfall that never names plannotator, says it was removed, or gives a replacement for its two hooks. A consumer that lists the stack on a moving ref loses all re-locking, for every stack in its manifest, until it works out the cause. After following the advice it also loses its plan-review hook, with nothing explaining how to keep it. `.agentic-toolkit/definitions/instructions/agentic-toolkit-repo.md` (Boundaries, Ask first) lists \"Changing what a released stack (`.agentic-toolkit/catalog/stacks/*.yaml`) bundles by default for existing consumers\". Removing a released stack is the extreme case of that, and nothing in the supplied change shows the owner confirmed it.",
+        "origin": "introduced",
+        "path": "docs/CONSUMER-GUIDE.md",
+        "roots": [
+          5059308131
+        ],
+        "severity": "AMBER",
+        "start_line": 1399
+      },
+      "fingerprint": "dec33f39d238",
+      "fix_files": [],
+      "harm": "none",
+      "issue": null,
+      "line": 1399,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "docs/CONSUMER-GUIDE.md",
+      "reachable_by": null,
+      "reason": "The owner confirms the stack is removed outright, with no migration note naming it.",
+      "risk": "A repository that names the removed stack at @main cannot re-lock or sync any of its stacks until it takes that line out of its manifest, and no document names the removed stack or a replacement for its hook.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
-    "pass": 3,
-    "review_base": "8d67cf3538507aab6e37c0b2f2311f45111721d3",
-    "started": "2026-12-26T06:57:29Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "aece2d91ceb56a9869b1a43229d1a005fd2a7b34",
   "phase": "pr",
   "steps": [
@@ -153,6 +194,19 @@
       "pass": 2,
       "recorded": "2026-12-26T06:52:37Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "dec33f39d238"
+      ],
+      "head_after": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
+      "head_before": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
+      "pass": 3,
+      "recorded": "2026-12-26T06:57:34Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
