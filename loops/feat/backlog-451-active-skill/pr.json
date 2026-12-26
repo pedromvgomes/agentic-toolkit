@@ -976,9 +976,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:concurrency",
+      "check_reason": "Both conditions hold at their lines and neither follows from the other: the table and the child disagree only when two registrations of one session id overlap and land in opposite orders, and a row stays unstamped only when their parent ids differ. A plain client retry names the same parent and is stamped. Nothing in the tree or the documentation registers one session under two parents, and the row is still sent.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/sessions.go:73",
@@ -1161,9 +1162,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
-      "commit": null,
+      "check_reason": "Fewer than two of the conditions hold. Registering a session that is already exporting is documented use: docs/CONSUMER-GUIDE.md:1143-1144 says a Collector started with a token of another key id or endpoint forwards a running session only after it is registered again. That leaves the timing gap alone. PutSession makes the session visible before startChild installs the child, so an export handled in between leaves without its parent prompt and skill, or is stamped as of the new registration.",
+      "commit": "8e7420de8d236606927080f6445495421eecc2bf",
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/sessions.go:71-73",
@@ -1206,14 +1208,14 @@
       "not_worth_because": "Two unlikely conditions are needed together, and the row is still sent with its own prompt, skill and tokens: only the parent prompt and parent skill can be empty or those of the newer registration.",
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 3,
       "path": "source/toolkit/internal/collector/sessions.go",
       "reachable_by": null,
       "reason": "A session gets its telemetry settings only after its registration succeeded, so it does not normally export while it is being registered, and an export must then also fall between two adjacent steps.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "TestAnExportDuringAFirstRegistrationIsHeldAndStamped",
       "tracked": null
     },
     {
@@ -1250,13 +1252,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
-    "pass": 3,
-    "review_base": null,
-    "started": "2026-12-26T13:45:33Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -1326,6 +1322,22 @@
       "pass": 3,
       "recorded": "2026-12-26T13:44:32Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "8e7420de8d236606927080f6445495421eecc2bf"
+      ],
+      "fingerprints": [
+        "0b998672b663",
+        "e5d32af2a7af"
+      ],
+      "head_after": "8e7420de8d236606927080f6445495421eecc2bf",
+      "head_before": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+      "pass": 3,
+      "recorded": "2026-12-26T13:53:08Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
