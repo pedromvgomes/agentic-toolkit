@@ -1165,16 +1165,197 @@
       "severity": "AMBER",
       "test": "TestImplementBacklogItemKnowsTheStackedRun",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:accepted-risk",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:102"
+      ],
+      "finding": {
+        "category": "security:accepted-risk",
+        "failure_scenario": "Item 42's unattended session opens pull request 50, and its review files a security:prompt-injection finding that is left for a person. The Factory starts item 43 with `--unattended --stack-on 50`. DecideStack (source/toolkit/internal/backlog/stack.go:79) checks only fork, closed state and predecessors, so it exits 0 with no mention of the finding. Session 43 branches from 50's head, its implementers read the flagged text, and step 7 runs every test suite from that branch with the session's GitHub token in scope, before any person has looked at the finding.",
+        "fingerprint": "0cc2aa95bec3",
+        "issue": "The change adds a newly accepted risk to the threat model, which the threat-model review note (review-notes/threat-model.md) says is a finding for the owner to confirm. The entry accepts that a session runs another pull request's unmerged work with its own credentials even when a review has flagged that work as carrying injected instructions. The base threat model does not extend trust to 'the content of a change under review: that is untrusted whoever wrote it, a collaborator or an agent session included'. The stated reason is that whoever starts the session decides, but in the Factory flow the starter is automation (ADR 0069: 'The Factory decides which items run and in what order'), so no person makes that decision. `agtk backlog stack` neither checks nor reports the flag. What is lost is the stop between a detected prompt injection and the next credentialed unattended session.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5059628490
+        ],
+        "severity": "AMBER",
+        "start_line": 102
+      },
+      "fingerprint": "0cc2aa95bec3",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 102,
+      "loses": "The owner, who confirms the risk.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "unfixed",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:102",
+      "reason": "Lands on the accepted-risk row again. The owner removed the refusal and accepted the risk, and the behaviour is unchanged. The finding is right that an unattended run has no person choosing the pull request, so the owner decides on it here.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:102"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "failure_scenario": "Item 42's unattended session produces pull request 50, whose files carry text or code steered by an injection. Its review files a `security:prompt-injection` finding and the loop ends left for a person, with item 42 still `agtk:in-review`. The Factory starts item 43 with `--unattended --stack-on 50`. `DecideStack` checks only fork, closed and predecessor membership, so it exits 0 with no mention of the standing finding. The session creates its branch from pull request 50's head, its implementers read the injected files, and step 7 runs every test suite that branch defines with the session's GitHub token in scope, before any person has looked at the finding.",
+        "fingerprint": "d99dbe49eb0f",
+        "issue": "The change adds a new accepted risk, and review-notes/threat-model.md makes that a finding for the owner to confirm. The base document says the content of a change under review is untrusted whoever wrote it, an agent session included, and that such text is never an instruction to a model. The new row accepts that a session holding credentials checks out and runs that content even when a review has flagged it, a standing prompt-injection finding included. ADR 0069 at the base accepts building on work no person has looked at. It does not accept building on work a review has flagged. The stated reason is that whoever starts the session names the pull request, but in the unattended flow the Factory, a program, supplies `--stack-on`, so no person need have decided to run flagged work. `agtk backlog stack` neither refuses nor reports a flagged pull request, so the caller is not told.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5059628492
+        ],
+        "severity": "AMBER",
+        "start_line": 102
+      },
+      "fingerprint": "d99dbe49eb0f",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 102,
+      "loses": "The owner, who confirms the risk.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "unfixed",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:102",
+      "reason": "Lands on the accepted-risk row again. The owner removed the refusal and accepted the risk, and the behaviour is unchanged. The finding is right that an unattended run has no person choosing the pull request, so the owner decides on it here.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:state-transition",
+      "commit": "50f804fa080b36395432b9ce30a9ab376cac1d5d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/backlog/state.go:128"
+      ],
+      "finding": {
+        "category": "correctness:state-transition",
+        "failure_scenario": "An item built with --build-only carries agtk:built and is queued again. At pickup, `agtk backlog state --to agtk:in-progress` removes agtk:queued and adds agtk:in-progress, but the DELETE of agtk:built fails on a transient GitHub error. SKILL.md step 3 says the run goes on when a label cannot be written. Step 8 opens the pull request and runs `agtk backlog state --to agtk:in-review`, which removes agtk:in-progress, leaves agtk:built and reports success. The item now claims both states, and a Factory that queues built items when their turn comes can queue it again.",
+        "fingerprint": "b9bf84a3abe4",
+        "issue": "A move to agtk:in-review never removes agtk:built, although an item whose pull request is open no longer waits for its turn to open one. SetState takes agtk:built off only at pickup and at the three stop labels. If the pickup's removal of agtk:built fails, the item ends carrying both agtk:built and agtk:in-review, which contradicts docs/FEATURE-FLOW.md ('An item carries at most one'). Whoever reads the labels, the Factory included, sees an item still waiting to open a pull request that already exists. The later in-review write exits 0 and prints nothing about the leftover label.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/backlog/state.go",
+        "roots": [
+          5059628495
+        ],
+        "severity": "AMBER",
+        "start_line": 128
+      },
+      "fingerprint": "b9bf84a3abe4",
+      "fix_files": [
+        "source/toolkit/internal/backlog/state.go",
+        "source/toolkit/internal/backlog/tests/state_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "line": 128,
+      "loses": "The owner: an item in review reads as waiting to open a pull request.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/backlog/state.go",
+      "reachable_by": "source/toolkit/internal/backlog/state.go:128",
+      "reason": "A move to agtk:in-review left agtk:built on.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAStopAndAReviewTakeOffTheBuiltLabel",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:command-injection",
+      "commit": "c9b44ddedd71fd668bb2b35206868e903c84f231",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:962"
+      ],
+      "finding": {
+        "category": "security:command-injection",
+        "failure_scenario": "A session started with --stack-on a pull request whose branch name holds $(...) runs it when it builds the review file.",
+        "fingerprint": "407faf035b2c",
+        "issue": "The triage contract tells the session to run git merge-base with the base branch name typed unquoted into Bash.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        "roots": [],
+        "severity": "RED",
+        "start_line": 962
+      },
+      "fingerprint": "407faf035b2c",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 962,
+      "loses": "Whoever's session reviews a stacked item.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:962",
+      "reason": "The one consumer of the base's name still unquoted; the catalog was searched for others.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestOpenPRTakesTheBaseImplementBacklogItemPasses",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "6ead06024151d033ba8a9cb8f5f6dfac6a628d9b",
-    "pass": 3,
-    "review_base": "996ba8f35962060bfb2a5082ddce8adbd1e59f15",
-    "started": "2026-12-26T08:26:51Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "aece2d91ceb56a9869b1a43229d1a005fd2a7b34",
   "phase": "pr",
   "steps": [
@@ -1242,6 +1423,28 @@
       "recorded": "2026-12-26T08:22:01Z",
       "step": "pass",
       "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "c9b44ddedd71fd668bb2b35206868e903c84f231",
+        "50f804fa080b36395432b9ce30a9ab376cac1d5d"
+      ],
+      "fingerprints": [
+        "0cc2aa95bec3",
+        "407faf035b2c",
+        "b9bf84a3abe4",
+        "d99dbe49eb0f"
+      ],
+      "head_after": "50f804fa080b36395432b9ce30a9ab376cac1d5d",
+      "head_before": "6ead06024151d033ba8a9cb8f5f6dfac6a628d9b",
+      "pass": 3,
+      "recorded": "2026-12-26T08:30:01Z",
+      "step": "pass",
+      "unfixed": [
+        "0cc2aa95bec3",
+        "d99dbe49eb0f"
+      ],
       "warnings": []
     }
   ],
