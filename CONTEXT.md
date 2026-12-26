@@ -1173,10 +1173,17 @@ _Avoid_: host, platform, runtime
 
 **Active skill**:
 The skill a session's **Usage row**s are tagged with at a moment: it begins when the skill is
-activated, by the Skill tool or a slash command, and ends at the session's next user prompt. The
-**Collector** reads it from the session's own telemetry, so no hook marks it. A skill that finishes
-earlier in the same prompt is still the **Active skill** until the prompt ends.
+activated, by the Skill tool or a slash command, and ends at the session's next user prompt. A
+**Wake-up** is not a user prompt, so the skill that started the finished work is active again after
+one. The **Collector** reads it from the session's own telemetry. A skill that finishes earlier in the
+same prompt is still the **Active skill** until the prompt ends.
 _Avoid_: current skill, span
+
+**Wake-up**:
+The prompt a **Harness** writes into a session by itself when work the session left in the background
+finishes. It has a prompt id like one a person types, and belongs to the prompt that started the
+background work: its **Usage row**s count to that prompt's **Skill run**.
+_Avoid_: task notification, automatic prompt, resume
 
 **Skill run**:
 One execution of a skill, costed as everything it causes: its own turns, its subagents, and the
@@ -1193,17 +1200,18 @@ _Avoid_: top-level skill, parent skill, outer run
 
 **Session registration**:
 The notice `agtk` gives the **Collector daemon** when it starts a session, naming the new
-**Session id**, its parent's and the **Monitoring environment**. The **Collector** answers it by
-stamping the new session with its parent's **Active skill** at that moment. Without one, a started
-session's rows say nothing about their parent.
+**Session id**, its parent's and the **Monitoring environment**. Given only by an `agtk` that itself runs
+in a session with a **Session id**, so a repo that never opted in to monitoring is not measured. The
+**Collector** answers it by stamping the new session with its parent's **Active skill** at that moment.
+Without one, a started session's rows are not collected.
 _Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:
 The explicit bucket for a **Usage row** that does not resolve to any **Root skill run**: work
-done with no skill, a started session nobody registered, or a parent chain that is cyclic or too
-deep. Its rows keep their cost, the reason they landed there and their session; they are never
-dropped and never spread across skills. Its share is reported on every skill view, because a rising
-share means a spawner is not registering.
+done with no skill, a started session whose parent's **Active skill** the **Collector** did not know, a
+parent session with no rows, or a parent chain that is cyclic or too deep. Its rows keep their cost,
+the reason they landed there and their session; they are never dropped and never spread across skills.
+Its share is reported on every skill view, because a rising share means attribution is failing somewhere.
 _Avoid_: other, misc, unknown (for a row; an unknown **Claude account** is a different thing)
 
 **Collector**:

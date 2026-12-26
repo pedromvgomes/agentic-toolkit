@@ -93,6 +93,7 @@ command-line tools (`curator`, `reviewrun`), the ingest server (`usageingest`) a
 
 ## What this is not
 
-- Not a service: nothing here is deployed, and the ingest server lives in another repository.
+- Not a service: nothing here is deployed. The ingest server is a Worker whose place is `source/worker/`,
+  outside the Go module.
 - Not an importable Go library: every package is `internal/`.
 - Not a runner of workflow definitions: it validates and prints them. (ADR 0031)

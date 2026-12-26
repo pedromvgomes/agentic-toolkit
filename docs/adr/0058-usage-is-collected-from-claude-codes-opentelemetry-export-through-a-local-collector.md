@@ -8,6 +8,10 @@ equal the transcript's, `request_id` is unique and is the transcript's `requestI
 is on every request of the prompt that activated it. Usage is therefore collected from that export,
 and the transcript path leaves the product.
 
+Amended by `docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md`: the Collector
+also reads prompt, skill and tool events, corrects a row's prompt and skill, and is told of wake-ups by a
+hook.
+
 This supersedes ADR 0026 and ADR 0041, and amends ADR 0025, ADR 0040 and ADR 0042 where they name
 transcripts, the Ledger, `(session_id, message_id)`, `agtk usage push` or `agtk usage status`. What
 ADR 0025 settles about D1, the Worker and cost computed at query time stands.
