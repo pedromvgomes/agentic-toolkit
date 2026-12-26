@@ -3,7 +3,6 @@ memory:
 
 stacks:
   - ./.agentic-toolkit/catalog/stacks/default.yaml
-  - ./.agentic-toolkit/catalog/stacks/plannotator.yaml
   - ./.agentic-toolkit/catalog/stacks/rtk.yaml
   - github.com/pedromvgomes/toleo.git/.agentic-toolkit/catalog/stacks/toleo.yaml@v0.5.0
 

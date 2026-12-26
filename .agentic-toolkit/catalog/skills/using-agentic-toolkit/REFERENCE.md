@@ -466,6 +466,14 @@ manifest names a different location for that directory. Update agtk before bumpi
 moves a stack's content: an older agtk reads an empty memory store on the moved layout.
 `docs/MIGRATION.md` has the commands.
 
+**A stack can be gone from its source repository.** `agtk lock`, `agtk lock --frozen` and a
+re-locking `agtk sync` then exit 1 with `failed to parse stack manifest`, and `agtk bump check`
+reports the pin as `error` once a version it compares lacks the stack; a
+manifest on `@main` meets this without changing. Take the stack's
+line out of the manifest and run `agtk sync`, which also removes its hooks from
+`.claude/settings.json`. Until then `agtk render`, and `agtk sync` with an unchanged manifest,
+use the locked version.
+
 **Rendered trees are not places to commit into.** `.claude/`, `.agents/` and `.codex/` belong to
 their platform. Keep your own content — definitions under `root:`, the memory store — outside
 them.
