@@ -145,6 +145,38 @@ func TestRegisteringASessionAgainKeepsItsParentUnlessItNamesOne(t *testing.T) {
 	}
 }
 
+func TestACutShortRegistrationKeepsTheStoredIdentityOfItsDestination(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := s.WithDestination("sha256:aa"), s.WithDestination("sha256:bb")
+	stored := usagestate.Session{Project: "stored", Repo: "o/r", ParentSessionID: "par", LastSeen: t0}
+	for _, tc := range []struct {
+		name          string
+		first, again  *usagestate.Store
+		named         bool
+		project, repo string
+		parent        string
+	}{
+		{name: "kept", first: a, again: a, project: "stored", repo: "o/r", parent: "par"},
+		{name: "named Project", first: a, again: a, named: true, project: "dir", repo: "o/r", parent: "par"},
+		{name: "another destination", first: a, again: b, project: "dir"},
+		{name: "no entry", again: a, project: "dir"},
+		{name: "no entry, no destination", again: s, project: "dir"},
+	} {
+		if tc.first != nil {
+			if err := tc.first.PutSession(tc.name, stored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tc.again.PutSessionCutShort(tc.name, usagestate.Session{Project: "dir", LastSeen: t0}, tc.named); err != nil {
+			t.Fatal(err)
+		}
+		got, ok, err := s.GetSession(tc.name)
+		if err != nil || !ok || got.Project != tc.project || got.Repo != tc.repo || got.ParentSessionID != tc.parent {
+			t.Errorf("%s: session %+v (%v, %v), want Project %q, repo %q, parent %q", tc.name, got, ok, err, tc.project, tc.repo, tc.parent)
+		}
+	}
+}
+
 func TestTouchSessionSetsLastSeenOfARegisteredSessionOnly(t *testing.T) {
 	s, _ := newStore(t)
 	if ok, err := s.TouchSession("none", t0); err != nil || ok {

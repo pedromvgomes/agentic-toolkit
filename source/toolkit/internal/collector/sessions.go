@@ -35,12 +35,12 @@ type RegistrationBody struct {
 }
 
 // handleSessions registers a session, replacing any registration under the
-// same id, except that PutSession keeps a parent the new one does not name.
+// same id, except that the store keeps a parent the new one does not name.
 // The Project and repo are resolved once, here; the working directory is used
 // for that and kept nowhere. A lookup cut short has no repo and must not
 // replace a complete entry: nothing is stored for a client that gives up, and
-// when the lookup's time bound ends it, the repo of an entry with the same
-// destination is kept, and so is its Project unless the body names one.
+// when the lookup's time bound ends it, PutSessionCutShort keeps what a stored
+// entry holds.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
@@ -81,17 +81,8 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if ctx.Err() != nil && id.Repo == nil {
-		var old usagestate.Session
-		var found bool
-		old, found, err = s.store.GetSession(b.SessionID)
-		if found && old.Destination == s.dest {
-			sess.Repo = old.Repo
-			if strings.TrimSpace(b.Project) == "" {
-				sess.Project = old.Project
-			}
-		}
-	}
-	if err == nil {
+		err = s.store.PutSessionCutShort(b.SessionID, sess, strings.TrimSpace(b.Project) != "")
+	} else {
 		err = s.store.PutSession(b.SessionID, sess)
 	}
 	if err == nil {

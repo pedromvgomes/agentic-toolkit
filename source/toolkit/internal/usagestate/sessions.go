@@ -32,7 +32,7 @@ type Session struct {
 	LastSeen              time.Time `json:"last_seen"`
 	// Destination is the destination of the Store the session was registered
 	// through, as Batch.Destination gives it, or "" for one given none.
-	// PutSession sets it.
+	// PutSession and PutSessionCutShort set it.
 	Destination string `json:"destination,omitempty"`
 }
 
@@ -50,10 +50,35 @@ type sessionsDoc struct {
 // session's parent does not change, and whoever registers it again, on resume
 // for one, need not know it.
 func (s *Store) PutSession(id string, sess Session) error {
+	return s.putSession(id, sess, nil)
+}
+
+// PutSessionCutShort is PutSession for a sess whose identity lookup was cut
+// short, so it must not replace a complete entry: an entry with the same
+// destination keeps its repo, and its Project unless projectNamed says that
+// sess carries one named explicitly.
+func (s *Store) PutSessionCutShort(id string, sess Session, projectNamed bool) error {
+	return s.putSession(id, sess, func(old Session, sess *Session) {
+		sess.Repo = old.Repo
+		if !projectNamed {
+			sess.Project = old.Project
+		}
+	})
+}
+
+// putSession is PutSession, with keep, when not nil, carrying further fields
+// over from an entry with the same destination. The entry is read and replaced
+// under one lock, so no other registration lands in between.
+func (s *Store) putSession(id string, sess Session, keep func(old Session, sess *Session)) error {
 	sess.Destination = s.dest
 	return s.updateSessions(func(m map[string]Session) bool {
-		if old := m[id]; sess.ParentSessionID == "" && old.Destination == sess.Destination {
-			sess.ParentSessionID = old.ParentSessionID
+		if old, ok := m[id]; ok && old.Destination == sess.Destination {
+			if sess.ParentSessionID == "" {
+				sess.ParentSessionID = old.ParentSessionID
+			}
+			if keep != nil {
+				keep(old, &sess)
+			}
 		}
 		m[id] = sess
 		return true
