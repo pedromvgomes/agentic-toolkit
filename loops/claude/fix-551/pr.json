@@ -1,0 +1,17 @@
+{
+  "branch": "claude/fix-551",
+  "created": "2026-12-26T12:18:39Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "1861a36f8adda16711c215dca16911120996278d",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-26T12:18:39Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
