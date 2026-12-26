@@ -28,7 +28,8 @@ const (
 
 // children holds, by session id, the sessions registered with await_parent. It
 // is never written to disk. mu guards every field and every child, and is never
-// held over a write to the Store or a send. It is taken before labels.mu.
+// held over a write to the Store or a send. It is taken after
+// Server.registering and before labels.mu.
 type children struct {
 	mu       sync.Mutex
 	sessions map[string]*child
@@ -81,6 +82,7 @@ func newChildren() *children {
 // to run on its own, and forgets it. With awaitParent and a parentID it then
 // starts a child that settles settleAfter after start.
 func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Time) {
+	now := s.now()
 	c := s.children
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -92,7 +94,6 @@ func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Ti
 	if !awaitParent || parentID == "" {
 		return
 	}
-	now := s.now()
 	ch := &child{parentID: parentID, start: start, lastSeen: now, waiting: !c.closed}
 	c.sessions[id] = ch
 	if c.closed {

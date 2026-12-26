@@ -67,6 +67,11 @@ type Server struct {
 	timeout time.Duration
 	http    *http.Server
 
+	// registering is held to write a registration, in the session table and in
+	// children, and to read both for an export, so that neither sees half of the
+	// other. It is taken before the Store's lock, children.mu and labels.mu, and
+	// is never held over a send.
+	registering sync.RWMutex
 	// labels places each row in the prompt and skill its work belongs to.
 	labels *labels
 	// children stamps the rows of sessions started from another one.
@@ -295,11 +300,29 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	for _, o := range observations {
 		ask(o.sessionID)
 	}
-	now := s.now()
-	seen, err := s.store.SeeSessions(ids, now)
+	rows, err := s.placeExport(ids, events, observations, &delta)
 	if err != nil {
 		http.Error(w, "session table unreadable", http.StatusInternalServerError)
 		return
+	}
+	status, _ := s.forward(context.WithoutCancel(r.Context()), rows, &delta)
+	s.count(delta)
+	if status != http.StatusOK {
+		http.Error(w, "rows not forwarded", status)
+	}
+}
+
+// placeExport records what an export says of its registered sessions, those
+// among ids, and returns the rows of its events that are to be forwarded now. It
+// adds the events of other sessions to delta. No registration takes effect while
+// it runs, so a row is mapped and placed under the same one.
+func (s *Server) placeExport(ids []string, events []apiRequest, observations []observation, delta *usagestate.Counters) ([]usagerow.Row, error) {
+	s.registering.RLock()
+	defer s.registering.RUnlock()
+	now := s.now()
+	seen, err := s.store.SeeSessions(ids, now)
+	if err != nil {
+		return nil, err
 	}
 	var known []observation
 	for _, o := range observations {
@@ -330,12 +353,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, s.attribute(e).row(reg, s.version))
 	}
-	rows = s.children.place(rows, seen, now)
-	status, _ := s.forward(context.WithoutCancel(r.Context()), rows, &delta)
-	s.count(delta)
-	if status != http.StatusOK {
-		http.Error(w, "rows not forwarded", status)
-	}
+	return s.children.place(rows, seen, now), nil
 }
 
 // attribute returns e with the prompt and skill its work belongs to, as of when

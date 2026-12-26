@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
@@ -68,9 +69,8 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if id.Repo != nil {
 		sess.Repo = *id.Repo
 	}
-	err := s.store.PutSession(b.SessionID, sess)
+	err := s.putRegistration(b, sess, received)
 	if err == nil {
-		s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
 		_, err = s.store.EvictSessions(s.now())
 	}
 	s.labels.evict(s.now())
@@ -80,4 +80,16 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// putRegistration stores sess and starts the child b asks for, as one step to
+// every export and every other registration.
+func (s *Server) putRegistration(b registrationBody, sess usagestate.Session, received time.Time) error {
+	s.registering.Lock()
+	defer s.registering.Unlock()
+	if err := s.store.PutSession(b.SessionID, sess); err != nil {
+		return err
+	}
+	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
+	return nil
 }
