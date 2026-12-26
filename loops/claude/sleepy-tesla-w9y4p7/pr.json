@@ -394,9 +394,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The body is read to its end before the identity is resolved, and startBackgroundRead clears the read deadline there, so only a client that has gone ends the request context.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/sessions.go:51-55",
@@ -495,13 +496,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "2c4e3f0555d11933b8d4bc073f354a4a606f9112",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-26T18:08:09Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -604,6 +599,19 @@
       "pass": 5,
       "recorded": "2026-12-26T18:08:07Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "1d21fc572548"
+      ],
+      "head_after": "2c4e3f0555d11933b8d4bc073f354a4a606f9112",
+      "head_before": "2c4e3f0555d11933b8d4bc073f354a4a606f9112",
+      "pass": 5,
+      "recorded": "2026-12-26T18:08:54Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
