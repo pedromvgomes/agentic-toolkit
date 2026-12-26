@@ -1447,17 +1447,167 @@
       "path": "source/toolkit/internal/collector/labels.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": {
+        "head": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
+        "time": "2026-12-26T16:31:37Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "A local process that knows a registered session's id posts `{\"session_id\":S,\"prompt_id\":P,\"tool_use_id\":T}` to `/v1/prompts` before the real report of P arrives. T is a call made earlier under another skill. `reportPrompt` keeps the first report as final, so the genuine report is ignored. Every row of P that follows is then sent under T's prompt and, where the event names no skill, T's skill. No counter or log records it.",
+        "fingerprint": "b1cc80693b8b",
+        "issue": "The change widens an accepted risk in the threat model. The base accepts only that \"The collector does not authenticate its callers\". The edited row also accepts that any caller can relabel another session's rows with a different prompt or skill, which the new unauthenticated `POST /v1/prompts` and the newly read events make possible. The review note on the threat model asks for such an edit to be filed so the owner can confirm it. It gives a caller little beyond the access it already holds: any local process can already post fabricated `api_request` events and replace a registration through the same listener. What is new is that genuine rows are silently altered. The question for the owner is whether that gap is worth closing at the listener, not with a guard around the prompt report.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5061611578
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "b1cc80693b8b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
+        "time": "2026-12-26T16:31:39Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:threat-model-widened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-widened",
+        "failure_scenario": "Any local process that knows a registered session id sends `POST /v1/prompts` with `{\"session_id\":S,\"prompt_id\":P,\"tool_use_id\":T}` before the genuine report for P arrives. T is a call made in an earlier prompt of S. handlePrompts (source/toolkit/internal/collector/prompts.go:35-36) checks only that S is registered. reportPrompt keeps the first report as final, so the real hook's later report is ignored. Every main-agent row of P is then sent to ingest under T's prompt, and a row without its own skill takes T's skill. No counter or log shows the change. No client in the tree sends this request today; the entry point is the unauthenticated HTTP route registered at source/toolkit/internal/collector/server.go:137.",
+        "fingerprint": "f25b7e61a9ca",
+        "issue": "This change rewrites the accepted-risk row for the unauthenticated collector. It now also accepts that any local caller can relabel a session's rows with another prompt or skill. The base row accepts only that callers are not authenticated. review-notes/threat-model.md says a newly accepted risk is a finding for the owner to confirm, and that the edit settles nothing about this change. What is loosened is the integrity of genuine rows. At the base, a caller could post its own records or re-register a session, but could not change the prompt or skill Claude Code reported for real requests. Now one POST to /v1/prompts, or one posted skill_activated, tool or agent event, changes how later genuine rows are labelled, and nothing records that it happened. The writer is a process on the user's machine that can already reach the loopback port and post usage rows. It gains no credential, no data and no code execution, so this is AMBER. The question for the owner is whether silent mislabelling of cost data is acceptable at its source, the unauthenticated port.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5061611583
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "f25b7e61a9ca",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/server.go:117",
+        "source/toolkit/internal/collector/server.go:333-340",
+        "source/toolkit/internal/collector/labels.go:136-146",
+        "source/toolkit/internal/collector/labels.go:250-264",
+        "source/toolkit/internal/collector/labels.go:292-301",
+        "source/toolkit/internal/collector/otlp.go:236-239"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "1. In prompt p1 of a registered session, skill `review` launches background subagent `ag`. 2. The Collector restarts, for example because `agtk monitor start` from a newer binary replaces the old daemon (ADR 0058). Sessions persist in sessions.json; labels do not. 3. The user types p2, which activates skill `other`; both events reach the new Collector. 4. `ag` is still running and makes another request, which arrives through POST /v1/logs with `agent_id=ag`, `prompt.id=p2` and no `skill.name`. ADR 0070 measured requests without a skill for subagents that activated one or that run after a wake-up. 5. `a.start(w.at)` returns this request as the start of the run. `promptAt(start.at)` returns p2, and `latestSkill` returns `other`. 6. The row leaves with prompt_id=p2 and skill=other, although the work belongs to p1/review. If the event does carry `skill.name=review`, the row leaves as (p2, review), a skill run that never happened.",
+        "fingerprint": "b151471fcb43",
+        "issue": "A subagent's start is its earliest sighting in memory. A restarted Collector has no earlier sightings, so for a background subagent that was already running it takes the first request seen after the restart as the start. The subagent's work is then charged to whatever prompt and skill are active at that moment, not to the ones that launched it. The harm is a silently wrong usage row, not a missing one. ADR 0058 says a wrong attribution is worse than a missing row. The documented restart limit (CONSUMER-GUIDE.md and ADR 0070) only says that running sessions gain no skill until their next prompt. It does not say that older work is charged to that next prompt's skill.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/labels.go",
+        "roots": [
+          5061611585
+        ],
+        "severity": "AMBER",
+        "start_line": 301
+      },
+      "fingerprint": "b151471fcb43",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 301,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The Collector is restarted while a background subagent of a registered session is still running, so its earlier sightings, prompts and activations are gone",
+          "line": "source/toolkit/internal/collector/server.go:117"
+        },
+        {
+          "condition": "The next prompt and its skill activation arrive before any work of that subagent since the restart is seen",
+          "line": "source/toolkit/internal/collector/labels.go:263"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Two independent unlikely conditions are needed, and the rows are still sent with their tokens: only the prompt and skill of the rest of one subagent run can be wrong.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reachable_by": null,
+      "reason": "An unrelated skill is charged only when the Collector restarts while a background subagent runs and the next prompt and its skill arrive before that subagent is seen at work again. Any earlier sighting places its start before that prompt.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "3985857904212cc123bb61f58be224f75972284d",
-    "pass": 5,
-    "resumed": "2026-12-26T16:29:56Z",
-    "review_base": "8e7420de8d236606927080f6445495421eecc2bf",
-    "started": "2026-12-26T15:59:34Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -1559,6 +1709,34 @@
       "head_before": "8e7420de8d236606927080f6445495421eecc2bf",
       "pass": 4,
       "recorded": "2026-12-26T15:56:01Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "c7bb920cbc225a1b14f309987366abc92806703f",
+        "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55"
+      ],
+      "fingerprints": [
+        "b151471fcb43",
+        "b1cc80693b8b",
+        "f25b7e61a9ca"
+      ],
+      "head_after": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
+      "head_before": "3985857904212cc123bb61f58be224f75972284d",
+      "other_commits": [
+        {
+          "commit": "c7bb920cbc225a1b14f309987366abc92806703f",
+          "reason": "Finding the run a subagent's work belongs to scanned every event of the subagent, as three reviews remarked; it is a binary search now. The review of this pass read this commit."
+        },
+        {
+          "commit": "1e0b4f78b9900c4cc1ffb85a3dadf26bb250dc55",
+          "reason": "The comments of the usage row's prompt and skill give the meaning the ingest contract states. The review of this pass read this commit."
+        }
+      ],
+      "pass": 5,
+      "recorded": "2026-12-26T16:31:41Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
