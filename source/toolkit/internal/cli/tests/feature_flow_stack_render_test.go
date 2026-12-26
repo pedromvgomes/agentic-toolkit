@@ -2130,6 +2130,23 @@ func TestImplementBacklogItemNamesEveryStackedStop(t *testing.T) {
 	}
 }
 
+// A built item is somebody's work, which the skills that write items leave
+// alone, and a run asks agtk what it may build on without a prompt.
+func TestTheOtherSkillsKnowABuiltItem(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for path, want := range map[string]string{
+		".claude/skills/detail-backlog-item/SKILL.md": "It never applies `agtk:in-progress`, `agtk:built`,",
+		".claude/skills/write-feature/SKILL.md":       "`agtk:in-progress`, `agtk:built` or `agtk:in-review` is somebody's work",
+		".claude/commands/detail-feature.md":          "`agtk:queued` or `agtk:built` is somebody's work",
+		".claude/settings.json":                       `"Bash(agtk backlog stack *)"`,
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(readRendered(t, apply, path)), " "), want) {
+			t.Errorf("%s lacks %q", path, want)
+		}
+	}
+}
+
 // flatReference reads one references/ file of a rendered skill with its
 // whitespace folded.
 func flatReference(t *testing.T, apply, skill, name string) string {

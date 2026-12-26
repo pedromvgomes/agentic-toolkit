@@ -51,9 +51,9 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   `reviewapprove` (code-review flow; a review reads the review notes of the stacks the base manifest
   names, remote stack content from the source cache through a provider that never fetches and
   refuses symlinks, ADR 0050; a pull request's Markdown documents, at the tip of the branch it lands on, are written beside the copy under review, ADR 0066; a stacked change's rules are read where it left the branch its stack lands on, ADR 0069), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
-  list|verify|labels|state|closes`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
+  list|verify|labels|state|closes|stack`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
   `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
-  `agtk:*` state label; `closes` prints an item's `Closes` lines; decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
+  `agtk:*` state label; `closes` prints an item's `Closes` lines; `stack` decides whether an item may build on another item's pull request, and on which branch (ADR 0069); decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
   threads until one verdict, with an exit code per verdict; judges a failure or waiting thread
   only once no check is still running unless `--fail-fast`; reads the API with a token only, the
   review loop's open questions on `agtk-state` included, so it needs no checkout; writes

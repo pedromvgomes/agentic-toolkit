@@ -214,8 +214,9 @@ For each stub or flagged item, in landing order, invoke `detail-backlog-item` on
 `owner/repo#N`, handing it the body the user approved. The approval of the plan stands as the
 approval shape A asks for, provided the body written is exactly the one approved. The skill
 replaces the body, drops `agtk:stub` or `agtk:needs-info`, and keeps the item's links and
-`agtk:blocked`. An item that already carries `agtk:queued` is somebody's work in progress: leave
-it as it is, and tell the user what the plan now says differently.
+`agtk:blocked`. An item that already carries `agtk:queued` or `agtk:built`
+is somebody's work in progress: leave it as it is, and tell the user what the plan now says
+differently.
 
 For an item you added, invoke it with no number, as a new item of the Feature, blocked by the item
 before it.
@@ -251,7 +252,8 @@ are render unconfirmed.
 
 Then tell the user how the work starts:
 
-- where a Factory watches the repository, it may queue each item once its predecessors are done, and
+- where a Factory watches the repository, it may queue each item once its predecessors are done or,
+  in a stacked run, have their pull requests in the **Feature stack**, and
   dispatches it: approving this plan was the last time a person had to read the items, or
 - a person with write access adds `agtk:queued` to an item and runs
   `/implement-backlog-item owner/repo#N`. The blocked-by links keep each item waiting for the one

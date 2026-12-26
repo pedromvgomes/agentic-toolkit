@@ -383,8 +383,8 @@ pages "repos/$repo/issues/$initiative/sub_issues?" \
 A Feature whose title matches a sub-issue's title exactly already exists: reuse its number and
 create nothing for it. Pass it to `write-feature` as `owner/repo#N` only when what the plan now
 says of that Feature differs from its body, so the skill edits the Feature rather than creating
-another. A Feature whose items already carry `agtk:queued`, `agtk:in-progress` or `agtk:in-review`
-is somebody's work in progress: leave it as it is, and tell the user what the plan now says
+another. A Feature whose items already carry `agtk:queued`, `agtk:in-progress`, `agtk:built` or
+`agtk:in-review` is somebody's work in progress: leave it as it is, and tell the user what the plan now says
 differently.
 
 ### Every Feature, in landing order
@@ -413,7 +413,8 @@ Then tell the user how the work starts. A Feature's items are
 stubs, so none can be queued yet: run `/detail-feature owner/repo#<first feature>` in a session to
 detail every item of the first Feature, and the same for each later Feature when it is wanted.
 Detailing writes bodies and queues nothing; a detailed item is queued by a person with write access,
-or by a Factory that watches the repository once the item's predecessors are done.
+or by a Factory that watches the repository once the item's predecessors are done or, in a stacked
+run, have their pull requests in the **Feature stack**.
 
 **Never apply `agtk:queued` yourself**, to any item. Queuing is the act that vouches for an item's
 body, and a session that queued what it had just written would be vouching for its own text.

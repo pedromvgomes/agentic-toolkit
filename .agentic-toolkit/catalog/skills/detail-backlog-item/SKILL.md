@@ -365,7 +365,7 @@ and never says it did. Queuing is the act that vouches for the body (ADR-0028): 
 access applies it, or the Factory does through the Factory App (ADR-0064). A skill that
 queued what it had just written would be vouching for its own text.
 
-It never applies `agtk:in-progress`, `agtk:in-review` or `agtk:failed` either, nor
+It never applies `agtk:in-progress`, `agtk:built`, `agtk:in-review` or `agtk:failed` either, nor
 `agtk:needs-human` to anything but a mid-work save. Those belong to the session running the item and to the Factory. It applies `agtk:needs-info` to
 no item: that flag is the implementing session's, and this skill only removes it.
 
@@ -388,7 +388,8 @@ Once the body is written:
 
    If something the item needs is still unknown, leave the flag on and say what is still open.
 3. Keep the predecessor links and the Feature link exactly as they are.
-4. Leave `agtk:blocked` in place. The Factory replaces it once the item's predecessors are done.
+4. Leave `agtk:blocked` in place. The Factory replaces it once the item's predecessors are done or,
+   in a stacked run, have their pull requests in the **Feature stack**.
 
 ### B. Creating a stub
 
@@ -408,8 +409,8 @@ Output the item's URL and its `owner/repo#N`.
 You cannot start the next session yourself, and you never apply `agtk:queued`. Tell the user how
 the item starts:
 
-- where a Factory watches the repository, it may queue the item once its predecessors are done, and
-  dispatches it, or
+- where a Factory watches the repository, it may queue the item once its predecessors are done or,
+  in a stacked run, have their pull requests in the **Feature stack**, and dispatches it, or
 - a person with write access adds `agtk:queued` and runs `/implement-backlog-item owner/repo#N`.
 
 Do not say which of the two applies unless you know that a Factory watches the repository. A mid-work

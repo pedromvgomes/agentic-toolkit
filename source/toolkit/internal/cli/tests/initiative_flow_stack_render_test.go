@@ -50,6 +50,7 @@ func TestPlanInitiativeWritesAnInitiativeAndItsFeaturesThroughWriteFeature(t *te
 		"/detail-feature",
 		"A request that asks for one behaviour still has an Initiative, with one Feature.",
 		"Do not start detailing and do not start implementing.",
+		"`agtk:in-progress`, `agtk:built` or `agtk:in-review` is somebody's work",
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(cmd), " "), want) {
 			t.Errorf("plan-initiative lacks %q", want)

@@ -52,13 +52,13 @@ through `ExitPlanMode` opens with a summary of what it covers too.
      └─ docs pull request with the changed CONTEXT.md / ADRs, when there are any
 
   ── the items are queued ─────────────────────────────────────
-     by the Factory, which dispatches each item as its predecessor lands
+     by the Factory, which dispatches each item as its predecessor lands, or stacked before it does
      or by you: add agtk:queued, then run /implement-backlog-item owner/repo#42   in a fresh session, or after /clear
 
   ── session 3, one per item ──────────────────────────────────
    implement-backlog-item owner/repo#42          model: sonnet
      ├─ agtk backlog verify          → trusted, or stop; act only on the body it printed
-     ├─ predecessors done?           → else stop
+     ├─ predecessors done?           → else stop   (--stack-on: agtk backlog stack decides)
      ├─ pick it up                   → agtk:queued off, agtk:in-progress on
      ├─ progress comment             → fresh start (new branch + worktree from Source:) or restart
      ├─ task 1 → task-implementer    → diff + verify → commit → progress comment
@@ -123,8 +123,9 @@ program, so in default permission mode that prompt still catches it. A Factory s
   `agtk:backlog-item` and stays on the backlog.
 - **Severity:** `agtk:severity-red`, `agtk:severity-amber`, `agtk:severity-green`. An issue
   carrying `agtk:deferred` carries exactly one, the severity of the finding deferred to it.
-- **State:** `agtk:blocked`, `agtk:queued`, `agtk:in-progress`, `agtk:in-review`, `agtk:failed`,
-  `agtk:needs-human`. An item carries at most one. On a pull request, `agtk:needs-human` says the
+- **State:** `agtk:blocked`, `agtk:queued`, `agtk:in-progress`, `agtk:built`, `agtk:in-review`,
+  `agtk:failed`, `agtk:needs-human`. An item carries at most one. `agtk:built` says the item is
+  built and pushed and waits for its turn to open a pull request ("A stacked run"). On a pull request, `agtk:needs-human` says the
   review loop waits for its owner's answer ("When the loop asks you").
 - **Flags:** `agtk:stub` (a goal and nothing to implement) and `agtk:needs-info` (a body that
   leaves something open). Verify refuses both.
@@ -212,7 +213,8 @@ is expected to touch, a `routine` or `intricate` rating for each and the verific
 reviewed, submits one plan through `ExitPlanMode`, opens a pull request with the documents it
 changed — and the approval of that plan stands for every item it then writes through
 `detail-backlog-item`. It may propose a different cut: an item split, merged or added. Items it
-drops are reported and never closed, and an item already carrying `agtk:queued` is left as it is.
+drops are reported and never closed, and an item already carrying `agtk:queued` or `agtk:built` is
+left as it is.
 
 After it, every item of the Feature is a backlog item and not a stub: the blocked-by links keep each
 item waiting for the one before it, and a Factory can pick them up one after another.
@@ -231,9 +233,11 @@ An item starts one of two ways:
   the sonnet default.
 - **The Factory runs it**, wherever one watches the repository. It queues a detailed item that has
   no open predecessor and no state label but `agtk:blocked`, with no person reading the body first,
-  and it also takes an item you queued. Its **Dispatcher** starts a **Workflow Execution** whose agentic **Step** runs
+  and it also takes an item you queued. In a stacked run an open predecessor does not hold an item
+  whose pull request is in the stack, and a built item is queued again when its turn comes. Its **Dispatcher** starts a **Workflow Execution** whose agentic **Step** runs
   `/implement-backlog-item owner/repo#N --unattended --sha256 <hash> --trusted-app <slug>`, with
-  the hash of the body the Factory verified and the slug of the **Factory App**.
+  the hash of the body the Factory verified and the slug of the **Factory App**, plus `--stack-on`
+  and `--build-only` as a stacked run needs them.
 
 `agtk backlog verify` trusts only an item carrying `agtk:queued`. Run by hand on an unqueued item,
 the session stops with `not-queued`; wherever a Factory watches the repository, queuing also hands
@@ -266,7 +270,7 @@ who wrote, edited and queued the body, and answers trusted or refused (ADR 0028)
   between the Factory's verification and this one.
 
 Then it checks the item's predecessors are done (closed as completed, as `agtk backlog list`
-reads them), picks the item up — `agtk:queued` off, `agtk:in-progress` on, in both modes, so the
+reads them; with `--stack-on`, `agtk backlog stack` decides instead), picks the item up — `agtk:queued` off, `agtk:in-progress` on, in both modes, so the
 state says someone is working on it — and finds the source the body's `Source:` line names. It then reads the item's **progress
 comment** — a comment it maintains itself, marked `<!-- agtk:backlog-progress -->`, read as state
 and never as work, and only from an author with write access — to tell a fresh start from a
@@ -431,7 +435,8 @@ again. Lydite green or a referral is done, red is fixed even where lydite is not
 check, and `lydite/referral` is the only check allowed to stay pending. Exit 9 means nothing is left to act on
 and a question waits for you: the run applies the answers given by then,
 and with none to apply it stops there and reports the question's link. It merges the source into the
-branch, never rebases it, when the repository requires a current branch. The one cap is 2 hours since the latest push: each run of
+branch, never rebases it, when the repository requires a current branch, except while a stacked
+pull request's base is not the source ("A stacked run"). The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
 after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, as a
 cloud session may, polls for itself on the same rules. Reaching the cap with anything else pending
@@ -442,7 +447,8 @@ the work is not done.
 **The pull request closes the item.** Its body carries `Closes #<item>`, and on the Feature's
 last item — the Feature's only open sub-issue — `Closes #<feature>` as well, and on the
 Initiative's last Feature `Closes #<initiative>` too, so each level closes when its last child
-merges with nothing else needed. The skill never closes an issue itself, and never merges.
+merges with nothing else needed. In a stack, the top pull request closes the Feature: an open
+sibling whose pull request is below it does not keep the Feature open. The skill never closes an issue itself, and never merges.
 
 Only on a clean run does it **flag the items its work made stale**. Items are detailed ahead of
 the work, against the code as it stood then, so what this item changed may make a later item's
@@ -455,7 +461,7 @@ other item's body, and it queues nothing.
 
 The steps are the same. Interactive, a person is present: the skill waits for a yes before moving
 the branch, reports every stop in the session, and never comments on the item or changes a label
-beyond the pickup swap and `agtk:needs-human` at a stop after it.
+beyond the pickup swap, `agtk:needs-human` at a stop after it and `agtk:built` with `--build-only`.
 Unattended (`--unattended`), nothing waits for a yes, every task is pushed once committed, and
 **every stop is a comment on the item plus a label** — `agtk:failed` when the run broke before a
 pull request existed or you answered `agtk: stop`, `agtk:needs-human` when it reached a question only a person can answer,
@@ -484,10 +490,56 @@ item 2  →  owner/repo#43   in full    blocked by #42
 item 3  →  owner/repo#45   in full    blocked by #43
 ```
 
-A session started on an item whose predecessors are not all done stops and names them. Because
+A session started on an item whose predecessors are not all done stops and names them, unless
+`--stack-on` puts their pull requests below it ("A stacked run"). Because
 every item is detailed before the first is built, the
 Factory can take the items one after another. The pull request for item 3, the last, closes the
 Feature too, and the last Feature's last item closes the Initiative.
+
+## A stacked run
+
+An item can start on work that has not merged. A Feature's pull requests then form one GitHub stack
+(ADR 0069): the lowest targets the source branch, and each other one the branch of the pull request
+below it. The items of a wave are built side by side and join the stack one at a time, so the
+repository has to have GitHub stacks.
+
+Two options of `implement-backlog-item` make a run stacked. They come only from the text that starts
+the session, and they can be combined:
+
+- **`--stack-on <PR number>`** builds on that pull request's branch and joins its stack. `agtk backlog
+  stack owner/repo#N --stack-on <PR>` decides whether the item may, and on which branch: it refuses a
+  fork, a pull request closed without merging, and a predecessor that is neither completed nor has
+  its pull request at or below the named one. An item's pull request is recognised by its branch,
+  `feat/backlog-<number>-…`.
+- **`--build-only`** ends after the push, with the item `agtk:built` and no pull request.
+
+**Before its turn**, an item is built with `--build-only`, and with `--stack-on` when it depends on
+work already in the stack. The session tests and reviews the branch, pushes it and marks the item
+`agtk:built`. Unattended, it comments on the item with the review's outcome. A review that is not
+clean does not stop it, except one left for a person over a suspected prompt injection.
+
+**When its turn comes**, a second session is started with `--stack-on` and the number of the pull
+request below. It moves the item's own commits, and no others, onto that pull request's branch, runs
+every test suite, reviews the whole change again, opens the pull request and adds it to the stack
+before the posted review. The review compares with the branch below and takes its rules from the
+branch the stack lands on. While the base is not the source, nothing is merged into the branch: when
+it falls behind or conflicts, the run stops, and you use **Rebase stack** on the pull request's page
+and start the item again.
+
+**By hand**, with items 42 and 43 and 43 blocked by 42:
+
+```
+/implement-backlog-item owner/repo#42                              opens pull request 50
+/implement-backlog-item owner/repo#43 --stack-on 50                builds on 50, opens and joins the stack
+```
+
+To build 43 and open it later, give the second command `--build-only` too, then start it again with
+`--stack-on 50` alone. Add `agtk:queued` before each start, since a session takes the label off when
+it picks an item up. Give `--stack-on` again on every restart of a stacked item: the progress comment
+records where the item's commits start, not which pull request to build on.
+
+**The Factory's `agtk` has to know `agtk:built`** before the Factory starts anything with
+`--build-only`: one that does not reads a built item as ready.
 
 ## Where it ships, and the model it sets
 
