@@ -214,7 +214,8 @@ func count(n json.Number) int64 {
 
 // row builds the usage row for the event under its session's registration.
 // Prompt and skill are the ones the event holds, nil when empty. Parent skill
-// and parent prompt are not known from the event and stay nil.
+// and parent prompt are not known from the event and are nil; children stamps
+// them.
 func (e apiRequest) row(reg registration, agtkVersion string) usagerow.Row {
 	return usagerow.Row{
 		RequestID:             e.requestID,

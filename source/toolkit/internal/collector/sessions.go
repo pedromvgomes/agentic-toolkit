@@ -24,12 +24,16 @@ type registrationBody struct {
 	Cwd                   string `json:"cwd"`
 	MonitoringEnvironment string `json:"monitoring_environment"`
 	Project               string `json:"project"`
+	// AwaitParent asks for the session's rows to carry the prompt and skill
+	// its parent was in when the registration was received.
+	AwaitParent bool `json:"await_parent"`
 }
 
 // handleSessions registers a session, replacing any registration under the
 // same id. The Project and repo are resolved once, here; the working
 // directory is used for that and kept nowhere.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	received := s.now()
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
 		return
@@ -66,9 +70,11 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.store.PutSession(b.SessionID, sess)
 	if err == nil {
+		s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
 		_, err = s.store.EvictSessions(s.now())
 	}
 	s.labels.evict(s.now())
+	s.children.evict(s.now())
 	if err != nil {
 		http.Error(w, "session table unwritable", http.StatusInternalServerError)
 		return

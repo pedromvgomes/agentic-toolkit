@@ -1,0 +1,272 @@
+package collector
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+)
+
+const (
+	// settleAfter is the time from a child's registration to its settling:
+	// twice Claude Code's default export interval, so that the parent's events
+	// up to the registration have arrived.
+	settleAfter = 10 * time.Second
+	// abandonAfter is how long Shutdown waits, once its context has ended, for
+	// the settlements it cancelled to count their own rows. It outlasts the
+	// Store's bounded wait for its lock.
+	abandonAfter = 3 * time.Second
+)
+
+// afterFunc calls f in its own goroutine once d has passed, unless stop is
+// called first. It has the shape of time.AfterFunc.
+type afterFunc func(d time.Duration, f func()) (stop func() bool)
+
+// children holds, by session id, the sessions registered with await_parent. It
+// is never written to disk. mu guards every field and every child, and is never
+// held over a write to the Store or a send. It is taken before labels.mu.
+type children struct {
+	mu       sync.Mutex
+	sessions map[string]*child
+	// closed is set by Shutdown. No child waits and no settlement joins
+	// settling once it is.
+	closed bool
+	// underway holds the settlements whose rows nobody has accounted for.
+	// Whoever removes one counts its rows.
+	underway map[*settlement]struct{}
+	// settling counts the settlements begun before closed was set.
+	settling sync.WaitGroup
+	// done is closed when every settlement has ended after closed was set.
+	done chan struct{}
+}
+
+// child is a session started from within another one.
+type child struct {
+	parentID string
+	// start is when the registration was received.
+	start    time.Time
+	lastSeen time.Time
+	stop     func() bool
+	// waiting is true until the child settles. held is used only while it is,
+	// and parentPromptID and parentSkill are fixed when it ends.
+	waiting bool
+	// held has no cap: it is what one session requests within settleAfter.
+	held                        []usagerow.Row
+	parentPromptID, parentSkill *string
+}
+
+// settlement is the rows of children that settled together.
+type settlement struct{ rows []usagerow.Row }
+
+func (c *child) stamp(r *usagerow.Row) {
+	r.ParentPromptID, r.ParentSkill = c.parentPromptID, c.parentSkill
+}
+
+func newChildren() *children {
+	return &children{
+		sessions: map[string]*child{},
+		underway: map[*settlement]struct{}{},
+		done:     make(chan struct{}),
+	}
+}
+
+// startChild settles any registration of id that still waits, leaving its send
+// to run on its own, and forgets it. With awaitParent and a parentID it then
+// starts a child that settles settleAfter after start.
+func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Time) {
+	c := s.children
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if old := c.sessions[id]; old != nil && old.waiting {
+		c.settling.Add(1)
+		go s.finish(s.take(old))
+	}
+	delete(c.sessions, id)
+	if !awaitParent || parentID == "" {
+		return
+	}
+	now := s.now()
+	ch := &child{parentID: parentID, start: start, lastSeen: now, waiting: !c.closed}
+	c.sessions[id] = ch
+	if c.closed {
+		ch.parentPromptID, ch.parentSkill = s.workAt(parentID, start)
+		return
+	}
+	ch.stop = s.after(settleAfter-now.Sub(start), func() { s.settle(ch) })
+}
+
+// settle settles ch and forwards its rows, unless something else settled it.
+func (s *Server) settle(ch *child) {
+	c := s.children
+	c.mu.Lock()
+	if !ch.waiting {
+		c.mu.Unlock()
+		return
+	}
+	c.settling.Add(1)
+	b := s.take(ch)
+	c.mu.Unlock()
+	s.finish(b)
+}
+
+// take settles the waiting children chs and returns their rows, stamped. The
+// caller holds children.mu, so a row is either held before the take or meets
+// a settled child.
+func (s *Server) take(chs ...*child) *settlement {
+	b := &settlement{}
+	for _, ch := range chs {
+		ch.stop()
+		ch.waiting = false
+		ch.parentPromptID, ch.parentSkill = s.workAt(ch.parentID, ch.start)
+		for i := range ch.held {
+			ch.stamp(&ch.held[i])
+		}
+		b.rows = append(b.rows, ch.held...)
+		ch.held = nil
+	}
+	s.children.underway[b] = struct{}{}
+	return b
+}
+
+// workAt returns the prompt the session's work at the time belongs to and the
+// skill active in it, nil where unknown.
+func (s *Server) workAt(sessionID string, at time.Time) (promptID, skill *string) {
+	id, ok := s.labels.promptAt(sessionID, at)
+	if !ok {
+		return nil, nil
+	}
+	id, at = s.labels.resolve(sessionID, id, at)
+	return &id, optional(s.labels.skillAt(sessionID, id, at))
+}
+
+// finish forwards the rows of a settlement begun before Shutdown closed the
+// children, and marks it ended.
+func (s *Server) finish(b *settlement) {
+	defer s.children.settling.Done()
+	s.forwardSettled(b)
+}
+
+// forwardSettled forwards b's rows and counts those let go. Their exporter was
+// answered already, so a row that is neither held nor answered by ingest is
+// counted lost here or nowhere.
+func (s *Server) forwardSettled(b *settlement) {
+	var delta usagestate.Counters
+	rows := firstOfEachID(b.rows)
+	if s.settleCtx.Err() != nil {
+		delta.LostRows = int64(len(rows))
+	} else {
+		status, res := s.forward(s.settleCtx, rows, &delta)
+		// forward counts the rows of a failed send itself. A Stage that failed
+		// before it wrote a batch let go of no row but the rejected ones: what
+		// it reports as dropped is either still pending or lost here.
+		if status != http.StatusOK && res.NotHeld == 0 && res.Staged == 0 {
+			delta.OverflowDrops -= int64(res.Dropped)
+			delta.LostRows += int64(len(rows) - res.Skipped - res.Rejected)
+		}
+	}
+	c := s.children
+	c.mu.Lock()
+	_, unaccounted := c.underway[b]
+	delete(c.underway, b)
+	c.mu.Unlock()
+	if unaccounted {
+		s.count(delta)
+	}
+}
+
+// settleAll waits for the settlements under way, then forwards the rows of
+// every waiting child, settled with what is known, in one call. When ctx ends
+// first it cancels what is left, counts the rows not forwarded as lost and
+// returns ctx's error.
+func (s *Server) settleAll(ctx context.Context) error {
+	if ctx.Err() != nil {
+		s.stopSettling()
+	}
+	c := s.children
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		var waiting []*child
+		for _, ch := range c.sessions {
+			if ch.waiting {
+				waiting = append(waiting, ch)
+			}
+		}
+		last := s.take(waiting...)
+		go func() {
+			defer close(c.done)
+			c.settling.Wait()
+			s.forwardSettled(last)
+		}()
+	}
+	c.mu.Unlock()
+	select {
+	case <-c.done:
+		return ctx.Err()
+	case <-ctx.Done():
+	}
+	s.stopSettling()
+	select {
+	case <-c.done:
+	case <-time.After(s.abandonAfter):
+		s.abandon()
+	}
+	return ctx.Err()
+}
+
+// abandon counts the rows of every settlement still under way as lost.
+func (s *Server) abandon() {
+	c := s.children
+	c.mu.Lock()
+	var rows []usagerow.Row
+	for b := range c.underway {
+		rows = append(rows, b.rows...)
+	}
+	clear(c.underway)
+	c.mu.Unlock()
+	s.count(usagestate.Counters{LostRows: int64(len(firstOfEachID(rows)))})
+}
+
+// place keeps the rows of waiting children and returns the others, those of
+// settled children stamped. It marks the children among seen as seen at now.
+//
+// A row that names another parent than its child does was mapped under another
+// registration of the session, and is returned unstamped: the child's prompt
+// and skill are not those it was started from.
+func (c *children) place(rows []usagerow.Row, seen map[string]usagestate.Session, now time.Time) []usagerow.Row {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id := range seen {
+		if ch := c.sessions[id]; ch != nil {
+			ch.lastSeen = now
+		}
+	}
+	var out []usagerow.Row
+	for _, r := range rows {
+		ch := c.sessions[r.SessionID]
+		if ch != nil && r.ParentSessionID != nil && *r.ParentSessionID == ch.parentID {
+			if ch.waiting {
+				ch.held = append(ch.held, r)
+				continue
+			}
+			ch.stamp(&r)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// evict drops every settled child last seen usagestate.SessionIdle or more
+// before now.
+func (c *children) evict(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, ch := range c.sessions {
+		if !ch.waiting && now.Sub(ch.lastSeen) >= usagestate.SessionIdle {
+			delete(c.sessions, id)
+		}
+	}
+}

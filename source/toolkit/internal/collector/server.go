@@ -69,6 +69,16 @@ type Server struct {
 
 	// labels places each row in the prompt and skill its work belongs to.
 	labels *labels
+	// children stamps the rows of sessions started from another one.
+	children *children
+	// after is the timer a child settles on.
+	after afterFunc
+	// abandonAfter is how long Shutdown waits for settlements it cancelled.
+	abandonAfter time.Duration
+	// settleCtx is cancelled when a Shutdown's context ends, ending any send
+	// of settled rows in flight.
+	settleCtx    context.Context
+	stopSettling context.CancelFunc
 	// dest is the Sender's destination; store stages batches bound to it.
 	dest string
 	// interval is the time between two flushes nothing triggered.
@@ -89,19 +99,25 @@ type Server struct {
 // New returns a Server over opts. Call Serve to start it.
 func New(opts Options) *Server {
 	s := &Server{
-		sender:    opts.Sender,
-		store:     opts.Store.WithDestination(opts.Sender.Destination()),
-		resolve:   opts.Resolve,
-		now:       opts.Now,
-		version:   opts.AgtkVersion,
-		timeout:   opts.RequestTimeout,
-		dest:      opts.Sender.Destination(),
-		labels:    newLabels(),
-		interval:  flushInterval,
-		kick:      make(chan struct{}, 1),
-		flushDone: make(chan struct{}),
+		sender:   opts.Sender,
+		store:    opts.Store.WithDestination(opts.Sender.Destination()),
+		resolve:  opts.Resolve,
+		now:      opts.Now,
+		version:  opts.AgtkVersion,
+		timeout:  opts.RequestTimeout,
+		dest:     opts.Sender.Destination(),
+		labels:   newLabels(),
+		children: newChildren(),
+		after: func(d time.Duration, f func()) func() bool {
+			return time.AfterFunc(d, f).Stop
+		},
+		abandonAfter: abandonAfter,
+		interval:     flushInterval,
+		kick:         make(chan struct{}, 1),
+		flushDone:    make(chan struct{}),
 	}
 	s.flushCtx, s.stopFlush = context.WithCancel(context.Background())
+	s.settleCtx, s.stopSettling = context.WithCancel(context.Background())
 	if s.resolve == nil {
 		s.resolve = usageidentity.ResolveIdentity
 	}
@@ -164,12 +180,16 @@ func (s *Server) Serve(l net.Listener) error {
 }
 
 // Shutdown stops accepting connections and waits for the requests in flight,
-// the sends they make included, then stops the flush loop, cancelling the
-// send of a flush in flight, and waits for it to end. It returns early with
-// ctx's error when ctx ends first. A cancelled flush keeps its batches and
-// stamps no failure.
+// the sends they make included, then settles every waiting child and forwards
+// their rows, then stops the flush loop, cancelling the send of a flush in
+// flight, and waits for it to end. It returns early with ctx's error when ctx
+// ends first; the children's rows not forwarded by then are counted lost. A
+// cancelled flush keeps its batches and stamps no failure.
 func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.http.Shutdown(ctx)
+	if serr := s.settleAll(ctx); err == nil {
+		err = serr
+	}
 	s.mu.Lock()
 	s.stopped = true
 	started := s.loopStarted
@@ -242,7 +262,11 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool
 // registered sessions, each under the prompt and skill its work belongs to.
 // API requests of a session nobody registered are dropped and counted, as are
 // the records parseLogs ignores; observations of such a session are discarded
-// uncounted. The exporter is answered 503 when forward could not take the rows.
+// uncounted. The rows of a child that has not settled are kept and answered 200.
+// The exporter is answered 503 when forward could not take the other rows.
+//
+// The exporter hanging up does not cancel the send: ingest may store a row whose
+// request was abandoned, and a send cut short would count it lost.
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	body, ok := readBody(w, r, maxBody)
 	if !ok {
@@ -303,7 +327,8 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, s.attribute(e).row(reg, s.version))
 	}
-	status := s.forward(r.Context(), rows, &delta)
+	rows = s.children.place(rows, seen, now)
+	status, _ := s.forward(context.WithoutCancel(r.Context()), rows, &delta)
 	s.count(delta)
 	if status != http.StatusOK {
 		http.Error(w, "rows not forwarded", status)

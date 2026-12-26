@@ -324,7 +324,7 @@ func TestShutdownReturnsWhenItsContextEndsBeforeAFlushDoes(t *testing.T) {
 func TestStatsReportsTheOutboxAndTheCounters(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
 	var delta usagestate.Counters
-	if code := r.s.forward(context.Background(), testRows(t, "r1", "r2"), &delta); code != http.StatusOK {
+	if code, _ := r.s.forward(context.Background(), testRows(t, "r1", "r2"), &delta); code != http.StatusOK {
 		t.Fatalf("forward = %d, want 200", code)
 	}
 	r.s.count(usagestate.Counters{IgnoredEvents: 3})

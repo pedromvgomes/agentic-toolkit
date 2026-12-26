@@ -911,7 +911,7 @@ func TestAStagedRowTriggersAFlushAndARowSentAtOnceDoesNot(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newUnservedRig(t, rigOpts{bound: tc.bound})
 			var delta usagestate.Counters
-			if code := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusOK {
+			if code, _ := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusOK {
 				t.Fatalf("forward = %d, want 200", code)
 			}
 			if got := len(r.s.kick); got != tc.trigger {
@@ -983,7 +983,7 @@ func TestRowsTheOutboxCannotTakeAreAnswered503AndNotSent(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
 	breakOutbox(t, r.dir)
 	var delta usagestate.Counters
-	if code := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusServiceUnavailable {
+	if code, _ := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusServiceUnavailable {
 		t.Errorf("forward = %d, want 503", code)
 	}
 	if delta != (usagestate.Counters{}) {

@@ -23,7 +23,7 @@ func (s *Server) kickFlush() {
 // flushLoop flushes on every trigger and every interval until Shutdown. After
 // a flush that failed it ignores triggers until the next interval, so an
 // endpoint that refuses the token, or is down, is not posted to on every
-// export. Each interval also drops the labels of idle sessions.
+// export. Each interval also drops the labels and parent stamps of idle sessions.
 func (s *Server) flushLoop() {
 	defer close(s.flushDone)
 	t := time.NewTicker(s.interval)
@@ -35,6 +35,7 @@ func (s *Server) flushLoop() {
 			return
 		case <-t.C:
 			s.labels.evict(s.now())
+			s.children.evict(s.now())
 		case <-s.kick:
 			if failed {
 				continue

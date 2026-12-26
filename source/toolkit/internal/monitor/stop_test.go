@@ -472,7 +472,7 @@ func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
 	}
 }
 
-func TestShutdownAndStopBoundsCoverAHandlersWorstCase(t *testing.T) {
+func TestShutdownAndStopBoundsCoverTheWorstCase(t *testing.T) {
 	if got := ShutdownTimeoutFor(0); got != DefaultShutdownTimeout {
 		t.Errorf("zero request timeout: shutdown %v, want %v", got, DefaultShutdownTimeout)
 	}
@@ -480,8 +480,8 @@ func TestShutdownAndStopBoundsCoverAHandlersWorstCase(t *testing.T) {
 		t.Errorf("zero request timeout: stop wait %v, want %v", got, DefaultStopWait)
 	}
 	rt := 60 * time.Second
-	if got := ShutdownTimeoutFor(rt); got <= 2*rt {
-		t.Errorf("shutdown bound %v does not cover a handler's worst case %v", got, 2*rt)
+	if got := ShutdownTimeoutFor(rt); got <= 3*rt {
+		t.Errorf("shutdown bound %v does not cover a handler's read and send and the held rows' send %v", got, 3*rt)
 	}
 	if got := StopWaitFor(rt); got <= ShutdownTimeoutFor(rt) {
 		t.Errorf("stop wait %v does not outlast the shutdown bound %v", got, ShutdownTimeoutFor(rt))

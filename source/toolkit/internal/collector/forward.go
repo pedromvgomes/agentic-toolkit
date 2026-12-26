@@ -9,36 +9,36 @@ import (
 )
 
 // forward stages rows in the Outbox and returns the status the exporter is
-// answered with, adding what it let go to delta. The exporter does not retry,
-// so a status of 200 means every row is held or was answered by ingest.
+// answered with and what Stage did, adding what it let go to delta. The
+// exporter does not retry, so a status of 200 means every row is held or was
+// answered by ingest. A waiting child's rows are the exception: their exporter
+// is answered 200 before they get here, and forwardSettled counts them when
+// this fails.
 //
 // Rows the Outbox holds are answered 200 at once and left to the flush loop,
 // which is triggered. Rows it does not hold, because its bound is 0, are sent
-// before the reply, under a context bounded by the request timeout and not
-// cancelled by the exporter hanging up: ingest may store a row whose request
-// was abandoned, and a send cut short would count it lost. A send that fails
+// before the reply, under ctx bounded by the request timeout. A send that fails
 // answers 503, since the exporter may not treat the export as delivered; the
 // rows of the requests ingest answered before it failed are counted as
 // accepted or rejected, and only the rest are counted lost.
-func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usagestate.Counters) int {
+func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usagestate.Counters) (int, usagestate.StageResult) {
 	if len(rows) == 0 {
-		return http.StatusOK
+		return http.StatusOK, usagestate.StageResult{}
 	}
 	res, err := s.store.Stage(rows)
 	// A row too large for a batch of its own is let go for the bound's sake,
 	// as a displaced one is; Stage has logged it to rejected.log.
 	delta.OverflowDrops += int64(res.Dropped + res.Rejected)
 	if err != nil {
-		return http.StatusServiceUnavailable
+		return http.StatusServiceUnavailable, res
 	}
 	if res.Staged > 0 {
 		s.kickFlush()
 	}
 	if res.NotHeld == 0 {
-		return http.StatusOK
+		return http.StatusOK, res
 	}
 	send := firstOfEachID(rows)
-	ctx = context.WithoutCancel(ctx)
 	if s.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.timeout)
@@ -49,9 +49,9 @@ func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usages
 	delta.RejectedRows += int64(len(answer.Rejected))
 	if sendErr != nil {
 		delta.LostRows += int64(len(send) - answered)
-		return http.StatusServiceUnavailable
+		return http.StatusServiceUnavailable, res
 	}
-	return http.StatusOK
+	return http.StatusOK, res
 }
 
 // firstOfEachID returns rows with every repeat of an earlier row's request id
