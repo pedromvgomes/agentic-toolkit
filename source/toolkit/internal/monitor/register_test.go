@@ -63,6 +63,28 @@ func TestRegisterSendsNothingToAForeignListener(t *testing.T) {
 	}
 }
 
+func TestRegisterReportsAListenerThatDoesNotIdentifyItselfInTime(t *testing.T) {
+	var posts atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts.Add(1)
+		}
+		<-release
+	}))
+	t.Cleanup(srv.Close)
+	// Runs before the server's Close, which waits for the handler.
+	t.Cleanup(func() { close(release) })
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if ok, err := registerAt(ctx, srv.URL, registration); ok || err == nil {
+		t.Errorf("got %v, %v", ok, err)
+	}
+	if n := posts.Load(); n != 0 {
+		t.Errorf("%d POSTs reached a listener that never identified itself", n)
+	}
+}
+
 func TestRegisterPostsTheBodyToTheDaemon(t *testing.T) {
 	var got string
 	url := daemonStub(t, func(w http.ResponseWriter, r *http.Request) {

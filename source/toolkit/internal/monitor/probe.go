@@ -43,6 +43,9 @@ type Result struct {
 	PID         int
 	KeyID       string
 	Destination string
+	// TimedOut: the probe's time ran out before the listener identified itself,
+	// so it may be a slow Daemon.
+	TimedOut bool
 }
 
 // Probe asks the loopback port who answers GET /v1/identity. It sends no
@@ -63,7 +66,7 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 	if err != nil {
 		// A timeout means something accepted the connection and said nothing.
 		if ctx.Err() != nil {
-			return Result{Kind: Foreign}
+			return Result{Kind: Foreign, TimedOut: true}
 		}
 		return Result{Kind: None}
 	}
@@ -79,7 +82,7 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 		Destination string `json:"destination"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != collector.IdentityName {
-		return Result{Kind: Foreign}
+		return Result{Kind: Foreign, TimedOut: ctx.Err() != nil}
 	}
 	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination}
 }

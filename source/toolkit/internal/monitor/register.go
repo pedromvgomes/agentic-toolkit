@@ -23,15 +23,20 @@ var registerTimeout = 5 * time.Second
 var ErrRegistrationRejected = errors.New("the daemon answered 400")
 
 // Register registers a session with the Daemon on the loopback port. It reports
-// true when the Daemon stored it, and false with no error when no Daemon
-// answers there, in which case body is not sent. It does not retry.
+// true when the Daemon stored it, and false with no error when nothing listens
+// there or the listener answers as something else. A listener that does not
+// identify itself in time may be a slow Daemon, so that is an error. In neither
+// case is body sent. It does not retry.
 func Register(ctx context.Context, port int, body collector.RegistrationBody) (bool, error) {
 	return registerAt(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), body)
 }
 
 // registerAt is Register against baseURL.
 func registerAt(ctx context.Context, baseURL string, body collector.RegistrationBody) (bool, error) {
-	if ProbeAt(ctx, baseURL).Kind != Daemon {
+	switch probe := ProbeAt(ctx, baseURL); {
+	case probe.TimedOut:
+		return false, errors.New("the listener on the port did not identify itself in time")
+	case probe.Kind != Daemon:
 		return false, nil
 	}
 	data, err := json.Marshal(body)
