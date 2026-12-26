@@ -32,8 +32,9 @@ _Avoid_: preset, profile, consumer config
 **Ephemeral stack**:
 A **Stack** a **Consumer** adds to a single render without naming it in its **Entry manifest**.
 It is rendered over everything else, including the **Consumer**'s own content, and is gone from
-the rendered output at the next render that does not name it again. It leaves no trace in the
-**Entry manifest** or the lockfile, so it is never part of what a colleague or CI renders.
+a **Platform**'s output at the next render that includes that **Platform** and does not name the
+stack again. It leaves no trace in the **Entry manifest** or the lockfile, so it is never part of
+what a colleague or CI renders.
 _Avoid_: temporary stack, one-off stack, overlay, session stack
 
 **Entry manifest**:
