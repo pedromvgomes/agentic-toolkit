@@ -1060,16 +1060,197 @@
       "path": "source/toolkit/internal/usagestate/counters.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": {
+        "head": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+        "time": "2026-12-26T13:44:27Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "ny local process posts {\"session_id\":\"<registered id>\",\"prompt_id\":\"<current prompt>\",\"tool_use_id\":\"<call from an earlier prompt>\"} to /v1/prompts, or a forged skill_activated event to /v1/logs. The genuine rows of that session that carry no skill.name then leave under another prompt and skill. Nothing is counted or logged. The accepted-risk row now declares this settled for later reviews.",
+        "fingerprint": "b1cc80693b8b",
+        "issue": "The change widens an accepted risk in the threat model. The base accepts only that the collector does not authenticate its callers; the edit also accepts that any caller can relabel another session's rows with a different prompt or skill. review-notes/threat-model.md says a newly accepted risk is a finding that names what it loosens, so the owner confirms it. The writer needs access to the machine's loopback port, and such a process can already post whole fabricated rows for a registered session, so it gains little beyond that. The new effect is silent corruption of the attribution of genuine rows. Is that gap worth closing where it starts, at the unauthenticated loopback routes?",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060808581
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "b1cc80693b8b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+        "time": "2026-12-26T13:44:30Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:threat-model-change",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-change",
+        "failure_scenario": " local process that knows a registered session's id posts `{\"session_id\":S,\"prompt_id\":P2,\"tool_use_id\":T}` to `/v1/prompts` (source/toolkit/internal/collector/prompts.go:19), where T is a call made in an earlier prompt P1. Every later genuine `api_request` of S in P2 then goes through `attribute` and `labels.origin` and leaves with `prompt_id` P1, plus P1's skill when the event names none. Ingest stores the cost under the wrong prompt and skill, and nothing records the relabelling. The process needs no credential. No command in the tree sends this request; the entry point is the loopback listener.",
+        "fingerprint": "b3cedd432905",
+        "issue": "The change edits an accepted-risk row of the threat model so that it covers the integrity gap the change itself adds. At the base the row accepts only that the collector does not authenticate its callers. It now also accepts that any caller can relabel a session's rows with another prompt or skill, which `POST /v1/prompts`, `await_parent` and the observed events make possible. review-notes/threat-model.md says a newly accepted risk is a finding for the owner to confirm and settles nothing about this change. The caller must be a process on the user's own machine. It could already register sessions and post rows with any `prompt.id` and `skill.name` through `POST /v1/logs` (source/toolkit/internal/collector/server.go:130), so it gains little. What is new is that genuine rows sent by the harness are altered silently: no counter or marker shows that a row was relabelled. The question for the owner is whether that loosening is intended, not whether to add a guard around it.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060808586
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "b3cedd432905",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/sessions.go:71-73",
+        "source/toolkit/internal/collector/server.go:299",
+        "source/toolkit/internal/collector/server.go:333",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md:69-71"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": " client POSTs /v1/sessions with await_parent for session c (entry point: any local caller of the loopback route; no in-tree command sends it yet). PutSession returns and releases the store lock. A concurrent POST /v1/logs carrying an api_request of c runs SeeSessions, which finds c, then children.place, where c.sessions[\"c\"] is still nil, and the row is forwarded at once with parent_prompt_id and parent_skill null. startChild then creates the child, too late. The mirror case is a re-registration of c under the same parent: a handler that called SeeSessions under the old registration calls place after startChild replaced the child. The parent id comparison passes, so the row is held and stamped with the parent's prompt and skill as of the new registration. This needs an export in flight during the registration, for example a resumed session or a client that did not wait for the 204.",
+        "fingerprint": "0b998672b663",
+        "issue": "A registration becomes visible in two unsynchronised steps: PutSession publishes the session to the store, then startChild creates or replaces the child. An export handled between them passes SeeSessions but finds no child, or the previous one, in place(). Its rows then leave without the parent's prompt and skill, or with the wrong ones. The row is sent once, so the parent's skill permanently loses that cost and no counter records it.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5060808590
+        ],
+        "severity": "AMBER",
+        "start_line": 73
+      },
+      "fingerprint": "0b998672b663",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 73,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The child session is already running and exporting when it is registered, although a child gets its telemetry settings only after its registration succeeded",
+          "line": "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md:71"
+        },
+        {
+          "condition": "One of its exports interleaves with the short gap between the return of PutSession and startChild taking its lock",
+          "line": "source/toolkit/internal/collector/sessions.go:73"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Two unlikely conditions are needed together, and the row is still sent with its own prompt, skill and tokens: only the parent prompt and parent skill can be empty or those of the newer registration.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": null,
+      "reason": "A session gets its telemetry settings only after its registration succeeded, so it does not normally export while it is being registered, and an export must then also fall between two adjacent steps.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "2388b01f4033",
+      "fix_files": [],
+      "line": 194,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/toolkit/internal/collector/children.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "performance",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "9fbcb8367880",
+      "fix_files": [],
+      "line": 120,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
-    "pass": 3,
-    "review_base": "aef3ed129ae07c7a27158e2d64bf41447de20b62",
-    "started": "2026-12-26T13:43:09Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -1123,6 +1304,21 @@
       ],
       "pass": 2,
       "recorded": "2026-12-26T13:38:52Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "0b998672b663",
+        "b1cc80693b8b",
+        "b3cedd432905"
+      ],
+      "head_after": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+      "head_before": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+      "pass": 3,
+      "recorded": "2026-12-26T13:44:32Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
