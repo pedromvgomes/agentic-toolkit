@@ -1183,7 +1183,8 @@ _Avoid_: current skill, span
 **Wake-up**:
 The prompt a **Harness** writes into a session by itself when work the session left in the background
 finishes. It has a prompt id like one a person types, and belongs to the prompt that started the
-background work: its **Usage row**s count to that prompt's **Skill run**.
+background work: its **Usage row**s count to that prompt's **Skill run**. A notification delivered into
+a prompt that is already running is not a **Wake-up**: the prompt keeps its own work.
 _Avoid_: task notification, automatic prompt, resume
 
 **Skill run**:

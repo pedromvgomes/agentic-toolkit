@@ -316,12 +316,17 @@ started it: a subagent's rows take the prompt of the agent that started it, main
 as of the moment the subagent's first request began, and that agent's skill unless the subagent had
 activated one. A finished subagent that is sent a new message runs again, and that run's rows take the
 prompt and skill of what continued it; a `subagent_completed` event ends a run.
-`POST /v1/prompts` (`session_id`, `prompt_id`, `tool_use_id`) reports a **Wake-up**, whose rows then
-count to the prompt and skill of the agent that started the work; a skill activated after the Wake-up
-is used before that one. A registration with `parent_session_id` and `"await_parent": true` holds the
+`POST /v1/prompts` (`session_id`, `prompt_id`) reports a prompt when it is submitted, before its first
+request begins. A `tool_use_id` beside them says it is a **Wake-up**, whose rows then count to the prompt
+and skill of the agent that started the work; a skill activated after the Wake-up is used before that
+one. Without it the prompt keeps its own work. The first report of a prompt id is final, so work that
+finishes while a prompt runs and is reported under its id changes nothing. A registration
+with `parent_session_id` and `"await_parent": true` holds the
 session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
 registration. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
-is unattributed; a logs export interval above ten seconds leaves waiting sessions unattributed; a
+is unattributed; when a typed prompt's report never arrived, background work that finishes while it runs
+counts as its first report and takes its rows; a message typed while a Wake-up runs shares its prompt
+id and counts to what started the Wake-up; a logs export interval above ten seconds leaves waiting sessions unattributed; a
 killed Collector loses up to ten seconds of held rows, and a restarted one forgets prompts, skills
 and stamps; a prompt or skill that arrives in the milliseconds between a subagent's launch and its first
 request counts as what started it; without its `subagent_completed` event, a continued subagent's work

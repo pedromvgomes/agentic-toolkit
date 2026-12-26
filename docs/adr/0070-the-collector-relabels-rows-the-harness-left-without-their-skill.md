@@ -11,6 +11,13 @@ work there. Measured on Claude Code 2.1.358:
 - The `UserPromptSubmit` hook receives the same `prompt_id` the telemetry carries. A wake-up's text starts
   with `<task-notification>` and names the `tool_use_id` that started the work, which `tool_decision` and
   `tool_result` events carry beside their `prompt.id`.
+- When background work finishes while a typed prompt runs, the hook fires a second time under that
+  prompt's own id, with a notification that names a call made in an earlier prompt. No second
+  `user_prompt` event follows. Two tasks that finish while nothing runs get a new prompt id each.
+- A message a person types while a wake-up runs is delivered into it: the hook and a second `user_prompt`
+  event both name the wake-up's id.
+- The hook runs before the prompt's first request begins. The `user_prompt` event is stamped about 22
+  milliseconds before the hook runs, for a wake-up too.
 - A subagent still running when a new prompt arrives keeps its skill's name but takes the new prompt's
   id, so one skill run would split in two.
 - `agent_classifier` requests carry no skill, even inside a skill's prompt.
@@ -39,9 +46,12 @@ work there. Measured on Claude Code 2.1.358:
 
 ## Decision
 
-**A hook reports wake-ups, and nothing else.** On every prompt `agtk session prompt` reads the hook's
-input and, for a wake-up only, sends the session id, the prompt id and the tool use id to the Collector.
-The text never leaves the hook. It is the one exception to reading skills from telemetry alone.
+**A hook reports every prompt when it is submitted, and the first report of a prompt id is final.**
+`agtk session prompt` reads the hook's input and sends the Collector the session id and the prompt id, and
+the tool use id when the text is a task notification. The text never leaves the hook. The hook waits for
+the Collector's answer, so a prompt is reported before its first request begins. A first report
+without a tool use id says the prompt is not a wake-up, and a notification delivered into that prompt later
+changes nothing. This is the one exception to reading skills from telemetry alone.
 
 **The Collector corrects a row before it leaves.** Work belongs to whoever started it, so the Collector
 follows it back step by step: from a run of a subagent to the agent that started it, at the time the run's
@@ -76,6 +86,10 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
   that works through background agents looks far cheaper than it is.
 - **Infer a wake-up from timing**, as a prompt just after `subagent_completed`. A person who types at that
   moment is charged to the skill, and it relies on undocumented event order.
+- **Report wake-ups only, and tell a notification delivered into a running prompt by event times.** A
+  prompt typed by a person would send nothing. But the `user_prompt` event comes before the hook for a wake-up
+  as well, so its time does not say which of the two a report is, and the rest of a typed prompt would be
+  charged to an older one.
 - **Delay the reply to the exporter until the parent's skill is known.** It loses rows, as measured.
 - **Take a subagent's first event as its start.** That event comes when its first request ends, seconds
   after the launch, so a prompt or a skill that arrives meanwhile is charged with work it did not start.
@@ -88,6 +102,9 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
 ## Consequences
 
 - The usage stack has to render the hook. Without it, work after a wake-up is unattributed.
+- When the report of a typed prompt never arrived, a notification delivered into that prompt later counts
+  as its first report, and the prompt's work is charged to the call it names.
+- A message a person types while a wake-up runs counts to what started the wake-up: the two share one id.
 - An export interval above ten seconds leaves a session's children unattributed.
 - `agtk` run from a plain terminal is not measured, even in a repo that opted in.
 - A daemon that is killed loses up to ten seconds of a child's rows. One that restarts forgets prompts,

@@ -23,9 +23,10 @@ type sessionLabels struct {
 	// tool_use_id.
 	agents map[string]*agentLabels
 	tools  map[string]toolCall
-	// wakeUps maps a wake-up's prompt id to the tool_use_id that started the
-	// work.
-	wakeUps map[string]string
+	// reported maps the id of each reported prompt to the tool_use_id that
+	// started its work, empty for a prompt that is not a wake-up. The tools map
+	// never holds an empty id, so such a prompt keeps its own work.
+	reported map[string]string
 }
 
 // stamp orders events. The sequence restarts when a session resumes, so it only
@@ -92,10 +93,10 @@ func (l *labels) session(id string, now time.Time) *sessionLabels {
 	s := l.sessions[id]
 	if s == nil {
 		s = &sessionLabels{
-			prompts: map[string]*promptLabels{},
-			agents:  map[string]*agentLabels{},
-			tools:   map[string]toolCall{},
-			wakeUps: map[string]string{},
+			prompts:  map[string]*promptLabels{},
+			agents:   map[string]*agentLabels{},
+			tools:    map[string]toolCall{},
+			reported: map[string]string{},
 		}
 		l.sessions[id] = s
 	}
@@ -165,11 +166,17 @@ func (s *sessionLabels) prompt(id string) *promptLabels {
 	return p
 }
 
-// wakeUp remembers that promptID is a wake-up for the work toolUseID started.
-func (l *labels) wakeUp(sessionID, promptID, toolUseID string, now time.Time) {
+// reportPrompt remembers that promptID is a wake-up for the work toolUseID
+// started, or no wake-up when toolUseID is empty. The first report of a prompt is
+// final: work that finishes while a prompt runs is reported under that prompt's
+// id, and did not start it.
+func (l *labels) reportPrompt(sessionID, promptID, toolUseID string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.session(sessionID, now).wakeUps[promptID] = toolUseID
+	s := l.session(sessionID, now)
+	if _, ok := s.reported[promptID]; !ok {
+		s.reported[promptID] = toolUseID
+	}
 }
 
 // work is something a session did: what an agent, or the main agent when
@@ -266,7 +273,7 @@ func (s *sessionLabels) startedBy(w work) (work, bool) {
 		}
 		return work{promptID: w.promptID, at: w.at}, true
 	}
-	call, ok := s.tools[s.wakeUps[w.promptID]]
+	call, ok := s.tools[s.reported[w.promptID]]
 	// A call made in the prompt itself did not start it.
 	if !ok || call.promptID == w.promptID {
 		return work{}, false

@@ -5,16 +5,16 @@ import (
 	"net/http"
 )
 
-// promptBody is the JSON a client posts to report a wake-up: the prompt Claude
-// Code wrote when work left in the background finished, and the tool call that
-// started that work.
+// promptBody is the JSON a client posts when a prompt is submitted. ToolUseID is
+// set only when Claude Code wrote the prompt because work left in the background
+// finished: it is the tool call that started that work.
 type promptBody struct {
 	SessionID string `json:"session_id"`
 	PromptID  string `json:"prompt_id"`
 	ToolUseID string `json:"tool_use_id"`
 }
 
-// handlePrompts records a wake-up of a registered session. A session nobody
+// handlePrompts records a submitted prompt of a registered session. A session nobody
 // registered is answered the same and nothing is recorded.
 func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 	raw, ok := readBody(w, r, maxRegistration)
@@ -22,7 +22,7 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b promptBody
-	if err := json.Unmarshal(raw, &b); err != nil || b.SessionID == "" || b.PromptID == "" || b.ToolUseID == "" {
+	if err := json.Unmarshal(raw, &b); err != nil || b.SessionID == "" || b.PromptID == "" {
 		http.Error(w, "invalid prompt", http.StatusBadRequest)
 		return
 	}
@@ -33,7 +33,7 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := seen[b.SessionID]; ok {
-		s.labels.wakeUp(b.SessionID, b.PromptID, b.ToolUseID, now)
+		s.labels.reportPrompt(b.SessionID, b.PromptID, b.ToolUseID, now)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

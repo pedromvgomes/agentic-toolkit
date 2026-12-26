@@ -632,10 +632,19 @@ func wakeUp(t *testing.T, base, session, prompt, toolUseID string) *http.Respons
 	return post(t, base+"/v1/prompts", "application/json", []byte(body), nil)
 }
 
-// step is one thing a session does: an export, or the report of a wake-up.
+// reportTyped reports a prompt that is not a wake-up.
+func reportTyped(t *testing.T, base, session, prompt string) *http.Response {
+	t.Helper()
+	body := `{"session_id":"` + session + `","prompt_id":"` + prompt + `"}`
+	return post(t, base+"/v1/prompts", "application/json", []byte(body), nil)
+}
+
+// step is one thing a session does: an export, the report of a wake-up, or the
+// report of a typed prompt.
 type step struct {
 	export             []event
 	wakeUp, wakeUpCall string
+	typed              string
 }
 
 func export(evs ...event) step { return step{export: evs} }
@@ -695,6 +704,19 @@ func TestRowsLeaveWithThePromptAndSkillTheirWorkBelongsTo(t *testing.T) {
 				called("p1", "t2", 5, "agent_id", "sub", "parent_agent_id", "ag")),
 				{wakeUp: "p2", wakeUpCall: "t2"}, export(typed("p2", 10), req("r", "p2", 11))},
 			map[string][2]string{"r": {"p1", "own"}}},
+		{"background work that finishes while a typed prompt runs",
+			[]step{opening, {typed: "p2"}, export(typed("p2", 10), req("before", "p2", 11)), woken, export(req("after", "p2", 12))},
+			map[string][2]string{"before": {"p2", ""}, "after": {"p2", ""}}},
+		{"background work that finishes while a typed prompt runs, with every event exported after the reports",
+			[]step{{typed: "p2"}, woken, opening, export(typed("p2", 10), req("before", "p2", 11), req("after", "p2", 12))},
+			map[string][2]string{"before": {"p2", ""}, "after": {"p2", ""}}},
+		{"background work that finishes while a wake-up runs",
+			[]step{opening, export(rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"), called("p1", "t2", 5, "agent_id", "ag")),
+				woken, {wakeUp: "p2", wakeUpCall: "t2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p1", "review"}}},
+		{"a typed prompt after a call without an id",
+			[]step{opening, export(called("p1", "", 4)), {typed: "p2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p2", ""}}},
 		{"a skill the event names is kept",
 			[]step{opening, export(req("r", "p1", 4, "skill.name", "other"))},
 			map[string][2]string{"r": {"p1", "other"}}},
@@ -712,6 +734,10 @@ func TestRowsLeaveWithThePromptAndSkillTheirWorkBelongsTo(t *testing.T) {
 			for _, st := range tc.steps {
 				if st.wakeUp != "" {
 					want(t, wakeUp(t, r.base, "s", st.wakeUp, st.wakeUpCall), 204)
+					continue
+				}
+				if st.typed != "" {
+					want(t, reportTyped(t, r.base, "s", st.typed), 204)
 					continue
 				}
 				for _, e := range st.export {
@@ -763,6 +789,7 @@ func TestPromptsAnswers(t *testing.T) {
 		t.Errorf("an unregistered session's wake-up was recorded: %d sessions", n)
 	}
 	r.register(t, "s")
+	want(t, reportTyped(t, r.base, "s", "q"), 204)
 	want(t, wakeUp(t, r.base, "s", "p", "t"), 204)
 	if n := remembered(r.s); n != 1 {
 		t.Errorf("remembered %d sessions, want 1", n)
@@ -771,7 +798,8 @@ func TestPromptsAnswers(t *testing.T) {
 		`{`,
 		`{"prompt_id":"p","tool_use_id":"t"}`,
 		`{"session_id":"s","tool_use_id":"t"}`,
-		`{"session_id":"s","prompt_id":"p"}`,
+		`{"prompt_id":"p"}`,
+		`{"session_id":"s"}`,
 	} {
 		want(t, post(t, r.base+"/v1/prompts", "application/json", []byte(body), nil), 400)
 	}

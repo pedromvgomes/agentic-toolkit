@@ -227,7 +227,7 @@ func TestOrigin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bothOrders(t, tc.obs, func(t *testing.T, l *labels) {
 				for prompt, tool := range tc.wakeUps {
-					l.wakeUp("s", prompt, tool, labelsEpoch)
+					l.reportPrompt("s", prompt, tool, labelsEpoch)
 				}
 				if got, skill := l.origin("s", tc.of); got != tc.want || skill != tc.wantSkill {
 					t.Errorf("origin = %q with skill %q, want %q with %q", got, skill, tc.want, tc.wantSkill)
@@ -288,7 +288,7 @@ func TestARunOfAnAgentIsPlacedByItsOwnStart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bothOrders(t, tc.obs, func(t *testing.T, l *labels) {
-				l.wakeUp("s", "w", "t", labelsEpoch)
+				l.reportPrompt("s", "w", "t", labelsEpoch)
 				if got, skill := l.origin("s", tc.of); got != tc.want || skill != tc.wantSkill {
 					t.Errorf("origin = %q with skill %q, want %q with %q", got, skill, tc.want, tc.wantSkill)
 				}
@@ -317,7 +317,7 @@ func TestEvictDropsIdleSessions(t *testing.T) {
 		{"short of the idle time", nil, usagestate.SessionIdle - time.Nanosecond, true},
 		{"at the idle time", nil, usagestate.SessionIdle, false},
 		{"seen again by an event", func(l *labels, now time.Time) { l.record([]observation{requestObs("p", "", 2)}, now) }, usagestate.SessionIdle, true},
-		{"seen again by a wake-up", func(l *labels, now time.Time) { l.wakeUp("s", "w", "t", now) }, usagestate.SessionIdle, true},
+		{"seen again by a wake-up", func(l *labels, now time.Time) { l.reportPrompt("s", "w", "t", now) }, usagestate.SessionIdle, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := recorded([]observation{promptObs("p", 1, 0)}, false)

@@ -1163,10 +1163,13 @@ that request runs did not start the subagent. A finished subagent that is sent a
 the rows of that run take the prompt and skill of what continued it, and those of earlier runs stay as
 they are. A `subagent_completed` event ends a run.
 
-- **Wake-ups.** `POST /v1/prompts` with `session_id`, `prompt_id` and `tool_use_id` reports that the
-  prompt was written because background work started by that tool use finished. Its rows then count
-  to the prompt and skill of the agent that started the work, as of that call. A skill activated after
-  the wake-up is used before that one.
+- **Submitted prompts.** `POST /v1/prompts` with `session_id` and `prompt_id` reports a prompt when it
+  is submitted, before its first request begins. A `tool_use_id` beside them says the prompt is a wake-up:
+  it was written because background work started by that tool use finished. Its rows then count to the
+  prompt and skill of the agent that started the work, as of that call. A skill activated after the wake-up
+  is used before that one. Without a `tool_use_id` the prompt is not a wake-up and keeps its own work. The
+  first report of a prompt id is final, so work that finishes while a prompt runs and is reported under
+  that prompt's id changes nothing.
 - **Parent sessions.** A registration with a `parent_session_id` and `"await_parent": true` makes the
   Collector hold the session's rows in memory for ten seconds, answering each export at once, and
   then send them with the parent's prompt and skill as of the registration (`parent_prompt_id`,
@@ -1178,6 +1181,10 @@ agtk has no command that sends either request.
 reasons. The limits:
 
 - Work after a wake-up that is not reported is unattributed.
+- When the report of a typed prompt never arrived, background work that finishes while the prompt runs
+  counts as its first report, and the prompt's rows count to what started that work.
+- A message typed while a wake-up runs shares the wake-up's prompt id, so its work counts to what started
+  the wake-up.
 - A logs export interval above ten seconds leaves the sessions waiting for their parent unattributed.
 - A Collector that is killed loses up to ten seconds of held rows. One that restarts forgets prompts,
   skills and parent stamps: a running session's rows gain no skill until its next prompt, and a
