@@ -26,9 +26,13 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"\n" +
 	"Whole-owned files (skills, agents, commands, rules) are tracked in a\n" +
 	"sidecar .agtk-manifest.json per platform. Existing files not in the\n" +
-	"manifest cause a refusal — pass --force to overwrite. CLAUDE.md and\n" +
-	"settings.json use managed-region markers so user content outside\n" +
-	"agtk's region is preserved on every render.\n" +
+	"manifest cause a refusal — pass --force to overwrite. In CLAUDE.md agtk\n" +
+	"owns the region between its markers and keeps the rest. In\n" +
+	".claude/settings.json, .mcp.json and .codex/config.toml it owns each\n" +
+	"key it renders, as a whole: a render replaces what you wrote under\n" +
+	"that key, or removes the key when it has nothing to put there, and\n" +
+	"keeps the keys no render has claimed. A platform taken out of\n" +
+	"platforms: is not rendered, so its files are left as they are.\n" +
 	"\n" +
 	"--with renders a stack over everything else for this run only: its\n" +
 	"definitions beat the manifest's stacks and the repo's own content, and a\n" +
@@ -42,8 +46,8 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"the question, and without a terminal and without --yes the render fails.\n" +
 	"--dry-run lists it and asks nothing. Neither " + ConfigFileName + " nor\n" +
 	LockFileName + " is written, and the next render without --with removes\n" +
-	"everything it added. Project scope only; refused beside --source and\n" +
-	"--stack."
+	"everything it added on the platforms it renders. Project scope only;\n" +
+	"refused beside --source and --stack."
 
 func newRenderSpec() *spec.Command {
 	manifest := NewManifestFlags()

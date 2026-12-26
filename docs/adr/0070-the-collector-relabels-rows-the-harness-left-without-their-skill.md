@@ -106,7 +106,8 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
   as its first report, and the prompt's work is charged to the call it names.
 - A message a person types while a wake-up runs counts to what started the wake-up: the two share one id.
 - An export interval above ten seconds leaves a session's children unattributed.
-- `agtk` run from a plain terminal is not measured, even in a repo that opted in.
+- `agtk` run from a plain terminal is not measured, even in a repo that opted in, unless the terminal
+  ran `agtk session init SHELL`, which opts it in.
 - A daemon that is killed loses up to ten seconds of a child's rows. One that restarts forgets prompts,
   skills and stamps, so running sessions are unattributed until their next prompt.
 - A prompt or an activation in the milliseconds between an `Agent` call and the subagent's first request

@@ -56,6 +56,21 @@ func (d Drift) Clean() bool {
 	return len(d.Missing) == 0 && len(d.Modified) == 0 && len(d.New) == 0 && len(d.Stale) == 0 && len(d.Ephemeral) == 0
 }
 
+// Ephemeral returns the display paths of the ephemeral stacks the last
+// render under opts composed, as the manifest recorded them. It needs no
+// plan, so it answers for a scope the plan does not render.
+func Ephemeral(opts Options) ([]string, error) {
+	roots, err := resolveRoots(opts)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := wholeOps.ReadManifest(roots.ScopeRoot)
+	if err != nil {
+		return nil, err
+	}
+	return manifest.Ephemeral, nil
+}
+
 // Diff computes the render-state drift for plan against opts. opts is
 // interpreted exactly as Render does: ScopeRoot/ProjectRoot resolution,
 // Scope-derived defaults, and the manifest at <ScopeRoot>/.agtk-manifest.json.
@@ -143,12 +158,11 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		switch def.Category {
 		case definitions.CategoryInstruction:
 			d.HasInstructions = true
-		case definitions.CategoryHook, definitions.CategoryMCP, definitions.CategorySetting:
+		case definitions.CategoryHook, definitions.CategorySetting:
 			d.HasSettings = true
-		case definitions.CategoryWorkflow:
-			// Touches neither CLAUDE.md nor settings.json (ADR 0031).
-		case definitions.CategoryReviewNote:
-			// Touches neither CLAUDE.md nor settings.json (ADR 0050).
+		case definitions.CategoryMCP, definitions.CategoryWorkflow, definitions.CategoryReviewNote:
+			// Touches neither file: an MCP server renders to .mcp.json, and a
+			// workflow (ADR 0031) or a review note (ADR 0050) renders nothing.
 		}
 	}
 	return d, nil

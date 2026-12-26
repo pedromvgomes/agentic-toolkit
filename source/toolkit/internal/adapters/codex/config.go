@@ -31,8 +31,9 @@ const hooksFeaturePath = "features.hooks"
 //
 // Ownership is mixed, mirroring the Claude adapter's settings.json model:
 // `_meta.agtk.managed` records the dotted key paths agtk wrote, every
-// render drops exactly those and rewrites them, and anything else in the
-// file is preserved. Paths are dotted rather than top-level-only because
+// render drops exactly those and rewrites them. A path a render writes is
+// replaced as a whole, whoever wrote what was there; anything outside the
+// claimed paths is preserved. Paths are dotted rather than top-level-only because
 // the hooks feature flag is one key inside a `[features]` table a
 // consumer may also be using for their own flags — dropping the whole
 // table to reclaim one key would take their flags with it.

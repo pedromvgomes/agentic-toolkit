@@ -21,8 +21,9 @@
 //     independently-generated file.
 //  3. Mixed-ownership JSON (settings.json, .mcp.json). agtk owns only
 //     the top-level keys it has rendered in each file, recorded in
-//     `_meta.agtk.managed`. User keys are preserved. MCP servers render
-//     to project-scope .mcp.json exclusively — Claude Code does not
+//     `_meta.agtk.managed`. Each such key is owned as a whole, entries
+//     the user wrote under it included; other keys are preserved. MCP
+//     servers render to project-scope .mcp.json exclusively — Claude Code does not
 //     read project MCP servers from settings.json.
 //
 // A Workflow Definition renders nothing here: no file, no managed key,
@@ -189,8 +190,8 @@ func unionEphemeral(current, previous []string) []string {
 }
 
 // reportDryRun prints what each whole-owned file's intended action would
-// be, plus the mixed-ownership targets (CLAUDE.md, settings.json) that a
-// real render would touch, without writing anything.
+// be, plus what a real render would do to the files agtk shares with the
+// user (CLAUDE.md, settings.json, .mcp.json), without writing anything.
 //
 // The mixed-ownership JSON is parsed here for the reason Options.DryRun
 // states: a render reads settings.json and .mcp.json whether or not it
@@ -200,11 +201,18 @@ func unionEphemeral(current, previous []string) []string {
 func reportDryRun(stdout io.Writer, plan *resolver.Plan, ops []fsops.WholeOp, roots scopeRoots, manifest fsops.ManifestState) error {
 	wholeOps.ReportDryRunWholeOps(stdout, ops, roots.ScopeRoot, manifest)
 
-	if _, err := readSettings(settingsPath(roots)); err != nil {
+	hooks, fragments, err := collectSettingsContent(plan, roots)
+	if err != nil {
 		return err
 	}
+	settings, err := readSettings(settingsPath(roots))
+	if err != nil {
+		return err
+	}
+	var mcps, mcpFile map[string]any
 	if roots.Scope == ScopeProject {
-		if _, err := readSettings(mcpJSONPath(roots)); err != nil {
+		mcps = collectMCPs(plan)
+		if mcpFile, err = readSettings(mcpJSONPath(roots)); err != nil {
 			return err
 		}
 	}
@@ -213,30 +221,41 @@ func reportDryRun(stdout io.Writer, plan *resolver.Plan, ops []fsops.WholeOp, ro
 		return nil
 	}
 
-	// Settings + CLAUDE.md preview. Cheap but accurate enough: just
-	// announce the targets — actual diff would require running the
-	// merge logic without writing.
-	hasInstr := false
-	hasSettings := false
+	reportInstructions(stdout, plan, roots)
+	reportManagedKeys(stdout, settingsPath(roots), len(hooks) > 0 || len(fragments) > 0, settings)
+	reportManagedKeys(stdout, mcpJSONPath(roots), len(mcps) > 0, mcpFile)
+	return nil
+}
+
+// reportInstructions announces what a render would do to CLAUDE.md: write
+// the managed region, strip the one the file still has, or neither.
+func reportInstructions(stdout io.Writer, plan *resolver.Plan, roots scopeRoots) {
+	target := instructionsPath(roots)
 	for _, d := range plan.Definitions {
-		switch d.Category {
-		case definitions.CategoryInstruction:
-			hasInstr = true
-		case definitions.CategoryHook, definitions.CategoryMCP, definitions.CategorySetting:
-			hasSettings = true
-		case definitions.CategoryWorkflow:
-			// Touches neither CLAUDE.md nor settings.json (ADR 0031).
-		case definitions.CategoryReviewNote:
-			// Touches neither CLAUDE.md nor settings.json (ADR 0050).
+		if d.Category == definitions.CategoryInstruction {
+			fmt.Fprintf(stdout, "would update %s (managed region)\n", target)
+			return
 		}
 	}
-	if hasInstr {
-		fmt.Fprintf(stdout, "would update %s (managed region)\n", instructionsPath(roots))
+	existing, err := os.ReadFile(target) // #nosec G304 -- reads the CLAUDE.md a render would update, under the scope root
+	if err != nil {
+		return
 	}
-	if hasSettings {
-		fmt.Fprintf(stdout, "would update %s (managed top-level keys)\n", settingsPath(roots))
+	if _, changed := removeManagedRegion(string(existing)); changed {
+		fmt.Fprintf(stdout, "would update %s (clearing managed region)\n", target)
 	}
-	return nil
+}
+
+// reportManagedKeys announces what a render would do to one mixed-ownership
+// JSON file, given whether it has keys to write there and what the file
+// holds now.
+func reportManagedKeys(stdout io.Writer, path string, writes bool, current map[string]any) {
+	switch {
+	case writes:
+		fmt.Fprintf(stdout, "would update %s (managed top-level keys)\n", path)
+	case len(readManagedList(current)) > 0:
+		fmt.Fprintf(stdout, "would update %s (clearing managed keys)\n", path)
+	}
 }
 
 // scopeRoots holds the resolved root directories for a render run.

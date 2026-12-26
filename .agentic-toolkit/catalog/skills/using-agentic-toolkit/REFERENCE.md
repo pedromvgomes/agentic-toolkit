@@ -271,9 +271,10 @@ composes are never live. Live executable content is listed with its commit and c
 `--with`). Exit 1, nothing written: no terminal and no `--yes`, an answer other than `y`/`yes`, or
 a network failure. `--dry-run` fetches and lists, never prompts. A local path's own executable
 content is listed, not confirmed. Manifest and lockfile are not written: the next `agtk render`
-without it, or a user-level session-start render at the next session start, prunes what it added,
+without it, or a user-level session-start render at the next session start, prunes what it added on the platforms it renders,
 and until then `agtk status` reports the drift and exits non-zero (it reads the Claude and Codex
-sidecars, and names a stack live in both once). A local path resolves against the working
+sidecars, names a stack live in both once, and says when one is left on a platform taken out of
+`platforms:`, which only putting the platform back and rendering removes). A local path resolves against the working
 directory; its filesystem is rooted at the nearest ancestor holding `.agentic-toolkit/`, else the
 file's own directory. Bare names and `root:` resolve under that root, `./` entries beside the stack
 file, and a `../` leaving the root is refused.
@@ -485,6 +486,15 @@ A `CLAUDE.md` with no markers gets the block appended; a missing one is created 
 block. To change what is inside the region, change an instruction definition. Under the `codex`
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of
 `rules:` on every render.
+
+**Before your first render, move existing MCP servers, hooks and permissions into definitions,
+or the render replaces them.** In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`,
+`agtk` owns each key it renders, as a whole: hand-written entries under it, from before the first
+render or since, are dropped, with no refusal. A key an earlier render wrote stays `agtk`'s until
+a render with nothing to put there removes it, hand-written entries included. Keys no render has
+claimed are preserved. Codex keys are dotted paths (`features.hooks`, not only top-level ones).
+This applies to `--scope user` too, where the home-directory files are usually not under version
+control; Claude user scope writes no MCP servers.
 
 **Only the namespace is read.** A repo's content defaults to `.agentic-toolkit/definitions/`
 (its own definitions), `.agentic-toolkit/memory/` (the memory store) and `.agentic-toolkit/catalog/`

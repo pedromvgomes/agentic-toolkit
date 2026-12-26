@@ -49,7 +49,13 @@ daemon from the working directory a session registers; the account comes from th
 
 **A session has an id and an environment.** `agtk session init <source> [id]` sets `AGTK_SESSION_ID`
 in the session's own environment only, never in a file, because several sessions can share a clone.
-`AGTK_MONITORING_ENVIRONMENT` is `LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`.
+`AGTK_MONITORING_ENVIRONMENT` is `LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`. When it is
+unset, a GitHub Actions job is `GHA`, a Claude Code cloud session is `CLAUDE_CLOUD` and anything else is
+`LOCAL`, because a session whose setup forgot the variable would otherwise be costed as a local one with
+nothing to show the label is wrong. A Claude Code session whose hook inherits another session's
+`AGTK_SESSION_ID` records it as its parent; a job or a shell records none. Registering a session again
+without a parent keeps the one recorded, so a session's own hook does not erase the link `agtk`
+registered.
 
 **Skill cost follows the session's active skill.** The daemon reads each registered session's active
 skill from its own events: it starts at activation and ends at the next user prompt. A session `agtk`
@@ -72,5 +78,7 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
 - `agtk usage login` and `logout` stay; the daemon is `agtk monitor`; the session is `agtk session
   init`.
 - Not established: cloud sessions, `grpc`, a hook-started daemon receiving a session's first
-  export, `/clear` and compaction against the session id, and the minimum Claude Code version
+  export, compaction against the session id, and the minimum Claude Code version
   (2.1.348 is the only one measured).
+- `/clear` gives a Claude Code session a new id and a new, empty `CLAUDE_ENV_FILE`, and no hook sees what
+  an earlier hook wrote there; resuming keeps the id and the file. Measured on 2.1.358.

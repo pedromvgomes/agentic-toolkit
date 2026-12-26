@@ -32,8 +32,9 @@ _Avoid_: preset, profile, consumer config
 **Ephemeral stack**:
 A **Stack** a **Consumer** adds to a single render without naming it in its **Entry manifest**.
 It is rendered over everything else, including the **Consumer**'s own content, and is gone from
-the rendered output at the next render that does not name it again. It leaves no trace in the
-**Entry manifest** or the lockfile, so it is never part of what a colleague or CI renders.
+a **Platform**'s output at the next render that includes that **Platform** and does not name the
+stack again. It leaves no trace in the **Entry manifest** or the lockfile, so it is never part of
+what a colleague or CI renders.
 _Avoid_: temporary stack, one-off stack, overlay, session stack
 
 **Entry manifest**:
@@ -1159,16 +1160,17 @@ _Avoid_: event, record, entry, cost row
 The identity of one session of anything that runs `agtk` or a **Harness**, held in `AGTK_SESSION_ID`
 for the processes that session starts. `agtk session init <source> [id]` sets it: for a Claude Code
 session it takes the id from the session itself and writes it where the **Harness** reads
-environment additions, for a GitHub Actions job it is the run's id. It exists only in the
-session's own environment, never in a file of the repository, because several sessions can share
-one clone. A session `agtk` starts takes a new **Session id** of its own and records the one it
-inherited as its parent.
+environment additions, for a GitHub Actions job it is the run's id, and for a shell it is the id given
+or a new one. It exists only in the session's own environment, never in a file of the repository,
+because several sessions can share one clone. A **Harness** session started where a **Session id** is
+already set, by `agtk`, by a job or by hand, has an id of its own and records the inherited one as its
+parent. A session that follows another in the same process, as after `/clear`, is not its child.
 _Avoid_: run id, correlation id, trace id
 
 **Monitoring environment**:
 Where a session ran: `LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`, from
-`AGTK_MONITORING_ENVIRONMENT`. A dimension of a **Usage row**, so a cloud session and a local one on
-the same repo can be compared.
+`AGTK_MONITORING_ENVIRONMENT`, or recognised from the platform when that is unset. A dimension of a
+**Usage row**, so a cloud session and a local one on the same repo can be compared.
 _Avoid_: host, platform, runtime
 
 **Active skill**:

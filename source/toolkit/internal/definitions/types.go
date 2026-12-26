@@ -454,7 +454,7 @@ func (*MCPServer) Category() Category   { return CategoryMCP }
 // intentionally untyped: agtk does not validate the platform's settings
 // vocabulary — adapters do, at render time. Top-level keys in Value map
 // 1:1 to top-level keys in the rendered settings file; agtk's
-// last-preset-wins dedupe applies to the whole Setting definition (not to
+// last-stack-wins dedupe applies to the whole Setting definition (not to
 // individual keys inside Value).
 type Setting struct {
 	Common `yaml:",inline"`
