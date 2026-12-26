@@ -266,16 +266,26 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "f4836b33bc13",
+      "fix_files": [],
+      "line": 20,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "c338f88ceb65daffca7ca82b3799d72949676bd5",
-    "pass": 3,
-    "review_base": "aacdc4effebae47774973200f10942563acd877b",
-    "started": "2026-12-26T16:34:29Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -308,6 +318,17 @@
       "head_before": "aacdc4effebae47774973200f10942563acd877b",
       "pass": 2,
       "recorded": "2026-12-26T16:29:20Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [],
+      "head_after": "c338f88ceb65daffca7ca82b3799d72949676bd5",
+      "head_before": "c338f88ceb65daffca7ca82b3799d72949676bd5",
+      "pass": 3,
+      "recorded": "2026-12-26T16:34:40Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
