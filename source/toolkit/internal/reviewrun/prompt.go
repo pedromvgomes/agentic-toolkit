@@ -112,6 +112,17 @@ type Material struct {
 	// resolved: the base of the whole change, which a narrowed pass's diff
 	// does not start from. Empty means Base.
 	OriginBase string
+	// RulesBase is Options.RulesBase.
+	RulesBase string
+}
+
+// RulesAt is what a message calls the commit the rules are read at: the rules
+// base when a review has one, and the origin base otherwise.
+func RulesAt(rulesBase string) string {
+	if rulesBase != "" {
+		return "rules base"
+	}
+	return "origin base"
 }
 
 // judgeTail lays out everything the judge is given beyond the material: the
@@ -199,7 +210,7 @@ func (m Material) composeWith(body, tail, clause string) string {
 		b.WriteString("\n\n---\n\n# Review notes\n\n")
 		b.WriteString("These are the review notes that apply to this repository: first those published by " +
 			"the stacks its entry manifest names, then its own, each with the documents " +
-			"it includes, read from the origin base. Cite a note or document by path when you " +
+			"it includes, read from the " + RulesAt(m.RulesBase) + ". Cite a note or document by path when you " +
 			"file a finding against a rule it states.\n")
 		for _, note := range m.Notes {
 			fmt.Fprintf(&b, "\n## %s\n\n%s\n", note.Path, strings.TrimRight(note.Body, "\n"))

@@ -35,8 +35,8 @@ type Options struct {
 	// Dir is the repository the change lives in.
 	Dir string
 	// Base is the ref the change is measured against, already resolved to a
-	// merge base by the caller. It is what the diff and the manifest are read
-	// at.
+	// merge base by the caller. It is what the diff is read at, and the prompts
+	// and a posting review's manifest when there is no RulesBase.
 	Base string
 	// BaseLabel is what the review names the base — the ref the caller named,
 	// before it was resolved.
@@ -54,22 +54,35 @@ type Options struct {
 	// that reads on from an earlier complete review of Since. Empty reads the
 	// whole change from Base.
 	//
-	// Only the diff moves. The manifest and the prompts are still read at
-	// Base, and the Review notes at the origin base: Since is a commit on the branch under
-	// review, and reading the rules there would let a change write the rules
-	// it is judged by — ADR 0007.
+	// Only the diff moves. The rules are still read at RulesBase, or without one
+	// the manifest and the prompts at Base and the Review notes at the origin
+	// base: Since is a commit on the branch under review, and reading the rules
+	// there would let a change write the rules it is judged by — ADR 0007.
 	Since string
 	// OriginBase is the commit a finding's origin is judged against, already
 	// resolved by the caller: the base of the whole change, an ancestor of
 	// Base. Empty means Base. The origin rule and the Review notes read it:
-	// notes are read there, and scoped by everything changed since it, so a
-	// narrowed pass is held to the notes the whole change is. The diff and
-	// the manifest are read as Base and Since say.
+	// notes are scoped by everything changed since it, so a narrowed pass is
+	// held to the notes the whole change is, and are read there when there is
+	// no RulesBase. The diff and the manifest are read as Base and Since say.
 	OriginBase string
+	// RulesBase is the commit everything that judges the change is read at when
+	// the branch the change is compared with is itself unmerged: the manifest,
+	// in every context, the prompts, the Review notes and the repository's own
+	// documents. It is where the change left the branch it will land on. Rules
+	// read from the unmerged branch would let one change loosen what the next is
+	// judged by — ADR 0069. The caller resolves StackNotes there too.
+	//
+	// Empty means each of them is read where its own fallback says, and those
+	// differ: a narrowed pass's Base is a commit on the branch under review.
+	// What is reviewed never reads it: the diff, a note's scope and a finding's
+	// origin follow Base, Since and OriginBase.
+	RulesBase string
 	// DocsBase is the commit the repository's own documents are read at, and
-	// empty means the origin base. On a pull request it is the tip of the branch
-	// the change merges into: the author picks the origin base by where they
-	// branch, so a rule the owner has since tightened would not bind them there.
+	// empty means RulesBase, or the origin base without one. On a pull request it
+	// is the tip of the branch the change lands on: the author picks the other two
+	// by where they branch, so a rule the owner has since tightened would not bind
+	// them there.
 	DocsBase string
 	// Context is what the review runs against.
 	Context review.Context
@@ -86,9 +99,9 @@ type Options struct {
 	// read, which suppresses nothing and says so.
 	Threads Threads
 	// StackNotes are the Review notes the Stacks the Entry manifest names at
-	// the origin base carry, resolved by the caller. They are scoped and
-	// replaced by the repo's own notes as readNotes says, and given to the
-	// reviewers before them.
+	// RulesBase, or the origin base without one, carry, resolved by the caller.
+	// They are scoped and replaced by the repo's own notes as readNotes says, and
+	// given to the reviewers before them.
 	StackNotes []StackNote
 	// Preview asks Prepare to classify the reviewed tree without writing it.
 	// Only a caller that will start no run may set it: the paths it reports
@@ -109,10 +122,13 @@ type Plan struct {
 	// OriginBase the one each finding's origin is judged against.
 	Base       string
 	OriginBase string
-	Material   Material
-	Runs       []PlannedRun
+	// RulesBase is Options.RulesBase.
+	RulesBase string
+	Material  Material
+	Runs      []PlannedRun
 	// MissingIncludes are documents an applied Review note includes that the
-	// origin base does not hold, each naming the note that includes it.
+	// commit the notes are read at does not hold, each naming the note that
+	// includes it.
 	MissingIncludes []string
 	// Validator is the run each distinct candidate finding would be put to,
 	// and is nil when the panel's findings are not validated. Its Prompt is
@@ -213,7 +229,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		_ = root.Close()
 		return nil, err
 	}
-	notes, missing, err := readNotes(opts.Dir, opts.originBase(), changed, opts.StackNotes)
+	notes, missing, err := readNotes(opts.Dir, opts.rulesOr(opts.originBase()), RulesAt(opts.RulesBase), changed, opts.StackNotes)
 	if err != nil {
 		_ = root.Close()
 		return nil, err
@@ -227,6 +243,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		Range:        opts.rangeLabel(),
 		Base:         opts.diffBase(),
 		OriginBase:   opts.originBase(),
+		RulesBase:    opts.RulesBase,
 	}
 	return &preparedMaterial{
 		m: m, manifestLbl: manifestLbl, profile: profile, root: root,
@@ -276,6 +293,7 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 		Range:           pm.material.Range,
 		Base:            opts.Base,
 		OriginBase:      opts.originBase(),
+		RulesBase:       opts.RulesBase,
 		Material:        pm.material,
 		MissingIncludes: pm.missing,
 	}
@@ -290,7 +308,7 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 	}
 	for _, name := range panel.Reviewers {
 		runner := pm.m.Reviewers[name]
-		body, err := runnerBody(opts.Dir, opts.Base, pm.m.Dir, runner)
+		body, err := runnerBody(opts.Dir, opts.rulesOr(opts.Base), pm.m.Dir, runner)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -317,7 +335,7 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 	// the review, and a preview listing a judge would describe a run that is
 	// never made.
 	if judge := pm.m.EffectiveJudge(sel.Panel); judge != nil {
-		judgeBody, err := runnerBody(opts.Dir, opts.Base, pm.m.Dir, *judge)
+		judgeBody, err := runnerBody(opts.Dir, opts.rulesOr(opts.Base), pm.m.Dir, *judge)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -537,6 +555,7 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 		Range:           plan.Range,
 		Base:            plan.Base,
 		OriginBase:      plan.OriginBase,
+		RulesBase:       plan.RulesBase,
 		Since:           opts.Since,
 		Skipped:         pm.root.Skipped,
 		Notes:           plan.Material.NotePaths(),
@@ -1288,17 +1307,18 @@ func totalCost(reports []RunReport) float64 {
 //
 // A context that posts reads them from the base ref: everything on the branch
 // is written by its author, so a manifest read from the head would let a
-// change name the reviewers that judge it.
+// change name the reviewers that judge it. A rules base is read in every
+// context, since the caller named it as what the change is held to.
 func loadManifest(opts Options) (*review.Manifest, string, bool, error) {
-	if opts.Context.Posts() {
-		return review.LoadAtRef(opts.Dir, opts.Base)
+	if opts.RulesBase != "" || opts.Context.Posts() {
+		return review.LoadAtRef(opts.Dir, opts.rulesOr(opts.Base))
 	}
 	return review.Load(opts.Dir)
 }
 
 // builtinPromptFor reads a judge's or validator's body.
 func builtinPromptFor(opts Options, manifestDir string, r review.Runner) (string, error) {
-	return runnerBody(opts.Dir, opts.Base, manifestDir, r)
+	return runnerBody(opts.Dir, opts.rulesOr(opts.Base), manifestDir, r)
 }
 
 // manifestLabel names which manifest was read.
@@ -1331,7 +1351,16 @@ func (o Options) docsBase() string {
 	if o.DocsBase != "" {
 		return o.DocsBase
 	}
-	return o.originBase()
+	return o.rulesOr(o.originBase())
+}
+
+// rulesOr is the rules base, or fallback when there is none. Each kind of rule
+// passes the commit it is read at without one.
+func (o Options) rulesOr(fallback string) string {
+	if o.RulesBase != "" {
+		return o.RulesBase
+	}
+	return fallback
 }
 
 // diffBase is the commit the diff is measured from.

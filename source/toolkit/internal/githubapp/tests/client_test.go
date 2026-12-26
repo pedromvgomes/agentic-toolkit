@@ -365,6 +365,50 @@ func TestAPullRequestIsReadWithItsCommits(t *testing.T) {
 	}
 }
 
+// A stacked pull request's base is the branch below it, so the branch the stack
+// lands on is a separate field. It is empty only outside a stack: a stack whose
+// base branch cannot be read fails the read.
+func TestAPullRequestIsReadWithTheBranchItsStackLandsOn(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stack   string
+		want    string
+		refused bool
+	}{
+		{name: "no stack key"},
+		{name: "null stack", stack: `"stack": null`},
+		{name: "stack with a base ref",
+			stack: `"stack": {"number": 3, "position": 2, "size": 2, "base": {"ref": "trunk", "sha": null}}`,
+			want:  "trunk"},
+		{name: "stack without a base ref",
+			stack:   `"stack": {"number": 3, "position": 2, "size": 2, "base": {"sha": null}}`,
+			refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := pullBody
+			if tc.stack != "" {
+				body = strings.TrimSuffix(pullBody, "}") + ", " + tc.stack + "}"
+			}
+			c, net := client(t, append(auth(time.Now().Add(time.Hour)),
+				exchange{method: http.MethodGet, path: pullPath, status: 200, body: body})...)
+			pr, err := c.ReadPullRequest(context.Background(), 7)
+			net.done()
+			if tc.refused {
+				if err == nil {
+					t.Fatalf("a stack with no base branch was accepted: %+v", pr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pr.StackBaseRef != tc.want {
+				t.Errorf("StackBaseRef = %q, want %q", pr.StackBaseRef, tc.want)
+			}
+		})
+	}
+}
+
 func TestAPullRequestThatDoesNotExistIsNamed(t *testing.T) {
 	c, _ := client(t, append(auth(time.Now().Add(time.Hour)),
 		exchange{method: http.MethodGet, path: pullPath, status: 404, body: `{"message": "Not Found"}`})...)

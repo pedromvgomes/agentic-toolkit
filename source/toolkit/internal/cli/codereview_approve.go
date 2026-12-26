@@ -61,8 +61,9 @@ func codeReviewApprove(ctx context.Context, env *Env, number int, seam clientSea
 	}
 	// The floor is read from the manifest at the base ref, like every other
 	// rule a pull request is judged by. A floor read from the head would let a
-	// change raise the bar its own findings have to clear — ADR 0007.
-	m, _, err := governingManifest(root, t.mergeBase, review.ContextPR)
+	// change raise the bar its own findings have to clear — ADR 0007. In a stack
+	// the base ref is unmerged too, so the rules base stands in for it.
+	m, _, err := governingManifest(root, t.rulesRef(), review.ContextPR)
 	if err != nil {
 		return err
 	}

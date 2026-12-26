@@ -17,6 +17,9 @@ type PullRequest struct {
 	HeadSHA string
 	BaseRef string
 	HeadRef string
+	// StackBaseRef is the branch the pull request's stack lands on, empty when
+	// it is in no stack. BaseRef is then the branch of the pull request below.
+	StackBaseRef string
 	// Fork reports that the head branch is in another repository, or in one
 	// since deleted, so HeadRef is a name its author chose and not a branch of
 	// the reviewed repository.
@@ -50,6 +53,13 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 				FullName string `json:"full_name"`
 			} `json:"repo"`
 		} `json:"head"`
+		// Stack is absent or null outside a stack. Its base SHA can be null,
+		// so only the ref is read.
+		Stack *struct {
+			Base struct {
+				Ref string `json:"ref"`
+			} `json:"base"`
+		} `json:"stack"`
 	}
 	path := fmt.Sprintf("/repos/%s/pulls/%d", c.slug, number)
 	if err := c.call(ctx, http.MethodGet, path, nil, &payload); err != nil {
@@ -62,6 +72,15 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 	if payload.Head.SHA == "" || payload.Base.SHA == "" {
 		return PullRequest{}, fmt.Errorf("GitHub reported pull request %d with no base or head commit", number)
 	}
+	var stackBaseRef string
+	if payload.Stack != nil {
+		// An empty ref reads as "no stack", which would let a stacked review
+		// fall back to the unmerged branch below it.
+		if payload.Stack.Base.Ref == "" {
+			return PullRequest{}, fmt.Errorf("GitHub reported pull request %d in a stack with no base branch", number)
+		}
+		stackBaseRef = payload.Stack.Base.Ref
+	}
 	return PullRequest{
 		Number:  payload.Number,
 		BaseSHA: payload.Base.SHA,
@@ -72,6 +91,8 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 		State:   payload.State,
 		Title:   payload.Title,
 		Draft:   payload.Draft,
+
+		StackBaseRef: stackBaseRef,
 	}, nil
 }
 

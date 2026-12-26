@@ -26,11 +26,17 @@ import (
 // few files it reaches costs those files, where a materialised copy of base
 // would cost every blob in the repository.
 func NewBaseFS(repo, base string) (fs.FS, error) {
+	return NewNamedBaseFS(repo, base, RulesAt(""))
+}
+
+// NewNamedBaseFS is NewBaseFS with what its errors call base, as RulesAt names
+// it.
+func NewNamedBaseFS(repo, base, at string) (fs.FS, error) {
 	if base == "" {
-		return nil, errors.New("read the origin base: no base was named")
+		return nil, fmt.Errorf("read the %s: no base was named", at)
 	}
 	if strings.HasPrefix(base, "-") {
-		return nil, fmt.Errorf("read the origin base %s: a ref cannot begin with a dash", base)
+		return nil, fmt.Errorf("read the %s %s: a ref cannot begin with a dash", at, base)
 	}
 	tree, err := resolveTree(repo, base)
 	if err != nil {
@@ -40,12 +46,13 @@ func NewBaseFS(repo, base string) (fs.FS, error) {
 	// whichever directory repo names inside it.
 	out, err := git(repo, "ls-tree", "--full-tree", "-r", "-z", tree)
 	if err != nil {
-		return nil, fmt.Errorf("list the origin base's tree: %w", err)
+		return nil, fmt.Errorf("list the %s's tree: %w", at, err)
 	}
 	files, _ := classifyEntries(parseLsTree(out))
 
 	b := &baseFS{
 		repo:  repo,
+		at:    at,
 		files: map[string]treeEntry{},
 		dirs:  map[string]map[string]bool{".": {}},
 		blobs: map[string][]byte{},
@@ -78,7 +85,9 @@ func NewBaseFS(repo, base string) (fs.FS, error) {
 // of a file it serves, as on disk under a review root, where a directory is
 // created only to hold a file written into it.
 type baseFS struct {
-	repo  string
+	repo string
+	// at is what an error calls the commit served.
+	at    string
 	files map[string]treeEntry
 	// dirs maps each directory to the names of its children.
 	dirs map[string]map[string]bool
@@ -208,7 +217,7 @@ func (b *baseFS) blob(e treeEntry) ([]byte, error) {
 	}
 	body, err := git(b.repo, "cat-file", "blob", e.SHA)
 	if err != nil {
-		return nil, fmt.Errorf("read %s at the origin base: %w", e.Path, err)
+		return nil, fmt.Errorf("read %s at the %s: %w", e.Path, b.at, err)
 	}
 	b.blobs[e.SHA] = body
 	return body, nil

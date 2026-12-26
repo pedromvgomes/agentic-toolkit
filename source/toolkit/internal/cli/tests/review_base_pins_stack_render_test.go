@@ -42,6 +42,54 @@ func TestTheReviewSkillsCacheTheBasesPinsBeforeTheyReview(t *testing.T) {
 	}
 }
 
+// A stacked branch is judged by the rules of the branch its stack lands on, so
+// that commit's pins are the ones to cache; a cache warmed at the branch below
+// stops the review.
+func TestTheWarmingProcedureCachesTheRulesBasesPins(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	warm := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/panel-code-review/references/warm-base-pins.md")), " ")
+	for _, want := range []string{
+		"the pins of the lockfile its **rules base** commits",
+		"gh api 'repos/{owner}/{repo}/pulls/<N>' --jq '{base: .base.ref, head: .head.sha, landing: .stack.base.ref}'",
+		"| PR, stacked: `landing` is set and differs from `base` | `origin/<landing>` |",
+		"| local, `--rules-base` given | that ref |",
+	} {
+		if !strings.Contains(warm, want) {
+			t.Errorf("the warming procedure does not say %q", want)
+		}
+	}
+}
+
+// The stacked-branch arguments reach the engine through both review skills, and
+// a branch name is passed as quoted data.
+func TestTheReviewSkillsPassBothBranchesOn(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	for name, wants := range map[string][]string{
+		"panel-code-review": {
+			"agtk code-review panels --json [--rules-base '<ref>']",
+			"agtk code-review explain --json [--base '<ref>' [--head <sha>]] [--rules-base '<ref>']",
+			"agtk code-review run --json [--base '<ref>' [--head <sha>]] [--origin-base <sha>] [--rules-base '<ref>']",
+			"the engine refuses `--rules-base` beside `--pr`",
+			"with every `'` in it replaced by `'\\''`",
+		},
+		"review-implementation": {
+			"`--base <branch>` and `--rules-base <branch>`",
+			"Both or neither",
+			"`--rules-base <rules_base>` whenever `begin` prints `rules_base`",
+			"add the list of `<rules_base>..HEAD`",
+		},
+	} {
+		body := strings.Join(strings.Fields(readSkillBody(t, apply, name)), " ")
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+	}
+}
+
 // readSkillBody is a rendered skill's SKILL.md alone, without the references
 // readRendered appends, so a pointer is found only where the skill itself
 // carries it.

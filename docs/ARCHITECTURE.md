@@ -67,7 +67,10 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   exception is a stack named by `--with`. (ADR 0038, `live_resolution_surface_test.go`)
 - **Invariant:** a review that posts takes its manifest, prompts, notes and documents from the base,
   never from the branch under review. A local review takes only its notes and documents from there: it
-  reads the checkout's manifest, and prompt files at the `--base` it is given. (ADRs 0007, 0045 and 0066)
+  reads the checkout's manifest, and prompt files at the `--base` it is given. On a stacked change the
+  rules come from the branch the stack lands on, never the branch below: a pull request above the lowest
+  of a stack finds it itself and fails when it cannot read it, and a local review given `--rules-base`
+  reads its manifest and prompts there too. (ADRs 0007, 0045, 0050, 0066 and 0069)
 - **Invariant:** only the curator writes a memory note. Everything else stages candidates. (ADR 0003)
 - **Invariant:** rendered output is never a source. A change is made in the definition and rendered.
 

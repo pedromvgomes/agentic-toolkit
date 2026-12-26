@@ -31,7 +31,7 @@ func TestStackNotesComeBeforeTheReposOwnInNameOrder(t *testing.T) {
 	r.write(notePath("a-repo.md"), "REPO RULE\n")
 	base := r.commit("base")
 
-	notes, _, err := readNotes(r.dir, base, nil, []StackNote{
+	notes, _, err := readNotes(r.dir, base, RulesAt(""), nil, []StackNote{
 		stackNote("zeta", "ZETA\n"),
 		stackNote("alpha", "ALPHA\n"),
 	})
@@ -53,7 +53,7 @@ func TestStackNotesOfOneNameKeepTheirListedOrder(t *testing.T) {
 	r.write(notePath("a-repo.md"), "REPO RULE\n")
 	base := r.commit("base")
 
-	notes, _, err := readNotes(r.dir, base, nil, []StackNote{
+	notes, _, err := readNotes(r.dir, base, RulesAt(""), nil, []StackNote{
 		stackNote("shared", "FIRST\n"),
 		stackNote("shared", "SECOND\n"),
 	})
@@ -79,7 +79,7 @@ func TestARepoNoteReplacesAStackNoteOfItsNameEvenWhereItDoesNotApply(t *testing.
 	r.write(notePath("git.md"), "---\npaths: [\"docs/**\"]\n---\nREPO GIT\n")
 	base := r.commit("base")
 
-	notes, _, err := readNotes(r.dir, base, []string{"a.go"}, []StackNote{stackNote("git", "STACK GIT\n")})
+	notes, _, err := readNotes(r.dir, base, RulesAt(""), []string{"a.go"}, []StackNote{stackNote("git", "STACK GIT\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestARepoNoteReplacesAStackNoteOfItsNameEvenWhereItDoesNotApply(t *testing.
 		t.Errorf("the stack's note survived a repo note of its name: %+v", notes)
 	}
 
-	notes, _, err = readNotes(r.dir, base, []string{"docs/x.md"}, []StackNote{stackNote("git", "STACK GIT\n")})
+	notes, _, err = readNotes(r.dir, base, RulesAt(""), []string{"docs/x.md"}, []StackNote{stackNote("git", "STACK GIT\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,11 +101,11 @@ func TestAScopedStackNoteReachesOnlyAChangeTouchingItsPaths(t *testing.T) {
 	base := r.commit("base")
 	scoped := []StackNote{stackNote("docs", "DOCS\n", "docs/**")}
 
-	notes, _, err := readNotes(r.dir, base, []string{"a.go"}, scoped)
+	notes, _, err := readNotes(r.dir, base, RulesAt(""), []string{"a.go"}, scoped)
 	if err != nil || len(notes) != 0 {
 		t.Errorf("readNotes = %+v, %v; a scoped note reached a change outside its paths", notes, err)
 	}
-	notes, _, err = readNotes(r.dir, base, []string{"docs/guide.md"}, scoped)
+	notes, _, err = readNotes(r.dir, base, RulesAt(""), []string{"docs/guide.md"}, scoped)
 	if err != nil || len(notes) != 1 {
 		t.Errorf("readNotes = %+v, %v; a scoped note missed a change touching its paths", notes, err)
 	}
@@ -154,7 +154,7 @@ func TestAStackInTheReposOwnTreeIsNamedByItsPathAtTheOriginBase(t *testing.T) {
 	if got := n.label(); got != "review-notes/git.md from .agentic-toolkit/catalog/stacks/team.yaml" {
 		t.Errorf("label() = %q", got)
 	}
-	if got := describeStack(local); got != ".agentic-toolkit/catalog/stacks/team.yaml at the origin base" {
+	if got := describeStack(local, RulesAt("")); got != ".agentic-toolkit/catalog/stacks/team.yaml at the origin base" {
 		t.Errorf("describeStack() = %q", got)
 	}
 }
@@ -163,7 +163,7 @@ func TestAStackInTheReposOwnTreeIsNamedByItsPathAtTheOriginBase(t *testing.T) {
 // commit alone.
 func TestAStackAtARepositorysRootIsNamedByItsRepositoryAndCommit(t *testing.T) {
 	atRoot := NoteStack{URL: "github.com/acme/stacks", SHA: remoteStack.SHA}
-	if got := describeStack(atRoot); got != "github.com/acme/stacks at "+remoteStack.SHA {
+	if got := describeStack(atRoot, RulesAt("")); got != "github.com/acme/stacks at "+remoteStack.SHA {
 		t.Errorf("describeStack() = %q", got)
 	}
 	n := StackNote{Name: "git", Stack: atRoot}
