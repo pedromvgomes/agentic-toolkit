@@ -461,8 +461,7 @@ platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:`
 **Before your first render, move existing MCP servers, hooks and permissions into definitions,
 or the render replaces them.** In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`,
 `agtk` owns each key it renders, as a whole: hand-written entries under it, from before the first
-render or since, are dropped, with no refusal. Only dropped Claude `permissions.deny` and
-`permissions.ask` rules are named, by the render and by `--dry-run`. A key an earlier render wrote stays `agtk`'s until
+render or since, are dropped, with no refusal. A key an earlier render wrote stays `agtk`'s until
 a render with nothing to put there removes it, hand-written entries included. Keys no render has
 claimed are preserved. Codex keys are dotted paths (`features.hooks`, not only top-level ones).
 This applies to `--scope user` too, where the home-directory files are usually not under version

@@ -223,7 +223,6 @@ func reportDryRun(stdout io.Writer, plan *resolver.Plan, ops []fsops.WholeOp, ro
 
 	reportInstructions(stdout, plan, roots)
 	reportManagedKeys(stdout, settingsPath(roots), len(hooks) > 0 || len(fragments) > 0, settings)
-	reportDroppedRules(stdout, "would drop", settingsPath(roots), mergeSettings(settings, hooks, fragments))
 	reportManagedKeys(stdout, mcpJSONPath(roots), len(mcps) > 0, mcpFile)
 	return nil
 }

@@ -3,11 +3,9 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -64,31 +62,20 @@ func renderSettings(plan *resolver.Plan, roots scopeRoots, opts Options) error {
 		return err
 	}
 
+	if len(hooks) == 0 && len(settingFragments) == 0 {
+		return clearSettingsManaged(roots, opts)
+	}
+
 	target := settingsPath(roots)
 	current, err := readSettings(target)
 	if err != nil {
 		return err
 	}
-	if len(hooks) == 0 && len(settingFragments) == 0 && len(readManagedList(current)) == 0 {
-		return nil
-	}
 
-	dropped := mergeSettings(current, hooks, settingFragments)
-	if err := writeSettings(target, current, opts); err != nil {
-		return err
-	}
-	reportDroppedRules(opts.Stdout, "dropped", target, dropped)
-	return nil
-}
-
-// mergeSettings turns the settings a file holds into the ones a render
-// writes, in place. Every previously managed key goes first, so one that
-// nothing renders any more leaves no stale entry behind; the marker goes
-// too when there is nothing to write. It returns the `permissions.deny` and
-// `permissions.ask` rules the file held that the result does not.
-func mergeSettings(current, hooks, settingFragments map[string]any) []string {
-	before := restrictingRules(current)
-	for _, k := range readManagedList(current) {
+	// Drop all previously-managed keys so renames between renders don't
+	// leave stale top-level keys behind.
+	prevManaged := readManagedList(current)
+	for _, k := range prevManaged {
 		delete(current, k)
 	}
 
@@ -107,45 +94,14 @@ func mergeSettings(current, hooks, settingFragments map[string]any) []string {
 		managed[key] = true
 	}
 
-	if len(managed) == 0 {
-		clearManagedMarker(current)
-	} else {
-		managedKeys := make([]string, 0, len(managed))
-		for k := range managed {
-			managedKeys = append(managedKeys, k)
-		}
-		sort.Strings(managedKeys)
-		setManagedList(current, managedKeys)
+	managedKeys := make([]string, 0, len(managed))
+	for k := range managed {
+		managedKeys = append(managedKeys, k)
 	}
+	sort.Strings(managedKeys)
+	setManagedList(current, managedKeys)
 
-	after := restrictingRules(current)
-	return slices.DeleteFunc(before, func(rule string) bool { return slices.Contains(after, rule) })
-}
-
-// restrictingRules lists the rules in a settings file's `permissions.deny`
-// and `permissions.ask`, each named with its list.
-func restrictingRules(settings map[string]any) []string {
-	permissions, _ := settings[permissionsKey].(map[string]any)
-	var rules []string
-	for _, list := range []string{denyKey, askKey} {
-		entries, _ := permissions[list].([]any)
-		for _, entry := range entries {
-			rules = append(rules, fmt.Sprintf("%s.%s rule %q", permissionsKey, list, entry))
-		}
-	}
-	return rules
-}
-
-// reportDroppedRules names each rule a render takes out of settings.json.
-// Losing one widens what an agent session may do, which the line naming the
-// file does not say.
-func reportDroppedRules(stdout io.Writer, verb, path string, rules []string) {
-	if stdout == nil {
-		return
-	}
-	for _, rule := range rules {
-		fmt.Fprintf(stdout, "%s %s from %s: no definition supplies it\n", verb, rule, path)
-	}
+	return writeSettings(target, current, opts)
 }
 
 // collectSettingsContent gathers everything settings.json would be given.
@@ -160,6 +116,29 @@ func collectSettingsContent(plan *resolver.Plan, roots scopeRoots) (hooks, fragm
 		return nil, nil, err
 	}
 	return collectHooks(plan), fragments, nil
+}
+
+// clearSettingsManaged is the no-managed-content path: drop previously-
+// managed keys (and the marker) but leave the rest of the file intact.
+// If no settings.json exists or there's nothing to drop, no-op.
+func clearSettingsManaged(roots scopeRoots, opts Options) error {
+	target := settingsPath(roots)
+	current, err := readSettings(target)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	prevManaged := readManagedList(current)
+	if len(prevManaged) == 0 {
+		return nil
+	}
+	for _, k := range prevManaged {
+		delete(current, k)
+	}
+	clearManagedMarker(current)
+	return writeSettings(target, current, opts)
 }
 
 func readSettings(path string) (map[string]any, error) {
