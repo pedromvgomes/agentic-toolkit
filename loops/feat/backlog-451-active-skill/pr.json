@@ -432,17 +432,337 @@
     }
   ],
   "created": "2026-12-26T11:54:43Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": {
+        "head": "26acfcf88f464bdf960be1f8ee3d54667bdffa83",
+        "time": "2026-12-26T12:11:31Z"
+      },
+      "accepted_by": "Accept it",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "Any local process that knows a registered session id posts {session_id, prompt_id, tool_use_id} to /v1/prompts, or a forged skill_activated or tool_decision record to /v1/logs. labels.origin then moves that session's genuine unlabelled rows to another prompt and skill, and they are sent to ingest with no trace of the relabelling.",
+        "fingerprint": "b1cc80693b8b",
+        "issue": "The change widens an accepted risk in the threat model. The base row accepts only that the collector does not authenticate its callers. The new row also accepts that any caller can relabel another session's rows with a different prompt or skill, which the new POST /v1/prompts endpoint and the recorded observations make possible. review-notes/threat-model.md requires such an edit to be filed so the owner confirms it. The writer is any process on the loopback interface, which could already post fabricated rows for a registered session through /v1/logs, so it gains no new access. The question for the owner is whether silent corruption of attribution on genuine rows is acceptable.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060348465
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "b1cc80693b8b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "26acfcf88f464bdf960be1f8ee3d54667bdffa83",
+        "time": "2026-12-26T12:11:34Z"
+      },
+      "accepted_by": "Accept it",
+      "category": "security:accepted-risk-widened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:accepted-risk-widened",
+        "failure_scenario": "A local process that knows a registered session id posts {\"session_id\":S,\"prompt_id\":P,\"tool_use_id\":T} to POST /v1/prompts (route at source/toolkit/internal/collector/server.go:130). It also posts a tool_decision for T under another prompt, and a skill_activated for that prompt, to /v1/logs. handlePrompts checks only that S is registered, then stores the link. Every later genuine api_request row of S in prompt P that has no skill.name is sent to ingest with the forged prompt_id and skill. No counter or log shows it. I found no in-tree caller of /v1/prompts; the entry point is the loopback listener.",
+        "fingerprint": "fccb1706a87f",
+        "issue": "The change widens an accepted risk in the threat model to cover the capability it adds. The base entry accepts only that the collector does not authenticate its callers. The new text also accepts that any caller can relabel another session's rows with a different prompt or skill, silently. review-notes/threat-model.md makes a newly accepted risk a finding for the owner to confirm. The writer must already be a process on the user's machine: Host and Content-Type checks stop web pages (server.go:140-153 and 229). Such a process can already post fabricated rows and replace registrations, so it gains no credential, data or execution. That access covers the failure, hence AMBER. The question for the owner is whether silent misattribution of genuine rows is worth closing at the unauthenticated listener or is accepted as written.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060348467
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "fccb1706a87f",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:data-loss",
+      "commit": "b9b30f90d6721e3cd0c594069ffc0c7857ae7d00",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/children.go:158-180"
+      ],
+      "finding": {
+        "category": "correctness:data-loss",
+        "failure_scenario": "usage.outbox_max_bytes is at its default. A child registered with await_parent has rows held in memory. `agtk monitor stop` sends SIGTERM and monitor.Run calls Shutdown with a bounded context (source/toolkit/internal/monitor/run.go:124-126). http.Shutdown uses up that context because a request in flight does not finish in time, for example a handler stalled on slow disk or on state-directory lock waits. settleAll then sees ctx.Err() != nil and calls stopSettling. forwardSettled takes the settleCtx.Err() branch and adds every held row to LostRows instead of calling Stage. The next Collector has nothing to send. The normal bound of 4*request_timeout+5s makes this rare, and I found no routine trigger beyond a stalled handler.",
+        "fingerprint": "6d59a8a0a973",
+        "issue": "When Shutdown's context has ended, every held child row is counted lost without trying the on-disk Outbox. With the default bound (32 MiB) staging is a short local write that needs neither the network nor the expired context. The exporter was already answered 200, so the rows are gone for good. This also contradicts docs/CONSUMER-GUIDE.md, which says only rows that 'can be neither held in the Outbox nor sent are counted as lost'. The code and TestShutdownWhoseContextHasEndedCountsHeldChildRowsLost (its bound 1<<20 case) discard rows the Outbox could hold.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/children.go",
+        "roots": [
+          5060348470
+        ],
+        "severity": "AMBER",
+        "start_line": 159
+      },
+      "fingerprint": "6d59a8a0a973",
+      "fix_files": [
+        "source/toolkit/internal/collector/children.go",
+        "source/toolkit/internal/collector/server.go",
+        "source/toolkit/internal/collector/children_test.go",
+        "source/toolkit/internal/collector/forward_test.go"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 159,
+      "loses": "The person whose usage is measured permanently loses the held rows of a child session, although the Outbox could have kept them for the next Collector.",
+      "needs": [
+        {
+          "condition": "A request in flight stalls for longer than the whole shutdown bound, so the context ends before the children settle",
+          "line": "source/toolkit/internal/monitor/run.go:30"
+        },
+        {
+          "condition": "The stop falls within the ten seconds after a child's registration, while its rows are still held in memory",
+          "line": "source/toolkit/internal/collector/children.go:17"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/collector/children.go",
+      "reachable_by": "source/toolkit/internal/monitor/run.go:126",
+      "reason": "Settled rows always go through forward, which stages them without the context; only a send fails once it has ended. A row is counted lost only when the Outbox does not take it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestShutdownWhoseContextHasEndedLosesOnlyTheChildRowsTheOutboxDoesNotTake",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:attribution",
+      "commit": "bfe6c30f4108484212355754bcc6ec529e726b05",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/labels.go:220-235",
+        "source/toolkit/internal/collector/otlp.go:200-203"
+      ],
+      "finding": {
+        "category": "correctness:attribution",
+        "failure_scenario": "Claude Code posts to POST /v1/logs. In prompt p1 the main agent, with skill review active, launches a background subagent at second 3. The person types p2 at second 6. The subagent's first model request completes at second 10 and, as ADR 0070 measured, carries the new prompt id p2. record sets agents[ag].first = {p2, second 10}, and startedBy returns p2 as the origin. Every later row of that subagent leaves with prompt_id p2 although p1's review started it. Rows without skill.name also get no skill, or p2's skill. Similarly, if the main agent activates a nested skill at second 5 in p1, unlabelled subagent rows are charged to the nested skill.",
+        "fingerprint": "b971f91f480a",
+        "issue": "A subagent is placed in the prompt and skill current at its first telemetry event, not at its launch. The earliest event is normally its first api_request, which is logged when that request completes, possibly many seconds after the launch. If a new prompt or a nested skill starts in that gap, all the subagent's rows, and those of everything it starts, are permanently charged to the wrong prompt, and to the wrong or no skill when the request carries no skill.name. The guide states the 'first event' rule but does not list this misattribution among the limits.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/labels.go",
+        "roots": [
+          5060348472
+        ],
+        "severity": "AMBER",
+        "start_line": 224
+      },
+      "fingerprint": "b971f91f480a",
+      "fix_files": [
+        "source/toolkit/internal/collector/labels.go",
+        "source/toolkit/internal/collector/otlp.go",
+        "source/toolkit/internal/collector/server.go",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 224,
+      "loses": "The person reading usage per prompt and per skill: every row of the subagent, and of what it starts, is stored under a prompt that did not start it.",
+      "needs": [
+        {
+          "condition": "A new prompt or a nested skill activation arrives after a subagent is launched and before that subagent's first model request ends",
+          "line": "source/toolkit/internal/collector/labels.go:228"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1123",
+      "reason": "A subagent starts when its earliest request began, the event's time less its duration_ms, in the prompt open at that moment. The prompt its events name counts only when no open one is known.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestASubagentStartsWhenItsFirstRequestBegins/a new prompt arrives",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "bfe6c30f4108484212355754bcc6ec529e726b05",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/labels.go:220-235",
+        "source/toolkit/internal/collector/otlp.go:200-203"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Claude Code posts its telemetry to POST /v1/logs (server.go:270). In prompt p, subagent g has no skill and in one turn calls Agent (background subagent h) and Skill 'x'. skill_activated for g has time 4.1s. h's first model request ends at 9s, so its first event (api_request, agent_id h, parent_agent_id g) has time 9s and no skill.name, because no skill was active at launch. record sets h.first.at = 9s. origin for h's row steps to work{p, g, 9s}, and latestSkill returns 'x' (4.1s <= 9s). Every unlabelled row of h is charged to 'x', which did not start it. The same happens when the main agent launches h and then activates a skill, and h takes a newer prompt when that prompt arrives before h's first request ends. The unconfirmed step is that the harness stamps api_request at completion.",
+        "fingerprint": "403f1d132388",
+        "issue": "A subagent's first sighting stands in for the time it was started. A subagent that has made no tool call yet is first seen through its first api_request, which is reported only when that request has finished, seconds after the launch. An activation by the starting agent (main agent or, with this change, another subagent), or a new prompt, that falls in that gap is taken as what started the subagent. All rows of that subagent that carry no skill, and those of the subagents below it, then count to a skill or prompt that did not start them. Per-skill cost is silently wrong. The documents say 'as of the subagent's first event' but do not list this misattribution among the limits.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/labels.go",
+        "roots": [
+          5060348474
+        ],
+        "severity": "AMBER",
+        "start_line": 224
+      },
+      "fingerprint": "403f1d132388",
+      "fix_files": [
+        "source/toolkit/internal/collector/labels.go",
+        "source/toolkit/internal/collector/otlp.go",
+        "source/toolkit/internal/collector/server.go",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 224,
+      "loses": "The person reading cost per skill: a subagent's unlabelled rows, and those of the subagents below it, are stored under a skill or prompt that did not start them.",
+      "needs": [
+        {
+          "condition": "The starting agent activates a skill, or a new prompt arrives, after the launch and before the subagent's first model request ends",
+          "line": "source/toolkit/internal/collector/labels.go:228"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1123",
+      "reason": "A subagent starts when its earliest request began, the event's time less its duration_ms, in the prompt open at that moment. The prompt its events name counts only when no open one is known.",
+      "redesign": true,
+      "redesigned_chain": "027ffc0bc7e2",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestASubagentStartsWhenItsFirstRequestBegins/the starting subagent activates a skill",
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "a82fe3b37d12",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "CONTEXT.md",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "26acfcf88f464bdf960be1f8ee3d54667bdffa83",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-26T11:54:43Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "bfe6c30f4108484212355754bcc6ec529e726b05",
+        "b9b30f90d6721e3cd0c594069ffc0c7857ae7d00",
+        "4add5fadb40147a3b97ba21446b8a9993b80f78a"
+      ],
+      "fingerprints": [
+        "403f1d132388",
+        "6d59a8a0a973",
+        "b1cc80693b8b",
+        "b971f91f480a",
+        "fccb1706a87f"
+      ],
+      "head_after": "4add5fadb40147a3b97ba21446b8a9993b80f78a",
+      "head_before": "26acfcf88f464bdf960be1f8ee3d54667bdffa83",
+      "other_commits": [
+        {
+          "commit": "4add5fadb40147a3b97ba21446b8a9993b80f78a",
+          "reason": "A row's skill is looked up when its request began, so the request that chose a skill does not count to it, as the guide says. Found while making the redesign."
+        }
+      ],
+      "pass": 1,
+      "recorded": "2026-12-26T12:22:08Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
