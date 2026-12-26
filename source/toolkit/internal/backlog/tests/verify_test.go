@@ -62,6 +62,12 @@ func TestATrustedItemHandsOverItsBodyAndTheHashOfItsBytes(t *testing.T) {
 	}
 }
 
+func TestAQueuedBuiltItemVerifiesLikeAnyQueuedItem(t *testing.T) {
+	f := trustedItem()
+	f.issue.Labels = append(f.issue.Labels, backlog.LabelBuilt)
+	mustTrust(t, f, "")
+}
+
 func TestAPullRequestIsRefused(t *testing.T) {
 	f := trustedItem()
 	f.issue.PullRequest = true

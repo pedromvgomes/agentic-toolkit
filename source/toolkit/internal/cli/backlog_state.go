@@ -42,9 +42,10 @@ const (
 		"agtk:in-progress and agtk:in-review, except the target. A target that\n" +
 		"cannot be added leaves those two on, because a detailed item with no state\n" +
 		"label reads as ready to queue (ADR 0064). A move to agtk:in-progress also\n" +
-		"removes agtk:blocked, agtk:failed and agtk:needs-human. --to is one of\n" +
-		"agtk:in-progress, agtk:in-review, agtk:failed, agtk:needs-human or\n" +
-		"agtk:needs-info, or `none`, which removes and adds nothing more.\n" +
+		"removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human; any\n" +
+		"other move leaves those on. --to is one of agtk:in-progress, agtk:built,\n" +
+		"agtk:in-review, agtk:failed, agtk:needs-human or agtk:needs-info, or\n" +
+		"`none`, which removes and adds nothing more.\n" +
 		"\n" +
 		"agtk:queued is never a target and is never applied: the trust check\n" +
 		"judges who queued an item (ADR 0028). Removing it is what keeps the\n" +
@@ -96,7 +97,7 @@ func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to str
 		return err
 	}
 	if !backlog.ValidState(to) {
-		return fmt.Errorf("--to %q is not a state: want agtk:in-progress, agtk:in-review, agtk:failed, agtk:needs-human, agtk:needs-info or none", to)
+		return fmt.Errorf("--to %q is not a state: want agtk:in-progress, agtk:built, agtk:in-review, agtk:failed, agtk:needs-human, agtk:needs-info or none", to)
 	}
 	token, _, err := backlogToken(seam, repo, "write the labels of", "write its labels")
 	if err != nil {

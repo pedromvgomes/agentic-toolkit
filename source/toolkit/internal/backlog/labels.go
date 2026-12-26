@@ -22,6 +22,7 @@ const (
 	LabelBlocked    = "agtk:blocked"
 	LabelQueued     = "agtk:queued"
 	LabelInProgress = "agtk:in-progress"
+	LabelBuilt      = "agtk:built"
 	LabelInReview   = "agtk:in-review"
 	LabelFailed     = "agtk:failed"
 	LabelNeedsHuman = "agtk:needs-human"
@@ -58,6 +59,7 @@ var labels = []Label{
 	{Name: LabelBlocked, Color: "fbca04", Description: "Waiting on a predecessor that is not done"},
 	{Name: LabelQueued, Color: "0e8a16", Description: "Ready for the factory to dispatch"},
 	{Name: LabelInProgress, Color: "1d76db", Description: "A session is working on it"},
+	{Name: LabelBuilt, Color: "c5def5", Description: "Built and pushed; waiting for its turn to open a pull request"},
 	{Name: LabelInReview, Color: "5319e7", Description: "Its pull request is open and awaiting review"},
 	{Name: LabelFailed, Color: "b60205", Description: "Its run ended without a pull request"},
 	{Name: LabelNeedsHuman, Color: "d93f0b", Description: "Stopped until a person looks at it"},
@@ -113,7 +115,7 @@ func Retired() []RetiredLabel {
 // agtk:needs-info are not: they are flags an item carries beside its state,
 // the kind labels say what an issue is, not where it is, and the severity
 // labels say how much a deferred finding matters.
-var stateLabels = []string{LabelBlocked, LabelQueued, LabelInProgress, LabelInReview, LabelFailed, LabelNeedsHuman}
+var stateLabels = []string{LabelBlocked, LabelQueued, LabelInProgress, LabelBuilt, LabelInReview, LabelFailed, LabelNeedsHuman}
 
 // isPlanningKind reports whether an issue's labels mark it as something other
 // than a backlog item: an Initiative, a Feature, or a deferred finding that is
