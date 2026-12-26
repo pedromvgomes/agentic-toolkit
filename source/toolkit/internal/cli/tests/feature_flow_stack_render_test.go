@@ -2073,7 +2073,7 @@ func TestImplementBacklogItemKnowsTheStackedRun(t *testing.T) {
 		"**With a pull request open, the branch is never moved.**",
 		"`--base \"$base\" --stack-on \"$stack_on\"`",
 		"`agtk backlog closes \"$item\" --stack-on \"$stack_on\"`",
-		"`above` is not empty → **stop**",
+		"`stack_on_state` is `open` and `above` is not empty → **stop**",
 		"A third time → **stop**",
 		`agtk backlog state "$item" --to agtk:built`,
 		"its base is never merged in",

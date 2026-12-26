@@ -167,7 +167,7 @@ re-queues the item once the stop is dealt with.
 | 7 | the remote holds a commit the local branch lacks, or the commit count does not match after the rebase | `agtk:needs-human` | the branch, and the commits that do not match | stop |
 | 7 | `--build-only`: the review ends left for a person | `agtk:needs-human` | each such finding's file and line, never its text | stop |
 | 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked | ask |
-| 8 | stacked: another pull request is above the named one before this one is opened | `agtk:needs-human` | the named pull request and each one above it | stop |
+| 8 | stacked: another pull request is above the named one, which is still open, before this one is opened | `agtk:needs-human` | the named pull request and each one above it | stop |
 | 8 | stacked: the branch to build on has moved again after two returns to step 7 | `agtk:failed` | the branch, and the commits it was at each time | stop |
 | 4, 8, 10 | stacked: the pull request is open and is not in the stack: `open-pr` or a restart could not join it, or its base is neither the source nor the branch of the pull request below | `agtk:needs-human` | the pull request, that it is not in the stack, what GitHub answered, and whether it has been reviewed | ask |
 | 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why | stop |

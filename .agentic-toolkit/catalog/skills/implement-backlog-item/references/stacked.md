@@ -282,8 +282,9 @@ whole change again.
 **With `--stack-on`, ask again just before opening**: run the `agtk backlog stack` command of step 3, with its
 stops, then `git fetch origin`.
 
-- `above` is not empty → **stop**: another pull request is above the named one, and a stack takes a new one
-  on top only.
+- `stack_on_state` is `open` and `above` is not empty → **stop**: another pull request is above the named
+  one, and a stack takes a new one on top only. Once the named one has merged, this item opens against
+  `$source` and joins no stack.
 - `base` is not `$base`, or `$base` is not `$source` and `origin/$base` is no longer at `$base_commit` → set
   `$base` to it and go back to step 7: the move, every suite, the review. A third time → **stop**. When
   `$base` is `$source`, a source that has moved on is no reason to go back, as in any other run.
