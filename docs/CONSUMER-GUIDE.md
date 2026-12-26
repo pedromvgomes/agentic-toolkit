@@ -1186,7 +1186,7 @@ stacks:
 ```yaml
 stacks:
   - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
-  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/rtk.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/repo-review.yaml@main
 ```
 
 Later entries win on conflicts, so layer narrower/opinionated stacks
