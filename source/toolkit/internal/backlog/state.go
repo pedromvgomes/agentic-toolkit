@@ -72,10 +72,10 @@ func ValidState(to string) bool {
 // agtk:in-progress and agtk:in-review the item carries, except to itself, and
 // adds to when the item does not carry it. A pickup, to agtk:in-progress, also
 // removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human. A move to
-// a stop label, agtk:failed, agtk:needs-human or agtk:needs-info, also removes
-// agtk:built, since a stopped item does not wait to open a pull request. No
-// other move takes any of these off. StateNone removes only the three session
-// labels.
+// agtk:in-review or to a stop label, agtk:failed, agtk:needs-human or
+// agtk:needs-info, also removes agtk:built, since neither a stopped item nor
+// one in review waits to open a pull request. No other move takes any of these
+// off. StateNone removes only the three session labels.
 //
 // agtk:queued is never a target. The trust check judges who queued an item by
 // who applied that label (ADR 0028), so no state change may apply it.
@@ -125,7 +125,7 @@ func SetState(ctx context.Context, store StateStore, number int, to string) (Sta
 		for _, label := range sessionLabels[1:] {
 			remove(label)
 		}
-		if to == LabelFailed || to == LabelNeedsHuman || to == LabelNeedsInfo {
+		if to == LabelInReview || to == LabelFailed || to == LabelNeedsHuman || to == LabelNeedsInfo {
 			remove(LabelBuilt)
 		}
 		if to == LabelInProgress {

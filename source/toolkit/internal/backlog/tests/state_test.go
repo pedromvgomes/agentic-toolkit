@@ -188,10 +188,11 @@ func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelThroughNone(t *testing.
 	}
 }
 
-// A built item queued again can stop before its pickup, and must not then
-// read as both stopped and waiting to open a pull request.
-func TestAStopTakesOffTheBuiltLabel(t *testing.T) {
-	for _, to := range []string{backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo} {
+// A built item queued again can stop before its pickup, or reach its pull
+// request after a pickup that could not take the label off. Neither then waits
+// to open a pull request.
+func TestAStopAndAReviewTakeOffTheBuiltLabel(t *testing.T) {
+	for _, to := range []string{backlog.LabelInReview, backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo} {
 		store := &fakeStateStore{labels: []string{backlog.LabelQueued, backlog.LabelBuilt}}
 		if _, err := backlog.SetState(context.Background(), store, 7, to); err != nil {
 			t.Fatal(err)

@@ -44,7 +44,7 @@ const (
 		"cannot be added leaves those two on, because a detailed item with no state\n" +
 		"label reads as ready to queue (ADR 0064). A move to agtk:in-progress also\n" +
 		"removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human. A move\n" +
-		"to agtk:failed, agtk:needs-human or agtk:needs-info also removes\n" +
+		"to agtk:in-review, agtk:failed, agtk:needs-human or agtk:needs-info also removes\n" +
 		"agtk:built. No other move takes those off. --to is one of\n" +
 		"agtk:in-progress, agtk:built, agtk:in-review, agtk:failed,\n" +
 		"agtk:needs-human or agtk:needs-info, or\n" +
