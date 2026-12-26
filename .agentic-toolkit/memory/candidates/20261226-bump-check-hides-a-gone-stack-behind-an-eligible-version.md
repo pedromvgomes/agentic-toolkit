@@ -1,5 +1,7 @@
 ---
 about: "agtk bump check can report a pin as proposed, exit 11, although the stack is already gone at the newest version"
+targets: deleting-a-shared-stack-breaks-only-live-resolves
+verdict: now-false
 saw:
   - source/toolkit/internal/cli/bumpcheck.go
   - source/toolkit/internal/bump/policy.go
