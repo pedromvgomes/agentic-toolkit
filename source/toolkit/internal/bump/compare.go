@@ -699,11 +699,11 @@ func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool, candida
 			if a.Copy == nil {
 				continue
 			}
-			h, err := hashPath(d.RepoFS, a.Copy.From)
+			h, err := hashCopied(d.RepoFS, a.Copy.From, nil)
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s copy from %q: %w", d.Category.CategoryDir(), d.Name, a.Copy.From, err)
 			}
-			sh, err := hashTree(d.RepoFS, a.Copy.From, isScript)
+			sh, err := hashCopied(d.RepoFS, a.Copy.From, isScript)
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s copy from %q: %w", d.Category.CategoryDir(), d.Name, a.Copy.From, err)
 			}
@@ -779,7 +779,8 @@ func hashDefinitionWith(d resolver.PlannedDefinition, keep func(string, fs.FileM
 		return "", errors.New("no source filesystem")
 	}
 	if d.Category == definitions.CategorySkill || d.Category == definitions.CategoryAgent {
-		return hashTreeLinks(d.SourceFS, ".", keep, bundleLinks(d, strict))
+		companion := func(p string) bool { return p != d.EntryPath }
+		return hashTreeLinks(d.SourceFS, ".", keep, bundleLinks(d, strict), companion)
 	}
 	return hashTree(d.SourceFS, d.EntryPath, keep)
 }
@@ -830,7 +831,7 @@ func bundleLinks(d resolver.PlannedDefinition, strict bool) linkResolver {
 			}}, nil
 		}
 		return companionLink{names: []string{p, canonical}, mode: info.Mode(), write: func(w io.Writer, rel string) error {
-			return hashResolvedLink(w, d.SourceFS, d.RepoFS, p, rel, canonical)
+			return hashResolvedLink(w, d.SourceFS, d.RepoFS, p, rel, canonical, p != d.EntryPath)
 		}}, nil
 	}
 }
@@ -846,9 +847,15 @@ func isScript(name string, mode fs.FileMode) bool {
 const missing = "missing"
 
 // hashPath hashes the file at name, or every file under it, in lexical
-// order, each with its execute bit and its path relative to name.
+// order, each with its path relative to name.
 func hashPath(fsys fs.FS, name string) (string, error) {
 	return hashTree(fsys, name, nil)
+}
+
+// hashCopied is hashTree for the source of a copy action, whose files render
+// copies with their execute bits.
+func hashCopied(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (string, error) {
+	return hashTreeLinks(fsys, name, keep, nil, func(string) bool { return true })
 }
 
 // none is the hash of a tree in which keep selected no file.
@@ -856,14 +863,17 @@ const none = "none"
 
 // hashTree is hashPath over only the files keep selects; a nil keep selects
 // every file. A path with no selected file hashes to none. A link inside the
-// tree is recorded by its target text and never followed.
+// tree is recorded by its target text and never followed. No execute bit is
+// part of the hash.
 func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (string, error) {
-	return hashTreeLinks(fsys, name, keep, nil)
+	return hashTreeLinks(fsys, name, keep, nil, nil)
 }
 
 // hashTreeLinks is hashTree with each link inside the tree described by
-// links, which a nil links leaves to hashLink.
-func hashTreeLinks(fsys fs.FS, name string, keep func(string, fs.FileMode) bool, links linkResolver) (string, error) {
+// links, which a nil links leaves to hashLink. The execute bit of a file
+// copied selects is part of the hash, since render copies it; a nil copied
+// selects none.
+func hashTreeLinks(fsys fs.FS, name string, keep func(string, fs.FileMode) bool, links linkResolver, copied func(string) bool) (string, error) {
 	if fsys == nil {
 		return missing, nil
 	}
@@ -881,7 +891,7 @@ func hashTreeLinks(fsys fs.FS, name string, keep func(string, fs.FileMode) bool,
 		if keep != nil && !keep(name, info.Mode()) {
 			return none, nil
 		}
-		if err := hashFile(h, fsys, name, "."); err != nil {
+		if err := hashFile(h, fsys, name, ".", copied != nil && copied(name)); err != nil {
 			return "", err
 		}
 		return hex.EncodeToString(h.Sum(nil)), nil
@@ -924,7 +934,7 @@ func hashTreeLinks(fsys fs.FS, name string, keep func(string, fs.FileMode) bool,
 		if e.Type()&fs.ModeSymlink != 0 {
 			return hashLink(h, fsys, p, rel)
 		}
-		return hashFile(h, fsys, p, rel)
+		return hashFile(h, fsys, p, rel, copied != nil && copied(p))
 	})
 	if err != nil {
 		return "", err
@@ -969,12 +979,12 @@ func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
+func hashFile(w io.Writer, fsys fs.FS, name, rel string, copied bool) error {
 	raw, executable, err := readHashed(fsys, name)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "%s\x00%t\x00%d\x00", rel, executable, len(raw))
+	_, err = fmt.Fprintf(w, "%s\x00%t\x00%d\x00", rel, copied && executable, len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}
@@ -982,7 +992,7 @@ func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
 }
 
 // readHashed reads name whole, refusing a file over maxHashedFile, and reports
-// whether it has an execute bit, which render copies with the bytes.
+// whether it has an execute bit.
 func readHashed(fsys fs.FS, name string) (raw []byte, executable bool, err error) {
 	f, err := fsys.Open(name)
 	if err != nil {
@@ -1015,10 +1025,10 @@ func hashLink(w io.Writer, fsys fs.FS, name, rel string) error {
 }
 
 // hashResolvedLink hashes the link at name in fsys by its target text and the
-// bytes and execute bit of canonical in repo, the regular file linkfs.Resolve found for it.
-// The record is tagged apart from both a file and a link recorded by its
-// target alone.
-func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string) error {
+// bytes of canonical in repo, the regular file linkfs.Resolve found for it, and
+// its execute bit when render copies the link. The record is tagged apart from
+// both a file and a link recorded by its target alone.
+func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string, copied bool) error {
 	target, err := fs.ReadLink(fsys, name)
 	if err != nil {
 		return err
@@ -1027,7 +1037,7 @@ func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string
 	if err != nil {
 		return fmt.Errorf("symbolic link %s: %w", name, err)
 	}
-	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%t\x00%d\x00", rel, len(target), target, executable, len(raw))
+	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%t\x00%d\x00", rel, len(target), target, copied && executable, len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}

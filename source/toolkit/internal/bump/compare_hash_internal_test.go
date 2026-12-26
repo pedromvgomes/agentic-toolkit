@@ -321,13 +321,13 @@ func TestALockedBundleWhoseRefusedLinkCannotBeStatedFailsTheHash(t *testing.T) {
 func TestAResolvedLinkRecordFailsWhenTheLinkOrItsTargetCannotBeRead(t *testing.T) {
 	links := fstest.MapFS{"l": {Data: []byte("t"), Mode: fs.ModeSymlink}}
 	var w bytes.Buffer
-	err := hashResolvedLink(&w, openFails{links}, fstest.MapFS{"t": file("x")}, "l", "l", "t")
+	err := hashResolvedLink(&w, openFails{links}, fstest.MapFS{"t": file("x")}, "l", "l", "t", true)
 	if err == nil || !contains(err.Error(), "readlink refused") || w.Len() != 0 {
 		t.Errorf("an unreadable link: %v, wrote %q; want the readlink failure and nothing written", err, w.String())
 	}
 
 	w.Reset()
-	err = hashResolvedLink(&w, links, fstest.MapFS{}, "l", "l", "t")
+	err = hashResolvedLink(&w, links, fstest.MapFS{}, "l", "l", "t", true)
 	if err == nil || !contains(err.Error(), "symbolic link l:") || w.Len() != 0 {
 		t.Errorf("an unreadable canonical file: %v, wrote %q; want an error naming the link and nothing written", err, w.String())
 	}
@@ -362,5 +362,83 @@ func TestTheExecuteBitOfAFileAndOfALinksTargetIsPartOfTheHash(t *testing.T) {
 	}
 	if hash(0o600, 0o600) != plain {
 		t.Error("permission bits render does not copy are part of the hash")
+	}
+}
+
+// Render copies the execute bit of a companion and of a copied file, and of
+// nothing else, so only theirs can change what a Bump renders.
+func TestOnlyTheExecuteBitRenderCopiesChangesTheComparison(t *testing.T) {
+	const stackID = "github.com/o/r.git/stacks/a.yaml@main"
+	k := srcKey{URL: "github.com/o/r.git", Ref: "main"}
+	content := func(flipped string) map[string]item {
+		t.Helper()
+		mode := func(name string) fs.FileMode {
+			if name == flipped {
+				return 0o755
+			}
+			return 0o644
+		}
+		f := func(name string) *fstest.MapFile { return &fstest.MapFile{Data: []byte("x"), Mode: mode(name)} }
+		repo := fstest.MapFS{
+			"skills/s/SKILL.md":  f("SKILL.md"),
+			"skills/s/helper.md": f("companion"),
+			"rules/r.md":         f("rule"),
+			"docs/copied.md":     f("copy"),
+			"stacks/a.yaml":      f("stack"),
+		}
+		sub, err := fs.Sub(repo, "skills/s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := &resolver.Plan{
+			StackOrder: []string{stackID},
+			Definitions: []resolver.PlannedDefinition{
+				{Category: definitions.CategorySkill, Name: "s", SourceURL: k.URL, SourceRef: k.Ref, SourceFS: sub, RepoFS: repo, SourceDir: "skills/s", EntryPath: "SKILL.md",
+					Actions: []stack.Action{{Copy: &stack.CopyAction{From: "docs/copied.md"}}}},
+				{Category: definitions.CategoryRule, Name: "r", SourceURL: k.URL, SourceRef: k.Ref, SourceFS: repo, RepoFS: repo, EntryPath: "rules/r.md"},
+			},
+		}
+		prov := &Provider{requested: map[srcKey]srcKey{k: k}, resolved: map[srcKey]fs.FS{k: repo}}
+		out, err := contentOf(plan, prov, map[srcKey]bool{k: true}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	base := content("")
+	if len(base) != 4 {
+		t.Fatalf("content = %v, want a skill, its copy, a rule and a stack", base)
+	}
+	for _, name := range []string{"SKILL.md", "rule", "stack"} {
+		if got := diff(base, content(name)); len(got) != 0 {
+			t.Errorf("%s: changes = %+v, want none", name, got)
+		}
+	}
+	for name, kind := range map[string]ChangeKind{"companion": ChangeDefinition, "copy": ChangeCopy} {
+		if got := diff(base, content(name)); len(got) != 1 || got[0].Kind != kind || !got[0].Script {
+			t.Errorf("%s: changes = %+v, want one %s naming a script", name, got, kind)
+		}
+	}
+}
+
+func TestTheExecuteBitBehindALinkedEntryFileIsNotPartOfTheHash(t *testing.T) {
+	hash := func(mode fs.FileMode) string {
+		t.Helper()
+		repo := fstest.MapFS{
+			"skills/foo/SKILL.md": {Data: []byte("../bar/SKILL.md"), Mode: fs.ModeSymlink},
+			"skills/bar/SKILL.md": {Data: []byte("x"), Mode: mode},
+		}
+		sub, err := fs.Sub(repo, "skills/foo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategorySkill, SourceFS: sub, SourceDir: "skills/foo", RepoFS: repo, EntryPath: "SKILL.md"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if hash(0o644) != hash(0o755) {
+		t.Error("the execute bit of a linked entry file, which render does not copy, is part of the hash")
 	}
 }
