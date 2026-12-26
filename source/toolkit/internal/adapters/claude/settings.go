@@ -57,12 +57,8 @@ func settingsPath(roots scopeRoots) string {
 // MCP definitions do not touch settings.json at all — see mcp.go. Claude
 // Code does not read project MCP servers from settings.json.
 func renderSettings(plan *resolver.Plan, roots scopeRoots, opts Options) error {
-	hooks := collectHooks(plan)
-	settingFragments, err := collectSettingFragments(plan)
+	hooks, settingFragments, err := collectSettingsContent(plan, roots)
 	if err != nil {
-		return err
-	}
-	if err := addMemoryGrants(settingFragments, plan, roots); err != nil {
 		return err
 	}
 
@@ -106,6 +102,20 @@ func renderSettings(plan *resolver.Plan, roots scopeRoots, opts Options) error {
 	setManagedList(current, managedKeys)
 
 	return writeSettings(target, current, opts)
+}
+
+// collectSettingsContent gathers everything settings.json would be given.
+// A render writes the file's managed keys when either result is non-empty,
+// and clears them when both are empty.
+func collectSettingsContent(plan *resolver.Plan, roots scopeRoots) (hooks, fragments map[string]any, err error) {
+	fragments, err = collectSettingFragments(plan)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := addMemoryGrants(fragments, plan, roots); err != nil {
+		return nil, nil, err
+	}
+	return collectHooks(plan), fragments, nil
 }
 
 // clearSettingsManaged is the no-managed-content path: drop previously-

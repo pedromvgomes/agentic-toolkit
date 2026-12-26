@@ -395,6 +395,25 @@ ignore rule reaches whatever is committed underneath. The memory store's
 default sits in the Toolkit namespace, not in a rendered root, for exactly this reason — see **Toolkit namespace**
 in [CONTEXT.md](../CONTEXT.md).
 
+### Before your first render
+
+Move the MCP servers, hooks and permissions you already have into definitions, or the render
+replaces them. In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`, agtk owns each
+key it renders, as a whole: entries you wrote under that key, before the first render or since,
+are gone after the next one. A key an earlier render wrote stays agtk's until a render with
+nothing to put there removes it, entries you added since included. Keys no render has claimed are
+preserved. There is no refusal and no `--force` check for this, and `--dry-run` names the files
+without listing what a render drops.
+
+- **Claude Code.** The keys are `mcpServers` in `.mcp.json`, and `hooks`, `permissions` and every
+  other key a settings definition names in `settings.json`.
+- **Codex.** The keys are dotted paths: `mcp_servers`, `hooks`, `features.hooks` and every key a
+  settings definition names. A key that names a table claims the whole table.
+
+This applies to `--scope user` too, where the files in your home directory are usually not under
+version control, so nothing restores them. Claude Code's user scope writes no MCP servers; Codex's
+does.
+
 ## A custom review manifest
 
 A repo that declares no review manifest gets the built-in one, and `agtk
@@ -1073,11 +1092,12 @@ commands); before the subcommand they are a usage error (exit 2):
   nothing.
 
   Neither the manifest nor the lockfile is written. The next `agtk render` without `--with`
-  prunes what it added, and so does a user-level session-start render (the hook that runs
+  prunes what it added on the platforms it renders, and so does a user-level session-start render (the hook that runs
   `agtk render`) at the next session start. Until then `agtk status` reports the stack as live
   (drift) and exits non-zero, even when the stack changed no file agtk tracks: it reads the record
   from the Claude and the Codex sidecar manifests, and names a stack rendered for both platforms
-  once.
+  once. A platform taken out of `platforms:` is not rendered, so the stack stays live there:
+  status names the platform, and putting it back and running `agtk render` removes the stack.
 
   A local path resolves against the working directory. The stack's filesystem is rooted at the
   nearest ancestor of the file holding `.agentic-toolkit/`, or at the file's own directory when

@@ -16,9 +16,10 @@ func mcpJSONPath(roots scopeRoots) string {
 }
 
 // renderMCP writes .mcp.json's `mcpServers` key, mirroring settings.go's
-// mixed-ownership approach: ownership of the key is recorded in
-// `_meta.agtk.managed` so re-renders drop servers removed from the plan
-// while preserving anything else already in the file.
+// mixed-ownership approach: agtk owns the `mcpServers` key as a whole,
+// replacing any server already listed under it, and preserves the file's
+// other keys. Ownership is recorded in `_meta.agtk.managed` so a render
+// with no servers left can reclaim the key.
 //
 // User scope is intentionally a no-op: Claude Code stores user-scoped
 // MCP servers in ~/.claude.json under a per-project "projects" map, a
