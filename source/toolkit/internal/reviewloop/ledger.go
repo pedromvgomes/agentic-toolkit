@@ -45,6 +45,9 @@ type OpenStep struct {
 	// DocsBase is the commit the step's `loop run` review read the repository's
 	// own documents at, and is empty when the step holds none.
 	DocsBase string
+	// RulesBase is the commit the step's `loop run` recorded that the change's
+	// rules are read at, and is empty when the step holds none.
+	RulesBase string
 }
 
 // Landing is the recorded fix a finding lands on: the commit that last wrote
@@ -155,6 +158,7 @@ func openStepOf(ledger obj) OpenStep {
 			step.Reviewed, step.ReviewedFingerprints = ledgerdoc.AsStrings(reviewed["fingerprints"]), true
 		}
 		step.DocsBase = ledgerdoc.AsString(reviewed["docs_base"])
+		step.RulesBase = ledgerdoc.AsString(reviewed["rules_base"])
 		lands, _ := reviewed["lands_on"].(obj)
 		step.LandsOn = map[string]Landing{}
 		for fp, raw := range lands {
@@ -301,6 +305,11 @@ func (l *Ledger) AppendPass(s Step, entries []obj, originBase string) {
 		l.doc["origin_base"] = originBase
 	}
 	l.appendStep("pass", s)
+}
+
+// SetRulesBase keeps commit as the phase's rules base.
+func (l *Ledger) SetRulesBase(commit string) {
+	l.doc["rules_base"] = commit
 }
 
 // AppendCheck records the open Dismissal check.

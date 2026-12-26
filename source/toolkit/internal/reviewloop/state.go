@@ -490,6 +490,13 @@ func (l *Ledger) OriginBase() string {
 	return ledgerdoc.AsString(l.doc["origin_base"])
 }
 
+// RulesBase is the commit the first recorded pass that had one read its rules
+// at, or "" when no pass has: the change is compared with the branch it lands
+// on.
+func (l *Ledger) RulesBase() string {
+	return ledgerdoc.AsString(l.doc["rules_base"])
+}
+
 // Summary is what status prints of the ledger and what the phase does next,
 // with extra's fields added.
 func (l *Ledger) Summary(extra obj) (obj, error) {
@@ -511,6 +518,9 @@ func (l *Ledger) Summary(extra obj) (obj, error) {
 	}
 	if ledgerdoc.Truthy(ledger["origin_base"]) {
 		out["origin_base"] = ledger["origin_base"]
+	}
+	if base := l.RulesBase(); base != "" {
+		out["rules_base"] = base
 	}
 	if ledgerdoc.Truthy(ledger["raised"]) {
 		out["raised"] = ledger["raised"]

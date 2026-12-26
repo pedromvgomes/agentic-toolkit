@@ -1,15 +1,15 @@
 ---
-about: "on a stacked branch the local review loop measures from the default branch, and a delta re-review survives a base change"
+about: "on a stacked branch the local review measures from the default branch unless --base and --rules-base are passed, and a delta re-review survives a base change"
 saw:
   - source/toolkit/internal/cli/codereview_loop_run.go
   - source/toolkit/internal/cli/codereview_pr.go
   - source/toolkit/internal/review/git.go
 ---
 
-`code-review loop run` has no `--base` flag (flags: local, pr, panel, json;
-`codereview_loop_run.go:75-78`). The first local pass leaves the base empty (`loopRunTarget`),
-so `DetectBase` picks `origin/HEAD` first (`review/git.go` `baseCandidates`). On a branch
-stacked on another unmerged branch, the local phase therefore reviews the parent's commits too.
+`code-review loop run --local` takes `--base` and `--rules-base` until the ledger holds the phase's
+bases (`refuseRecordedBases` in `codereview_loop_run.go`). Without them the first local pass leaves the
+base empty, so `DetectBase` picks `origin/HEAD` first (`review/git.go` `baseCandidates`), and a branch
+stacked on an unmerged one is reviewed with the parent's commits. Nothing detects the stack locally.
 
 Inferred from code, not run: `chooseScope` (`codereview_pr.go`) accepts a delta when
 merge-base(new base, since) equals merge-base(new base, head). After a retarget to main while

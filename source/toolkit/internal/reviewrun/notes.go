@@ -143,10 +143,10 @@ type noteSource struct {
 	include []string
 }
 
-// readNotes reads the repo's Review notes at the origin base and returns the
-// ones that apply to a change touching changed, after the Stacks' notes in
-// stack that apply, with the includes they name that the origin base does not
-// hold.
+// readNotes reads the repo's Review notes at originBase and returns the ones
+// that apply to a change touching changed, after the Stacks' notes in stack
+// that apply, with the includes they name that originBase does not hold. An
+// error calls that commit at, as RulesAt names it.
 //
 // The Stacks' notes come first, in name order, and a repo note whose stem is a
 // Stack note's name replaces it whether or not the repo note applies: a repo
@@ -163,20 +163,20 @@ type noteSource struct {
 // note's own structure — its front matter and the shape of every include — is
 // checked whether or not it applies, so a broken note is refused on the first
 // review rather than on the first one that touches its paths.
-func readNotes(dir, originBase string, changed []string, stack []StackNote) (notes []Note, missing []string, err error) {
-	return notesWhere(dir, originBase, stack, func(globs []string) bool { return noteApplies(globs, changed) })
+func readNotes(dir, originBase, at string, changed []string, stack []StackNote) (notes []Note, missing []string, err error) {
+	return notesWhere(dir, originBase, at, stack, func(globs []string) bool { return noteApplies(globs, changed) })
 }
 
 // AllNotes reads every Review note at ref, whatever paths it applies to, in
 // the order a review gives them: the Stacks' notes in stack, then the repo's
 // own. It answers a caller that has no change to match a note's paths against.
 func AllNotes(dir, ref string, stack []StackNote) (notes []Note, missing []string, err error) {
-	return notesWhere(dir, ref, stack, func([]string) bool { return true })
+	return notesWhere(dir, ref, RulesAt(""), stack, func([]string) bool { return true })
 }
 
 // notesWhere is readNotes for the notes whose paths applies accepts.
-func notesWhere(dir, originBase string, stack []StackNote, applies func(globs []string) bool) (notes []Note, missing []string, err error) {
-	sources, err := listNotes(dir, originBase)
+func notesWhere(dir, originBase, at string, stack []StackNote, applies func(globs []string) bool) (notes []Note, missing []string, err error) {
+	sources, err := listNotes(dir, originBase, at)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -184,7 +184,7 @@ func notesWhere(dir, originBase string, stack []StackNote, applies func(globs []
 	for _, src := range sources {
 		kinds := make([]string, len(src.include))
 		for i, inc := range src.include {
-			kind, err := includeKind(dir, originBase, src.path, inc)
+			kind, err := includeKind(dir, originBase, at, src.path, inc)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -203,7 +203,7 @@ func notesWhere(dir, originBase string, stack []StackNote, applies func(globs []
 			}
 			body, err := git(dir, "show", originBase+":"+inc)
 			if err != nil {
-				return nil, nil, fmt.Errorf("read %s, included by %s, at the origin base: %w", inc, src.path, err)
+				return nil, nil, fmt.Errorf("read %s, included by %s, at the %s: %w", inc, src.path, at, err)
 			}
 			note.Includes = append(note.Includes, NoteInclude{Path: inc, Body: string(body)})
 		}
@@ -240,11 +240,11 @@ func stackNotes(stack []StackNote, repo []noteSource, applies func(globs []strin
 	return out
 }
 
-// listNotes lists and parses every note the origin base holds.
-func listNotes(dir, originBase string) ([]noteSource, error) {
+// listNotes lists and parses every note originBase holds.
+func listNotes(dir, originBase, at string) ([]noteSource, error) {
 	out, err := git(dir, "ls-tree", "-z", "--full-tree", originBase, "--", review.NotesDir+"/")
 	if err != nil {
-		return nil, fmt.Errorf("list %s at the origin base: %w", review.NotesDir, err)
+		return nil, fmt.Errorf("list %s at the %s: %w", review.NotesDir, at, err)
 	}
 	var names []string
 	for _, entry := range parseLsTree(out) {
@@ -263,7 +263,7 @@ func listNotes(dir, originBase string) ([]noteSource, error) {
 	for _, name := range names {
 		raw, err := git(dir, "show", originBase+":"+name)
 		if err != nil {
-			return nil, fmt.Errorf("read the note %s at the origin base: %w", name, err)
+			return nil, fmt.Errorf("read the note %s at the %s: %w", name, at, err)
 		}
 		src, err := parseNote(name, raw)
 		if err != nil {
@@ -337,20 +337,20 @@ func checkIncludePath(inc string) error {
 	return nil
 }
 
-// includeKind reports what the origin base holds at inc: "blob" for a file,
+// includeKind reports what originBase holds at inc: "blob" for a file,
 // "" for nothing. A directory, a symlink or a submodule is refused, because
 // none of them is a document whose text could be injected.
-func includeKind(dir, originBase, note, inc string) (string, error) {
+func includeKind(dir, originBase, at, note, inc string) (string, error) {
 	out, err := git(dir, "ls-tree", "-z", "--full-tree", originBase, "--", inc)
 	if err != nil {
-		return "", fmt.Errorf("look up %s, included by %s, at the origin base: %w", inc, note, err)
+		return "", fmt.Errorf("look up %s, included by %s, at the %s: %w", inc, note, at, err)
 	}
 	for _, entry := range parseLsTree(out) {
 		if entry.Path != inc {
 			continue
 		}
 		if entry.Type != "blob" || entry.Mode == modeSymlink {
-			return "", fmt.Errorf("review note %s: include %s is not a file at the origin base; name each document it holds", note, inc) // [lydite:exclude_from_mutation][callers read the kind only when err is nil]
+			return "", fmt.Errorf("review note %s: include %s is not a file at the %s; name each document it holds", note, inc, at) // [lydite:exclude_from_mutation][callers read the kind only when err is nil]
 		}
 		return "blob", nil
 	}

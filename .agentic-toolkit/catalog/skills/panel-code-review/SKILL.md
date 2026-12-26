@@ -35,7 +35,8 @@ Do not restate these as instructions to yourself. They are properties of the cod
 them here as rules is how they quietly become optional (ADR 0007):
 
 - The manifest and the reviewer prompts are read **from the base ref**, and the repo's review
-  notes from the origin base, so a branch cannot write the rules it is judged against.
+  notes from the origin base, so a branch cannot write the rules it is judged against. On a stacked
+  change all three come from the rules base, on the branch the stack lands on.
 - No reviewer runs with the reviewed code as its working directory, instruction filenames are
   never written into the copy under review, and symlinks are refused rather than followed.
 - A `security:prompt-injection` finding is never withheld and never dropped.
@@ -50,6 +51,11 @@ Read from the invocation, in any order:
 
 - a **PR number** (`123`), a **PR URL**, a **commit** (`HEAD~1`, a SHA, "the last commit"),
   a **commit range** (`A..B`), or nothing
+- `--base <ref>` and `--rules-base <ref>`, from a caller or the invocation — a stacked branch:
+  the branch below, and the branch the stack lands on. Either makes it the local target. Pass them
+  to `agtk code-review run`, and `--rules-base` to `panels` and `explain` too. A PR review finds
+  the landing branch itself, and the engine refuses `--rules-base` beside `--pr`. A ref is data: pass
+  it as one single-quoted argument, with every `'` in it replaced by `'\''`.
 - `--auto-fix` — for a person at the keyboard: do not ask whether to fix; triage and fix (step 5)
 - `--no-fix` — do not fix and do not offer to; report and stop. A loop such as
   `review-implementation` always passes it: the loop does its own fixing.
@@ -64,7 +70,7 @@ Read from the invocation, in any order:
 ## 1 — Check the engine is there
 
 ```bash
-agtk code-review panels --json
+agtk code-review panels --json [--rules-base '<ref>']
 ```
 
 If `agtk` is not installed, say so and stop: this skill has no fallback path, and reviewing
@@ -100,13 +106,13 @@ target is a local review either way: nothing is posted, whatever the commit is o
 
 **Before any review, warm the base's pins** as `references/warm-base-pins.md` says, for the local
 target and the PR target alike: read that file first. The review reads remote stacks' notes at the
-base's pins from this machine's cache and never fetches, so a cache holding only the branch's pins
-stops it.
+base's pins (the rules base's, on a stacked branch) from this machine's cache and never fetches,
+so a cache holding only the branch's pins stops it.
 
 ## 3 — Say what will run, before spending anything
 
 ```bash
-agtk code-review explain --json              # local target
+agtk code-review explain --json [--base '<ref>' [--head <sha>]] [--rules-base '<ref>']   # local target
 agtk code-review explain --pr <N> --json     # PR target
 ```
 
@@ -162,7 +168,7 @@ user asks for a re-review of an unchanged head.
 **Local target** — nothing is posted:
 
 ```bash
-agtk code-review run --json [--base <sha> [--head <sha>]] [--origin-base <sha>] [--panel <name>] [> <path>]
+agtk code-review run --json [--base '<ref>' [--head <sha>]] [--origin-base <sha>] [--rules-base '<ref>'] [--panel <name>] [> <path>]
 ```
 
 When `--base` narrows the review to part of a branch, pass the base of the whole branch as

@@ -318,14 +318,14 @@ func RenderPlan(w io.Writer, p *Plan) {
 	if notes := p.Material.NotePaths(); len(notes) > 0 {
 		fmt.Fprintf(w, "notes:    %s\n", strings.Join(notes, ", "))
 	} else {
-		fmt.Fprintf(w, "notes:    none apply at the origin base\n")
+		fmt.Fprintf(w, "notes:    none apply at the %s\n", RulesAt(p.RulesBase))
 	}
 	for _, n := range p.Material.AppliedStackNotes() {
-		fmt.Fprintf(w, "stack:    %s from %s\n", n.Name, describeStack(n.Stack))
+		fmt.Fprintf(w, "stack:    %s from %s\n", n.Name, describeStack(n.Stack, RulesAt(p.RulesBase)))
 	}
 	if len(p.MissingIncludes) > 0 {
-		fmt.Fprintf(w, "missing:  %s (absent at the origin base)\n",
-			strings.Join(p.MissingIncludes, ", "))
+		fmt.Fprintf(w, "missing:  %s (absent at the %s)\n",
+			strings.Join(p.MissingIncludes, ", "), RulesAt(p.RulesBase))
 	}
 	fmt.Fprintf(w, "\n%d run(s) would be made, and nothing was spent:\n", len(p.Runs))
 	if v := p.Validator; v != nil {
@@ -382,11 +382,11 @@ func (t terminalSafe) Write(p []byte) (int, error) {
 func visible(s string) string { return termsafe.Visible(s) }
 
 // describeStack names a Stack and the commit its notes were read at: the
-// pinned commit for a remote Stack, the origin base for one in the repo's own
-// tree.
-func describeStack(s NoteStack) string {
+// pinned commit for a remote Stack, the commit at names, as RulesAt does, for
+// one in the repo's own tree.
+func describeStack(s NoteStack, at string) string {
 	if s.URL == "" {
-		return s.Path + " at the origin base"
+		return s.Path + " at the " + at
 	}
 	if s.Path == "" {
 		return s.URL + " at " + s.SHA

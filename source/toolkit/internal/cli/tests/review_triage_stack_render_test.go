@@ -113,6 +113,26 @@ func TestTheTriageContractRendersWithItsChecker(t *testing.T) {
 	}
 }
 
+// On a stacked branch the files a lower branch wrote are the change's own for
+// outside evidence, and a pull request's pass gets its rules base to the ledger
+// only through the review document built from its threads.
+func TestTheTriageContractNamesTheRulesBase(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	for _, want := range []string{
+		"`git diff --name-only <rules_base>..HEAD`",
+		"A finding's **Origin** is judged against the origin base either way.",
+		"copies into the file, as top-level `rules_base`, the `pull_request.rules_base`",
+		`"origin_base": "<sha>", "rules_base": "<sha>",`,
+		"add `--rules-base <rules_base>` when `begin` prints one",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("triage.md does not say %q", want)
+		}
+	}
+}
+
 // A review after the pull-request phase was clean reads commits no pass has
 // reviewed, so its findings are triaged in a reopened pass rather than ending
 // the loop; only a spent cap stops it.

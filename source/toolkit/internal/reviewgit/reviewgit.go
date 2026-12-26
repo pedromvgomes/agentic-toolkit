@@ -106,11 +106,21 @@ func (r Repo) Network(args ...string) (string, error) {
 }
 
 // RemoteHead is the commit branch is at on remote, and "" when remote answers
-// that it has no such branch.
+// that it has no such branch. ls-remote matches a ref's tail, so it also lists a
+// branch named a/refs/heads/<branch>, which anyone who can push may create: only
+// the ref with exactly the branch's name counts.
 func (r Repo) RemoteHead(remote, branch string) (string, error) {
-	out, err := r.Network("ls-remote", remote, "refs/heads/"+branch)
-	sha, _, _ := strings.Cut(out, "\t")
-	return sha, err
+	ref := "refs/heads/" + branch
+	out, err := r.Network("ls-remote", remote, ref)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range SplitLines(out) {
+		if sha, name, _ := strings.Cut(line, "\t"); name == ref {
+			return sha, nil
+		}
+	}
+	return "", nil
 }
 
 // FetchCommit brings commit sha and its history from remote, unless the

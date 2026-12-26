@@ -511,12 +511,13 @@ What a Go change in this repo is held to, and the documents that state it.
   brings in no note.
 - **`include:`** names files by their path from the repo root. An absolute
   path, one that climbs out through `..`, or one naming a directory is refused.
-  An include the origin base does not hold is reported — in the dry run, the
+  An include the commit the notes are read at does not hold is reported — in the dry run, the
   `--json` output's `missing_includes` and the posted review — and the review
   goes on without it.
 - Any other key, or front matter that is never closed, is refused.
 
-Notes and everything they include are **read at the origin base**, never from
+Notes and everything they include are **read at the origin base**, or at the
+[rules base](#stacked-changes) of a stacked change, never from
 the branch under review or the working tree: a branch must not write the rules
 its own change is judged against (ADR 0045). A note the branch adds is
 therefore not read until it has merged. `--dry-run` names the notes that apply,
@@ -527,6 +528,23 @@ default) with the paths it applies to and what it includes, the notes a stack
 carries first. It is for a reader with no change to match the paths against,
 such as the `repo-code-review` skill of the `repo-review` stack, whose reviewers
 hold the whole repository to them.
+
+### Stacked changes
+
+The branch below a stacked change is unmerged, so its rules come from the
+branch the stack lands on, read at the **Rules base** (see
+[CONTEXT.md](../CONTEXT.md)). The manifest, prompts, notes and their includes,
+the entry manifest, stacks and lockfile are all read there. The diff, a note's
+`paths:` and a finding's origin are still measured against the branch below.
+
+- A pull request above the lowest of a GitHub stack gets this by itself, and
+  its documents are read at the tip of the landing branch. A landing branch that
+  cannot be read fails the review.
+- A local review of a stacked branch takes `--base <branch below>` and
+  `--rules-base <landing branch>`. `code-review run`, `explain`, `panels` and
+  `loop run --local` accept `--rules-base`; the manifest then comes from the
+  rules base rather than the checkout.
+- A pull request in no stack, or the lowest of one, has no rules base.
 
 ### Notes a stack carries
 
@@ -539,8 +557,9 @@ and the rule a review holds a change to are one file. The default stack ships
 its git and comment rules this way, as the notes `git` and `comments`, and one
 note for each of [the repo's own documents](#the-repos-own-documents). No adapter writes a file for a review note.
 
-A review resolves the stacks the entry manifest names **at the origin base**,
-never the branch's own:
+A review resolves the stacks the entry manifest names **at the origin base**, or
+at the [rules base](#stacked-changes) of a stacked change, never the branch's
+own. In this list, the base is that commit:
 
 - Local stack files, the manifest and the lockfile are read from git at the
   base, so a branch that edits the committed lockfile does not change which
@@ -556,7 +575,7 @@ never the branch's own:
   bumps a pin is reviewed once the base's pin is cached, and syncing the branch
   caches the branch's pins instead. The review skills, `panel-code-review` and
   `review-pull-request`, cache the base's pins before they review, running
-  `agtk fetch` in a temporary worktree of the origin base, so only the lockfile
+  `agtk fetch` in a temporary worktree of the base, so only the lockfile
   the base commits is read. A person running `agtk code-review` directly caches
   them with `agtk fetch` on a checkout of the base. With no lockfile at the base, `agtk sync` supplies what the machine's lacks.
   A repo whose stacks are all local needs no lockfile.
@@ -587,8 +606,9 @@ a session when to read each, and the review notes `threat-model`, `architecture`
 and `design` tell reviewers to. A document the repo lacks changes nothing.
 
 Every review writes the base's Markdown files to a directory beside the copy
-under review, on a pull request as they stand at the tip of the branch it merges
-into, and names it in the prompt under "Base documents", so a note
+under review, on a pull request as they stand at the tip of the branch it lands
+on (for a stacked one, the branch the stack lands on), and in a local review at
+the origin base, or the [rules base](#stacked-changes) when there is one. It names it in the prompt under "Base documents", so a note
 can point at a document by its path instead of including its text. Instruction
 files such as `CLAUDE.md` are left out, as they are from the copy. A document
 therefore governs reviews once it has merged, and a branch cannot excuse itself

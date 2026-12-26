@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -40,7 +42,7 @@ func TestAnUnusableLockfileAtTheBaseIsNotReportedAsTheBases(t *testing.T) {
 				t.Fatalf("open the base's tree: %v", err)
 			}
 
-			lock, fromBase, err := lockfileAtBase(repo.dir, base, baseFS)
+			lock, fromBase, err := lockfileAtBase(repo.dir, base, "origin base", baseFS)
 			if err == nil {
 				t.Fatalf("lockfileAtBase = %+v, want an error", lock)
 			}
@@ -58,11 +60,25 @@ func TestAnUnresolvableBaseReportsNoEntryManifest(t *testing.T) {
 	repo.write(ConfigFileName, "stacks: []\n")
 	repo.commit("base")
 
-	present, err := entryManifestAt(repo.dir, "no-such-base")
+	present, err := entryManifestAt(repo.dir, "no-such-base", "origin base")
 	if err == nil {
 		t.Fatalf("entryManifestAt = %v, want an error", present)
 	}
 	if present {
 		t.Errorf("entryManifestAt reported a manifest beside the error %v", err)
+	}
+}
+
+// A message about a lockfile read at a rules base sends its repair there, not
+// to the branch the change is compared with.
+func TestALockfileRemedyNamesTheCommitItIsReadAt(t *testing.T) {
+	cause := errors.New("cause")
+	for at, want := range map[string]string{
+		"origin base": "repaired at the base itself, for example by landing a re-locked " + LockFileName + " on the base branch;",
+		"rules base":  "repaired at the rules base itself, for example by landing a re-locked " + LockFileName + " on the branch the rules base is taken from;",
+	} {
+		if got := unusableBaseLockfile(cause, at).Error(); !strings.Contains(got, want) {
+			t.Errorf("%s: %q omits %q", at, got, want)
+		}
 	}
 }

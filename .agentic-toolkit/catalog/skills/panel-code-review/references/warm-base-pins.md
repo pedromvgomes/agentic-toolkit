@@ -1,28 +1,35 @@
 # Warming the base's pins
 
-A review reads each remote stack's review notes at the pins of the lockfile its **origin base**
-commits, from this machine's source cache, and never fetches (ADR 0050). A session that ran
+A review reads each remote stack's review notes at the pins of the lockfile its **rules base**
+commits, or its **origin base** when the change is not stacked, from this machine's source cache, and never fetches (ADR 0050). A session that ran
 `agtk sync` or `agtk fetch` on the branch holds the branch's pins, not the base's, so a branch
 that changed a pin stops its own review with "this machine's source cache lacks it". Warming
 caches the base's pins before the review runs, so it never reaches that stop.
 
-It reads only the lockfile the base commits, so the pins cached are the base's: a branch cannot
+It reads only the lockfile that commit holds, so the pins cached are the base's: a branch cannot
 choose which commit of a stack its review reads. It writes source content into the cache and
 nothing else, and never runs the branch's code.
 
 ## Choose the base ref and head
 
-The origin base is the merge base of the base ref and the head under review:
+The commit to warm from is the merge base of the base ref and the head under review. The base ref
+is the first row that applies:
 
 | Target | Base ref | Head |
 | --- | --- | --- |
-| PR | `origin/<baseRefName>` | `headRefOid` |
+| PR, stacked: `landing` is set and differs from `base` | `origin/<landing>` | `head` |
+| PR, otherwise | `origin/<base>` | `head` |
+| local, `--rules-base` given | that ref | `--head`, or `HEAD` |
 | local, `--origin-base` given | that ref | `--head`, or `HEAD` |
 | local, `--base` given | that ref | `--head`, or `HEAD` |
-| local, neither | the first of `origin/HEAD`, `origin/main`, `origin/master`, `main`, `master` that exists | `HEAD` |
+| local, none of these | the first of `origin/HEAD`, `origin/main`, `origin/master`, `main`, `master` that exists | `HEAD` |
 
-For a PR, read both from `gh pr view <N> --json baseRefName,headRefOid`, or where
-GraphQL is refused, from `gh api 'repos/{owner}/{repo}/pulls/<N>' --jq '{base: .base.ref, head: .head.sha}'`.
+For a PR, read all three over REST, which answers where GraphQL is refused. `landing` is the branch
+the pull request's stack lands on, and is null outside a stack:
+
+```sh
+gh api 'repos/{owner}/{repo}/pulls/<N>' --jq '{base: .base.ref, head: .head.sha, landing: .stack.base.ref}'
+```
 
 ## Warm from a checkout of the base
 
@@ -80,5 +87,5 @@ The worktree is removed whatever `agtk fetch` did: a worktree left behind is lis
 `git worktree list` and holds its directory until someone prunes it. `rc` carries the exit code
 past the cleanup; `status` is a read-only special parameter in zsh.
 
-Warm again before a later review whose origin base moved, as it does when the base is merged into
+Warm again before a later review whose origin or rules base moved, as it does when the base is merged into
 the branch.

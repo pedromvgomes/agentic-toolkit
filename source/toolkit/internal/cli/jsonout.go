@@ -442,11 +442,14 @@ func statsJSON(env *Env, store *memory.Store, st memory.Stats) memoryStatsJSON {
 // ===== code review =====
 
 type reviewOutJSON struct {
-	Version      int             `json:"version"`
-	Manifest     string          `json:"manifest"`
-	Range        string          `json:"range"`
-	Base         string          `json:"base"`
-	OriginBase   string          `json:"origin_base"`
+	Version    int    `json:"version"`
+	Manifest   string `json:"manifest"`
+	Range      string `json:"range"`
+	Base       string `json:"base"`
+	OriginBase string `json:"origin_base"`
+	// RulesBase is the commit the rules were read at when the change is compared
+	// with an unmerged branch.
+	RulesBase    string          `json:"rules_base,omitempty"`
 	Panel        string          `json:"panel"`
 	Available    bool            `json:"available"`
 	Reason       string          `json:"reason,omitempty"`
@@ -605,6 +608,7 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 		Range:           r.Range,
 		Base:            r.Base,
 		OriginBase:      r.OriginBase,
+		RulesBase:       r.RulesBase,
 		Panel:           r.Panel,
 		Available:       r.Available,
 		Reason:          r.Reason,
@@ -659,6 +663,7 @@ type reviewPlanJSON struct {
 	Range           string           `json:"range"`
 	Base            string           `json:"base"`
 	OriginBase      string           `json:"origin_base"`
+	RulesBase       string           `json:"rules_base,omitempty"`
 	Panel           string           `json:"panel"`
 	Root            string           `json:"review_root"`
 	WorkDir         string           `json:"review_workdir"`
@@ -706,6 +711,7 @@ func planRunJSON(p *reviewrun.Plan) reviewPlanJSON {
 		Range:           p.Range,
 		Base:            p.Base,
 		OriginBase:      p.OriginBase,
+		RulesBase:       p.RulesBase,
 		Panel:           p.Panel,
 		Root:            p.Material.Root.Code,
 		WorkDir:         p.Material.Root.Work,
@@ -744,6 +750,9 @@ type panelsOutJSON struct {
 	Manifest string      `json:"manifest"`
 	Context  string      `json:"context"`
 	Panels   []panelJSON `json:"panels"`
+	// RulesBase is the commit the manifest was read at when the caller named
+	// one.
+	RulesBase string `json:"rules_base,omitempty"`
 }
 
 // panelsJSON lists the panels a manifest declares, shallowest first.
@@ -807,6 +816,8 @@ type explainOutJSON struct {
 	// Scope is how much of a pull request a review would read. Absent for a
 	// local target, which always reads the range it was given.
 	Scope *scopeJSON `json:"scope,omitempty"`
+	// RulesBase is pullRequestJSON's.
+	RulesBase string `json:"rules_base,omitempty"`
 }
 
 // scopeJSON is how much of a pull request a review reads.
@@ -944,15 +955,18 @@ func changeToJSON(p *review.Profile) changeJSON {
 // ===== code review, posted =====
 
 type pullRequestJSON struct {
-	Slug     string `json:"slug"`
-	Number   int    `json:"number"`
-	BaseRef  string `json:"base_ref"`
-	BaseSHA  string `json:"base_sha"`
-	HeadRef  string `json:"head_ref"`
-	HeadSHA  string `json:"head_sha"`
-	Draft    bool   `json:"draft"`
-	State    string `json:"state"`
-	Reviewed string `json:"reviewed_range"`
+	Slug    string `json:"slug"`
+	Number  int    `json:"number"`
+	BaseRef string `json:"base_ref"`
+	BaseSHA string `json:"base_sha"`
+	// RulesBase is the commit the rules are read at for a pull request above the
+	// lowest of a stack: where its head left the branch the stack lands on.
+	RulesBase string `json:"rules_base,omitempty"`
+	HeadRef   string `json:"head_ref"`
+	HeadSHA   string `json:"head_sha"`
+	Draft     bool   `json:"draft"`
+	State     string `json:"state"`
+	Reviewed  string `json:"reviewed_range"`
 	// Scope says whether Reviewed is the whole change or what changed since
 	// an earlier complete review, and why.
 	Scope *scopeJSON `json:"scope"`
@@ -1193,15 +1207,16 @@ func pullRequestPostJSON(t *pullRequestTarget, r *reviewrun.Review, payload gith
 
 func pullRequestRow(t *pullRequestTarget) pullRequestJSON {
 	return pullRequestJSON{
-		Slug:     t.slug.String(),
-		Number:   t.pr.Number,
-		BaseRef:  t.pr.BaseRef,
-		BaseSHA:  t.pr.BaseSHA,
-		HeadRef:  t.pr.HeadRef,
-		HeadSHA:  t.pr.HeadSHA,
-		Draft:    t.pr.Draft,
-		State:    t.pr.State,
-		Reviewed: t.diffBase() + ".." + t.pr.HeadSHA,
-		Scope:    scopeRow(t.scope),
+		Slug:      t.slug.String(),
+		Number:    t.pr.Number,
+		BaseRef:   t.pr.BaseRef,
+		BaseSHA:   t.pr.BaseSHA,
+		RulesBase: t.rulesBase,
+		HeadRef:   t.pr.HeadRef,
+		HeadSHA:   t.pr.HeadSHA,
+		Draft:     t.pr.Draft,
+		State:     t.pr.State,
+		Reviewed:  t.diffBase() + ".." + t.pr.HeadSHA,
+		Scope:     scopeRow(t.scope),
 	}
 }

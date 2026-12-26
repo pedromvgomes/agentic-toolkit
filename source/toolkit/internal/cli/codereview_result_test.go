@@ -172,11 +172,11 @@ func TestAPullRequestIsReviewedAgainstTheBaseBranchsNewestDocuments(t *testing.T
 // same would pass over what the repository states.
 func TestAReviewIsRefusedWhenItsBaseBranchIsGone(t *testing.T) {
 	work, _, _ := prRepo(t)
-	if tip, err := baseTip(work, "gone"); err == nil || !strings.Contains(err.Error(), "has no branch gone") {
+	if tip, err := baseTip(work, "gone"); tip != "" || err == nil || !strings.Contains(err.Error(), "has no branch gone") {
 		t.Errorf("tip %q, err %v", tip, err)
 	}
-	if _, err := baseTip(t.TempDir(), "main"); err == nil {
-		t.Error("a remote that cannot be read answered")
+	if tip, err := baseTip(t.TempDir(), "main"); tip != "" || err == nil {
+		t.Errorf("a remote that cannot be read answered %q, err %v", tip, err)
 	}
 }
 

@@ -38,6 +38,11 @@ type reviewRunResult struct {
 	// DocsBase is the commit the repository's own documents were read at on a
 	// pull request, and is empty on a local run and when no panel was prepared.
 	DocsBase string
+	// RulesBase is the commit the rules are read at when the change is stacked
+	// on an unmerged branch, and is empty when it is compared with the branch it
+	// lands on. A pull request whose head already carried a review has one too,
+	// though no panel ran.
+	RulesBase string
 	// Scope says how much of a pull request the review read, as the run's
 	// own "scope:" line words it. It is empty on a local run, which prints
 	// no such line, and when the head already carried a review, since no
