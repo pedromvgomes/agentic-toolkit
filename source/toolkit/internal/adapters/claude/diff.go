@@ -56,6 +56,21 @@ func (d Drift) Clean() bool {
 	return len(d.Missing) == 0 && len(d.Modified) == 0 && len(d.New) == 0 && len(d.Stale) == 0 && len(d.Ephemeral) == 0
 }
 
+// Ephemeral returns the display paths of the ephemeral stacks the last
+// render under opts composed, as the manifest recorded them. It needs no
+// plan, so it answers for a scope the plan does not render.
+func Ephemeral(opts Options) ([]string, error) {
+	roots, err := resolveRoots(opts)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := wholeOps.ReadManifest(roots.ScopeRoot)
+	if err != nil {
+		return nil, err
+	}
+	return manifest.Ephemeral, nil
+}
+
 // Diff computes the render-state drift for plan against opts. opts is
 // interpreted exactly as Render does: ScopeRoot/ProjectRoot resolution,
 // Scope-derived defaults, and the manifest at <ScopeRoot>/.agtk-manifest.json.

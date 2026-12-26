@@ -34,7 +34,8 @@ const statusLong = "Compares three pairs and surfaces any drift:\n" +
 	"\n" +
 	"A stack rendered with `agtk render --with` is reported as live until the\n" +
 	"next `agtk render` without it, even when it changed no tracked file. Status\n" +
-	"reads that record from the Claude and the Codex sidecar manifests.\n" +
+	"reads that record from the Claude and the Codex sidecar manifests, whether\n" +
+	"or not platforms: still names the platform.\n" +
 	"\n" +
 	"Exits 0 when all three buckets are clean; non-zero otherwise."
 
@@ -122,6 +123,11 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 			} else {
 				render = &d
 				bucket3 = formatRenderDrift(d)
+				left, err := ephemeralOnDroppedPlatforms(plan, env.WorkDir, scope)
+				if err != nil {
+					left = []string{fmt.Sprintf("diff: %v", err)}
+				}
+				bucket3 = append(bucket3, left...)
 			}
 		}
 	}
@@ -261,11 +267,7 @@ func withCodexEphemeral(plan *resolver.Plan, workDir string, scope claude.Scope,
 	if !slices.Contains(plan.EffectivePlatforms(), definitions.PlatformCodex) {
 		return ephemeral, nil
 	}
-	opts := codex.Options{Scope: codexScope(scope)}
-	if scope == claude.ScopeProject {
-		opts.ProjectRoot = workDir
-	}
-	recorded, err := codex.Ephemeral(opts)
+	recorded, err := codexEphemeral(workDir, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +278,55 @@ func withCodexEphemeral(plan *resolver.Plan, workDir string, scope claude.Scope,
 		}
 	}
 	return out, nil
+}
+
+// codexEphemeral returns the ephemeral stacks the Codex sidecar records.
+func codexEphemeral(workDir string, scope claude.Scope) ([]string, error) {
+	opts := codex.Options{Scope: codexScope(scope)}
+	if scope == claude.ScopeProject {
+		opts.ProjectRoot = workDir
+	}
+	return codex.Ephemeral(opts)
+}
+
+// ephemeralOnDroppedPlatforms returns one drift line for each platform the
+// plan does not target whose sidecar still records an ephemeral stack. No
+// render reaches such a platform, so its hooks and MCP servers stay
+// configured until the platform is named again.
+func ephemeralOnDroppedPlatforms(plan *resolver.Plan, workDir string, scope claude.Scope) ([]string, error) {
+	var out []string
+	for _, p := range []definitions.Platform{definitions.PlatformClaude, definitions.PlatformCodex} {
+		if slices.Contains(plan.EffectivePlatforms(), p) {
+			continue
+		}
+		var (
+			recorded []string
+			err      error
+		)
+		if p == definitions.PlatformClaude {
+			scopeRoot, projectRoot := renderRoots(workDir, scope)
+			recorded, err = claude.Ephemeral(claude.Options{Scope: scope, ScopeRoot: scopeRoot, ProjectRoot: projectRoot})
+		} else {
+			recorded, err = codexEphemeral(workDir, scope)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(recorded) > 0 {
+			out = append(out, fmt.Sprintf("ephemeral stack live on %s, which platforms: does not name: %s — add %s to platforms: and run `agtk render` to remove it",
+				p, showEphemeral(recorded), p))
+		}
+	}
+	return out, nil
+}
+
+// showEphemeral lists ephemeral stacks on one line, safe for a terminal.
+func showEphemeral(stacks []string) string {
+	shown := make([]string, len(stacks))
+	for i, e := range stacks {
+		shown[i] = oneLine(e)
+	}
+	return termsafe.Visible(strings.Join(shown, ", "))
 }
 
 // formatRenderDrift turns a claude.Drift into one human-readable line
@@ -296,11 +347,7 @@ func formatRenderDrift(d claude.Drift) []string {
 	}
 	sort.Strings(out)
 	if len(d.Ephemeral) > 0 {
-		shown := make([]string, len(d.Ephemeral))
-		for i, e := range d.Ephemeral {
-			shown[i] = oneLine(e)
-		}
-		out = append(out, "ephemeral stack live: "+termsafe.Visible(strings.Join(shown, ", "))+" — `agtk render` removes it")
+		out = append(out, "ephemeral stack live: "+showEphemeral(d.Ephemeral)+" — `agtk render` removes it")
 	}
 	return out
 }

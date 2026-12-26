@@ -945,3 +945,42 @@ func TestStatusReportsAnUnreadableCodexSidecar(t *testing.T) {
 		t.Errorf("status does not report the unreadable sidecar: %q", stdout)
 	}
 }
+
+// A platform taken out of `platforms:` is not rendered, so an ephemeral
+// stack stays live there whatever later renders do, and status says so until
+// the platform is put back and rendered.
+func TestStatusReportsAnEphemeralStackLeftOnADroppedPlatform(t *testing.T) {
+	for dropped, kept := range map[string]string{"codex": "claude", "claude": "codex"} {
+		t.Run(dropped, func(t *testing.T) {
+			work, cache, url, _ := withWorkdir(t)
+			kit := mcpOnlyKit(t)
+			manifest := filepath.Join(work, ".agentic-toolkit", "manifest.yaml")
+			both := readFile(t, manifest)
+
+			if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+				t.Fatalf("render --with: %v", err)
+			}
+			writeFile(t, manifest, "stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nplatforms:\n  - "+kept+"\n")
+			if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+				t.Fatalf("plain render: %v", err)
+			}
+
+			stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+			if err == nil {
+				t.Fatalf("status exited 0 with the stack live on %s: %q", dropped, stdout)
+			}
+			want := "ephemeral stack live on " + dropped + ", which platforms: does not name: " + kit
+			if !strings.Contains(stdout, want) || strings.Contains(stdout, "ephemeral stack live: ") {
+				t.Errorf("status = %q, want the one line %q", stdout, want)
+			}
+
+			writeFile(t, manifest, both)
+			if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+				t.Fatalf("render with the platform back: %v", err)
+			}
+			if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+				t.Errorf("status after rendering both: %v\n%s", err, stdout)
+			}
+		})
+	}
+}
