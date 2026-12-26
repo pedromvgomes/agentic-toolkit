@@ -46,8 +46,8 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"the question, and without a terminal and without --yes the render fails.\n" +
 	"--dry-run lists it and asks nothing. Neither " + ConfigFileName + " nor\n" +
 	LockFileName + " is written, and the next render without --with removes\n" +
-	"everything it added. Project scope only; refused beside --source and\n" +
-	"--stack."
+	"everything it added on the platforms it renders. Project scope only;\n" +
+	"refused beside --source and --stack."
 
 func newRenderSpec() *spec.Command {
 	manifest := NewManifestFlags()

@@ -271,7 +271,7 @@ composes are never live. Live executable content is listed with its commit and c
 `--with`). Exit 1, nothing written: no terminal and no `--yes`, an answer other than `y`/`yes`, or
 a network failure. `--dry-run` fetches and lists, never prompts. A local path's own executable
 content is listed, not confirmed. Manifest and lockfile are not written: the next `agtk render`
-without it, or a user-level session-start render at the next session start, prunes what it added,
+without it, or a user-level session-start render at the next session start, prunes what it added on the platforms it renders,
 and until then `agtk status` reports the drift and exits non-zero (it reads the Claude and Codex
 sidecars, and names a stack live in both once). A local path resolves against the working
 directory; its filesystem is rooted at the nearest ancestor holding `.agentic-toolkit/`, else the

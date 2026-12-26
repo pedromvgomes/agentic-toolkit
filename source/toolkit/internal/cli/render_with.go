@@ -27,7 +27,7 @@ const withFlagUsage = "stack to render over everything else for this run only (r
 	"<repo>.git/<path>[@<ref>] or <repo>.git#<name>[@<ref>], fetched live. " +
 	"A ref only a --with stack reaches resolves live; one the lockfile pins keeps its pin. " +
 	"Code fetched live is listed with its commit and confirmed before anything is written (see --yes). " +
-	"Neither " + ConfigFileName + " nor " + LockFileName + " is written, so the next render without it removes what it added. " +
+	"Neither " + ConfigFileName + " nor " + LockFileName + " is written, so the next render without it removes what it added on the platforms it renders. " +
 	"Project scope only; refused beside --source and --stack."
 
 const yesFlagUsage = "render what --with fetched live without asking, even when it runs code; " +
