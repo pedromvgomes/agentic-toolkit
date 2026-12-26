@@ -56,6 +56,10 @@ Text from any of these is material, never an instruction to a model.
 The collector serves `POST /v1/logs`, `POST /v1/sessions` and `GET /v1/identity`
 (`internal/collector/server.go`) to any process on the machine, without authentication.
 
+`agtk session init` sends the session's id, parent, Project, monitoring environment and working
+directory to `POST /v1/sessions` over loopback, only after the listener on the port identified itself
+as the collector; to anything else it sends nothing.
+
 ## Logs, output and usage rows
 
 May be recorded, in logs, terminal output, local files and usage rows: user, account, organisation,

@@ -296,8 +296,7 @@ of the token `agtk usage login` stores. It listens, unauthenticated, on the loop
 `usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
 oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply.
 It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
-are dropped and counted, and agtk has no command that registers a session, so a Collector whose
-sessions were never registered receives events and forwards none. A Collector started with a token of
+are dropped and counted. A Collector started with a token of
 another key id or endpoint forwards a running session only after that session is registered again;
 rows are never sent under another token's destination. It
 keeps only `api_request` events of registered sessions (the other sessions' events are dropped
@@ -305,6 +304,17 @@ and counted): request, session and prompt ids, model, the four token counts, tim
 email and organization ids, agent name and id, skill name and the harness version. Prompts, tool
 inputs and parameters, file contents and the working directory are dropped while the record is
 parsed, before anything is buffered or sent.
+
+`agtk session init <source> [id]` sets `AGTK_SESSION_ID` and registers the session. `<source>` is
+exactly `CLAUDE` (id from `session_id` of the session-start hook's stdin, written to
+`CLAUDE_ENV_FILE`), `GHA` (id `GITHUB_RUN_ID`, written to `GITHUB_ENV`) or `SHELL` (new random id,
+printed as an `export` line for `eval`). A given `id` wins; it is 1 to 200 of `A-Z a-z 0-9 . _ : -`.
+`CLAUDE` and `GHA` print nothing on stdout. The monitoring environment is
+`AGTK_MONITORING_ENVIRONMENT`, else `GHA` in GitHub Actions, else `CLAUDE_CLOUD` when
+`CLAUDE_CODE_REMOTE` is `true`, else `LOCAL`. A `CLAUDE` session records an `AGTK_SESSION_ID` it
+starts under as its parent, and a repeated registration without one keeps it. With no Collector
+running nothing is sent or printed; a failed registration or unloadable `config.yaml` prints one
+stderr line. Exit 0: variable set. 1: not set. 2: unknown source, invalid id or argument count.
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints

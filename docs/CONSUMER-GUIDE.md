@@ -1153,15 +1153,39 @@ on the machine can post to it.
   parsed, so prompts, tool inputs and parameters, file contents and the working directory are never
   buffered or sent. Records that are not `api_request` events are counted and ignored.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
-  forwarded; the events of any other session are dropped and counted. A session is registered
-  with `POST /v1/sessions`, and agtk has no command that registers one, so a Collector whose sessions
-  were never registered receives events and forwards none. A registration holds for the key id and
+  forwarded; the events of any other session are dropped and counted. `agtk session init` registers
+  a session (`POST /v1/sessions`), as described below. A registration holds for the key id and
   endpoint of the token the Collector runs with: a Collector started with a token of another key id
   or endpoint forwards a running session only after that session is registered again. Rows are never
   sent under another token's destination.
 - **The Outbox.** Rows wait in an on-disk Outbox bounded by `usage.outbox_max_bytes` and are sent in
   the background. A full Outbox drops its oldest rows and counts them. With `0` the Outbox holds
   nothing, and each export is forwarded before the Collector replies.
+
+`agtk session init <source> [id]` sets `AGTK_SESSION_ID` in a session's own environment and
+registers the session with the Collector. `<source>` is spelt exactly:
+
+| Source | Id, when none is given | How the variable is set |
+|---|---|---|
+| `CLAUDE` | `session_id` of the session-start hook's JSON on stdin | an `export` line appended to the file `CLAUDE_ENV_FILE` names |
+| `GHA` | `GITHUB_RUN_ID` | a line appended to the file `GITHUB_ENV` names |
+| `SHELL` | a new random id | an `export` line printed, for `eval "$(agtk session init SHELL)"` |
+
+An `id` given wins over the source's own, and stdin is then not read. An id is 1 to 200 of the
+characters `A-Z a-z 0-9 . _ : -`. `CLAUDE` and `GHA` print nothing on stdout. The registration holds
+the working directory (for `CLAUDE`, `CLAUDE_PROJECT_DIR` or else the hook input's `cwd`),
+`AGTK_PROJECT` when set and the monitoring environment: `AGTK_MONITORING_ENVIRONMENT` when set, else
+`GHA` when `GITHUB_ACTIONS` is `true`, else `CLAUDE_CLOUD` when `CLAUDE_CODE_REMOTE` is `true`, else
+`LOCAL`. A `CLAUDE` session started where `AGTK_SESSION_ID` holds another id records it as its
+parent; `GHA` and `SHELL` record none. Registering a session again without a parent keeps the one it
+has. A `GHA` or `SHELL` id matches no Claude event, so its registration measures nothing by itself:
+a Claude session started there registers through its own `CLAUDE` run and names it as the parent.
+
+With no Collector running nothing is sent or printed. A failed registration, or a `config.yaml` that
+does not load, prints one line on stderr and does not change the exit code. The command exits 0 when
+the variable is set, 1 when it is not (a variable the source needs is unset, the hook input cannot be
+read, the source's id is not valid or the file cannot be written) and 2 for an unknown source, an
+invalid `id` or a wrong number of arguments.
 
 `agtk monitor start` starts one detached Collector per machine or container, on `usage.collector_port`,
 and waits until it answers. It needs an ingest token and refuses to start without one: run
