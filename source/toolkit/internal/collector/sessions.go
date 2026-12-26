@@ -34,6 +34,9 @@ type RegistrationBody struct {
 	Cwd                   string `json:"cwd"`
 	MonitoringEnvironment string `json:"monitoring_environment"`
 	Project               string `json:"project"`
+	// AwaitParent asks for the session's rows to carry the prompt and skill
+	// its parent was in when the registration was received.
+	AwaitParent bool `json:"await_parent,omitempty"`
 }
 
 // handleSessions registers a session, replacing any registration under the
@@ -45,6 +48,7 @@ type RegistrationBody struct {
 // that gives up, and when the lookup's time bound ends it, PutSessionCutShort
 // keeps what an entry with the same digest holds.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	received := s.now()
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
 		return
@@ -86,18 +90,35 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if id.Repo != nil {
 		sess.Repo = *id.Repo
 	}
-	var err error
-	if ctx.Err() != nil && id.Repo == nil {
-		err = s.store.PutSessionCutShort(b.SessionID, sess, strings.TrimSpace(b.Project) != "")
-	} else {
-		err = s.store.PutSession(b.SessionID, sess)
-	}
+	cutShort := ctx.Err() != nil && id.Repo == nil
+	err := s.putRegistration(b, sess, cutShort, received)
 	if err == nil {
 		_, err = s.store.EvictSessions(s.now())
 	}
+	s.labels.evict(s.now())
+	s.children.evict(s.now())
 	if err != nil {
 		http.Error(w, "session table unwritable", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// putRegistration stores sess and starts the child b asks for, as one step to
+// every export and every other registration. cutShort says that sess's identity
+// lookup was cut short.
+func (s *Server) putRegistration(b RegistrationBody, sess usagestate.Session, cutShort bool, received time.Time) error {
+	s.registering.Lock()
+	defer s.registering.Unlock()
+	var err error
+	if cutShort {
+		err = s.store.PutSessionCutShort(b.SessionID, sess, strings.TrimSpace(b.Project) != "")
+	} else {
+		err = s.store.PutSession(b.SessionID, sess)
+	}
+	if err != nil {
+		return err
+	}
+	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
+	return nil
 }

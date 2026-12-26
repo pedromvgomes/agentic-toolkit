@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -395,10 +397,20 @@ func TestShutdownReturnsWhenItsContextEndsBeforeAFlushDoes(t *testing.T) {
 	}
 }
 
+func TestShutdownReturnsTheErrorOfSettlingAlone(t *testing.T) {
+	// Without Serve the listener part ends cleanly and no flush is waited for.
+	r := newUnservedRig(t, rigOpts{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.s.Shutdown(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Shutdown = %v, want %v", err, context.Canceled)
+	}
+}
+
 func TestStatsReportsTheOutboxAndTheCounters(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
 	var delta usagestate.Counters
-	if code := r.s.forward(context.Background(), testRows(t, "r1", "r2"), &delta); code != http.StatusOK {
+	if code, _ := r.s.forward(context.Background(), testRows(t, "r1", "r2"), &delta); code != http.StatusOK {
 		t.Fatalf("forward = %d, want 200", code)
 	}
 	r.s.count(usagestate.Counters{IgnoredEvents: 3})
@@ -433,6 +445,7 @@ func TestAnUnreadableSessionTableIsAnswered500(t *testing.T) {
 	}{
 		{"/v1/logs", string(logsJSON(api("r1", "known"))), "session table unreadable"},
 		{"/v1/sessions", `{"session_id":"s","monitoring_environment":"LOCAL"}`, "session table unwritable"},
+		{"/v1/prompts", `{"session_id":"s","prompt_id":"p","tool_use_id":"t"}`, "session table unreadable"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+tc.path, strings.NewReader(tc.body))
@@ -518,6 +531,7 @@ func TestForeignHostIsRefusedBeforeAnyRoute(t *testing.T) {
 	reg := []byte(`{"session_id":"evil","monitoring_environment":"LOCAL"}`)
 	want(t, do(http.MethodPost, "/v1/sessions", foreign, reg), 403)
 	want(t, do(http.MethodPost, "/v1/logs", foreign, logsJSON(api("r1", "evil"))), 403)
+	want(t, do(http.MethodPost, "/v1/prompts", foreign, []byte(`{"session_id":"evil","prompt_id":"p","tool_use_id":"t"}`)), 403)
 	want(t, do(http.MethodGet, "/v1/identity", foreign, nil), 403)
 	if _, ok, err := r.store.GetSession("evil"); err != nil || ok {
 		t.Fatalf("a refused registration was stored: ok=%v err=%v", ok, err)
@@ -532,7 +546,7 @@ func TestForeignHostIsRefusedBeforeAnyRoute(t *testing.T) {
 }
 
 func TestAStalledRequestBodyIsCutOffAndShutdownCompletes(t *testing.T) {
-	for _, route := range []string{"/v1/logs", "/v1/sessions"} {
+	for _, route := range []string{"/v1/logs", "/v1/sessions", "/v1/prompts"} {
 		t.Run(route, func(t *testing.T) {
 			r := newRig(t, rigOpts{timeout: 200 * time.Millisecond})
 			conn, err := net.Dial("tcp", strings.TrimPrefix(r.base, "http://"))
@@ -580,7 +594,7 @@ func TestARefusedBodyIsAnsweredWithItsOwnErrorAlone(t *testing.T) {
 	_, base := start(t, t.TempDir(), nil)
 	big := []byte(`{"x":"` + strings.Repeat("a", 4<<20) + `"}`)
 	gzipped := map[string]string{"Content-Encoding": "gzip"}
-	for _, path := range []string{"/v1/logs", "/v1/sessions"} {
+	for _, path := range []string{"/v1/logs", "/v1/sessions", "/v1/prompts"} {
 		t.Run(path, func(t *testing.T) {
 			wantError(t, post(t, base+path, "text/plain", []byte(`{}`), nil), 415, "Content-Type must be application/json")
 			wantError(t, post(t, base+path, "application/json", []byte(`{}`), map[string]string{"Content-Encoding": "br"}), 415, "unsupported Content-Encoding")
@@ -605,7 +619,7 @@ func (*failingBody) Close() error { return nil }
 
 func TestABodyWhoseReadFailsIsAnsweredUnreadableAlone(t *testing.T) {
 	s, _ := start(t, t.TempDir(), nil)
-	for _, path := range []string{"/v1/logs", "/v1/sessions"} {
+	for _, path := range []string{"/v1/logs", "/v1/sessions", "/v1/prompts"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+path, &failingBody{})
 			req.Header.Set("Content-Type", "application/json")
@@ -682,6 +696,246 @@ func TestRegistrationHandsResolveOnlyTheBodysProjectAndItsRequestTimeout(t *test
 			if got := <-saw; got != tc.want {
 				t.Errorf("resolve saw %+v, want %+v", got, tc.want)
 			}
+		})
+	}
+}
+
+// rec is one record of the session "s" in the prompt at second at after
+// 09:00, with further attributes as key, value pairs.
+func rec(name, prompt string, at int, kv ...string) event {
+	e := event{name: name, sessionID: "s", extra: map[string]string{
+		"prompt.id":       prompt,
+		"event.timestamp": time.Date(2026, 12, 20, 9, 0, at, 0, time.UTC).Format(time.RFC3339),
+	}}
+	for i := 0; i < len(kv); i += 2 {
+		e.extra[kv[i]] = kv[i+1]
+	}
+	return e
+}
+
+func req(id, prompt string, at int, kv ...string) event {
+	e := rec("api_request", prompt, at, kv...)
+	e.requestID = id
+	return e
+}
+
+func typed(prompt string, at int) event { return rec("user_prompt", prompt, at) }
+
+func activated(prompt, skill string, at int) event {
+	return rec("skill_activated", prompt, at, "skill.name", skill)
+}
+
+func called(prompt, toolUseID string, at int, kv ...string) event {
+	return rec("tool_decision", prompt, at, append([]string{"tool_use_id", toolUseID}, kv...)...)
+}
+
+func wakeUp(t *testing.T, base, session, prompt, toolUseID string) *http.Response {
+	t.Helper()
+	body := `{"session_id":"` + session + `","prompt_id":"` + prompt + `","tool_use_id":"` + toolUseID + `"}`
+	return post(t, base+"/v1/prompts", "application/json", []byte(body), nil)
+}
+
+// reportTyped reports a prompt that is not a wake-up.
+func reportTyped(t *testing.T, base, session, prompt string) *http.Response {
+	t.Helper()
+	body := `{"session_id":"` + session + `","prompt_id":"` + prompt + `"}`
+	return post(t, base+"/v1/prompts", "application/json", []byte(body), nil)
+}
+
+// step is one thing a session does: an export, the report of a wake-up, or the
+// report of a typed prompt.
+type step struct {
+	export             []event
+	wakeUp, wakeUpCall string
+	typed              string
+}
+
+func export(evs ...event) step { return step{export: evs} }
+
+func TestRowsLeaveWithThePromptAndSkillTheirWorkBelongsTo(t *testing.T) {
+	// The skill "review" is active in p1, where call t1 is made at second 3.
+	opening := export(typed("p1", 1), activated("p1", "review", 2), called("p1", "t1", 3))
+	// In p1, call t1 is made with no skill active.
+	plain := export(typed("p1", 1), called("p1", "t1", 3))
+	woken := step{wakeUp: "p2", wakeUpCall: "t1"}
+	for _, tc := range []struct {
+		name  string
+		steps []step
+		// want maps a request id to its prompt_id and skill, "" for null.
+		want map[string][2]string
+	}{
+		{"a classifier request inside a skill's prompt",
+			[]step{opening, export(req("r", "p1", 4, "agent.name", "agent_classifier"))},
+			map[string][2]string{"r": {"p1", "review"}}},
+		{"the request that activated a skill",
+			[]step{export(typed("p1", 1), req("chose", "p1", 2), activated("p1", "review", 3), req("after", "p1", 4))},
+			map[string][2]string{"chose": {"p1", ""}, "after": {"p1", "review"}}},
+		{"a subagent that outlives its prompt, and a prompt typed while it runs",
+			[]step{opening, export(req("a1", "p1", 4, "agent_id", "ag")),
+				export(typed("p2", 5), req("a2", "p2", 6, "agent_id", "ag"), req("main", "p2", 7))},
+			map[string][2]string{"a1": {"p1", "review"}, "a2": {"p1", "review"}, "main": {"p2", ""}}},
+		{"work after a wake-up",
+			[]step{opening, woken, export(typed("p2", 10), req("r", "p2", 11), req("sub", "p2", 12, "agent_id", "new"))},
+			map[string][2]string{"r": {"p1", "review"}, "sub": {"p1", "review"}}},
+		{"a skill activated after a wake-up",
+			[]step{opening, woken, export(typed("p2", 10), activated("p2", "nested", 11), req("r", "p2", 12, "skill.name", "nested"))},
+			map[string][2]string{"r": {"p1", "nested"}}},
+		{"an unlabelled row after a skill activated in a wake-up",
+			[]step{opening, woken, export(typed("p2", 10), req("before", "p2", 10), activated("p2", "nested", 11), req("r", "p2", 12))},
+			map[string][2]string{"before": {"p1", "review"}, "r": {"p1", "nested"}}},
+		{"an unlabelled row after a skill activated in a wake-up of work without one",
+			[]step{plain, woken, export(typed("p2", 10), activated("p2", "nested", 11), req("r", "p2", 12))},
+			map[string][2]string{"r": {"p1", "nested"}}},
+		{"a subagent that activates a skill and outlives its prompt",
+			[]step{plain, export(req("a1", "p1", 4, "agent_id", "ag"), rec("skill_activated", "p1", 5, "skill.name", "own", "agent_id", "ag")),
+				export(typed("p2", 6), activated("p2", "nested", 7), req("a2", "p2", 8, "agent_id", "ag"), req("main", "p2", 9))},
+			map[string][2]string{"a1": {"p1", ""}, "a2": {"p1", "own"}, "main": {"p2", "nested"}}},
+		{"background work a subagent started after the main agent's next skill",
+			[]step{export(typed("p1", 1), activated("p1", "review", 2), req("a1", "p1", 3, "agent_id", "ag"), activated("p1", "nested", 4), called("p1", "t1", 5, "agent_id", "ag")),
+				woken, export(typed("p2", 10), req("a2", "p1", 11, "agent_id", "ag"), req("r", "p2", 12))},
+			map[string][2]string{"a1": {"p1", "review"}, "a2": {"p1", "review"}, "r": {"p1", "review"}}},
+		{"background work of a subagent that activated a skill",
+			[]step{opening, export(rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"), called("p1", "t2", 5, "agent_id", "ag")),
+				{wakeUp: "p2", wakeUpCall: "t2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p1", "own"}}},
+		{"a subagent started by a subagent that activated a skill",
+			[]step{opening, export(rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"),
+				req("r", "p1", 5, "agent_id", "sub", "parent_agent_id", "ag"))},
+			map[string][2]string{"r": {"p1", "own"}}},
+		{"background work of a subagent started by a subagent that activated a skill",
+			[]step{opening, export(rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"),
+				called("p1", "t2", 5, "agent_id", "sub", "parent_agent_id", "ag")),
+				{wakeUp: "p2", wakeUpCall: "t2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p1", "own"}}},
+		{"background work that finishes while a typed prompt runs",
+			[]step{opening, {typed: "p2"}, export(typed("p2", 10), req("before", "p2", 11)), woken, export(req("after", "p2", 12))},
+			map[string][2]string{"before": {"p2", ""}, "after": {"p2", ""}}},
+		{"background work that finishes while a typed prompt runs, with every event exported after the reports",
+			[]step{{typed: "p2"}, woken, opening, export(typed("p2", 10), req("before", "p2", 11), req("after", "p2", 12))},
+			map[string][2]string{"before": {"p2", ""}, "after": {"p2", ""}}},
+		{"background work that finishes while a wake-up runs",
+			[]step{opening, export(rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"), called("p1", "t2", 5, "agent_id", "ag")),
+				woken, {wakeUp: "p2", wakeUpCall: "t2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p1", "review"}}},
+		{"a typed prompt after a call without an id",
+			[]step{opening, export(called("p1", "", 4)), {typed: "p2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p2", ""}}},
+		{"a skill the event names is kept",
+			[]step{opening, export(req("r", "p1", 4, "skill.name", "other"))},
+			map[string][2]string{"r": {"p1", "other"}}},
+		{"an agent first seen by the request listed last in its export",
+			[]step{opening, export(req("late", "p2", 9, "agent_id", "ag"), req("early", "p1", 4, "agent_id", "ag"))},
+			map[string][2]string{"late": {"p1", "review"}, "early": {"p1", "review"}}},
+		{"observations listed after the row of the same export",
+			[]step{export(req("r", "p1", 4), activated("p1", "review", 2), typed("p1", 1))},
+			map[string][2]string{"r": {"p1", "review"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, rigOpts{})
+			r.register(t, "s")
+			sentAt := map[string]string{}
+			for _, st := range tc.steps {
+				if st.wakeUp != "" {
+					want(t, wakeUp(t, r.base, "s", st.wakeUp, st.wakeUpCall), 204)
+					continue
+				}
+				if st.typed != "" {
+					want(t, reportTyped(t, r.base, "s", st.typed), 204)
+					continue
+				}
+				for _, e := range st.export {
+					if e.requestID != "" {
+						sentAt[e.requestID] = e.extra["event.timestamp"]
+					}
+				}
+				want(t, postLogs(t, r.base, st.export...), 200)
+			}
+			got := map[string][2]string{}
+			for _, row := range r.wire.rows() {
+				id, _ := row["request_id"].(string)
+				prompt, _ := row["prompt_id"].(string)
+				skill, _ := row["skill"].(string)
+				got[id] = [2]string{prompt, skill}
+				if row["timestamp"] != sentAt[id] {
+					t.Errorf("%s timestamp = %v, want %s", id, row["timestamp"], sentAt[id])
+				}
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("rows (prompt, skill) = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// remembered counts the sessions the Server holds labels for.
+func remembered(s *Server) int {
+	s.labels.mu.Lock()
+	defer s.labels.mu.Unlock()
+	return len(s.labels.sessions)
+}
+
+func TestObservationsOfAnUnregisteredSessionAreDiscardedUncounted(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	want(t, postLogs(t, r.base, typed("p1", 1), activated("p1", "review", 2), called("p1", "t1", 3)), 200)
+	if c := r.counters(t); c != (usagestate.Counters{}) {
+		t.Errorf("counters = %+v, want zero", c)
+	}
+	if n := remembered(r.s); n != 0 {
+		t.Errorf("remembered %d sessions, want none", n)
+	}
+}
+
+func TestPromptsAnswers(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	want(t, wakeUp(t, r.base, "stranger", "p", "t"), 204)
+	if n := remembered(r.s); n != 0 {
+		t.Errorf("an unregistered session's wake-up was recorded: %d sessions", n)
+	}
+	r.register(t, "s")
+	want(t, reportTyped(t, r.base, "s", "q"), 204)
+	want(t, wakeUp(t, r.base, "s", "p", "t"), 204)
+	if n := remembered(r.s); n != 1 {
+		t.Errorf("remembered %d sessions, want 1", n)
+	}
+	for _, body := range []string{
+		`{`,
+		`{"prompt_id":"p","tool_use_id":"t"}`,
+		`{"session_id":"s","tool_use_id":"t"}`,
+		`{"prompt_id":"p"}`,
+		`{"session_id":"s"}`,
+	} {
+		want(t, post(t, r.base+"/v1/prompts", "application/json", []byte(body), nil), 400)
+	}
+	big := []byte(`{"x":"` + strings.Repeat("a", 64<<10) + `"}`)
+	want(t, post(t, r.base+"/v1/prompts", "application/json", big, nil), 413)
+}
+
+func TestIdleLabelsAreSwept(t *testing.T) {
+	for name, tc := range map[string]struct {
+		interval time.Duration
+		trigger  func(*testing.T, *rig)
+	}{
+		"on registration": {time.Hour, func(t *testing.T, r *rig) { r.register(t, "other") }},
+		"on a tick":       {5 * time.Millisecond, func(*testing.T, *rig) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newUnservedRig(t, rigOpts{interval: tc.interval})
+			var idle atomic.Bool
+			r.s.now = func() time.Time {
+				if idle.Load() {
+					return fixedNow.Add(usagestate.SessionIdle)
+				}
+				return fixedNow
+			}
+			r.serve(t)
+			r.register(t, "s")
+			want(t, postLogs(t, r.base, typed("p1", 1)), 200)
+			if n := remembered(r.s); n != 1 {
+				t.Fatalf("remembered %d sessions, want 1", n)
+			}
+			idle.Store(true)
+			tc.trigger(t, r)
+			eventually(t, "the idle labels to be dropped", func() bool { return remembered(r.s) == 0 })
 		})
 	}
 }

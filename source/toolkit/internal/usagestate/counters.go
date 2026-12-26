@@ -25,11 +25,14 @@ type Counters struct {
 	UnregisteredDrops int64 `json:"unregistered_drops"`
 	// OverflowDrops are rows let go because the Outbox was full.
 	OverflowDrops int64 `json:"overflow_drops"`
-	// IgnoredEvents are events that are not API requests.
+	// IgnoredEvents are events the Collector does not read, and those without
+	// the ids it needs to place them.
 	IgnoredEvents int64 `json:"ignored_events"`
 	// RejectedRows are rows Ingest acknowledged without storing.
 	RejectedRows int64 `json:"rejected_rows"`
-	// LostRows are rows lost when a send failed while the Outbox held nothing.
+	// LostRows are rows neither held in the Outbox nor answered by ingest: those
+	// of a send that failed at a bound of 0, and those held for a started
+	// session that could not be staged.
 	LostRows int64 `json:"lost_rows"`
 }
 

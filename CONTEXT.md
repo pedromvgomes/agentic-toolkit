@@ -1178,13 +1178,15 @@ The skill a session's **Usage row**s are tagged with at a moment: it begins when
 activated, by the Skill tool or a slash command, and ends at the session's next user prompt. A
 **Wake-up** is not a user prompt, so the skill that started the finished work is active again after
 one. The **Collector** reads it from the session's own telemetry. A skill that finishes earlier in the
-same prompt is still the **Active skill** until the prompt ends.
+same prompt is still the **Active skill** until the prompt ends. A skill a subagent activates is active
+for that subagent and for the subagents and background work it starts.
 _Avoid_: current skill, span
 
 **Wake-up**:
 The prompt a **Harness** writes into a session by itself when work the session left in the background
 finishes. It has a prompt id like one a person types, and belongs to the prompt that started the
-background work: its **Usage row**s count to that prompt's **Skill run**.
+background work: its **Usage row**s count to that prompt's **Skill run**. A notification delivered into
+a prompt that is already running is not a **Wake-up**: the prompt keeps its own work.
 _Avoid_: task notification, automatic prompt, resume
 
 **Skill run**:
@@ -1204,9 +1206,9 @@ _Avoid_: top-level skill, parent skill, outer run
 The notice `agtk` gives the **Collector daemon** of a session, naming its **Session id**, its parent's
 if it has one and the **Monitoring environment**. `agtk session init` gives it for the session it runs in,
 which is how a repo opts in to monitoring. For a session `agtk` starts, it is given only by an `agtk` that
-itself runs in a session with a **Session id**, so a repo that never opted in is not measured, and the
-**Collector** answers it by stamping the new session with its parent's **Active skill** at that moment.
-Without one, a session's rows are not collected.
+itself runs in a session with a **Session id**, so a repo that never opted in is not measured. When it
+asks the **Collector** to wait for the parent, the new session's rows are stamped with the parent's
+**Active skill** at that moment. Without a registration, a session's rows are not collected.
 _Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:
@@ -1219,7 +1221,8 @@ _Avoid_: other, misc, unknown (for a row; an unknown **Claude account** is a dif
 
 **Collector**:
 The deterministic part of `agtk` that receives a **Harness**'s OpenTelemetry events on the loopback
-address, keeps only the fields of a **Usage row**, and forwards them to **Ingest**. Makes no model
+address, forwards only the fields of a **Usage row** to **Ingest**, and keeps in memory the ids, times
+and skill names that say which prompt and skill a row belongs to. Makes no model
 call and holds no model credential, no database credential and no credential to any repository, only
 the **Ingest token**.
 _Avoid_: agent, scraper, exporter, uploader
@@ -1239,7 +1242,8 @@ _Avoid_: upload, sync (`agtk sync` is another thing), import, push
 **Outbox**:
 The **Collector**'s per-machine store of **Usage row**s received but not yet accepted by **Ingest**.
 Its bound is configurable, and `0` means nothing is held: the **Collector** forwards before it
-answers the **Harness**. A batch that fails stays in it, a full **Outbox** drops its oldest rows
+answers the **Harness**, except for the rows of a started session still waiting for its parent's
+**Active skill**, which it holds in memory. A batch that fails stays in it, a full **Outbox** drops its oldest rows
 and counts them, and it does not outlive a reclaimed cloud container.
 _Avoid_: queue, backlog, retry buffer
 
