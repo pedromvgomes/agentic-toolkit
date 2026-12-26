@@ -143,11 +143,67 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "3f3d9f457cbd": {
+        "category": "correctness",
+        "failure_scenario": "An entry manifest with `platforms: [claude, codex]` (or the default Claude only) composes a skill whose frontmatter has `platforms: [codex]`. `agtk render` narrows the plan and writes nothing to .claude/skills for it, so the Claude sidecar has no entry. `agtk status` then runs `claude.Diff` on the un-narrowed plan, finds `skills/<name>/SKILL.md` planned but untracked, prints `would write skills/<name>/SKILL.md` and exits 1. Running `agtk render` again changes nothing, so a check that relies on the status exit code can never pass.",
+        "fingerprint": "3f3d9f457cbd",
+        "issue": "`runStatus` passes the whole plan to `claude.Diff`, while `renderPlatforms` first narrows it with `narrowToPlatform(plan, p)`. `Diff` and `planWholeOwned` never look at a definition's `platforms:` allowlist. A definition meant only for Codex is therefore reported as Claude drift that no render can clear, and `agtk status` exits non-zero permanently. The `HasSettings` flag this change corrects for MCP servers is wrong for the same reason: a Codex-only hook or setting still prints the settings.json hint.",
+        "origin": "preexisting",
+        "path": "source/toolkit/internal/cli/status.go",
+        "roots": [
+          5060460061
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "54c68e5469de": {
+        "category": "correctness",
+        "failure_scenario": "A Curate run reads this Candidate (`agtk memory curate` rules on everything in candidates/) and promotes it to a Note. A later session asks how to tell a dropped platform from a stack-only plan and is told that status.go already guards on `plan.EntryManifest`. It then adds a message blaming `platforms:` to `ephemeralOnDroppedPlatforms`, trusting a guard that does not exist. `agtk --source X --stack default status` then blames a manifest it never read. If the Curator checks the claim instead, it rejects the Candidate and the true half of the finding is lost.",
+        "fingerprint": "54c68e5469de",
+        "issue": "The staged Candidate says `ephemeralOnDroppedPlatforms` checks `plan.EntryManifest` before concluding that a platform was dropped. The function has no such check: it only tests `slices.Contains(plan.EffectivePlatforms(), p)`, and it handles the stack-only case by wording its message without mentioning `platforms:`. No file under internal/cli reads `plan.EntryManifest` outside tests. The Candidate records a false fact about the code in the repo's memory store, and cites the function as the pattern to copy.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/memory/candidates/20261226-a-stack-only-plan-reports-claude-as-its-platforms.md",
+        "roots": [
+          5060459995
+        ],
+        "severity": "AMBER",
+        "start_line": 12
+      }
+    },
     "head": "515e8bb37dc02b07748463b5f7ae92499ac427b9",
+    "locks": {
+      "3f3d9f457cbd": {
+        "category": "correctness",
+        "finding": "yes",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "preexisting",
+        "severity": "AMBER"
+      },
+      "54c68e5469de": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "silent",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      }
+    },
     "pass": 2,
     "review_base": "1861a36f8adda16711c215dca16911120996278d",
     "started": "2026-12-26T12:24:55Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2026-12-26T12:28:48Z",
+        "errors": [
+          "commit 29e5cbc27473 is in this step's range and neither a reported fix nor other_commits names it"
+        ],
+        "head": "29e5cbc274735d2e7ec455399f80ad9c039ed3ca"
+      }
+    ]
   },
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
