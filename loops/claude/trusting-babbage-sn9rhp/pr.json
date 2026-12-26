@@ -1,0 +1,17 @@
+{
+  "branch": "claude/trusting-babbage-sn9rhp",
+  "created": "2026-12-26T06:47:59Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "9556498875f316ce43b22262fb83cfa2bc3f3457",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-26T06:47:59Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
