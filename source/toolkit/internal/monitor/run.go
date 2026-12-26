@@ -21,12 +21,13 @@ const DefaultShutdownTimeout = 30 * time.Second
 const shutdownMargin = 5 * time.Second
 
 // ShutdownTimeoutFor is the shutdown bound for a collector whose requests
-// take up to requestTimeout. One handler can spend requestTimeout reading its
-// body and requestTimeout more sending to the ingest, and the rows held for
-// child sessions are then sent within a third, so a shorter bound abandons a
-// send in flight and drops its rows. It is never below DefaultShutdownTimeout.
+// take up to requestTimeout. Its worst case is four of them in sequence: a
+// handler reading its body, that handler's send, a child's settlement already
+// under way, and the last send of the rows still held. A shorter bound
+// abandons a send in flight and drops its rows. It is never below
+// DefaultShutdownTimeout.
 func ShutdownTimeoutFor(requestTimeout time.Duration) time.Duration {
-	return max(DefaultShutdownTimeout, 3*requestTimeout+shutdownMargin)
+	return max(DefaultShutdownTimeout, 4*requestTimeout+shutdownMargin)
 }
 
 // RunConfig is what Run needs to serve the collector in the foreground.

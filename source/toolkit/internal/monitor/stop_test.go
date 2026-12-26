@@ -480,8 +480,8 @@ func TestShutdownAndStopBoundsCoverTheWorstCase(t *testing.T) {
 		t.Errorf("zero request timeout: stop wait %v, want %v", got, DefaultStopWait)
 	}
 	rt := 60 * time.Second
-	if got := ShutdownTimeoutFor(rt); got <= 3*rt {
-		t.Errorf("shutdown bound %v does not cover a handler's read and send and the held rows' send %v", got, 3*rt)
+	if got := ShutdownTimeoutFor(rt); got <= 4*rt {
+		t.Errorf("shutdown bound %v does not cover a handler's read and send, a settlement under way and the last send %v", got, 4*rt)
 	}
 	if got := StopWaitFor(rt); got <= ShutdownTimeoutFor(rt) {
 		t.Errorf("stop wait %v does not outlast the shutdown bound %v", got, ShutdownTimeoutFor(rt))
