@@ -127,6 +127,11 @@ func (r *ReadClient) ReadPullRequest(ctx context.Context, number int) (PullReque
 	return r.c.ReadPullRequest(ctx, number)
 }
 
+// ReadStack fetches one stack and the pull requests in it.
+func (r *ReadClient) ReadStack(ctx context.Context, number int) (Stack, error) {
+	return r.c.ReadStack(ctx, number)
+}
+
 // ReadReviewThreads reads every comment thread on a pull request, none of them
 // by the viewer.
 //

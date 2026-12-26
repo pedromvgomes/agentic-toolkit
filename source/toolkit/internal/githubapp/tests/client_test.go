@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -373,13 +374,15 @@ func TestAPullRequestIsReadWithTheBranchItsStackLandsOn(t *testing.T) {
 		name    string
 		stack   string
 		want    string
+		number  int
 		refused bool
 	}{
 		{name: "no stack key"},
 		{name: "null stack", stack: `"stack": null`},
 		{name: "stack with a base ref",
-			stack: `"stack": {"number": 3, "position": 2, "size": 2, "base": {"ref": "trunk", "sha": null}}`,
-			want:  "trunk"},
+			stack:  `"stack": {"number": 3, "position": 2, "size": 2, "base": {"ref": "trunk", "sha": null}}`,
+			want:   "trunk",
+			number: 3},
 		{name: "stack without a base ref",
 			stack:   `"stack": {"number": 3, "position": 2, "size": 2, "base": {"sha": null}}`,
 			refused: true},
@@ -402,8 +405,59 @@ func TestAPullRequestIsReadWithTheBranchItsStackLandsOn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if pr.StackBaseRef != tc.want {
-				t.Errorf("StackBaseRef = %q, want %q", pr.StackBaseRef, tc.want)
+			if pr.StackBaseRef != tc.want || pr.StackNumber != tc.number {
+				t.Errorf("stack read as %d on %q, want %d on %q", pr.StackNumber, pr.StackBaseRef, tc.number, tc.want)
+			}
+		})
+	}
+}
+
+func TestAMergedPullRequestIsReadAsMerged(t *testing.T) {
+	body := strings.TrimSuffix(pullBody, "}") + `, "merged": true}`
+	c, _ := readClient(t, exchange{method: http.MethodGet, path: pullPath, status: 200, body: body})
+	pr, err := c.ReadPullRequest(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pr.Merged {
+		t.Errorf("read %+v", pr)
+	}
+}
+
+const stackPath = "/repos/acme/widgets/stacks/3"
+
+func TestAStackIsReadFromTheBottomUp(t *testing.T) {
+	c, net := readClient(t, exchange{method: http.MethodGet, path: stackPath, status: 200,
+		body: `{"number": 3, "open": true, "base": {"ref": "trunk"}, "pull_requests": [
+			{"number": 7, "state": "closed", "merged_at": "2026-01-02T03:04:05Z", "head": {"ref": "lower"}},
+			{"number": 8, "state": "open", "merged_at": null, "head": {"ref": "upper"}}]}`})
+	got, err := c.ReadStack(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net.done()
+	want := githubapp.Stack{Number: 3, BaseRef: "trunk", Open: true, PullRequests: []githubapp.StackedPullRequest{
+		{Number: 7, State: "closed", Merged: true, HeadRef: "lower"},
+		{Number: 8, State: "open", HeadRef: "upper"},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read %+v, want %+v", got, want)
+	}
+}
+
+func TestAMalformedStackIsRefused(t *testing.T) {
+	const pulls = `"pull_requests": [{"number": 7, "head": {"ref": "lower"}}]`
+	for name, body := range map[string]string{
+		"no number":         `{"base": {"ref": "trunk"}, ` + pulls + `}`,
+		"no base ref":       `{"number": 3, "base": {}, ` + pulls + `}`,
+		"no pull requests":  `{"number": 3, "base": {"ref": "trunk"}}`,
+		"unnumbered pull":   `{"number": 3, "base": {"ref": "trunk"}, "pull_requests": [{"head": {"ref": "lower"}}]}`,
+		"pull with no head": `{"number": 3, "base": {"ref": "trunk"}, "pull_requests": [{"number": 7}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := readClient(t, exchange{method: http.MethodGet, path: stackPath, status: 200, body: body})
+			if got, err := c.ReadStack(context.Background(), 3); err == nil {
+				t.Errorf("accepted as %+v", got)
 			}
 		})
 	}
