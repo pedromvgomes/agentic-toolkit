@@ -148,3 +148,18 @@ func TestOnlyNetworkIsHandedAKeptVariable(t *testing.T) {
 	t.Setenv(name, "current")
 	want("Network with the variable set", "current too unset", r.Network)
 }
+
+// ls-remote matches a ref's tail, so it also lists a branch whose own name ends
+// in the ref asked for, and lists it first.
+func TestRemoteHeadIgnoresABranchNamedAfterTheRef(t *testing.T) {
+	remote, commits := newRemote(t)
+	repo := Repo{Dir: cloneOf(t, remote)}
+	gitIn(t, remote, "update-ref", "refs/heads/a/refs/heads/main", commits[0])
+	if got, err := repo.RemoteHead("origin", "main"); err != nil || got != commits[2] {
+		t.Errorf("RemoteHead beside a decoy = %q, %v; want %s", got, err, commits[2])
+	}
+	gitIn(t, remote, "update-ref", "-d", "refs/heads/main")
+	if got, err := repo.RemoteHead("origin", "main"); err != nil || got != "" {
+		t.Errorf("RemoteHead with only the decoy = %q, %v; want none", got, err)
+	}
+}
