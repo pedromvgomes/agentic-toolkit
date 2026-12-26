@@ -17,9 +17,9 @@ type labels struct {
 type sessionLabels struct {
 	lastSeen time.Time
 	prompts  map[string]*promptLabels
-	// agents holds the first sighting of each agent_id, and tools that of each
+	// agents is keyed by agent_id, and tools holds the first sighting of each
 	// tool_use_id.
-	agents map[string]sighting
+	agents map[string]*agentLabels
 	tools  map[string]toolCall
 	// wakeUps maps a wake-up's prompt id to the tool_use_id that started the
 	// work.
@@ -43,8 +43,16 @@ func (s stamp) before(o stamp) bool {
 // promptLabels is one prompt. It is open only once its user_prompt arrives;
 // an activation can arrive before that.
 type promptLabels struct {
-	open        bool
-	opened      stamp
+	open   bool
+	opened stamp
+	// activations are the main agent's.
+	activations []activation
+}
+
+// agentLabels is one subagent. Its activations are its own, whichever prompt
+// they name: an agent that outlives its prompt reports the newer one.
+type agentLabels struct {
+	first       sighting
 	activations []activation
 }
 
@@ -76,7 +84,7 @@ func (l *labels) session(id string, now time.Time) *sessionLabels {
 	if s == nil {
 		s = &sessionLabels{
 			prompts: map[string]*promptLabels{},
-			agents:  map[string]sighting{},
+			agents:  map[string]*agentLabels{},
 			tools:   map[string]toolCall{},
 			wakeUps: map[string]string{},
 		}
@@ -88,7 +96,8 @@ func (l *labels) session(id string, now time.Time) *sessionLabels {
 
 // record remembers observations received at now, in any order and any number of
 // times. An observation of any kind, api_request included, that has an agent id
-// and a prompt id is a sighting of that agent.
+// and a prompt id is a sighting of that agent. Every skill_activated has a
+// prompt id.
 func (l *labels) record(observations []observation, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -96,8 +105,10 @@ func (l *labels) record(observations []observation, now time.Time) {
 		s := l.session(o.sessionID, now)
 		seen := sighting{stamp: stamp{o.timestamp, o.sequence}, promptID: o.promptID}
 		if o.agentID != "" && o.promptID != "" {
-			if first, ok := s.agents[o.agentID]; !ok || seen.before(first.stamp) {
-				s.agents[o.agentID] = seen
+			if a := s.agents[o.agentID]; a == nil {
+				s.agents[o.agentID] = &agentLabels{first: seen}
+			} else if seen.before(a.first.stamp) {
+				a.first = seen
 			}
 		}
 		switch o.kind {
@@ -107,8 +118,14 @@ func (l *labels) record(observations []observation, now time.Time) {
 				p.open, p.opened = true, seen.stamp
 			}
 		case skillActivatedEvent:
+			a := activation{stamp: seen.stamp, skill: o.skill}
+			if o.agentID != "" {
+				agent := s.agents[o.agentID]
+				agent.activations = append(agent.activations, a)
+				continue
+			}
 			p := s.prompt(o.promptID)
-			p.activations = append(p.activations, activation{stamp: seen.stamp, skill: o.skill})
+			p.activations = append(p.activations, a)
 		case toolDecisionEvent, toolResultEvent:
 			if o.toolUseID == "" {
 				continue
@@ -141,70 +158,71 @@ func (l *labels) wakeUp(sessionID, promptID, toolUseID string, now time.Time) {
 	l.session(sessionID, now).wakeUps[promptID] = toolUseID
 }
 
-// agentSeen returns the prompt and time agentID was first seen in.
-func (l *labels) agentSeen(sessionID, agentID string) (promptID string, at time.Time, ok bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	s := l.sessions[sessionID]
-	if s == nil {
-		return "", time.Time{}, false
-	}
-	first, ok := s.agents[agentID]
-	return first.promptID, first.at, ok
+// work is something a session did: what an agent, or the main agent when
+// agentID is empty, did in a prompt at a time.
+type work struct {
+	promptID string
+	agentID  string
+	at       time.Time
 }
 
-// resolve follows wake-ups from promptID to the prompt and time of the call
-// that started the work, stopping at a prompt that is not a wake-up of a known
-// call or at one already visited. A prompt that is not such a wake-up is
-// returned with at.
-func (l *labels) resolve(sessionID, promptID string, at time.Time) (string, time.Time) {
+// origin returns the prompt w belongs to and its skill, "" when it has none or
+// its name is unknown.
+//
+// An agent's work belongs where the agent was first seen, and a wake-up's
+// where the call that started the work was made. The skill is that of the
+// first activation met on the way back: the agent's own, then the main agent's
+// in each prompt. An agent's activation applies to no other agent's work.
+func (l *labels) origin(sessionID string, w work) (promptID, skill string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	promptID = w.promptID
 	s := l.sessions[sessionID]
 	if s == nil {
-		return promptID, at
+		return promptID, ""
 	}
-	visited := map[string]bool{promptID: true}
+	decided := false
+	decide := func(activations []activation, at time.Time) {
+		if !decided {
+			skill, decided = latestSkill(activations, at)
+		}
+	}
+	visited := map[string]bool{}
 	for {
-		toolUseID, ok := s.wakeUps[promptID]
+		started := w
+		agent := s.agents[w.agentID]
+		if agent != nil {
+			started = work{promptID: agent.first.promptID, at: agent.first.at}
+		}
+		if visited[started.promptID] {
+			return promptID, skill
+		}
+		promptID = started.promptID
+		visited[promptID] = true
+		if agent != nil {
+			decide(agent.activations, w.at)
+		}
+		if p := s.prompts[promptID]; p != nil {
+			decide(p.activations, started.at)
+		}
+		call, ok := s.tools[s.wakeUps[promptID]]
 		if !ok {
-			return promptID, at
+			return promptID, skill
 		}
-		call, ok := s.tools[toolUseID]
-		if !ok {
-			return promptID, at
-		}
-		// A subagent that outlives its prompt reports the newer one, so its
-		// call belongs to the prompt it was first seen in.
-		next := call.promptID
-		if first, ok := s.agents[call.agentID]; ok {
-			next = first.promptID
-		}
-		if visited[next] {
-			return promptID, at
-		}
-		visited[next] = true
-		promptID, at = next, call.at
+		w = work{promptID: call.promptID, agentID: call.agentID, at: call.at}
 	}
 }
 
-// skillAt returns the skill of the latest activation in promptID at or before
-// at, and "" when there is none or its name is unknown.
-func (l *labels) skillAt(sessionID, promptID string, at time.Time) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	s := l.sessions[sessionID]
-	if s == nil || s.prompts[promptID] == nil {
-		return ""
-	}
-	var latest activation
-	found := false
-	for _, a := range s.prompts[promptID].activations {
-		if !a.at.After(at) && (!found || latest.before(a.stamp)) {
-			latest, found = a, true
+// latestSkill returns the skill of the latest activation at or before at, and
+// false when there is none.
+func latestSkill(activations []activation, at time.Time) (skill string, ok bool) {
+	var latest stamp
+	for _, a := range activations {
+		if !a.at.After(at) && (!ok || latest.before(a.stamp)) {
+			skill, latest, ok = a.skill, a.stamp, true
 		}
 	}
-	return latest.skill
+	return skill, ok
 }
 
 // promptAt returns the latest prompt of the session opened at or before at.

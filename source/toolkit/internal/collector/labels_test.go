@@ -21,6 +21,12 @@ func skillObs(prompt, skill string, at int, seq int64) observation {
 	return observation{kind: skillActivatedEvent, sessionID: "s", promptID: prompt, skill: skill, timestamp: sec(at), sequence: seq}
 }
 
+func agentSkillObs(prompt, agent, skill string, at int) observation {
+	o := skillObs(prompt, skill, at, 0)
+	o.agentID = agent
+	return o
+}
+
 func toolObs(prompt, tool, agent string, at int) observation {
 	return observation{kind: toolDecisionEvent, sessionID: "s", promptID: prompt, toolUseID: tool, agentID: agent, timestamp: sec(at)}
 }
@@ -50,7 +56,7 @@ func bothOrders(t *testing.T, obs []observation, check func(*testing.T, *labels)
 	}
 }
 
-func TestSkillAt(t *testing.T) {
+func TestOriginTakesThePromptsLatestSkill(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		obs  []observation
@@ -70,8 +76,8 @@ func TestSkillAt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bothOrders(t, tc.obs, func(t *testing.T, l *labels) {
-				if got := l.skillAt("s", "p", sec(tc.at)); got != tc.want {
-					t.Errorf("skillAt = %q, want %q", got, tc.want)
+				if prompt, got := l.origin("s", work{promptID: "p", at: sec(tc.at)}); prompt != "p" || got != tc.want {
+					t.Errorf("origin = %q with skill %q, want p with %q", prompt, got, tc.want)
 				}
 			})
 		})
@@ -106,51 +112,67 @@ func TestPromptAt(t *testing.T) {
 	}
 }
 
-func TestResolve(t *testing.T) {
+func TestOrigin(t *testing.T) {
+	// The skill "a" is active in p from second 0 and "b" from second 3.
+	nested := []observation{skillObs("p", "a", 0, 1), skillObs("p", "b", 3, 2)}
+	started := slices.Concat(nested, []observation{toolObs("p", "t", "", 2)})
+	bySubagent := slices.Concat(nested, []observation{requestObs("p", "g", 1), toolObs("q", "t", "g", 5)})
+	woken := map[string]string{"w": "t"}
+	main := func(prompt string) work { return work{promptID: prompt, at: sec(100)} }
+	agent := func(prompt string, at int) work { return work{promptID: prompt, agentID: "g", at: sec(at)} }
 	for _, tc := range []struct {
-		name    string
-		obs     []observation
-		wakeUps map[string]string
-		from    string
-		want    string
-		wantAt  int
+		name      string
+		obs       []observation
+		wakeUps   map[string]string
+		of        work
+		want      string
+		wantSkill string
 	}{
-		{"not a wake-up", nil, nil, "p", "p", 100},
-		{"wake-up", []observation{toolObs("p", "t", "", 2)}, map[string]string{"w": "t"}, "w", "p", 2},
-		{"first sighting of the call", []observation{toolObs("p", "t", "", 2), toolObs("q", "t", "", 8)}, map[string]string{"w": "t"}, "w", "p", 2},
-		{"wake-up of a wake-up", []observation{toolObs("p", "t", "", 2), toolObs("w", "u", "", 4)}, map[string]string{"w": "t", "x": "u"}, "x", "p", 2},
-		{"cycle", []observation{toolObs("x", "t", "", 2), toolObs("w", "u", "", 4)}, map[string]string{"w": "t", "x": "u"}, "w", "x", 2},
-		{"its own call", []observation{toolObs("w", "t", "", 2)}, map[string]string{"w": "t"}, "w", "w", 100},
-		{"unknown call", nil, map[string]string{"w": "t"}, "w", "w", 100},
-		{"unknown call further on", []observation{toolObs("w", "u", "", 4)}, map[string]string{"w": "t", "x": "u"}, "x", "w", 4},
-		{"subagent's call", []observation{requestObs("p", "g", 1), toolObs("q", "t", "g", 5)}, map[string]string{"w": "t"}, "w", "p", 5},
-		{"agent known from the call alone", []observation{toolObs("q", "t", "g", 5)}, map[string]string{"w": "t"}, "w", "q", 5},
+		{"not a wake-up", nested, nil, main("p"), "p", "b"},
+		{"wake-up", started, woken, main("w"), "p", "a"},
+		{"first sighting of the call", slices.Concat(started, []observation{toolObs("q", "t", "", 8)}), woken, main("w"), "p", "a"},
+		{"wake-up of a wake-up", slices.Concat(started, []observation{toolObs("w", "u", "", 4)}), map[string]string{"w": "t", "x": "u"}, main("x"), "p", "a"},
+		{"cycle", []observation{toolObs("x", "t", "", 2), toolObs("w", "u", "", 4), skillObs("x", "a", 1, 1), skillObs("x", "b", 3, 2)},
+			map[string]string{"w": "t", "x": "u"}, main("w"), "x", "a"},
+		{"its own call", []observation{toolObs("w", "t", "", 2), skillObs("w", "a", 3, 1)}, woken, main("w"), "w", "a"},
+		{"its own call, by a subagent with a skill", []observation{toolObs("w", "t", "g", 2), agentSkillObs("w", "g", "own", 1)}, woken, main("w"), "w", ""},
+		{"unknown call", []observation{skillObs("w", "a", 1, 1)}, woken, main("w"), "w", "a"},
+		{"unknown call further on", []observation{toolObs("w", "u", "", 4), skillObs("w", "a", 3, 1), skillObs("w", "b", 5, 2)},
+			map[string]string{"w": "t", "x": "u"}, main("x"), "w", "a"},
+
+		{"skill activated in a wake-up", slices.Concat(started, []observation{skillObs("w", "c", 50, 3)}), woken, main("w"), "p", "c"},
+		{"skill activated later in a wake-up", slices.Concat(started, []observation{skillObs("w", "c", 101, 3)}), woken, main("w"), "p", "a"},
+		{"unknown name in a wake-up masks", slices.Concat(started, []observation{skillObs("w", "", 50, 3)}), woken, main("w"), "p", ""},
+		{"skill activated in the middle of a chain", slices.Concat(started, []observation{skillObs("w", "c", 3, 3), toolObs("w", "u", "", 4), skillObs("w", "d", 5, 4)}),
+			map[string]string{"w": "t", "x": "u"}, main("x"), "p", "c"},
+
+		{"agent's earliest sighting", slices.Concat(nested, []observation{requestObs("p", "g", 1), toolObs("q", "t", "g", 5), requestObs("r", "g", 9), requestObs("", "g", 0)}),
+			nil, agent("r", 9), "p", "a"},
+		{"agent never seen", nested, nil, agent("p", 5), "p", "b"},
+		{"agent first seen in a wake-up", slices.Concat(started, []observation{requestObs("w", "g", 10)}), woken, agent("w", 10), "p", "a"},
+		{"agent's own skill", slices.Concat(nested, []observation{requestObs("p", "g", 1), agentSkillObs("p", "g", "own", 6)}), nil, agent("p", 6), "p", "own"},
+		{"before the agent's own skill", slices.Concat(nested, []observation{requestObs("p", "g", 1), agentSkillObs("p", "g", "own", 6)}), nil, agent("p", 5), "p", "a"},
+		{"agent's own skill in a newer prompt", slices.Concat(nested, []observation{requestObs("p", "g", 1), agentSkillObs("q", "g", "own", 6)}), nil, agent("q", 7), "p", "own"},
+		{"agent's own skill of unknown name masks", slices.Concat(nested, []observation{requestObs("p", "g", 1), agentSkillObs("p", "g", "", 6)}), nil, agent("p", 7), "p", ""},
+		{"agent's own skill is not the main agent's", slices.Concat(nested, []observation{agentSkillObs("p", "g", "own", 6)}), nil, main("p"), "p", "b"},
+		{"agent's own skill is not another agent's", slices.Concat(nested, []observation{agentSkillObs("p", "g", "own", 6)}), nil, work{promptID: "p", agentID: "h", at: sec(7)}, "p", "b"},
+
+		{"subagent's call", bySubagent, woken, main("w"), "p", "a"},
+		{"agent known from the call alone", []observation{toolObs("q", "t", "g", 5), skillObs("q", "a", 5, 1), skillObs("q", "b", 6, 2)}, woken, main("w"), "q", "a"},
+		{"call of a subagent with its own skill", slices.Concat(bySubagent, []observation{agentSkillObs("q", "g", "own", 4)}), woken, main("w"), "p", "own"},
+		{"call before the subagent's own skill", slices.Concat(bySubagent, []observation{agentSkillObs("q", "g", "own", 6)}), woken, main("w"), "p", "a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bothOrders(t, tc.obs, func(t *testing.T, l *labels) {
 				for prompt, tool := range tc.wakeUps {
 					l.wakeUp("s", prompt, tool, labelsEpoch)
 				}
-				got, at := l.resolve("s", tc.from, sec(100))
-				if got != tc.want || !at.Equal(sec(tc.wantAt)) {
-					t.Errorf("resolve = %q at %v, want %q at %v", got, at, tc.want, sec(tc.wantAt))
+				if got, skill := l.origin("s", tc.of); got != tc.want || skill != tc.wantSkill {
+					t.Errorf("origin = %q with skill %q, want %q with %q", got, skill, tc.want, tc.wantSkill)
 				}
 			})
 		})
 	}
-}
-
-func TestAgentSeenKeepsTheEarliestSighting(t *testing.T) {
-	obs := []observation{requestObs("p", "g", 1), toolObs("q", "t", "g", 5), requestObs("r", "g", 9), requestObs("", "g", 0)}
-	bothOrders(t, obs, func(t *testing.T, l *labels) {
-		got, at, ok := l.agentSeen("s", "g")
-		if !ok || got != "p" || !at.Equal(sec(1)) {
-			t.Errorf("agentSeen = %q at %v, %v, want p at %v", got, at, ok, sec(1))
-		}
-		if _, _, ok := l.agentSeen("s", "other"); ok {
-			t.Error("an agent never seen is known")
-		}
-	})
 }
 
 func TestSessionsDoNotShareLabels(t *testing.T) {
@@ -158,8 +180,8 @@ func TestSessionsDoNotShareLabels(t *testing.T) {
 	if _, ok := l.promptAt("other", sec(5)); ok {
 		t.Error("another session has the prompt")
 	}
-	if got := l.skillAt("other", "p", sec(5)); got != "" {
-		t.Errorf("another session has the skill %q", got)
+	if prompt, got := l.origin("other", work{promptID: "p", at: sec(5)}); prompt != "p" || got != "" {
+		t.Errorf("another session's work is in %q with skill %q, want p with none", prompt, got)
 	}
 }
 

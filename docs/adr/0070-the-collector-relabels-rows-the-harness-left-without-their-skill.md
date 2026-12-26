@@ -14,7 +14,10 @@ work there. Measured on Claude Code 2.1.358:
 - A subagent still running when a new prompt arrives keeps its skill's name but takes the new prompt's
   id, so one skill run would split in two.
 - `agent_classifier` requests carry no skill, even inside a skill's prompt.
-- After a nested skill activates, every later request of the prompt carries the nested skill's name.
+- After the main agent activates a nested skill, every later request of the prompt carries the nested
+  skill's name.
+- A skill activated inside a subagent emits `skill_activated` with that subagent's `agent_id` and the
+  shared `prompt.id`. No later request, the subagent's own included, then carries a skill.
 - A receiver that delays its reply by 8 seconds received 1 of a session's 4 requests, because the
   exporter waits for the reply and the session exits first.
 
@@ -24,10 +27,13 @@ work there. Measured on Claude Code 2.1.358:
 input and, for a wake-up only, sends the session id, the prompt id and the tool use id to the Collector.
 The text never leaves the hook. It is the one exception to reading skills from telemetry alone.
 
-**The Collector corrects a row before it leaves.** A row of a wake-up takes the prompt that started the
-work and the skill active when it started. A subagent's row takes the prompt the subagent was first seen
-in. A row with no skill takes the one active in its prompt at that time. A row's `prompt_id` is therefore
-the prompt the work belongs to, which can differ from the transcript's.
+**The Collector corrects a row before it leaves.** It follows the work back to where it started: a
+subagent's to the prompt and time the subagent was first seen, and a wake-up's to the call that started
+the background work, which is a subagent's own work when a subagent made it. The row takes the prompt
+where that ends, so its `prompt_id` can differ from the transcript's. A row with no skill takes that of
+the first activation met on the way, at or before the work's time at each step. A skill activated after a
+wake-up is therefore used before the originating one, and a skill a subagent activates counts for that
+subagent's work alone, background work it starts included. An activation of unknown name means no skill.
 
 **What the Collector keeps to do this never leaves memory.** It reads ids, times and the skill name from
 `user_prompt`, `skill_activated`, `tool_decision` and `tool_result`, and drops everything else.
@@ -57,6 +63,6 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
 - `agtk` run from a plain terminal is not measured, even in a repo that opted in.
 - A daemon that is killed loses up to ten seconds of a child's rows. One that restarts forgets prompts,
   skills and stamps, so running sessions are unattributed until their next prompt.
-- `agtk` started by a background subagent after a newer prompt is stamped with the newer prompt's skill:
-  nothing says which agent ran it.
+- `agtk` started by a subagent is stamped as if the main agent had started it, with a newer prompt's skill
+  when there is one and never with a skill the subagent activated: nothing says which agent ran it.
 - Two skills a person asks for in one prompt nest: the second counts to the first.

@@ -633,6 +633,8 @@ func export(evs ...event) step { return step{export: evs} }
 func TestRowsLeaveWithThePromptAndSkillTheirWorkBelongsTo(t *testing.T) {
 	// The skill "review" is active in p1, where call t1 is made at second 3.
 	opening := export(typed("p1", 1), activated("p1", "review", 2), called("p1", "t1", 3))
+	// In p1, call t1 is made with no skill active.
+	plain := export(typed("p1", 1), called("p1", "t1", 3))
 	woken := step{wakeUp: "p2", wakeUpCall: "t1"}
 	for _, tc := range []struct {
 		name  string
@@ -656,6 +658,24 @@ func TestRowsLeaveWithThePromptAndSkillTheirWorkBelongsTo(t *testing.T) {
 		{"a skill activated after a wake-up",
 			[]step{opening, woken, export(typed("p2", 10), activated("p2", "nested", 11), req("r", "p2", 12, "skill.name", "nested"))},
 			map[string][2]string{"r": {"p1", "nested"}}},
+		{"an unlabelled row after a skill activated in a wake-up",
+			[]step{opening, woken, export(typed("p2", 10), req("before", "p2", 10), activated("p2", "nested", 11), req("r", "p2", 12))},
+			map[string][2]string{"before": {"p1", "review"}, "r": {"p1", "nested"}}},
+		{"an unlabelled row after a skill activated in a wake-up of work without one",
+			[]step{plain, woken, export(typed("p2", 10), activated("p2", "nested", 11), req("r", "p2", 12))},
+			map[string][2]string{"r": {"p1", "nested"}}},
+		{"a subagent that activates a skill and outlives its prompt",
+			[]step{plain, export(req("a1", "p1", 4, "agent_id", "ag"), rec("skill_activated", "p1", 5, "skill.name", "own", "agent_id", "ag")),
+				export(typed("p2", 6), activated("p2", "nested", 7), req("a2", "p2", 8, "agent_id", "ag"), req("main", "p2", 9))},
+			map[string][2]string{"a1": {"p1", ""}, "a2": {"p1", "own"}, "main": {"p2", "nested"}}},
+		{"background work a subagent started after the main agent's next skill",
+			[]step{export(typed("p1", 1), activated("p1", "review", 2), req("a1", "p1", 3, "agent_id", "ag"), activated("p1", "nested", 4), called("p1", "t1", 5, "agent_id", "ag")),
+				woken, export(typed("p2", 10), req("a2", "p1", 11, "agent_id", "ag"), req("r", "p2", 12))},
+			map[string][2]string{"a1": {"p1", "review"}, "a2": {"p1", "review"}, "r": {"p1", "review"}}},
+		{"background work of a subagent that activated a skill",
+			[]step{opening, export(rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"), called("p1", "t2", 5, "agent_id", "ag")),
+				{wakeUp: "p2", wakeUpCall: "t2"}, export(typed("p2", 10), req("r", "p2", 11))},
+			map[string][2]string{"r": {"p1", "own"}}},
 		{"a skill the event names is kept",
 			[]step{opening, export(req("r", "p1", 4, "skill.name", "other"))},
 			map[string][2]string{"r": {"p1", "other"}}},

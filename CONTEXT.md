@@ -1176,7 +1176,8 @@ The skill a session's **Usage row**s are tagged with at a moment: it begins when
 activated, by the Skill tool or a slash command, and ends at the session's next user prompt. A
 **Wake-up** is not a user prompt, so the skill that started the finished work is active again after
 one. The **Collector** reads it from the session's own telemetry. A skill that finishes earlier in the
-same prompt is still the **Active skill** until the prompt ends.
+same prompt is still the **Active skill** until the prompt ends. A skill a subagent activates is active
+for that subagent's work alone.
 _Avoid_: current skill, span
 
 **Wake-up**:

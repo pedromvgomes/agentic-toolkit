@@ -180,7 +180,7 @@ func TestParseLogsObservesPromptSkillAndToolEvents(t *testing.T) {
 		return observation{kind: kind, sessionID: "sess", promptID: "prompt", timestamp: at, sequence: sequence}
 	}
 	skill := base("skill_activated", 1)
-	skill.skill = "review"
+	skill.skill, skill.agentID = "review", "agent"
 	decision, result := base("tool_decision", 2), base("tool_result", 3)
 	decision.toolUseID, decision.agentID = "toolu", "agent"
 	result.toolUseID, result.agentID = "toolu", "agent"

@@ -131,15 +131,16 @@ func (s *Server) take(chs ...*child) *settlement {
 	return b
 }
 
-// workAt returns the prompt the session's work at the time belongs to and the
-// skill active in it, nil where unknown.
+// workAt returns the prompt the main agent's work at the time belongs to and
+// its skill, nil where unknown. A registration does not say which agent started
+// the child, so a skill a subagent activated is never the child's.
 func (s *Server) workAt(sessionID string, at time.Time) (promptID, skill *string) {
 	id, ok := s.labels.promptAt(sessionID, at)
 	if !ok {
 		return nil, nil
 	}
-	id, at = s.labels.resolve(sessionID, id, at)
-	return &id, optional(s.labels.skillAt(sessionID, id, at))
+	id, active := s.labels.origin(sessionID, work{promptID: id, at: at})
+	return &id, optional(active)
 }
 
 // finish forwards the rows of a settlement begun before Shutdown closed the

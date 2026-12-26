@@ -309,15 +309,15 @@ and `tool_result` events it reads only ids, times and the skill name, into memor
 
 A row's `prompt_id` is the prompt its work belongs to. A row keeps the `skill.name` of its request,
 else takes the latest skill activated in its prompt (named only with `OTEL_LOG_TOOL_DETAILS=1`); a
-subagent's rows take the prompt it was first seen in. `POST /v1/prompts`
+subagent's rows take the prompt it was first seen in and the skill active then, and a skill a subagent
+activates counts for that subagent's work alone. `POST /v1/prompts`
 (`session_id`, `prompt_id`, `tool_use_id`) reports a **Wake-up**, whose rows then count to the work
-that started it. A registration with `parent_session_id` and `"await_parent": true` holds the
+that started it; a skill activated after the Wake-up is used before the originating one. A registration with `parent_session_id` and `"await_parent": true` holds the
 session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
 registration. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; a logs export interval above ten seconds leaves waiting sessions unattributed; a
 killed Collector loses up to ten seconds of held rows, and a restarted one forgets prompts, skills
-and stamps; a session started by a background subagent after a newer prompt gets the newer prompt's
-skill; of two skills asked for in one prompt, the second counts as nested in the first.
+and stamps; a session started by a subagent is stamped as if the main agent had started it; of two skills asked for in one prompt, the second counts as nested in the first.
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints

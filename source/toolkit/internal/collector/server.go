@@ -338,17 +338,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 // attribute returns e with the prompt and skill its work belongs to. Its
 // timestamp is left as it is.
 func (s *Server) attribute(e apiRequest) apiRequest {
-	at := e.timestamp
-	// A subagent that outlives its prompt reports the newer one.
-	if e.agentID != "" {
-		if promptID, first, ok := s.labels.agentSeen(e.sessionID, e.agentID); ok {
-			e.promptID, at = promptID, first
-		}
-	}
-	e.promptID, at = s.labels.resolve(e.sessionID, e.promptID, at)
+	promptID, skill := s.labels.origin(e.sessionID, work{promptID: e.promptID, agentID: e.agentID, at: e.timestamp})
+	e.promptID = promptID
 	// A skill the event names is the harness's own and is never replaced.
 	if e.skill == "" {
-		e.skill = s.labels.skillAt(e.sessionID, e.promptID, at)
+		e.skill = skill
 	}
 	return e
 }

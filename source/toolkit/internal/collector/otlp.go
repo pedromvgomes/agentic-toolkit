@@ -65,10 +65,11 @@ type observation struct {
 	sequence int64
 	// skill is set only for skill_activated, and empty when the name is unknown.
 	skill string
-	// toolUseID is set only for tool_decision and tool_result, and agentID only
-	// for those and api_request.
+	// toolUseID is set only for tool_decision and tool_result.
 	toolUseID string
-	agentID   string
+	// agentID is the subagent the event came from, empty for the main agent. It
+	// is never set for user_prompt.
+	agentID string
 }
 
 // registration is what the caller knows about a session that the event does
@@ -186,6 +187,7 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 					o := observation{kind: name, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: e.sequence}
 					switch name {
 					case skillActivatedEvent:
+						o.agentID = e.agentID
 						if e.skill != customSkill {
 							o.skill = e.skill
 						}
