@@ -6,9 +6,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "handleSessions reads the body to its end before it resolves, which starts the background read, and that clears the read deadline first; only the handler own bound can end the lookup, and the session is then stored.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/sessions.go:48-51",
@@ -108,9 +109,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "handleSessions reads the body to its end before it resolves, which starts the background read, and that clears the read deadline first; only the handler own bound can end the lookup, and the session is then stored.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/server.go:225",
@@ -218,9 +220,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "ADR 0058 and the specification decide that a parent given replaces the recorded one; no caller makes a child resume its own ancestor, and no row is lost.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:55-58",
@@ -285,13 +288,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "c338f88ceb65daffca7ca82b3799d72949676bd5",
-    "pass": 3,
-    "review_base": null,
-    "started": "2026-12-26T16:34:42Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -336,6 +333,20 @@
       "pass": 3,
       "recorded": "2026-12-26T16:34:40Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "1d21fc572548",
+        "49c58deb11dd"
+      ],
+      "head_after": "c338f88ceb65daffca7ca82b3799d72949676bd5",
+      "head_before": "c338f88ceb65daffca7ca82b3799d72949676bd5",
+      "pass": 3,
+      "recorded": "2026-12-26T16:35:28Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
