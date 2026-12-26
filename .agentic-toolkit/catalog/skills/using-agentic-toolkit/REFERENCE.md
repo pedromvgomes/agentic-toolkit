@@ -293,7 +293,8 @@ newer release exists, 0 when up to date and 1 for a dev build. Usage errors exit
 The Collector receives Claude Code's OTLP logs and forwards token-usage rows to the ingest endpoint
 of the token `agtk usage login` stores. It listens, unauthenticated, on the loopback port
 `usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
-oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply.
+oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply,
+except the held rows of a session waiting for its parent.
 It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
 are dropped and counted, and agtk has no command that registers a session, so a Collector whose
 sessions were never registered receives events and forwards none. A Collector started with a token of
@@ -303,7 +304,20 @@ keeps only `api_request` events of registered sessions (the other sessions' even
 and counted): request, session and prompt ids, model, the four token counts, timestamp, account,
 email and organization ids, agent name and id, skill name and the harness version. Prompts, tool
 inputs and parameters, file contents and the working directory are dropped while the record is
-parsed, before anything is buffered or sent.
+parsed, before anything is buffered or sent. Of `user_prompt`, `skill_activated`, `tool_decision`
+and `tool_result` events it reads only ids, times and the skill name, into memory.
+
+A row's `prompt_id` is the prompt its work belongs to. A row keeps the `skill.name` of its request,
+else takes the latest skill activated in its prompt (named only with `OTEL_LOG_TOOL_DETAILS=1`); a
+subagent's rows take the prompt it was first seen in. `POST /v1/prompts`
+(`session_id`, `prompt_id`, `tool_use_id`) reports a **Wake-up**, whose rows then count to the work
+that started it. A registration with `parent_session_id` and `"await_parent": true` holds the
+session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
+registration. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
+is unattributed; a logs export interval above ten seconds leaves waiting sessions unattributed; a
+killed Collector loses up to ten seconds of held rows, and a restarted one forgets prompts, skills
+and stamps; a session started by a background subagent after a newer prompt gets the newer prompt's
+skill; of two skills asked for in one prompt, the second counts as nested in the first.
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints
@@ -312,7 +326,8 @@ token (`agtk usage login`), replaces a Collector of a different agtk version or 
 Only `HOME`, `PATH`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables,
 `SSL_CERT_FILE`, `SSL_CERT_DIR` and `AGTK_USAGE_*` reach the Collector from the starting shell;
 `GH_TOKEN` does not.
-`agtk monitor stop` waits for the exports being received to be answered and for the process to exit;
+`agtk monitor stop` waits for the exports being received to be answered, for held rows to be sent and
+for the process to exit;
 rows held in the Outbox and not yet sent stay on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows held for another token stay until such a Collector runs or the Outbox bound displaces them, so a container
 or job discarded after stop sets `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a
 running Collector, which keeps sending with the token it loaded until `agtk monitor stop`. The files `collector.pid`, `collector.log`, `collector.lock` and `monitor.lock` are in the usage state

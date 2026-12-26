@@ -1216,7 +1216,8 @@ _Avoid_: other, misc, unknown (for a row; an unknown **Claude account** is a dif
 
 **Collector**:
 The deterministic part of `agtk` that receives a **Harness**'s OpenTelemetry events on the loopback
-address, keeps only the fields of a **Usage row**, and forwards them to **Ingest**. Makes no model
+address, forwards only the fields of a **Usage row** to **Ingest**, and keeps in memory the ids, times
+and skill names that say which prompt and skill a row belongs to. Makes no model
 call and holds no model credential, no database credential and no credential to any repository, only
 the **Ingest token**.
 _Avoid_: agent, scraper, exporter, uploader
@@ -1236,7 +1237,8 @@ _Avoid_: upload, sync (`agtk sync` is another thing), import, push
 **Outbox**:
 The **Collector**'s per-machine store of **Usage row**s received but not yet accepted by **Ingest**.
 Its bound is configurable, and `0` means nothing is held: the **Collector** forwards before it
-answers the **Harness**. A batch that fails stays in it, a full **Outbox** drops its oldest rows
+answers the **Harness**, except for the rows of a started session still waiting for its parent's
+**Active skill**, which it holds in memory. A batch that fails stays in it, a full **Outbox** drops its oldest rows
 and counts them, and it does not outlive a reclaimed cloud container.
 _Avoid_: queue, backlog, retry buffer
 
