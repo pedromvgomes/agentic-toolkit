@@ -1401,8 +1401,7 @@ Limits of the stack:
   --frozen`, and `agtk sync` when it re-locks, exit 1 with `failed to
   parse stack manifest` and `no such file or directory` for the stack's
   path. `agtk bump check` exits 1 and reports the pin with status
-  `error`, unless an older version past the cooldown still has the stack
-  and changes something else you use: then it proposes that version.
+  `error` once a version it compares lacks the stack.
   Neither the lockfile nor rendered output is written. A
   manifest on a branch such as `@main` meets this without a change of
   its own. Take the line out of the manifest and run `agtk sync`, which
