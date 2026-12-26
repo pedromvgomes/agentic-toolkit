@@ -6,7 +6,7 @@ anchors:
   - path: .agentic-toolkit/catalog/stacks/lean.yaml
     blob: 95041eee60c5
   - path: .agentic-toolkit/catalog/instructions/write-less-code.md
-    blob: 57228d7355e6
+    blob: 1be2ab50b909
 confidence: suspect
 ---
 

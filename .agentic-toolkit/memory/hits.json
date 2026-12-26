@@ -37,9 +37,9 @@
       "last": "2026-11-16T06:31:56.090181177Z"
     },
     "code-review-app-credential-is-machine-local": {
-      "count": 3,
+      "count": 4,
       "first": "2026-10-05T07:40:28.606280091Z",
-      "last": "2026-11-16T06:31:56.102003665Z"
+      "last": "2026-12-24T22:32:50.098118004Z"
     },
     "committed-content-cannot-live-in-a-rendered-tree": {
       "count": 2,
@@ -56,15 +56,20 @@
       "first": "2026-12-05T13:47:04.432099Z",
       "last": "2026-12-05T13:47:04.432099Z"
     },
+    "config-dir-is-shared-with-the-github-app-registration": {
+      "count": 1,
+      "first": "2026-12-24T22:32:50.207553463Z",
+      "last": "2026-12-24T22:32:50.207553463Z"
+    },
     "convention-docs-are-read-literally-at-the-base-ref": {
       "count": 1,
       "first": "2026-11-17T13:50:02.091910674Z",
       "last": "2026-11-17T13:50:02.091910674Z"
     },
     "credential-guards-are-hand-maintained-lists": {
-      "count": 2,
+      "count": 3,
       "first": "2026-10-05T07:40:28.554252604Z",
-      "last": "2026-10-10T05:54:40.728379819Z"
+      "last": "2026-12-24T22:32:50.120732168Z"
     },
     "curate-verification-is-bidirectional": {
       "count": 1,
@@ -85,6 +90,11 @@
       "count": 1,
       "first": "2026-12-04T12:28:21.735759Z",
       "last": "2026-12-04T12:28:21.735759Z"
+    },
+    "fetched-trees-are-read-through-a-link-guard": {
+      "count": 1,
+      "first": "2026-12-24T22:32:50.163298707Z",
+      "last": "2026-12-24T22:32:50.163298707Z"
     },
     "handoff-trust-is-asked-of-git": {
       "count": 4,
@@ -151,10 +161,20 @@
       "first": "2026-10-05T07:40:28.68208578Z",
       "last": "2026-12-04T12:28:21.779384Z"
     },
+    "path-grants-do-not-reach-mcp-servers": {
+      "count": 1,
+      "first": "2026-12-24T22:32:50.256256216Z",
+      "last": "2026-12-24T22:32:50.256256216Z"
+    },
     "platform-extension-check-is-a-hand-written-switch": {
       "count": 1,
       "first": "2026-12-14T01:37:22.749033Z",
       "last": "2026-12-14T01:37:22.749033Z"
+    },
+    "queued-label-name-is-duplicated-in-githubapp": {
+      "count": 1,
+      "first": "2026-12-24T22:32:50.186811744Z",
+      "last": "2026-12-24T22:32:50.186811744Z"
     },
     "relay-dispatch-ref-is-hardcoded-main": {
       "count": 1,
@@ -170,6 +190,11 @@
       "count": 1,
       "first": "2026-12-04T12:28:21.763907Z",
       "last": "2026-12-04T12:28:21.763907Z"
+    },
+    "review-is-model-free-reviewrun-is-not": {
+      "count": 1,
+      "first": "2026-12-24T22:32:50.142802023Z",
+      "last": "2026-12-24T22:32:50.142802023Z"
     },
     "scoped-anchor-grant-names-each-note-exactly": {
       "count": 2,
@@ -200,6 +225,16 @@
       "count": 2,
       "first": "2026-10-05T07:40:28.584781225Z",
       "last": "2026-11-16T06:31:40.20699662Z"
+    },
+    "toleo-action-installs-the-latest-toleo": {
+      "count": 1,
+      "first": "2026-12-24T22:33:56.700184814Z",
+      "last": "2026-12-24T22:33:56.700184814Z"
+    },
+    "triage-ledger-is-writable-by-the-session": {
+      "count": 1,
+      "first": "2026-12-24T22:32:50.230109993Z",
+      "last": "2026-12-24T22:32:50.230109993Z"
     },
     "unlisted-definitions-are-invisible-to-render": {
       "count": 1,
