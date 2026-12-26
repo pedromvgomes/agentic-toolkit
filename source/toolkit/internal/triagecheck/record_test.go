@@ -273,8 +273,8 @@ func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testi
 	mustHold(t, record(t, "correctness", "none", true, true))
 }
 
-// The review read the documents at the base branch's tip. A threat model that has
-// moved on there may have stopped accepting the risk this checkout's copy accepts.
+// The review read the documents at the tip of the branch the change lands on. A
+// threat model that has moved on there may have stopped accepting the risk this checkout's copy accepts.
 func TestAnAcceptedRiskDismissalIsHeldToTheThreatModelTheReviewRead(t *testing.T) {
 	for name, moved := range map[string]bool{"unchanged at the tip": false, "changed at the tip": true} {
 		t.Run(name, func(t *testing.T) {
@@ -292,7 +292,8 @@ func TestAnAcceptedRiskDismissalIsHeldToTheThreatModelTheReviewRead(t *testing.T
 				mustHold(t, res)
 				return
 			}
-			if res.code == 0 || !strings.Contains(res.stderr, "docs/THREAT_MODEL.md is not the one the review read") {
+			if res.code == 0 || !strings.Contains(res.stderr, "docs/THREAT_MODEL.md is not the one the review read") ||
+				!strings.Contains(res.stderr, "on the branch the change lands on: decide the finding without it") {
 				t.Errorf("exit %d:\n%s", res.code, res.stderr)
 			}
 		})

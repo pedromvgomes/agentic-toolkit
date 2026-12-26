@@ -1482,8 +1482,8 @@ func isSecurity(f obj) bool {
 // may take it from the review document. A dismissal of either kind with no origin
 // base to compare against is refused.
 //
-// The review read the threat model at the tip of the base branch, where the owner
-// may have stopped accepting a risk since the change branched off. A dismissal
+// The review read the threat model at the tip of the branch the change lands on,
+// where the owner may have stopped accepting a risk since the change branched off. A dismissal
 // that cites another copy is refused, and is no violation: nothing else tells
 // whoever wrote it that the document has moved on.
 func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, rulesBase string, open reviewloop.OpenStep, want, seen orderedFindings, errs *[]string) error {
@@ -1522,7 +1522,7 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, ru
 		here, _ := c.git.FileAt("HEAD", threatModel)
 		for _, h := range all {
 			if slices.Contains(h.files, threatModel) && !bytes.Equal(read, here) {
-				c.form(errs, "%s: dismissed %s, and %s is not the one the review read, at %s on the base branch: decide the finding without it",
+				c.form(errs, "%s: dismissed %s, and %s is not the one the review read, at %s on the branch the change lands on: decide the finding without it",
 					h.fp, h.kind, threatModel, ledgerdoc.Prefix(open.DocsBase, 12))
 			}
 		}
