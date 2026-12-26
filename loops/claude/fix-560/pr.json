@@ -520,6 +520,76 @@
     "head": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
     "pass": 2,
     "review_base": "48064e61b7fd9453d7c4d68441a02de4c159d54e",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-26T17:40:32Z",
+      "available": true,
+      "cost_usd": 3.9495630000000004,
+      "docs_base": "731b756baeedad4e308cd75328de8b7bb785e08a",
+      "fingerprints": [
+        "0ab2a66a9811",
+        "402cc74394c3",
+        "77a8d399eb45",
+        "886c6d3cc9ac",
+        "e24865c404ce"
+      ],
+      "head": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+      "lands_on": {
+        "0ab2a66a9811": {
+          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+          "fingerprints": [
+            "8066fcc04ba5",
+            "8e6d0d124fdf",
+            "f4ca947970d2",
+            "510b12160ddc",
+            "b192eed08dda",
+            "35083b782857",
+            "188b49d607b7",
+            "c1fd681a45ae"
+          ]
+        },
+        "402cc74394c3": {
+          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+          "fingerprints": [
+            "8066fcc04ba5",
+            "8e6d0d124fdf",
+            "f4ca947970d2",
+            "510b12160ddc",
+            "b192eed08dda",
+            "35083b782857",
+            "188b49d607b7",
+            "c1fd681a45ae"
+          ]
+        },
+        "77a8d399eb45": {
+          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+          "fingerprints": [
+            "8066fcc04ba5",
+            "8e6d0d124fdf",
+            "f4ca947970d2",
+            "510b12160ddc",
+            "b192eed08dda",
+            "35083b782857",
+            "188b49d607b7",
+            "c1fd681a45ae"
+          ]
+        },
+        "e24865c404ce": {
+          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+          "fingerprints": [
+            "8066fcc04ba5",
+            "8e6d0d124fdf",
+            "f4ca947970d2",
+            "510b12160ddc",
+            "b192eed08dda",
+            "35083b782857",
+            "188b49d607b7",
+            "c1fd681a45ae"
+          ]
+        }
+      },
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-26T17:37:03Z",
     "step": "pass"
   },
