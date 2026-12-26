@@ -61,7 +61,7 @@ func stackNotesAndWarningsAtBase(repo, base string) ([]reviewrun.StackNote, []st
 // stackNotesAndWarningsAt is stackNotesAndWarningsAtBase with what a message
 // calls base, as reviewrun.RulesAt names it.
 func stackNotesAndWarningsAt(repo, base, at string) ([]reviewrun.StackNote, []string, error) {
-	present, err := entryManifestAt(repo, base)
+	present, err := entryManifestAt(repo, base, at)
 	if err != nil || !present {
 		return nil, nil, err
 	}
@@ -175,16 +175,16 @@ func planNotes(plan *resolver.Plan) []reviewrun.StackNote {
 // status, so base is resolved first: an unresolvable base read as "no
 // manifest" would review a change against none of its Stacks' rules without
 // saying so.
-func entryManifestAt(repo, base string) (bool, error) {
+func entryManifestAt(repo, base, at string) (bool, error) {
 	if _, err := commitOf(repo, base); err != nil {
 		return false, err
 	}
-	return pathAtBase(repo, base, ConfigFileName)
+	return pathAtBase(repo, base, at, ConfigFileName)
 }
 
 // pathAtBase reports whether base's tree holds name, whatever kind of entry it
 // is. base must already be known to resolve.
-func pathAtBase(repo, base, name string) (bool, error) {
+func pathAtBase(repo, base, at, name string) (bool, error) {
 	cmd := exec.Command("git", "cat-file", "-e", base+":"+name) // #nosec G204 -- fixed argv; callers resolve base with commitOf, which refuses a base that could be read as an option
 	cmd.Dir = repo
 	if err := cmd.Run(); err != nil {
@@ -192,7 +192,7 @@ func pathAtBase(repo, base, name string) (bool, error) {
 		if errors.As(err, &exit) {
 			return false, nil
 		}
-		return false, fmt.Errorf("look for %s at the origin base: %w", name, err)
+		return false, fmt.Errorf("look for %s at the %s: %w", name, at, err)
 	}
 	return true, nil
 }
@@ -220,7 +220,7 @@ func lockfileAtBase(repo, base, at string, baseFS fs.FS) (lock *lockfile.Lockfil
 	if !errors.Is(err, fs.ErrNotExist) {
 		return nil, false, unusableBaseLockfile(fmt.Errorf("read %s at the %s: %w", LockFileName, at, err), at)
 	}
-	present, perr := pathAtBase(repo, base, LockFileName)
+	present, perr := pathAtBase(repo, base, at, LockFileName)
 	if perr != nil {
 		return nil, false, perr
 	}

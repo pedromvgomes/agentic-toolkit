@@ -60,7 +60,7 @@ func TestAnUnresolvableBaseReportsNoEntryManifest(t *testing.T) {
 	repo.write(ConfigFileName, "stacks: []\n")
 	repo.commit("base")
 
-	present, err := entryManifestAt(repo.dir, "no-such-base")
+	present, err := entryManifestAt(repo.dir, "no-such-base", "origin base")
 	if err == nil {
 		t.Fatalf("entryManifestAt = %v, want an error", present)
 	}

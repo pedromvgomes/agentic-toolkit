@@ -310,7 +310,7 @@ func TestABaseThatCommitsNoLockfileIsReadAtTheMachinesPins(t *testing.T) {
 	repo.write(ConfigFileName, remoteManifest(url))
 	writeLock(t, repo.dir, url, second)
 	base := repo.commit("base")
-	if present, err := pathAtBase(repo.dir, base, LockFileName); err != nil || present {
+	if present, err := pathAtBase(repo.dir, base, "origin base", LockFileName); err != nil || present {
 		t.Fatalf("the fixture commits a lockfile: %v, %v", present, err)
 	}
 
@@ -936,9 +936,9 @@ func TestLookingForAPathAtTheBaseWithoutGitIsAnError(t *testing.T) {
 	base := repo.commit("base")
 	t.Setenv("PATH", t.TempDir())
 
-	present, err := pathAtBase(repo.dir, base, ConfigFileName)
-	if err == nil || present || !strings.Contains(err.Error(), "look for "+ConfigFileName) {
-		t.Errorf("pathAtBase without git = %v, %v; want an error naming the path", present, err)
+	present, err := pathAtBase(repo.dir, base, "rules base", ConfigFileName)
+	if err == nil || present || !strings.Contains(err.Error(), "look for "+ConfigFileName+" at the rules base") {
+		t.Errorf("pathAtBase without git = %v, %v; want an error naming the path and the base", present, err)
 	}
 }
 
