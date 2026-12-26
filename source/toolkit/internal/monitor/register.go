@@ -13,7 +13,9 @@ import (
 )
 
 // registerTimeout bounds the registration request, apart from the probe before
-// it. A variable so a test can shorten it.
+// it. It must stay above resolveTimeout in internal/collector, or the client
+// gives up on a slow identity lookup and the Daemon stores nothing. A variable
+// so a test can shorten it.
 var registerTimeout = 5 * time.Second
 
 // ErrRegistrationRejected is the Daemon answering 400: it does not accept what

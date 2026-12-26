@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
@@ -13,6 +14,12 @@ import (
 
 // maxRegistration bounds a registration body.
 const maxRegistration = 64 << 10
+
+// resolveTimeout bounds resolving a registration's identity. It must stay
+// below registerTimeout in internal/monitor, so that a session whose lookup is
+// slow is stored and answered while its client still waits; a client that has
+// given up leaves the session unregistered and its events dropped.
+const resolveTimeout = 3 * time.Second
 
 // environments are the monitoring_environment values the ingest contract
 // accepts.
@@ -32,7 +39,7 @@ type RegistrationBody struct {
 // The Project and repo are resolved once, here; the working directory is used
 // for that and kept nowhere. A lookup cut short has no repo and must not
 // replace a complete entry: nothing is stored for a client that gives up, and
-// when the request timeout ends the lookup, the repo of an entry with the same
+// when the lookup's time bound ends it, the repo of an entry with the same
 // destination is kept, and so is its Project unless the body names one.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	raw, ok := readBody(w, r, maxRegistration)
@@ -47,7 +54,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if s.timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.timeout)
+		ctx, cancel = context.WithTimeout(ctx, min(s.timeout, resolveTimeout))
 		defer cancel()
 	}
 	// The daemon's own environment must never stamp a session, so the only

@@ -610,6 +610,33 @@ func TestABodyWhoseReadFailsIsAnsweredUnreadableAlone(t *testing.T) {
 	}
 }
 
+func TestRegistrationBoundsResolveByTheShorterOfResolveAndRequestTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		request, max time.Duration
+	}{
+		{"long request timeout", 10 * time.Second, resolveTimeout},
+		{"short request timeout", time.Second, time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left := make(chan time.Duration, 1)
+			r := newRig(t, rigOpts{timeout: tc.request, resolve: func(ctx context.Context, _ string, _ usageidentity.LookupEnv) usageidentity.Identity {
+				deadline, ok := ctx.Deadline()
+				if !ok {
+					left <- 0
+				} else {
+					left <- time.Until(deadline)
+				}
+				return usageidentity.Identity{}
+			}})
+			want(t, register(t, r.base, `{"session_id":"a","monitoring_environment":"LOCAL"}`), 204)
+			if got := <-left; got <= 0 || got > tc.max {
+				t.Errorf("resolve has %v left, want a deadline within %v", got, tc.max)
+			}
+		})
+	}
+}
+
 func TestRegistrationHandsResolveOnlyTheBodysProjectAndItsRequestTimeout(t *testing.T) {
 	t.Setenv(usageidentity.ProjectEnv, "daemon-env")
 	t.Setenv("HOME", "/daemon/home")
