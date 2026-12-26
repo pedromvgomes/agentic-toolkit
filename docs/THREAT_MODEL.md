@@ -59,6 +59,10 @@ The collector serves `POST /v1/logs`, `POST /v1/sessions`, `POST /v1/prompts` an
 From `user_prompt`, `skill_activated`, `tool_decision`, `tool_result` and `subagent_completed` events it
 reads ids, times and skill names only (`internal/collector/otlp.go`), and keeps them in memory (ADR 0070).
 
+`agtk session init` sends the session's id, parent, Project, monitoring environment and working
+directory to `POST /v1/sessions` over loopback, only after the listener on the port identified itself
+as the collector; to anything else it sends nothing.
+
 ## Logs, output and usage rows
 
 May be recorded, in logs, terminal output, local files and usage rows: user, account, organisation,

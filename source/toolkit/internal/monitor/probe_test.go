@@ -63,10 +63,24 @@ func TestProbeReportsForeignForAnythingElse(t *testing.T) {
 		"non-200":      {500, `{"daemon":"` + collector.IdentityName + `"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := ProbeAt(context.Background(), stub(t, tc.status, tc.body)); got.Kind != Foreign {
+			if got := ProbeAt(context.Background(), stub(t, tc.status, tc.body)); got.Kind != Foreign || got.TimedOut {
 				t.Errorf("got %+v", got)
 			}
 		})
+	}
+}
+
+func TestProbeReportsATimeoutForAnIdentityThatStallsMidway(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"daemon":`))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if got := ProbeAt(ctx, srv.URL); got.Kind != Foreign || !got.TimedOut {
+		t.Errorf("got %+v", got)
 	}
 }
 

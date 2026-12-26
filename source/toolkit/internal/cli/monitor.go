@@ -31,8 +31,11 @@ const (
 		"change to usage.outbox_max_bytes or usage.request_timeout takes effect after\n" +
 		"`agtk monitor stop` and a new start. The collector forwards only sessions\n" +
 		"registered with it (POST /v1/sessions); events of any other session are\n" +
-		"dropped and counted, and agtk has no command that registers a session, so a\n" +
-		"collector whose sessions were never registered forwards no events.\n" +
+		"dropped and counted. `agtk session init CLAUDE|GHA|SHELL` gives a session\n" +
+		"its id and registers it, with a monitoring environment taken from\n" +
+		"AGTK_MONITORING_ENVIRONMENT or else inferred (GHA, CLAUDE_CLOUD or LOCAL);\n" +
+		"a CLAUDE session started under another session's AGTK_SESSION_ID records it\n" +
+		"as its parent. With no collector running nothing is registered or printed.\n" +
 		"Without a usable ingest token nothing is started:\n" +
 		"run `agtk usage login` first. The collector writes collector.log and\n" +
 		"collector.pid in the usage state directory and holds collector.lock there\n" +

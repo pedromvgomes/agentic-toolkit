@@ -51,9 +51,10 @@ type Options struct {
 	Now func() time.Time
 	// AgtkVersion is stamped on every row and reported by GET /v1/identity.
 	AgtkVersion string
-	// RequestTimeout bounds reading a request's header and body, resolving an
-	// identity and sending the rows of a request the Outbox does not hold.
-	// Zero is no bound.
+	// RequestTimeout bounds reading a request's header and body and sending
+	// the rows of a request the Outbox does not hold. It bounds resolving an
+	// identity too, which also never takes longer than resolveTimeout. Zero is
+	// no bound.
 	RequestTimeout time.Duration
 }
 

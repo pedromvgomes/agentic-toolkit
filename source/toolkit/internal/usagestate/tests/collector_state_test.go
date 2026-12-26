@@ -110,11 +110,74 @@ func TestRegisteringASessionAgainReplacesItAndItSurvivesReopening(t *testing.T) 
 	if err != nil || !ok {
 		t.Fatalf("GetSession after reopen = %v, %v", ok, err)
 	}
-	if got.Project != "p2" || got.Repo != "o/r2" || got.MonitoringEnvironment != "CLOUD" || got.ParentSessionID != "" || !got.LastSeen.Equal(second.LastSeen) {
+	if got.Project != "p2" || got.Repo != "o/r2" || got.MonitoringEnvironment != "CLOUD" || got.ParentSessionID != "par" || !got.LastSeen.Equal(second.LastSeen) {
 		t.Fatalf("session = %+v, want the second registration", got)
 	}
 	if _, ok, _ := re.GetSession("other"); ok {
 		t.Fatal("an unregistered id was found")
+	}
+}
+
+func TestRegisteringASessionAgainKeepsItsParentUnlessItNamesOne(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := s.WithDestination("sha256:aa"), s.WithDestination("sha256:bb")
+	for _, tc := range []struct {
+		name   string
+		again  *usagestate.Store
+		parent string
+		idle   time.Duration
+		want   string
+	}{
+		{name: "none named", again: a, want: "par"},
+		{name: "another named", again: a, parent: "new", want: "new"},
+		{name: "another destination", again: b, want: ""},
+		{name: "idle past the limit", again: a, idle: 2 * usagestate.SessionIdle, want: "par"},
+	} {
+		if err := a.PutSession(tc.name, usagestate.Session{ParentSessionID: "par", LastSeen: t0}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.again.PutSession(tc.name, usagestate.Session{ParentSessionID: tc.parent, LastSeen: t0.Add(tc.idle)}); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok, err := s.GetSession(tc.name); err != nil || !ok || got.ParentSessionID != tc.want {
+			t.Errorf("%s: parent %q (%v, %v), want %q", tc.name, got.ParentSessionID, ok, err, tc.want)
+		}
+	}
+}
+
+func TestACutShortRegistrationKeepsTheStoredIdentityOfItsDestinationAndDirectory(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := s.WithDestination("sha256:aa"), s.WithDestination("sha256:bb")
+	for _, tc := range []struct {
+		name               string
+		first, again       *usagestate.Store
+		firstDir, againDir string
+		named              bool
+		project, repo      string
+		parent             string
+	}{
+		{name: "same directory", first: a, again: a, firstDir: "d1", againDir: "d1", project: "stored", repo: "o/r", parent: "par"},
+		{name: "named Project", first: a, again: a, firstDir: "d1", againDir: "d1", named: true, project: "dir", repo: "o/r", parent: "par"},
+		{name: "another directory", first: a, again: a, firstDir: "d1", againDir: "d2", project: "dir", parent: "par"},
+		{name: "entry without a digest", first: a, again: a, againDir: "d1", project: "dir", parent: "par"},
+		{name: "neither with a digest", first: a, again: a, project: "dir", parent: "par"},
+		{name: "another destination", first: a, again: b, firstDir: "d1", againDir: "d1", project: "dir"},
+		{name: "no entry", again: a, project: "dir"},
+		{name: "no entry, no destination", again: s, project: "dir"},
+	} {
+		if tc.first != nil {
+			stored := usagestate.Session{Project: "stored", Repo: "o/r", ParentSessionID: "par", LastSeen: t0, CwdDigest: tc.firstDir}
+			if err := tc.first.PutSession(tc.name, stored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tc.again.PutSessionCutShort(tc.name, usagestate.Session{Project: "dir", LastSeen: t0, CwdDigest: tc.againDir}, tc.named); err != nil {
+			t.Fatal(err)
+		}
+		got, ok, err := s.GetSession(tc.name)
+		if err != nil || !ok || got.Project != tc.project || got.Repo != tc.repo || got.ParentSessionID != tc.parent || got.CwdDigest != tc.againDir {
+			t.Errorf("%s: session %+v (%v, %v), want Project %q, repo %q, parent %q, digest %q", tc.name, got, ok, err, tc.project, tc.repo, tc.parent, tc.againDir)
+		}
 	}
 }
 

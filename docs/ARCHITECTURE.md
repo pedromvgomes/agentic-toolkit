@@ -42,6 +42,7 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
 | `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp` |
+| `sessioninit` | gives a session its id and resolves what its registration says | `collector` (the registration body), `usageidentity` |
 
 Outside the Go module: `.agentic-toolkit/catalog/` is what this repository publishes,
 `.agentic-toolkit/definitions/` is what only it uses, and `contracts/usage-ingest/` is the contract with

@@ -1,5 +1,5 @@
 ---
-about: "Collector session registration replaces the whole entry and matches telemetry by the exact session.id, so a prefixed or non-Claude id matches no events and a re-registration without a parent drops the parent link"
+about: "Collector session registration replaces the entry except for its parent and, when the repo lookup is cut short, its identity for the same directory; telemetry is matched by the exact session.id, so a prefixed or non-Claude id matches no events"
 saw:
   - source/toolkit/internal/collector/sessions.go
   - source/toolkit/internal/collector/server.go
@@ -7,13 +7,15 @@ saw:
   - docs/spikes/otel-usage-probe/envfile-test/.claude/settings.json
 ---
 
-- `handleLogs` looks each event's `session.id` up verbatim in the table (`collector/server.go:249-266`,
-  `collector/otlp.go:101`). An unregistered event is counted as `UnregisteredDrops` and never buffered.
-- `handleSessions` builds a new `Session` from the body and `PutSession` replaces the entry
-  (`collector/sessions.go:32-90`, `usagestate/sessions.go:57-64`): an omitted `parent_session_id`
-  erases an earlier one.
+- `handleLogs` (`collector/server.go`) looks each event's `session.id` up verbatim in the table. An
+  unregistered event is counted as `UnregisteredDrops` and never buffered.
+- `handleSessions` (`collector/sessions.go`) builds a new `Session` from the body and `PutSession`
+  (`usagestate/sessions.go`) replaces the entry. An omitted `parent_session_id` keeps the parent of an
+  entry with the same destination.
+- A lookup ended by `resolveTimeout` goes through `PutSessionCutShort`, which keeps the stored repo and
+  Project only when `CwdDigest` is equal and not empty. Nothing is stored for a client that gave up.
 - The spike's hook exports `agtk-<session_id>`
   (`docs/spikes/otel-usage-probe/envfile-test/.claude/settings.json`); registering that form would
   match no event.
-- A registration is bound to the ingest token's destination and expires after 24h unseen
-  (`usagestate/sessions.go:19`, `:91-118`).
+- A registration is bound to the ingest token's destination and expires after `SessionIdle` unseen
+  (`usagestate/sessions.go`).

@@ -182,8 +182,84 @@ func TestRegistrationStoresNoCwdAndOnlyTheBodysProject(t *testing.T) {
 	}
 
 	want(t, register(t, base, `{"session_id":"a","monitoring_environment":"CLAUDE_CLOUD"}`), 204)
-	if sess, _, _ = s.store.GetSession("a"); sess.MonitoringEnvironment != "CLAUDE_CLOUD" || sess.ParentSessionID != "" {
+	if sess, _, _ = s.store.GetSession("a"); sess.MonitoringEnvironment != "CLAUDE_CLOUD" || sess.ParentSessionID != "p" {
 		t.Errorf("re-registering did not replace: %+v", sess)
+	}
+}
+
+func TestARegistrationWhoseClientGaveUpLeavesTheEarlierEntry(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	repo := "o/r"
+	resolve := func(context.Context, string, usageidentity.LookupEnv) usageidentity.Identity {
+		if repo == "" {
+			cancel()
+		}
+		return usageidentity.Identity{Repo: optional(repo)}
+	}
+	s, base := start(t, t.TempDir(), resolve)
+	body := `{"session_id":"s","monitoring_environment":"LOCAL"}`
+	want(t, register(t, base, body), 204)
+
+	repo = ""
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(body)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	s.handleSessions(httptest.NewRecorder(), req)
+
+	if sess, ok, err := s.store.GetSession("s"); err != nil || !ok || sess.Repo != "o/r" {
+		t.Errorf("session s = %+v, %v, %v, want the repo of the first registration", sess, ok, err)
+	}
+}
+
+func TestARegistrationWhoseLookupTimesOutKeepsTheStoredIdentityOfTheSameDirectory(t *testing.T) {
+	// While stalled, a lookup ends only when its context does.
+	stalled := false
+	resolve := func(ctx context.Context, cwd string, lookup usageidentity.LookupEnv) usageidentity.Identity {
+		var id usageidentity.Identity
+		if stalled {
+			<-ctx.Done()
+		} else if cwd == "repo" {
+			id.Repo = optional("o/r")
+		}
+		project, _ := lookup(usageidentity.ProjectEnv)
+		if project == "" {
+			project = cwd
+		}
+		id.Project = &project
+		return id
+	}
+	s, base := start(t, t.TempDir(), resolve)
+	s.timeout = 50 * time.Millisecond
+	other := s.store.WithDestination("sha256:other")
+	if err := other.PutSession("moved", usagestate.Session{Project: "theirs", Repo: "their/repo", LastSeen: fixedNow}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		id, first, cwd, project string
+		answers                 bool
+		wantProject, wantRepo   string
+	}{
+		{id: "kept", first: "repo", cwd: "repo", wantProject: "repo", wantRepo: "o/r"},
+		{id: "blank", first: "repo", cwd: "repo", project: " ", wantProject: "repo", wantRepo: "o/r"},
+		{id: "named", first: "repo", cwd: "repo", project: "body", wantProject: "body", wantRepo: "o/r"},
+		{id: "resumed elsewhere", first: "repo", cwd: "other", wantProject: "other"},
+		{id: "no cwd", first: "repo"},
+		{id: "moved", cwd: "repo", wantProject: "repo"},
+		{id: "new", cwd: "repo", wantProject: "repo"},
+		{id: "gone", first: "repo", cwd: "none", answers: true, wantProject: "none"},
+	} {
+		stalled = false
+		body := `{"session_id":"` + c.id + `","monitoring_environment":"LOCAL","cwd":"`
+		if c.first != "" {
+			want(t, register(t, base, body+c.first+`"}`), 204)
+		}
+		stalled = !c.answers
+		want(t, register(t, base, body+c.cwd+`","project":"`+c.project+`"}`), 204)
+		sess, ok, err := s.store.GetSession(c.id)
+		if err != nil || !ok || sess.Project != c.wantProject || sess.Repo != c.wantRepo {
+			t.Errorf("session %s = %+v, %v, %v, want project %q repo %q", c.id, sess, ok, err, c.wantProject, c.wantRepo)
+		}
 	}
 }
 
@@ -551,6 +627,33 @@ func TestABodyWhoseReadFailsIsAnsweredUnreadableAlone(t *testing.T) {
 			s.http.Handler.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest || rec.Body.String() != "unreadable body\n" {
 				t.Errorf("answer = %d %q, want 400 %q", rec.Code, rec.Body.String(), "unreadable body\n")
+			}
+		})
+	}
+}
+
+func TestRegistrationBoundsResolveByTheShorterOfResolveAndRequestTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		request, max time.Duration
+	}{
+		{"long request timeout", 10 * time.Second, resolveTimeout},
+		{"short request timeout", time.Second, time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left := make(chan time.Duration, 1)
+			r := newRig(t, rigOpts{timeout: tc.request, resolve: func(ctx context.Context, _ string, _ usageidentity.LookupEnv) usageidentity.Identity {
+				deadline, ok := ctx.Deadline()
+				if !ok {
+					left <- 0
+				} else {
+					left <- time.Until(deadline)
+				}
+				return usageidentity.Identity{}
+			}})
+			want(t, register(t, r.base, `{"session_id":"a","monitoring_environment":"LOCAL"}`), 204)
+			if got := <-left; got <= 0 || got > tc.max {
+				t.Errorf("resolve has %v left, want a deadline within %v", got, tc.max)
 			}
 		})
 	}

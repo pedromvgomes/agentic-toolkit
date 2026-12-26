@@ -89,6 +89,9 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- arguments are built here from constants and a remote name
 	cmd.Dir = dir
 	cmd.Stdin = nil
+	// A child of git that outlives it holds the output pipes open, and without
+	// this Run waits for that child however long it lives.
+	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr

@@ -297,8 +297,7 @@ of the token `agtk usage login` stores. It listens, unauthenticated, on the loop
 oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply,
 except the held rows of a session waiting for its parent.
 It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
-are dropped and counted, and agtk has no command that registers a session, so a Collector whose
-sessions were never registered receives events and forwards none. A Collector started with a token of
+are dropped and counted. A Collector started with a token of
 another key id or endpoint forwards a running session only after that session is registered again;
 rows are never sent under another token's destination. It
 keeps only `api_request` events of registered sessions (the other sessions' events are dropped
@@ -324,7 +323,8 @@ one. Without it the prompt keeps its own work. The first report of a prompt id i
 finishes while a prompt runs and is reported under its id changes nothing. A registration
 with `parent_session_id` and `"await_parent": true` holds the
 session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
-registration. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
+registration; registering it again without `await_parent`, as its own hook does, changes neither unless
+it names another parent. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; when a typed prompt's report never arrived, background work that finishes while it runs
 counts as its first report and takes its rows; a message typed while a Wake-up runs shares its prompt
 id and counts to what started the Wake-up; a logs export interval above ten seconds leaves waiting sessions unattributed; a
@@ -333,6 +333,17 @@ and stamps; a prompt or skill that arrives in the milliseconds between a subagen
 request counts as what started it; without its `subagent_completed` event, a continued subagent's work
 stays on the prompt and skill of the run before; a session started by a subagent is stamped as if the main agent
 had started it at that time; of two skills asked for in one prompt, the second counts as nested in the first.
+
+`agtk session init <source> [id]` sets `AGTK_SESSION_ID` and registers the session. `<source>` is
+exactly `CLAUDE` (id from `session_id` of the session-start hook's stdin, written to
+`CLAUDE_ENV_FILE`), `GHA` (id `GITHUB_RUN_ID`, written to `GITHUB_ENV`) or `SHELL` (new random id,
+printed as an `export` line for `eval`). A given `id` wins; it is 1 to 200 of `A-Z a-z 0-9 . _ : -`.
+`CLAUDE` and `GHA` print nothing on stdout. The monitoring environment is
+`AGTK_MONITORING_ENVIRONMENT`, else `GHA` in GitHub Actions, else `CLAUDE_CLOUD` when
+`CLAUDE_CODE_REMOTE` is `true`, else `LOCAL`. A `CLAUDE` session records an `AGTK_SESSION_ID` it
+starts under as its parent, and a repeated registration without one keeps it. With no Collector
+running nothing is sent or printed; a failed registration or unloadable `config.yaml` prints one
+stderr line. Exit 0: variable set. 1: not set. 2: unknown source, invalid id or argument count.
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints

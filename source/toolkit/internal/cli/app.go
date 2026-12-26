@@ -109,16 +109,22 @@ const retiredStateFile = "state.yaml"
 // directory. It returns nil whatever happens: a pre-run hook's error stops the
 // command, and on `guard footers` that would let a commit through unchecked.
 func removeRetiredUpdateState(ctx context.Context, inv *spec.Invocation, _ spec.CommandInfo) (context.Context, error) {
-	dirs, err := paths.Resolve(identity.Agtk(), paths.Options{
-		Layout:      vcli.PathsLayoutFrom(ctx),
-		LookupEnv:   inv.Env.LookupEnv,
-		UserHomeDir: homeOf(inv.Env),
-	}, paths.State)
+	dirs, err := appDirs(ctx, inv, paths.State)
 	if err != nil {
 		return ctx, nil
 	}
 	_ = os.Remove(filepath.Join(dirs.State(), retiredStateFile))
 	return ctx, nil
+}
+
+// appDirs resolves agtk's directory of one kind for this execution, in the
+// App's layout and from the execution's environment.
+func appDirs(ctx context.Context, inv *spec.Invocation, kind paths.Kind) (paths.Dirs, error) {
+	return paths.Resolve(identity.Agtk(), paths.Options{
+		Layout:      vcli.PathsLayoutFrom(ctx),
+		LookupEnv:   inv.Env.LookupEnv,
+		UserHomeDir: homeOf(inv.Env),
+	}, kind)
 }
 
 // homeOf returns the home directory env names in HOME, so a directory is
@@ -141,7 +147,7 @@ func specCommands() []*spec.Command {
 	return []*spec.Command{
 		newInitSpec(), newLockSpec(), newFetchSpec(), newPlanSpec(),
 		newRenderSpec(), newSyncSpec(), newStatusSpec(), newWorkflowSpec(),
-		newMemorySpec(), newGuardSpec(), newCloudSpec(), newBacklogSpec(), newUsageGroupSpec(), newMonitorSpec(),
+		newMemorySpec(), newGuardSpec(), newCloudSpec(), newSessionSpec(), newBacklogSpec(), newUsageGroupSpec(), newMonitorSpec(),
 		newPRSpec(), newCodeReviewSpec(), newBumpSpec(),
 	}
 }
