@@ -290,9 +290,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "startBackgroundRead clears the read deadline at the end of the body, before the identity is resolved, so only a gone client ends the request context.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/sessions.go:48-51",
@@ -342,9 +343,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "os.startProcess stats the directory before it forks, so a hung mount blocks there and holds no fork lock; and later forks on Linux do not queue behind one in progress.",
       "commit": null,
       "decision": "escalate",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": "no-repro",
       "evidence": [
         "source/toolkit/internal/gitremote/gitremote.go:89-98",
@@ -390,13 +392,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
-    "pass": 4,
-    "review_base": null,
-    "started": "2026-12-26T17:32:10Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -469,6 +465,20 @@
       "pass": 4,
       "recorded": "2026-12-26T17:32:07Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "042caca824df",
+        "1d21fc572548"
+      ],
+      "head_after": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
+      "head_before": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
+      "pass": 4,
+      "recorded": "2026-12-26T17:33:11Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
