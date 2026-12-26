@@ -209,7 +209,7 @@ Once the user confirms which findings to address:
    what holds and say what you are not taking and why.
 
 3. **Submit the plan for approval through `ExitPlanMode`** — never by printing it in the conversation and
-   asking. `ExitPlanMode` is where the user's plan-review tooling, such as Plannotator, is hooked in. The
+   asking. `ExitPlanMode` is where the user's plan-review tooling is hooked in. The
    user may request adjustments to the plan — revise it, have a changed plan reviewed again, and
    resubmit until they're satisfied.
 

@@ -103,7 +103,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), `repo-review.yaml`
   (the `repo-code-review` skill: a whole-repository review whose state lives on a git branch, written by
   its `scripts/review.py`), plus one stack
-  per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
+  per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`,
   `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
 - `docs/THREAT_MODEL.md` and `docs/ARCHITECTURE.md` — this repo's own trust rules and module
   invariants; there is no `DESIGN.md`, since nothing here has a user interface

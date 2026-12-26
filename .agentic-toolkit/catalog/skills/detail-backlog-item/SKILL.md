@@ -225,7 +225,7 @@ written is the check.
      each, fix what holds and say what you are not taking and why.
   3. Then, and not before, call `EnterPlanMode` and submit the body with `ExitPlanMode`, with what
      you resolved and what you could not. `ExitPlanMode` is the approval step, and whatever the
-     person hooked onto it — a plan-review tool such as Plannotator — runs there and nowhere else.
+     person hooked onto it — a plan-review tool — runs there and nowhere else.
      **Never show the body in the conversation and ask for approval instead**: that skips every
      such hook.
   4. When it comes back rejected or annotated, revise it and submit it again the same way. Write
