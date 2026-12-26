@@ -1,5 +1,5 @@
 ---
-description: internal/usagetoken, internal/usageingest, internal/collector and internal/monitor must never import internal/githubapp, and only usagetoken reads the ingest token.
+description: internal/usagetoken, internal/usageingest, internal/collector, internal/monitor and internal/sessioninit must never import internal/githubapp, and only usagetoken reads the ingest token.
 ---
 
 # The ingest token packages must never import `internal/githubapp`
@@ -12,10 +12,12 @@ forgetting to remove one.
 ## Applies to
 
 `source/toolkit/internal/usagetoken`, `source/toolkit/internal/usageingest`,
-`source/toolkit/internal/collector` and `source/toolkit/internal/monitor`, and any file added to any of them. Only `usagetoken` reads the token; only `usageingest` sends a credential off GitHub. The `collector` does neither:
+`source/toolkit/internal/collector`, `source/toolkit/internal/monitor` and
+`source/toolkit/internal/sessioninit`, and any file added to any of them. Only `usagetoken` reads the token; only `usageingest` sends a credential off GitHub. The `collector` does neither:
 it holds a `usageingest.Sender` and never sees the token. The `monitor` resolves the token through
 `usagetoken` only, to refuse a `start` without one and to build the Sender in `run`; it never
-prints, logs or passes it, and the collector it spawns resolves the token itself.
+prints, logs or passes it, and the collector it spawns resolves the token itself. `sessioninit` never
+sees the token: it builds the body posted to the collector.
 
 ## Example
 

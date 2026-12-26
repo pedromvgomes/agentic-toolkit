@@ -1201,11 +1201,12 @@ runs under a root are its children and are shown beneath it, not added to it aga
 _Avoid_: top-level skill, parent skill, outer run
 
 **Session registration**:
-The notice `agtk` gives the **Collector daemon** when it starts a session, naming the new
-**Session id**, its parent's and the **Monitoring environment**. Given only by an `agtk` that itself runs
-in a session with a **Session id**, so a repo that never opted in to monitoring is not measured. The
+The notice `agtk` gives the **Collector daemon** of a session, naming its **Session id**, its parent's
+if it has one and the **Monitoring environment**. `agtk session init` gives it for the session it runs in,
+which is how a repo opts in to monitoring. For a session `agtk` starts, it is given only by an `agtk` that
+itself runs in a session with a **Session id**, so a repo that never opted in is not measured, and the
 **Collector** answers it by stamping the new session with its parent's **Active skill** at that moment.
-Without one, a started session's rows are not collected.
+Without one, a session's rows are not collected.
 _Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:
