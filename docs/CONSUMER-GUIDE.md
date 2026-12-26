@@ -1128,7 +1128,8 @@ on the machine can post to it.
 - **Fields kept.** Of each `api_request` event the Collector keeps `request_id`, `session.id`,
   `prompt.id`, `model`, the input, output, cache-read and cache-creation token counts, the event
   timestamp, `user.account_uuid`, `user.email`, `organization.id`, `agent.name`, `agent_id`,
-  `skill.name` and the harness's `service.version`, and `event.sequence` to order events. The
+  `skill.name` and the harness's `service.version`. It also reads `event.sequence`, to order events,
+  and `parent_agent_id`, to know which subagent started another, and sends neither. The
   registered project, repository, parent session and monitoring environment are added. Of
   `user_prompt`, `skill_activated`, `tool_decision` and `tool_result` events it reads only ids, times
   and the skill name, and holds them in memory. Every other attribute is dropped while the record is
@@ -1149,16 +1150,19 @@ on the machine can post to it.
 #### How a row gets its skill
 
 A row's `prompt_id` is the prompt its work belongs to, which can differ from the transcript's. A
-`skill.name` on the request is kept as it is. A row without one takes the latest skill activated in
-its prompt at or before it, so the request that chose a skill does not count to it. Activations are
-named only when the harness runs with `OTEL_LOG_TOOL_DETAILS=1`. A subagent's rows take the prompt the
-subagent was first seen in and the skill active then. A skill a subagent activates counts for that
-subagent's own work from then on, and for the work after a wake-up of background work it started.
+`skill.name` on the request is kept as it is. A row without one takes the latest skill its agent had
+activated by then, so the request that chose a skill does not count to it; the main agent's skills
+last for their prompt. Activations are named only when the harness runs with
+`OTEL_LOG_TOOL_DETAILS=1`.
+
+Work belongs to whoever started it. A subagent's rows take the prompt of the agent that started it,
+main agent or subagent, as of the subagent's first event, and so on back. They take that agent's skill
+too, unless the subagent had activated one itself.
 
 - **Wake-ups.** `POST /v1/prompts` with `session_id`, `prompt_id` and `tool_use_id` reports that the
   prompt was written because background work started by that tool use finished. Its rows then count
-  to the prompt and skill that started the work; a skill activated after the wake-up is used before
-  that one. After a wake-up of work a subagent started, rows count as the subagent's own do.
+  to the prompt and skill of the agent that started the work, as of that call. A skill activated after
+  the wake-up is used before that one.
 - **Parent sessions.** A registration with a `parent_session_id` and `"await_parent": true` makes the
   Collector hold the session's rows in memory for ten seconds, answering each export at once, and
   then send them with the parent's prompt and skill as of the registration (`parent_prompt_id`,
@@ -1174,11 +1178,8 @@ reasons. The limits:
 - A Collector that is killed loses up to ten seconds of held rows. One that restarts forgets prompts,
   skills and parent stamps: a running session's rows gain no skill until its next prompt, and a
   session that was waiting for its parent stays without one.
-- A session started by a subagent is stamped as if the main agent had started it: with a newer
-  prompt's skill when there is one. A skill the subagent activated reaches it only when the main
-  agent's work at the registration is in a reported wake-up of background work that subagent started.
-- A subagent started by another subagent takes the main agent's skill, or none, and not the starting
-  subagent's.
+- A session started by a subagent is stamped as if the main agent had started it at that time: its
+  registration names no agent.
 - When a person asks for two skills in one prompt, the second counts as nested in the first.
 
 `agtk monitor start` starts one detached Collector per machine or container, on `usage.collector_port`,

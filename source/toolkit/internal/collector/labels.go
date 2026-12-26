@@ -52,7 +52,9 @@ type promptLabels struct {
 // agentLabels is one subagent. Its activations are its own, whichever prompt
 // they name: an agent that outlives its prompt reports the newer one.
 type agentLabels struct {
-	first       sighting
+	first sighting
+	// parentID is the subagent that started it, empty for the main agent.
+	parentID    string
 	activations []activation
 }
 
@@ -105,10 +107,15 @@ func (l *labels) record(observations []observation, now time.Time) {
 		s := l.session(o.sessionID, now)
 		seen := sighting{stamp: stamp{o.timestamp, o.sequence}, promptID: o.promptID}
 		if o.agentID != "" && o.promptID != "" {
-			if a := s.agents[o.agentID]; a == nil {
-				s.agents[o.agentID] = &agentLabels{first: seen}
+			a := s.agents[o.agentID]
+			if a == nil {
+				a = &agentLabels{first: seen}
+				s.agents[o.agentID] = a
 			} else if seen.before(a.first.stamp) {
 				a.first = seen
+			}
+			if o.parentAgentID != "" {
+				a.parentID = o.parentAgentID
 			}
 		}
 		switch o.kind {
@@ -166,52 +173,64 @@ type work struct {
 	at       time.Time
 }
 
-// origin returns the prompt w belongs to and its skill, "" when it has none or
-// its name is unknown.
-//
-// An agent's work belongs where the agent was first seen, and a wake-up's
-// where the call that started the work was made. The skill is that of the
-// first activation met on the way back: the agent's own, then the main agent's
-// in each prompt. An agent's activation applies to its own work and to the work
-// after a wake-up of background work it started, and to no other.
+// origin follows w back, step by step, to what started it. It returns the
+// prompt where that ends and the skill of the first activation met on the way,
+// "" when there is none or its name is unknown.
 func (l *labels) origin(sessionID string, w work) (promptID, skill string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	promptID = w.promptID
 	s := l.sessions[sessionID]
 	if s == nil {
-		return promptID, ""
+		return w.promptID, ""
 	}
+	type place struct{ promptID, agentID string }
+	// A posted event can name any parent and any call, so the way back can be a
+	// cycle. It ends before the first place it would visit twice.
+	visited := map[place]bool{}
 	decided := false
-	decide := func(activations []activation, at time.Time) {
-		if !decided {
-			skill, decided = latestSkill(activations, at)
-		}
-	}
-	visited := map[string]bool{}
 	for {
-		started := w
-		agent := s.agents[w.agentID]
-		if agent != nil {
-			started = work{promptID: agent.first.promptID, at: agent.first.at}
+		visited[place{w.promptID, w.agentID}] = true
+		if !decided {
+			skill, decided = latestSkill(s.activations(w), w.at)
 		}
-		if visited[started.promptID] {
-			return promptID, skill
+		from, ok := s.startedBy(w)
+		if !ok || visited[place{from.promptID, from.agentID}] {
+			return w.promptID, skill
 		}
-		promptID = started.promptID
-		visited[promptID] = true
-		if agent != nil {
-			decide(agent.activations, w.at)
-		}
-		if p := s.prompts[promptID]; p != nil {
-			decide(p.activations, started.at)
-		}
-		call, ok := s.tools[s.wakeUps[promptID]]
-		if !ok {
-			return promptID, skill
-		}
-		w = work{promptID: call.promptID, agentID: call.agentID, at: call.at}
+		w = from
 	}
+}
+
+// activations returns those of the agent that did w. The main agent's are those
+// of w's prompt.
+func (s *sessionLabels) activations(w work) []activation {
+	if w.agentID != "" {
+		if a := s.agents[w.agentID]; a != nil {
+			return a.activations
+		}
+	} else if p := s.prompts[w.promptID]; p != nil {
+		return p.activations
+	}
+	return nil
+}
+
+// startedBy returns the work that started w, and false when nothing known did.
+// A subagent was started by its parent when it was first seen, and a wake-up by
+// the call that started the background work. An agent never seen counts as the
+// main agent.
+func (s *sessionLabels) startedBy(w work) (work, bool) {
+	if w.agentID != "" {
+		if a := s.agents[w.agentID]; a != nil {
+			return work{promptID: a.first.promptID, agentID: a.parentID, at: a.first.at}, true
+		}
+		return work{promptID: w.promptID, at: w.at}, true
+	}
+	call, ok := s.tools[s.wakeUps[w.promptID]]
+	// A call made in the prompt itself did not start it.
+	if !ok || call.promptID == w.promptID {
+		return work{}, false
+	}
+	return work{promptID: call.promptID, agentID: call.agentID, at: call.at}, true
 }
 
 // latestSkill returns the skill of the latest activation at or before at, and

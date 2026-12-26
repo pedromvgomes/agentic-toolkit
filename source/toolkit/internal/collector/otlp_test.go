@@ -160,6 +160,7 @@ func TestParseLogsObservesPromptSkillAndToolEvents(t *testing.T) {
 			str("skill.name", "review"),
 			str("tool_use_id", "toolu"),
 			str("agent_id", "agent"),
+			str("parent_agent_id", "starter"),
 		}
 		for _, k := range []string{"prompt", "prompt_text", "tool_input", "tool_parameters"} {
 			attrs = append(attrs, str(k, "SECRET-"+k))
@@ -180,10 +181,10 @@ func TestParseLogsObservesPromptSkillAndToolEvents(t *testing.T) {
 		return observation{kind: kind, sessionID: "sess", promptID: "prompt", timestamp: at, sequence: sequence}
 	}
 	skill := base("skill_activated", 1)
-	skill.skill, skill.agentID = "review", "agent"
+	skill.skill, skill.agentID, skill.parentAgentID = "review", "agent", "starter"
 	decision, result := base("tool_decision", 2), base("tool_result", 3)
-	decision.toolUseID, decision.agentID = "toolu", "agent"
-	result.toolUseID, result.agentID = "toolu", "agent"
+	decision.toolUseID, decision.agentID, decision.parentAgentID = "toolu", "agent", "starter"
+	result.toolUseID, result.agentID, result.parentAgentID = "toolu", "agent", "starter"
 	want := []observation{base("user_prompt", 0), skill, decision, result}
 	if !slices.Equal(observations, want) {
 		t.Errorf("observations\n got %+v\nwant %+v", observations, want)
@@ -218,6 +219,25 @@ func TestParseLogsIgnoresAnObservedEventItCannotPlace(t *testing.T) {
 	_, observations, ignored, err := parseLogs(logsBody(records...))
 	if err != nil || len(observations) != 0 || ignored != len(records) {
 		t.Errorf("observations=%d ignored=%d err=%v, want 0 and %d", len(observations), ignored, err, len(records))
+	}
+}
+
+func TestTheParentAgentIDIsReadAndNeverPartOfARow(t *testing.T) {
+	events, _, _, err := parseLogs(logsBody(logRecord("1",
+		str("event.name", "api_request"),
+		str("request_id", "req"),
+		str("session.id", "sess"),
+		str("agent_id", "agent"),
+		str("parent_agent_id", "starter"))))
+	if err != nil || len(events) != 1 || events[0].parentAgentID != "starter" {
+		t.Fatalf("events=%+v err=%v, want the parent starter", events, err)
+	}
+	out, err := json.Marshal(events[0].row(registration{}, "v"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "parent_agent_id") || strings.Contains(string(out), "starter") {
+		t.Errorf("the parent agent id reached the row: %s", out)
 	}
 }
 

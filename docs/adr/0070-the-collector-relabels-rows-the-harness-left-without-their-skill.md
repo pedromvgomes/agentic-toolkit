@@ -17,7 +17,12 @@ work there. Measured on Claude Code 2.1.358:
 - After the main agent activates a nested skill, every later request of the prompt carries the nested
   skill's name.
 - A skill activated inside a subagent emits `skill_activated` with that subagent's `agent_id` and the
-  shared `prompt.id`. No later request, the subagent's own included, then carries a skill.
+  shared `prompt.id`. No later request of that subagent or of the main agent then carries a skill.
+- Every `tool_decision`, `tool_result` and `api_request` event of a subagent that another subagent started,
+  in the foreground or the background, carries the starting one's `agent_id` as `parent_agent_id`. A
+  subagent the main agent started has none.
+- The requests of a subagent started by one that activated a skill carry that skill's name. Those after a
+  wake-up carry none.
 - A receiver that delays its reply by 8 seconds received 1 of a session's 4 requests, because the
   exporter waits for the reply and the session exits first.
 
@@ -27,17 +32,17 @@ work there. Measured on Claude Code 2.1.358:
 input and, for a wake-up only, sends the session id, the prompt id and the tool use id to the Collector.
 The text never leaves the hook. It is the one exception to reading skills from telemetry alone.
 
-**The Collector corrects a row before it leaves.** It follows the work back to where it started: a
-subagent's to the prompt and time the subagent was first seen, and a wake-up's to the call that started
-the background work, which is a subagent's own work when a subagent made it. The row takes the prompt
-where that ends, so its `prompt_id` can differ from the transcript's. A row with no skill takes that of
-the first activation met on the way, at or before the work's time at each step. A skill activated after a
-wake-up is therefore used before the originating one, and a skill a subagent activates counts for that
-subagent's own work and for the work after a wake-up of background work it started. An activation of
-unknown name means no skill.
+**The Collector corrects a row before it leaves.** Work belongs to whoever started it, so the Collector
+follows it back step by step: from a subagent to the agent that started it, at the time the subagent was
+first seen, and from a wake-up to the agent whose call started the background work, at the time of the
+call. A subagent with no known parent was started by the main agent. The row takes the prompt where that
+ends, so its `prompt_id` can differ from the transcript's. A row with no skill takes the latest one
+activated by the agent of the first step that has one, at or before the time of that step; the main agent's
+activations count within their prompt. An activation of unknown name means no skill.
 
 **What the Collector keeps to do this never leaves memory.** It reads ids, times and the skill name from
-`user_prompt`, `skill_activated`, `tool_decision` and `tool_result`, and drops everything else.
+`user_prompt`, `skill_activated`, `tool_decision` and `tool_result`, and drops everything else. The
+`parent_agent_id` of these and of `api_request` is never part of a row.
 
 **A child's rows are answered at once and held in memory for ten seconds after its registration.** By
 then the parent's events, exported every five seconds by default, have arrived. Holding them applies at
@@ -64,10 +69,6 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
 - `agtk` run from a plain terminal is not measured, even in a repo that opted in.
 - A daemon that is killed loses up to ten seconds of a child's rows. One that restarts forgets prompts,
   skills and stamps, so running sessions are unattributed until their next prompt.
-- `agtk` started by a subagent is stamped as if the main agent had started it, with a newer prompt's skill
-  when there is one: nothing says which agent ran it. A skill the subagent activated reaches it only when
-  the main agent's work at the registration is in a reported wake-up of background work that subagent
-  started.
-- A subagent started by another subagent takes the main agent's skill, or none, and not the starting
-  subagent's: nothing the Collector reads says which agent started it.
+- A session `agtk` starts from a subagent is stamped as if the main agent had started it at that time: its
+  registration names no agent.
 - Two skills a person asks for in one prompt nest: the second counts to the first.

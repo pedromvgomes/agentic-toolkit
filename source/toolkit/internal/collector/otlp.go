@@ -47,8 +47,10 @@ type apiRequest struct {
 	organizationUUID string
 	agentName        string
 	agentID          string
-	skill            string
-	harnessVersion   string
+	// parentAgentID places the event's work and is never part of a row.
+	parentAgentID  string
+	skill          string
+	harnessVersion string
 }
 
 // observation holds what one prompt, skill or tool event, or one api_request
@@ -70,6 +72,9 @@ type observation struct {
 	// agentID is the subagent the event came from, empty for the main agent. It
 	// is never set for user_prompt.
 	agentID string
+	// parentAgentID is the subagent that started agentID, empty when the main
+	// agent did.
+	parentAgentID string
 }
 
 // registration is what the caller knows about a session that the event does
@@ -158,6 +163,8 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 						e.agentName = v.StringValue
 					case "agent_id":
 						e.agentID = v.StringValue
+					case "parent_agent_id":
+						e.parentAgentID = v.StringValue
 					case "skill.name":
 						e.skill = v.StringValue
 					case "event.sequence":
@@ -187,12 +194,12 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 					o := observation{kind: name, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: e.sequence}
 					switch name {
 					case skillActivatedEvent:
-						o.agentID = e.agentID
+						o.agentID, o.parentAgentID = e.agentID, e.parentAgentID
 						if e.skill != customSkill {
 							o.skill = e.skill
 						}
 					case toolDecisionEvent, toolResultEvent:
-						o.toolUseID, o.agentID = toolUseID, e.agentID
+						o.toolUseID, o.agentID, o.parentAgentID = toolUseID, e.agentID, e.parentAgentID
 					}
 					observations = append(observations, o)
 				default:
