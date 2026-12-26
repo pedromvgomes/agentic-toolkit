@@ -290,9 +290,10 @@ func codexEphemeral(workDir string, scope claude.Scope) ([]string, error) {
 }
 
 // ephemeralOnDroppedPlatforms returns one drift line for each platform the
-// plan does not target whose sidecar still records an ephemeral stack. No
-// render reaches such a platform, so its hooks and MCP servers stay
-// configured until the platform is named again.
+// plan does not target whose sidecar still records an ephemeral stack. Its
+// hooks and MCP servers stay configured until a render includes the platform.
+// The line gives no manifest edit: a plan of --stack alone read no manifest,
+// and naming one platform in an absent `platforms:` drops the default one.
 func ephemeralOnDroppedPlatforms(plan *resolver.Plan, workDir string, scope claude.Scope) ([]string, error) {
 	var out []string
 	for _, p := range []definitions.Platform{definitions.PlatformClaude, definitions.PlatformCodex} {
@@ -312,13 +313,8 @@ func ephemeralOnDroppedPlatforms(plan *resolver.Plan, workDir string, scope clau
 		if err != nil {
 			return nil, err
 		}
-		if len(recorded) > 0 && plan.EntryManifest == nil {
-			// A plan resolved from --stack alone read no platforms: field.
-			out = append(out, fmt.Sprintf("ephemeral stack live on %s: %s — run `agtk render` without --source and --stack to remove it",
-				p, showEphemeral(recorded)))
-		} else if len(recorded) > 0 {
-			out = append(out, fmt.Sprintf("ephemeral stack live on %s, which platforms: does not name: %s — add %s to platforms: and run `agtk render` to remove it",
-				p, showEphemeral(recorded), p))
+		if len(recorded) > 0 {
+			out = append(out, fmt.Sprintf("ephemeral stack live on %s: %s — stays until an `agtk render` that includes %s", p, showEphemeral(recorded), p))
 		}
 	}
 	return out, nil

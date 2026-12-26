@@ -969,7 +969,7 @@ func TestStatusReportsAnEphemeralStackLeftOnADroppedPlatform(t *testing.T) {
 			if err == nil {
 				t.Fatalf("status exited 0 with the stack live on %s: %q", dropped, stdout)
 			}
-			want := "ephemeral stack live on " + dropped + ", which platforms: does not name: " + kit
+			want := "ephemeral stack live on " + dropped + ": " + kit + " — stays until an `agtk render` that includes " + dropped
 			if !strings.Contains(stdout, want) || strings.Contains(stdout, "ephemeral stack live: ") {
 				t.Errorf("status = %q, want the one line %q", stdout, want)
 			}
@@ -986,7 +986,7 @@ func TestStatusReportsAnEphemeralStackLeftOnADroppedPlatform(t *testing.T) {
 }
 
 // A status of --stack alone reads no `platforms:`, so it names the stack
-// live on Codex without saying the field lacks it.
+// live on Codex and what removes it without a word about the field.
 func TestStatusOfAStackAloneDoesNotBlameThePlatformsField(t *testing.T) {
 	work, cache, _, _ := withWorkdir(t)
 	kit := mcpOnlyKit(t)
@@ -1002,7 +1002,7 @@ func TestStatusOfAStackAloneDoesNotBlameThePlatformsField(t *testing.T) {
 	if err == nil {
 		t.Fatalf("status exited 0 with an ephemeral stack live: %q", stdout)
 	}
-	if !strings.Contains(stdout, "ephemeral stack live on codex: "+kit) || strings.Contains(stdout, "platforms:") {
+	if !strings.Contains(stdout, "ephemeral stack live on codex: "+kit+" — stays until an `agtk render` that includes codex") || strings.Contains(stdout, "platforms:") {
 		t.Errorf("status = %q, want the Codex stack named and no mention of platforms:", stdout)
 	}
 }
