@@ -327,3 +327,15 @@ func TestAReReviewReadsTheWholeChangeWhenTheRulesBaseMoved(t *testing.T) {
 		t.Errorf("a rules base that stayed gave since %q, reason %q", kept.since, kept.reason)
 	}
 }
+
+// A rules base that cannot be anchored names no commit for the rules to be read
+// at.
+func TestARulesBaseThatNamesNoCommitIsRefused(t *testing.T) {
+	work, _, _ := prRepo(t)
+	for ref, want := range map[string]string{"": "names no ref", "gone": "anchor it to the head"} {
+		got, err := resolveRulesBase(work, reviewTarget{rulesBaseNamed: true, rulesBase: ref, head: "HEAD"})
+		if got != "" || err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("rules base %q gave %q, err %v", ref, got, err)
+		}
+	}
+}
