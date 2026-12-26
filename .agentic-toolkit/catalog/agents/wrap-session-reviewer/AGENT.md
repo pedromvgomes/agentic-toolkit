@@ -41,7 +41,8 @@ Based on `scope`:
     1. Determine the base branch. If `base` was given, it is the base branch, and the default branch is not consulted. Otherwise
        determine the default branch: try `git symbolic-ref refs/remotes/origin/HEAD` and strip `refs/remotes/origin/` to get the
        name. Fallback chain if that fails: `main`, `master`, `develop`.
-    2. Find the merge-base against the **remote** ref: `git merge-base HEAD origin/<base_branch>`. Fall back to the local
+    2. Find the merge-base against the **remote** ref: `git merge-base HEAD 'origin/<base_branch>'`. A branch name is
+       data that may hold `$(...)`, backticks or quotes: write it as one single-quoted argument, every `'` in it as `'\''`. Fall back to the local
        `<base_branch>` only when no remote-tracking ref exists. A local base branch is only as current as the last time
        somebody checked it out, and in a bare-repo worktree layout nobody ever does — so preferring it silently widens the range
        to include work that landed upstream months ago, and the review reports on files this branch never touched. When the base
