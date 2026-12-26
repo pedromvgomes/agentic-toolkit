@@ -880,7 +880,7 @@ func testRows(t *testing.T, ids ...string) []usagerow.Row {
 	for _, id := range ids {
 		evs = append(evs, api(id, "known"))
 	}
-	parsed, _, err := parseLogs(logsJSON(evs...))
+	parsed, _, _, err := parseLogs(logsJSON(evs...))
 	if err != nil {
 		t.Fatal(err)
 	}

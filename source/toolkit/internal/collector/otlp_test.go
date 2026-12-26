@@ -2,7 +2,9 @@ package collector
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +17,7 @@ func TestParseLogsMapsOnlyAPIRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, ignored, err := parseLogs(body)
+	events, _, ignored, err := parseLogs(body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func TestParseLogsDropsEveryAttributeOutsideTheAllowlist(t *testing.T) {
 	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"host.name","value":{"stringValue":"SECRET-host"}},{"key":"working_dir","value":{"stringValue":"SECRET-resource"}}]},"scopeLogs":[{"logRecords":[{"attributes":[` +
 		strings.Join(attrs, ",") + `]}]}]}]}`
 
-	events, _, err := parseLogs([]byte(body))
+	events, _, _, err := parseLogs([]byte(body))
 	if err != nil || len(events) != 1 {
 		t.Fatalf("events=%d err=%v", len(events), err)
 	}
@@ -88,14 +90,14 @@ func TestParseLogsKeepsSkillNameOnlyWhenPresent(t *testing.T) {
 			`{"key":"request_id","value":{"stringValue":"req_s"}},` +
 			`{"key":"session.id","value":{"stringValue":"sess_s"}}` + extra + `]}]}]}]}`
 	}
-	with, _, err := parseLogs([]byte(record(`,{"key":"skill.name","value":{"stringValue":"review"}}`)))
+	with, _, _, err := parseLogs([]byte(record(`,{"key":"skill.name","value":{"stringValue":"review"}}`)))
 	if err != nil || len(with) != 1 {
 		t.Fatalf("events=%d err=%v", len(with), err)
 	}
 	if got := with[0].row(registration{}, "v").Skill; got == nil || *got != "review" {
 		t.Errorf("skill = %v, want review", got)
 	}
-	without, _, err := parseLogs([]byte(record("")))
+	without, _, _, err := parseLogs([]byte(record("")))
 	if err != nil || len(without) != 1 {
 		t.Fatalf("events=%d err=%v", len(without), err)
 	}
@@ -113,7 +115,7 @@ func TestParseLogsReadsAnUnreadableTokenCountAsZero(t *testing.T) {
 		`{"key":"output_tokens","value":{"stringValue":"9"}},` +
 		`{"key":"cache_read_tokens","value":{"intValue":"99999999999999999999"}},` +
 		`{"key":"cache_creation_tokens","value":{"intValue":"4"}}]}]}]}]}`
-	events, _, err := parseLogs([]byte(body))
+	events, _, _, err := parseLogs([]byte(body))
 	if err != nil || len(events) != 1 {
 		t.Fatalf("events=%d err=%v", len(events), err)
 	}
@@ -124,11 +126,97 @@ func TestParseLogsReadsAnUnreadableTokenCountAsZero(t *testing.T) {
 }
 
 func TestParseLogsRejectsMalformedJSON(t *testing.T) {
-	events, ignored, err := parseLogs([]byte(`{"resourceLogs":[`))
+	events, observations, ignored, err := parseLogs([]byte(`{"resourceLogs":[`))
 	if err == nil {
 		t.Error("malformed JSON returned no error")
 	}
-	if events != nil || ignored != 0 {
+	if events != nil || observations != nil || ignored != 0 {
 		t.Errorf("malformed JSON returned events=%d ignored=%d, want none", len(events), ignored)
+	}
+}
+
+// logRecord is one OTLP log record with the given attributes, each a JSON
+// attribute object.
+func logRecord(timeUnixNano string, attrs ...string) string {
+	return `{"timeUnixNano":"` + timeUnixNano + `","attributes":[` + strings.Join(attrs, ",") + `]}`
+}
+
+func str(key, value string) string {
+	return `{"key":"` + key + `","value":{"stringValue":"` + value + `"}}`
+}
+
+func logsBody(records ...string) []byte {
+	return []byte(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[` + strings.Join(records, ",") + `]}]}]}`)
+}
+
+func TestParseLogsObservesPromptSkillAndToolEvents(t *testing.T) {
+	record := func(name, sequence string) string {
+		attrs := []string{
+			str("event.name", name),
+			str("session.id", "sess"),
+			str("prompt.id", "prompt"),
+			str("event.timestamp", "2026-12-20T09:00:00.5Z"),
+			`{"key":"event.sequence","value":{"intValue":` + sequence + `}}`,
+			str("skill.name", "review"),
+			str("tool_use_id", "toolu"),
+			str("agent_id", "agent"),
+		}
+		for _, k := range []string{"prompt", "prompt_text", "tool_input", "tool_parameters"} {
+			attrs = append(attrs, str(k, "SECRET-"+k))
+		}
+		return logRecord("1", attrs...)
+	}
+	events, observations, ignored, err := parseLogs(logsBody(
+		record("user_prompt", `0`),
+		record("skill_activated", `"1"`),
+		record("tool_decision", `2`),
+		record("tool_result", `"3"`),
+	))
+	if err != nil || len(events) != 0 || ignored != 0 {
+		t.Fatalf("events=%d ignored=%d err=%v", len(events), ignored, err)
+	}
+	at := time.Date(2026, 12, 20, 9, 0, 0, 500000000, time.UTC)
+	base := func(kind string, sequence int64) observation {
+		return observation{kind: kind, sessionID: "sess", promptID: "prompt", timestamp: at, sequence: sequence}
+	}
+	skill := base("skill_activated", 1)
+	skill.skill = "review"
+	decision, result := base("tool_decision", 2), base("tool_result", 3)
+	decision.toolUseID, decision.agentID = "toolu", "agent"
+	result.toolUseID, result.agentID = "toolu", "agent"
+	want := []observation{base("user_prompt", 0), skill, decision, result}
+	if !slices.Equal(observations, want) {
+		t.Errorf("observations\n got %+v\nwant %+v", observations, want)
+	}
+	if out := fmt.Sprintf("%+v", observations); strings.Contains(out, "SECRET") {
+		t.Errorf("a forbidden value reached an observation: %s", out)
+	}
+}
+
+func TestParseLogsReadsTheCustomSkillPlaceholderAsNoSkill(t *testing.T) {
+	_, observations, ignored, err := parseLogs(logsBody(logRecord("1797000001000000000",
+		str("event.name", "skill_activated"),
+		str("session.id", "sess"),
+		str("prompt.id", "prompt"),
+		str("skill.name", "custom_skill"))))
+	if err != nil || len(observations) != 1 || ignored != 0 {
+		t.Fatalf("observations=%d ignored=%d err=%v", len(observations), ignored, err)
+	}
+	// A record without event.timestamp takes the record's own time.
+	if o := observations[0]; o.skill != "" || o.timestamp.UnixNano() != 1797000001000000000 {
+		t.Errorf("observation = %+v", o)
+	}
+}
+
+func TestParseLogsIgnoresAnObservedEventItCannotPlace(t *testing.T) {
+	var records []string
+	for _, name := range []string{"user_prompt", "skill_activated", "tool_decision", "tool_result"} {
+		records = append(records,
+			logRecord("1", str("event.name", name), str("prompt.id", "prompt")),
+			logRecord("1", str("event.name", name), str("session.id", "sess")))
+	}
+	_, observations, ignored, err := parseLogs(logsBody(records...))
+	if err != nil || len(observations) != 0 || ignored != len(records) {
+		t.Errorf("observations=%d ignored=%d err=%v, want 0 and %d", len(observations), ignored, err, len(records))
 	}
 }

@@ -243,7 +243,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	events, ignored, err := parseLogs(body)
+	events, _, ignored, err := parseLogs(body)
 	if err != nil {
 		http.Error(w, "malformed OTLP body", http.StatusBadRequest)
 		return

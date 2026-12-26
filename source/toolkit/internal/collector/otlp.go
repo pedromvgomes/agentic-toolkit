@@ -1,5 +1,6 @@
-// Package collector receives Claude Code's OpenTelemetry export and maps its
-// api_request events to usage rows.
+// Package collector receives Claude Code's OpenTelemetry export, maps its
+// api_request events to usage rows and reads its prompt, skill and tool events
+// as observations.
 package collector
 
 import (
@@ -13,6 +14,18 @@ import (
 
 // apiRequestEvent is the event.name of the log records that become rows.
 const apiRequestEvent = "api_request"
+
+// The event.name of each log record that becomes an observation.
+const (
+	userPromptEvent     = "user_prompt"
+	skillActivatedEvent = "skill_activated"
+	toolDecisionEvent   = "tool_decision"
+	toolResultEvent     = "tool_result"
+)
+
+// customSkill is the skill.name Claude Code writes on skill_activated in place
+// of the real one without OTEL_LOG_TOOL_DETAILS=1.
+const customSkill = "custom_skill"
 
 // apiRequest holds the allowlisted fields of one api_request event and
 // nothing else: every other attribute is discarded while the record is
@@ -34,6 +47,24 @@ type apiRequest struct {
 	agentID          string
 	skill            string
 	harnessVersion   string
+}
+
+// observation holds the allowlisted fields of one prompt, skill or tool event.
+// Every other attribute is discarded while the record is parsed, and an
+// observation is never written to disk or sent.
+type observation struct {
+	// kind is the record's event.name.
+	kind      string
+	sessionID string
+	promptID  string
+	timestamp time.Time
+	// sequence is event.sequence, which restarts at 0 when a session resumes.
+	sequence int64
+	// skill is set only for skill_activated, and empty when the name is unknown.
+	skill string
+	// toolUseID and agentID are set only for tool_decision and tool_result.
+	toolUseID string
+	agentID   string
 }
 
 // registration is what the caller knows about a session that the event does
@@ -68,13 +99,15 @@ type otlpAttribute struct {
 }
 
 // parseLogs maps the api_request records of an OTLP JSON
-// ExportLogsServiceRequest body to events and counts every other record as
-// ignored. A record without a request id or a session id cannot be keyed or
-// attributed and is ignored too.
-func parseLogs(body []byte) (events []apiRequest, ignored int, err error) {
+// ExportLogsServiceRequest body to events and its prompt, skill and tool
+// records to observations, and counts every other record as ignored. An
+// api_request without a request id or a session id cannot be keyed or
+// attributed, and an observed record without a session id or a prompt id
+// cannot be placed, so these are ignored too.
+func parseLogs(body []byte) (events []apiRequest, observations []observation, ignored int, err error) {
 	var logs otlpLogs
 	if err := json.Unmarshal(body, &logs); err != nil {
-		return nil, 0, fmt.Errorf("parse OTLP logs: %w", err)
+		return nil, nil, 0, fmt.Errorf("parse OTLP logs: %w", err)
 	}
 	for _, rl := range logs.ResourceLogs {
 		var version string
@@ -86,7 +119,8 @@ func parseLogs(body []byte) (events []apiRequest, ignored int, err error) {
 		for _, sl := range rl.ScopeLogs {
 			for _, lr := range sl.LogRecords {
 				var e apiRequest
-				var name string
+				var name, toolUseID string
+				var sequence int64
 				for _, a := range lr.Attributes {
 					v := a.Value
 					switch a.Key {
@@ -122,23 +156,47 @@ func parseLogs(body []byte) (events []apiRequest, ignored int, err error) {
 						e.agentID = v.StringValue
 					case "skill.name":
 						e.skill = v.StringValue
+					case "event.sequence":
+						sequence = count(v.IntValue)
+					case "tool_use_id":
+						toolUseID = v.StringValue
 					}
-				}
-				if name != apiRequestEvent || e.requestID == "" || e.sessionID == "" {
-					ignored++
-					continue
 				}
 				if e.timestamp.IsZero() {
 					if ns, err := strconv.ParseInt(lr.TimeUnixNano.String(), 10, 64); err == nil {
 						e.timestamp = time.Unix(0, ns)
 					}
 				}
-				e.harnessVersion = version
-				events = append(events, e)
+				switch name {
+				case apiRequestEvent:
+					if e.requestID == "" || e.sessionID == "" {
+						ignored++
+						continue
+					}
+					e.harnessVersion = version
+					events = append(events, e)
+				case userPromptEvent, skillActivatedEvent, toolDecisionEvent, toolResultEvent:
+					if e.sessionID == "" || e.promptID == "" {
+						ignored++
+						continue
+					}
+					o := observation{kind: name, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: sequence}
+					switch name {
+					case skillActivatedEvent:
+						if e.skill != customSkill {
+							o.skill = e.skill
+						}
+					case toolDecisionEvent, toolResultEvent:
+						o.toolUseID, o.agentID = toolUseID, e.agentID
+					}
+					observations = append(observations, o)
+				default:
+					ignored++
+				}
 			}
 		}
 	}
-	return events, ignored, nil
+	return events, observations, ignored, nil
 }
 
 // count reads an OTLP intValue, which JSON encodes as a string or a number.
