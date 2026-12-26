@@ -2,6 +2,7 @@ package collector
 
 import (
 	"bytes"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -120,6 +121,35 @@ func TestASubagentStartsWhenItsFirstRequestBegins(t *testing.T) {
 				t.Error("sub was not sent")
 			})
 		}
+	}
+}
+
+func TestTheRequestThatChoseASkillDoesNotCountToIt(t *testing.T) {
+	for name, agent := range map[string][]string{"main agent": nil, "subagent": {"agent_id", "ag"}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, rigOpts{})
+			r.register(t, "s")
+			// chose runs from second 2 to 10 and calls Skill, then another tool.
+			chose := req("chose", "p1", 10, append([]string{"duration_ms", "8000"}, agent...)...)
+			evs := []event{
+				typed("p1", 1),
+				rec("skill_activated", "p1", 5, append([]string{"skill.name", "review"}, agent...)...),
+				chose,
+				req("next", "p1", 14, append([]string{"duration_ms", "3000"}, agent...)...),
+			}
+			want(t, post(t, r.base+"/v1/logs", "application/json", timedLogsJSON(evs), nil), 200)
+			got := map[string]any{}
+			for _, row := range r.wire.rows() {
+				id, _ := row["request_id"].(string)
+				got[id] = row["skill"]
+				if id == "chose" && row["timestamp"] != chose.extra["event.timestamp"] {
+					t.Errorf("chose's timestamp is %v, want the one reported", row["timestamp"])
+				}
+			}
+			if wanted := map[string]any{"chose": nil, "next": "review"}; !maps.Equal(got, wanted) {
+				t.Errorf("skills = %v, want %v", got, wanted)
+			}
+		})
 	}
 }
 

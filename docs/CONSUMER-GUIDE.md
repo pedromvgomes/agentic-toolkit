@@ -1152,9 +1152,9 @@ on the machine can post to it.
 
 A row's `prompt_id` is the prompt its work belongs to, which can differ from the transcript's. A
 `skill.name` on the request is kept as it is. A row without one takes the latest skill its agent had
-activated by then, so the request that chose a skill does not count to it; the main agent's skills
-last for their prompt. Activations are named only when the harness runs with
-`OTEL_LOG_TOOL_DETAILS=1`.
+activated when the request began, so the request that chose a skill does not count to it; the main
+agent's skills last for their prompt. A request without `duration_ms` is placed at its end.
+Activations are named only when the harness runs with `OTEL_LOG_TOOL_DETAILS=1`.
 
 Work belongs to whoever started it. A subagent's rows take the prompt of the agent that started it,
 main agent or subagent, as of the moment the subagent's first request began, and so on back. They take

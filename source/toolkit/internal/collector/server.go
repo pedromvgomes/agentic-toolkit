@@ -336,10 +336,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// attribute returns e with the prompt and skill its work belongs to. Its
+// attribute returns e with the prompt and skill its work belongs to, as of when
+// the request began: a skill activated while it ran may be one it chose. Its
 // timestamp is left as it is.
 func (s *Server) attribute(e apiRequest) apiRequest {
-	promptID, skill := s.labels.origin(e.sessionID, work{promptID: e.promptID, agentID: e.agentID, at: e.timestamp})
+	promptID, skill := s.labels.origin(e.sessionID, work{promptID: e.promptID, agentID: e.agentID, at: e.began})
 	e.promptID = promptID
 	// A skill the event names is the harness's own and is never replaced.
 	if e.skill == "" {
