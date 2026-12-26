@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.36.0 - 2026-12-26
+
+### Features
+
+- **review:** judge a finding that yields nothing by its gap (#722) (fd04daa)
+- **skills:** let implement-backlog-item build on and join a feature stack (#721) (843561a)
+- **review:** take a stacked review's rules from the branch the stack lands on (#717) (7718932)
+- **skills:** ask and report through the tools the caller names (#504) (5710ccc)
+
 ## v0.35.0 - 2026-12-25
 
 ### Breaking changes
