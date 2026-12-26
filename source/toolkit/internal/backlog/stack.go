@@ -21,10 +21,6 @@ type StackReader interface {
 	PullReader
 	ReadIssue(ctx context.Context, number int) (githubapp.Issue, error)
 	ReadPredecessors(ctx context.Context, number int) ([]githubapp.Issue, error)
-	// HasStandingInjection reports whether the review loop of branch holds a
-	// suspected prompt injection its owner has not cleared. It is false when no
-	// loop ran there.
-	HasStandingInjection(ctx context.Context, branch string) (bool, error)
 }
 
 // StackReason names why an item may not build on a pull request.
@@ -38,9 +34,6 @@ const (
 	// StackPredecessorMissing is a predecessor that is neither completed nor
 	// in the work the item would build on.
 	StackPredecessorMissing StackReason = "predecessor-not-in-stack"
-	// StackInjection is an open pull request the item would build on whose
-	// review suspects a prompt injection the owner has not cleared.
-	StackInjection StackReason = "suspected-injection"
 	// StackUndetermined is a failed read, or an answer that contradicts itself.
 	StackUndetermined StackReason = "could-not-determine"
 )
@@ -60,9 +53,6 @@ type StackRefusal struct {
 	// Predecessors are the numbers of the predecessors that refuse the item,
 	// set only with StackPredecessorMissing.
 	Predecessors []int
-	// PullRequests are the numbers of the pull requests that refuse the item,
-	// set only with StackInjection.
-	PullRequests []int
 }
 
 func refuseStack(reason StackReason, format string, args ...any) *StackRefusal {
@@ -87,9 +77,7 @@ type StackDecision struct {
 
 // DecideStack decides whether item number of repo may build on pull request
 // stackOn. Each predecessor has to be closed as completed, or have its pull
-// request at or below stackOn, and no open pull request the item would build on
-// may hold a suspected prompt injection its owner has not cleared. repo is the
-// repository reader is bound to.
+// request at or below stackOn. repo is the repository reader is bound to.
 func DecideStack(ctx context.Context, reader StackReader, repo string, number, stackOn int) (StackDecision, *StackRefusal) {
 	item := fmt.Sprintf("%s#%d", repo, number)
 	issue, err := reader.ReadIssue(ctx, number)
@@ -125,9 +113,6 @@ func DecideStack(ctx context.Context, reader StackReader, repo string, number, s
 		refusal.Predecessors = missing
 		return StackDecision{}, refusal
 	}
-	if refusal := refuseInjected(ctx, reader, repo, at.open); refusal != nil {
-		return StackDecision{}, refusal
-	}
 
 	decision := StackDecision{
 		Number: number, StackOn: stackOn, StackOnState: "open",
@@ -140,32 +125,6 @@ func DecideStack(ctx context.Context, reader StackReader, repo string, number, s
 	return decision, nil
 }
 
-// refuseInjected refuses when the review of one of open suspects a prompt
-// injection that stands. The session would run that text's branch with its own
-// credentials.
-func refuseInjected(ctx context.Context, reader StackReader, repo string, open []githubapp.StackedPullRequest) *StackRefusal {
-	var suspected []int
-	var names []string
-	for _, p := range open {
-		name := fmt.Sprintf("%s#%d", repo, p.Number)
-		stands, err := reader.HasStandingInjection(ctx, p.HeadRef)
-		if err != nil {
-			return refuseStack(StackUndetermined, "could not read the review of pull request %s: %v", name, err)
-		}
-		if stands {
-			suspected = append(suspected, p.Number)
-			names = append(names, name)
-		}
-	}
-	if len(suspected) == 0 {
-		return nil
-	}
-	refusal := refuseStack(StackInjection,
-		"the review suspects a prompt injection its owner has not cleared on pull request: %s", strings.Join(names, ", "))
-	refusal.PullRequests = suspected
-	return refusal
-}
-
 // stackPlace is a pull request's place in its stack.
 type stackPlace struct {
 	repo    string
@@ -174,9 +133,6 @@ type stackPlace struct {
 	above   []int
 	// items are the items whose pull request is at or below pull.
 	items map[int]bool
-	// open are the open pull requests whose work the branch to build on holds,
-	// from the bottom up. There are none once pull has merged.
-	open []githubapp.StackedPullRequest
 }
 
 // holds reports whether issue's pull request is at or below the named one.
@@ -231,9 +187,6 @@ func readStackPlace(ctx context.Context, reader PullReader, repo string, stackOn
 		// the one the stack lands on, which holds nothing still open.
 		if !p.Merged && (p.State != "open" || pull.Merged) {
 			continue
-		}
-		if !p.Merged {
-			at.open = append(at.open, p)
 		}
 		if m := itemBranchRE.FindStringSubmatch(p.HeadRef); m != nil {
 			if n, err := strconv.Atoi(m[1]); err == nil {

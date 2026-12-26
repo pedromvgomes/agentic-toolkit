@@ -280,9 +280,14 @@ func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githuba
 	if pr.Fork {
 		return nil, nil
 	}
-	data, found, err := readLoopState(ctx, reader, pr.HeadRef)
-	if !found || err != nil {
-		return nil, err
+	data, err := reader.ReadFile(ctx, loopstate.Branch, loopstate.Path(pr.HeadRef))
+	// The file or its branch is absent: no loop asked. The token is one that may read
+	// the repository's contents, as the command requires.
+	if errors.Is(err, githubapp.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the review loop's state of %s could not be read: %w", pr.HeadRef, err)
 	}
 	asked, err := reviewloop.ParseQuestions(data, pr.HeadRef)
 	var out []prwait.Question
@@ -290,21 +295,6 @@ func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githuba
 		out = append(out, prwait.Question{Thread: q.Thread, Open: !q.Closed})
 	}
 	return out, err
-}
-
-// readLoopState is the state of branch's review loop on the branch
-// loopstate.Branch, and false when the file or that branch is absent: no loop ran.
-// The token is one that may read the repository's contents, as the commands that
-// call it require.
-func readLoopState(ctx context.Context, reader *githubapp.ReadClient, branch string) ([]byte, bool, error) {
-	data, err := reader.ReadFile(ctx, loopstate.Branch, loopstate.Path(branch))
-	if errors.Is(err, githubapp.ErrNotFound) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("the review loop's state of %s could not be read: %w", branch, err)
-	}
-	return data, true, nil
 }
 
 func prWaitResultJSON(res prwait.Result) prWaitJSON {

@@ -2,7 +2,6 @@ package reviewloop
 
 import (
 	"crypto/rand"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -124,26 +123,6 @@ func (l *Ledger) CloseQuestions(waits func(Question) bool) {
 // ParseQuestions is every question the pr phase of branch asked, as data, the state
 // loopstate keeps for it, holds them. State that is no ledger is an error.
 func ParseQuestions(data []byte, branch string) ([]Question, error) {
-	ledger, err := parseState(data, branch)
-	if err != nil {
-		return nil, err
-	}
-	return questionsOf(ledger), nil
-}
-
-// ParseInjections is the fingerprint of every prompt-injection finding that
-// stands on branch, sorted: left for a person and not cleared by the owner. data is
-// as ParseQuestions takes it. A finding the local phase left counts from when it is
-// carried in, before any pass records it.
-func ParseInjections(data []byte, branch string) ([]string, error) {
-	ledger, err := parseState(data, branch)
-	if err != nil {
-		return nil, err
-	}
-	return standingLeft(ledger, slices.Concat(ledgerdoc.AsList(ledger["entries"]), ledgerdoc.AsList(ledger["carried_in"]))), nil
-}
-
-func parseState(data []byte, branch string) (obj, error) {
 	doc, err := ledgerdoc.ParseJSON(data)
 	if err == nil {
 		err = checkShape(doc)
@@ -151,5 +130,5 @@ func parseState(data []byte, branch string) (obj, error) {
 	if err != nil {
 		return nil, ledgerdoc.Refuse("the review loop's state of %s is unreadable: %v", branch, err)
 	}
-	return doc.(obj), nil
+	return questionsOf(doc.(obj)), nil
 }

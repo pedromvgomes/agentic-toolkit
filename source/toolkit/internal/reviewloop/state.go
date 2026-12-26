@@ -68,20 +68,6 @@ func handedOn(ledger obj) []string {
 	return ledgerdoc.SortedKeys(standing)
 }
 
-// standingLeft is each of findings left for a person that the owner has not
-// cleared, sorted. Only a prompt-injection finding is ever left: a remark that
-// ends "left" is not a finding.
-func standingLeft(ledger obj, findings []any) []string {
-	left, settled := map[string]bool{}, cleared(ledger)
-	for _, raw := range findings {
-		e := raw.(obj)
-		if fp := ledgerdoc.AsString(e["fingerprint"]); e["outcome"] == OpenLeft && !Remark(e) && !settled[fp] {
-			left[fp] = true
-		}
-	}
-	return ledgerdoc.SortedKeys(left)
-}
-
 // chains groups the ledger's findings and more by the fixes they land on: a
 // finding, the fix of it, every finding that landed on that fix, and so on.
 // Findings carried from one chain redesigned before the pull request
@@ -306,8 +292,15 @@ func (l *Ledger) state() (obj, error) {
 		}
 		return obj{"next": "review", "base": cleanAt, "head": current, "reopened": true, "clean_at": cleanAt}, nil
 	}
-	if left := standingLeft(ledger, ledgerdoc.AsList(ledger["entries"])); len(left) > 0 {
-		return obj{"next": "left", "standing": ledgerdoc.StrsToAny(left)}, nil
+	left, settled := map[string]bool{}, cleared(ledger)
+	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
+		e := raw.(obj)
+		if fp := ledgerdoc.AsString(e["fingerprint"]); e["outcome"] == "left" && !Remark(e) && !settled[fp] {
+			left[fp] = true
+		}
+	}
+	if len(left) > 0 {
+		return obj{"next": "left", "standing": ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(left))}, nil
 	}
 	if standing := handedOn(ledger); len(standing) > 0 {
 		return obj{"next": HandedOn(ledgerdoc.AsString(ledger["phase"])), "standing": ledgerdoc.StrsToAny(standing)}, nil

@@ -49,8 +49,6 @@ there would let one item loosen what the next is judged by, and a change never e
 - An item built ahead of its turn takes two sessions, and its tests and review run again after the move.
 - The pull request phase of a wave is serial.
 - Work is built on work no person has looked at. The person's first look is at the whole stack.
-- Only a suspected prompt injection that the owner has not cleared keeps an item from building on an
-  open pull request: `agtk:needs-human` has many other causes, so the label decides nothing.
 - `Closes` lines work throughout a stack: GitHub applies them when each pull request lands.
 - Merging part of a stack makes GitHub rewrite the branches above, so their heads are new and their
   reviews are due again. Landing the whole stack at once avoids it.

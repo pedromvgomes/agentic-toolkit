@@ -10,7 +10,6 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // issueLabelStore is the backlog.StateStore the command layer hands SetState:
@@ -35,19 +34,6 @@ func (s issueLabelStore) AddLabel(ctx context.Context, number int, label string)
 
 func (s issueLabelStore) RemoveLabel(ctx context.Context, number int, label string) error {
 	return s.writer.RemoveLabelFromIssue(ctx, number, label)
-}
-
-// stackReader is the backlog.StackReader the command layer hands DecideStack: a
-// token's read client, and what the review loops' state says.
-type stackReader struct{ *githubapp.ReadClient }
-
-func (r stackReader) HasStandingInjection(ctx context.Context, branch string) (bool, error) {
-	data, found, err := readLoopState(ctx, r.ReadClient, branch)
-	if !found || err != nil {
-		return false, err
-	}
-	standing, err := reviewloop.ParseInjections(data, branch)
-	return len(standing) > 0, err
 }
 
 const (
@@ -108,15 +94,8 @@ const (
 		"feat/backlog-<number>-<name>, and never by its title or body. A\n" +
 		"predecessor in another repository never matches one.\n" +
 		"\n" +
-		"It refuses while a suspected prompt injection stands on an open pull\n" +
-		"request it would build on, until the owner answers `agtk: cleared` on the\n" +
-		"question about it. It reads that from the review loops' state on the\n" +
-		"repository's agtk-state branch. A pull request not reviewed yet, a failing\n" +
-		"check, another question of the loop and a label refuse nothing.\n" +
-		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
-		"for github.com, never as an App registration. The token needs read access\n" +
-		"to contents, where the loops' state is.\n" +
+		"for github.com, never as an App registration.\n" +
 		"\n" +
 		"Allowed, it exits 0 and prints one `<field> <value>` line for each of:\n" +
 		"number and stack_on, the item and the pull request; stack_on_state, open\n" +
@@ -126,13 +105,12 @@ const (
 		"stdout is one object with those fields.\n" +
 		"\n" +
 		"Refused, it exits 1 and stderr names the reason and what was found: fork,\n" +
-		"closed (without merging), predecessor-not-in-stack, suspected-injection,\n" +
-		"or could-not-determine when a read failed or GitHub's answers do not fit\n" +
+		"closed (without merging), predecessor-not-in-stack, or\n" +
+		"could-not-determine when a read failed or GitHub's answers do not fit\n" +
 		"together. With --json, stdout also carries the refusal as\n" +
 		"{\"repo\",\"number\",\"stack_on\",\"kind\",\"reason\",\"message\"}, where kind is\n" +
 		"\"not-trusted\" or \"could-not-determine\", and predecessor-not-in-stack adds\n" +
-		"\"predecessors\", the numbers of the ones that refuse the item, and\n" +
-		"suspected-injection adds \"pull_requests\", the numbers of those it stands on."
+		"\"predecessors\", the numbers of the ones that refuse the item."
 	backlogStackStackOnUsage = "the number of the pull request to build on"
 	backlogStackJSONUsage    = "emit the answer, allowed or refused, as JSON on stdout"
 )
@@ -274,7 +252,6 @@ type backlogStackRefusedJSON struct {
 	Reason       backlog.StackReason `json:"reason"`
 	Message      string              `json:"message"`
 	Predecessors []int               `json:"predecessors,omitempty"`
-	PullRequests []int               `json:"pull_requests,omitempty"`
 }
 
 func newBacklogStackSpec(seam clientSeam) *spec.Command {
@@ -308,12 +285,12 @@ func runBacklogStack(ctx context.Context, env *Env, seam clientSeam, ref string,
 	if err != nil {
 		return err
 	}
-	res, refusal := backlog.DecideStack(ctx, stackReader{reader}, repo, number, stackOn)
+	res, refusal := backlog.DecideStack(ctx, reader, repo, number, stackOn)
 	if refusal != nil {
 		if jsonOut {
 			if err := writeJSON(env, backlogStackRefusedJSON{
 				Repo: repo, Number: number, StackOn: stackOn, Kind: refusal.Reason.Kind(),
-				Reason: refusal.Reason, Message: refusal.Message, Predecessors: refusal.Predecessors, PullRequests: refusal.PullRequests,
+				Reason: refusal.Reason, Message: refusal.Message, Predecessors: refusal.Predecessors,
 			}); err != nil {
 				return err
 			}

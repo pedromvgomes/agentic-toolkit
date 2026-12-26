@@ -70,8 +70,7 @@ agtk backlog stack "$item" --stack-on "$stack_on" --json >"$work/stack.json" 2>"
 ```
 
 - Exit 1 → **stop**, with its `reason`: `fork`, `closed`, `predecessor-not-in-stack` (name each number in
-  `predecessors`), `suspected-injection` (name each number in `pull_requests`, never the finding's text) or
-  `could-not-determine`. Output that does not parse is `could-not-determine`, and
+  `predecessors`) or `could-not-determine`. Output that does not parse is `could-not-determine`, and
   `stack.err` says why.
 - `lands_on` is not `$source` → **stop**: the stack lands on another branch than the body names.
 - Otherwise `$base` is its `base`: the branch of that pull request while `stack_on_state` is `open`, and

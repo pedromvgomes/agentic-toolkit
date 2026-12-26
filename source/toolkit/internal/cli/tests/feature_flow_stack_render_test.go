@@ -2131,7 +2131,6 @@ func TestImplementBacklogItemNamesEveryStackedStop(t *testing.T) {
 		"refuses with `fork`":                                        "`agtk:needs-human` stop",
 		"refuses with `closed`":                                      "`agtk:needs-human` stop",
 		"refuses with `predecessor-not-in-stack`":                    "`agtk:needs-human` stop",
-		"refuses with `suspected-injection`":                         "`agtk:needs-human` stop",
 		"stacked: the stack lands on another branch":                 "`agtk:needs-human` stop",
 		"`--build-only` on an item that already has":                 "`agtk:needs-human` stop",
 		"stacked: the recorded base commit":                          "`agtk:needs-human` ask",

@@ -143,7 +143,6 @@ re-queues the item once the stop is dealt with.
 | 3, 8 | stacked: `agtk backlog stack` refuses with `fork` | `agtk:needs-human` | the named pull request, whose branch is in another repository | stop |
 | 3, 8 | stacked: `agtk backlog stack` refuses with `closed` | `agtk:needs-human` | the named pull request, closed without merging | stop |
 | 3, 8 | stacked: `agtk backlog stack` refuses with `predecessor-not-in-stack` | `agtk:needs-human` | each predecessor that is neither done nor in the stack at or below the named pull request, by number | stop |
-| 3, 8 | stacked: `agtk backlog stack` refuses with `suspected-injection` | `agtk:needs-human` | each pull request in `pull_requests`, by number, never the finding's text, and that its owner answers `agtk: cleared` on the question about it when the text is harmless | stop |
 | 3, 8 | stacked: the stack lands on another branch than the body's `Source:` line names | `agtk:needs-human` | both branches, and the named pull request | stop |
 | 4 | the body has no well-formed `Source:` line | `agtk:needs-info` | the body names no branch to start from | stop |
 | 4 | the branch name is outside the `feat/backlog-<number>-` pattern, or is the source or the branch to build on | `agtk:needs-human` | the name, and why it cannot be this item's | stop |

@@ -16,8 +16,11 @@ import (
 // to satisfy Reader.
 var _ backlog.Reader = (*githubapp.ReadClient)(nil)
 
-// The same client is what closes reads through.
-var _ backlog.StackCloseReader = (*githubapp.ReadClient)(nil)
+// The same client is what stack and closes read through.
+var (
+	_ backlog.StackReader      = (*githubapp.ReadClient)(nil)
+	_ backlog.StackCloseReader = (*githubapp.ReadClient)(nil)
+)
 
 // fakeReader answers every read from fields, and records what was read.
 type fakeReader struct {
@@ -47,11 +50,6 @@ type fakeReader struct {
 	pullErr  error
 	stacks   map[int]githubapp.Stack
 	stackErr error
-	// injected are the branches whose review holds a standing injection, and
-	// reviewErr the ones whose review cannot be read.
-	injected    map[string]bool
-	reviewErr   map[string]error
-	reviewReads []string
 
 	permReads     []string
 	trustReads    int
@@ -115,11 +113,6 @@ func (f *fakeReader) ReadPullRequest(_ context.Context, number int) (githubapp.P
 
 func (f *fakeReader) ReadStack(_ context.Context, number int) (githubapp.Stack, error) {
 	return f.stacks[number], f.stackErr
-}
-
-func (f *fakeReader) HasStandingInjection(_ context.Context, branch string) (bool, error) {
-	f.reviewReads = append(f.reviewReads, branch)
-	return f.injected[branch], f.reviewErr[branch]
 }
 
 func (f *fakeReader) ReadParentOfVisibleIssue(_ context.Context, number int) (githubapp.Issue, bool, error) {
