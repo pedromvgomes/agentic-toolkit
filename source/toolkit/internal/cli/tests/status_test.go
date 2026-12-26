@@ -201,3 +201,27 @@ func TestStatus_JSON(t *testing.T) {
 		}
 	}
 }
+
+// A render gives each platform only what is meant for it, so status compares
+// Claude's files with that: a Codex-only skill is no drift, whether it stands
+// alone or displaces one Claude keeps.
+func TestStatusIsCleanAfterRenderingACodexOnlySkill(t *testing.T) {
+	// The fixture's stack ships a skill named foo for every platform.
+	for skill, shared := range map[string]bool{"extra": false, "foo": true} {
+		t.Run(skill, func(t *testing.T) {
+			work, cache, _, _ := withWorkdir(t)
+			writeFile(t, filepath.Join(work, ".agentic-toolkit", "definitions", "skills", skill, "SKILL.md"),
+				"---\ndescription: Codex only.\nplatforms: [codex]\n---\n\nCodex body.\n")
+
+			if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(work, ".claude", "skills", skill, "SKILL.md")); (err == nil) != shared {
+				t.Fatalf("Claude has the skill = %v, want %v", err == nil, shared)
+			}
+			if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+				t.Errorf("status after a render: %v\n%s", err, stdout)
+			}
+		})
+	}
+}

@@ -109,7 +109,7 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 			// every whole-owned file as one it would write.
 			if slices.Contains(plan.EffectivePlatforms(), definitions.PlatformClaude) {
 				scopeRoot, projectRoot := renderRoots(env.WorkDir, scope)
-				d, derr = claude.Diff(plan, claude.Options{
+				d, derr = claude.Diff(narrowToPlatform(plan, definitions.PlatformClaude), claude.Options{
 					Scope:       scope,
 					ScopeRoot:   scopeRoot,
 					ProjectRoot: projectRoot,
