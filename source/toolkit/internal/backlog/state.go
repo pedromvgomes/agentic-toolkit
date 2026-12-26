@@ -21,12 +21,12 @@ type StateStore interface {
 	RemoveLabel(ctx context.Context, number int, label string) error
 }
 
-// StateNone is the target that leaves the item with no state label: every
-// label a session's work holds is removed and none is added.
+// StateNone is the target that adds no state label: every label a session's
+// work holds is removed and none is added.
 const StateNone = "none"
 
 // stateTargets are the labels a session moves an item to.
-var stateTargets = []string{LabelInProgress, LabelInReview, LabelFailed, LabelNeedsHuman, LabelNeedsInfo}
+var stateTargets = []string{LabelInProgress, LabelBuilt, LabelInReview, LabelFailed, LabelNeedsHuman, LabelNeedsInfo}
 
 // sessionLabels are the labels that mean a session holds the item or the item
 // waits to be dispatched, and so are taken off when the item moves on. They
@@ -35,8 +35,9 @@ var stateTargets = []string{LabelInProgress, LabelInReview, LabelFailed, LabelNe
 var sessionLabels = []string{LabelQueued, LabelInProgress, LabelInReview}
 
 // supersededAtPickup are the labels a session starting work also takes off:
-// each names why the item was waiting, and it no longer is.
-var supersededAtPickup = []string{LabelBlocked, LabelFailed, LabelNeedsHuman}
+// each names why the item was waiting, and it no longer is. A move to a stop
+// label takes agtk:built off too.
+var supersededAtPickup = []string{LabelBlocked, LabelBuilt, LabelFailed, LabelNeedsHuman}
 
 // StateFailure is one label write SetState could not make.
 type StateFailure struct {
@@ -70,8 +71,11 @@ func ValidState(to string) bool {
 // SetState moves one item to the state to: it removes each of agtk:queued,
 // agtk:in-progress and agtk:in-review the item carries, except to itself, and
 // adds to when the item does not carry it. A pickup, to agtk:in-progress, also
-// removes agtk:blocked, agtk:failed and agtk:needs-human. StateNone only
-// removes.
+// removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human. A move to
+// agtk:in-review or to a stop label, agtk:failed, agtk:needs-human or
+// agtk:needs-info, also removes agtk:built, since neither a stopped item nor
+// one in review waits to open a pull request. No other move takes any of these
+// off. StateNone removes only the three session labels.
 //
 // agtk:queued is never a target. The trust check judges who queued an item by
 // who applied that label (ADR 0028), so no state change may apply it.
@@ -120,6 +124,9 @@ func SetState(ctx context.Context, store StateStore, number int, to string) (Sta
 	if inState {
 		for _, label := range sessionLabels[1:] {
 			remove(label)
+		}
+		if to == LabelInReview || to == LabelFailed || to == LabelNeedsHuman || to == LabelNeedsInfo {
+			remove(LabelBuilt)
 		}
 		if to == LabelInProgress {
 			for _, label := range supersededAtPickup {

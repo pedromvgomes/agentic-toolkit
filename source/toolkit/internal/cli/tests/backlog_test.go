@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1122,5 +1123,155 @@ func TestLabelsSyncRefusesAMalformedRepo(t *testing.T) {
 	}
 	if len(fake.requests) != 0 {
 		t.Errorf("requests made for a malformed repo: %v", fake.requests)
+	}
+}
+
+// stackOnGitHub answers the reads of agtk backlog stack and closes on o/r#7,
+// whose Feature #9 has the open sub-issue #1. The pull requests #11 of item 1
+// and #12 of item 2 are stack 3. Item 7 is blocked by predecessor.
+func stackOnGitHub(predecessor string) func(r *http.Request) (int, string) {
+	inRepo := func(issue, repo string) string {
+		return strings.Replace(issue, "{", `{"repository_url":"https://api.github.com/repos/`+repo+`",`, 1)
+	}
+	return func(r *http.Request) (int, string) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/o/r/issues/7":
+			return 200, restIssue(7, "a title", "open", "")
+		case "GET /repos/o/r/issues/7/dependencies/blocked_by":
+			return 200, "[" + inRepo(restIssue(1, "one", "open", ""), predecessor) + "]"
+		case "GET /repos/o/r/issues/7/parent":
+			return 200, restIssue(9, "the feature", "open", "")
+		case "GET /repos/o/r/issues/9/sub_issues":
+			return 200, "[" + inRepo(restIssue(1, "one", "open", ""), "o/r") + "," + inRepo(restIssue(7, "a title", "open", ""), "o/r") + "]"
+		case "GET /repos/o/r/issues/9":
+			return 200, restIssue(9, "the feature", "open", "")
+		case "GET /repos/o/r/pulls/11":
+			return 200, `{"number":11,"state":"open","base":{"sha":"a","ref":"main","repo":{"full_name":"o/r"}},` +
+				`"head":{"sha":"b","ref":"feat/backlog-1-one","repo":{"full_name":"o/r"}},"stack":{"number":3,"base":{"ref":"main"}}}`
+		case "GET /repos/o/r/stacks/3":
+			return 200, `{"number":3,"open":true,"base":{"ref":"main"},"pull_requests":[` +
+				`{"number":11,"state":"open","merged_at":null,"head":{"ref":"feat/backlog-1-one"}},` +
+				`{"number":12,"state":"open","merged_at":null,"head":{"ref":"feat/backlog-2-two"}}]}`
+		}
+		return 404, `{"message":"Not Found"}`
+	}
+}
+
+func TestStackPrintsWhereTheItemBuilds(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, stackOnGitHub("o/r"))
+
+	code, stdout, stderr := runBacklog(t, "backlog", "stack", "o/r#7", "--stack-on", "11")
+	want := "number 7\nstack_on 11\nstack_on_state open\nbase feat/backlog-1-one\nlands_on main\nstack 3\nabove [12]\n"
+	if code != 0 || stdout != want {
+		t.Errorf("exit %d, stdout %q, want %q, stderr:\n%s", code, stdout, want, stderr)
+	}
+	if got := writes(fake); len(got) != 0 {
+		t.Errorf("stack wrote: %v", got)
+	}
+}
+
+func TestStackPrintsAnEmptyListWhenNothingIsAbove(t *testing.T) {
+	withToken(t)
+	useGitHub(t, func(r *http.Request) (int, string) {
+		status, body := stackOnGitHub("o/r")(r)
+		return status, strings.Replace(body, `,"stack":{"number":3,"base":{"ref":"main"}}`, "", 1)
+	})
+
+	if _, stdout, stderr := runBacklog(t, "backlog", "stack", "o/r#7", "--stack-on", "11"); !strings.HasSuffix(stdout, "stack 0\nabove []\n") {
+		t.Errorf("stdout = %q, stderr:\n%s", stdout, stderr)
+	}
+	code, stdout, stderr := runBacklog(t, "backlog", "stack", "o/r#7", "--stack-on", "11", "--json")
+	var got map[string]any
+	if err := json.Unmarshal([]byte(stdout), &got); code != 0 || err != nil {
+		t.Fatalf("exit %d, %v, stdout %q, stderr:\n%s", code, err, stdout, stderr)
+	}
+	want := map[string]any{"number": 7.0, "stack_on": 11.0, "stack_on_state": "open",
+		"base": "feat/backlog-1-one", "lands_on": "main", "stack": 0.0, "above": []any{}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stack --json = %v, want %v", got, want)
+	}
+}
+
+func TestARefusedStackExitsOneAndIsMachineReadable(t *testing.T) {
+	withToken(t)
+	for name, tc := range map[string]struct {
+		predecessor, stackOn, stderr string
+		want                         map[string]any
+	}{
+		"a predecessor elsewhere": {"other/gadgets", "11", "may not build on #11 (predecessor-not-in-stack)",
+			map[string]any{"kind": "not-trusted", "reason": "predecessor-not-in-stack", "stack_on": 11.0, "predecessors": []any{1.0}}},
+		"an unreadable pull request": {"o/r", "12", "could not determine whether it may build on #12 (could-not-determine)",
+			map[string]any{"kind": "could-not-determine", "reason": "could-not-determine", "stack_on": 12.0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useGitHub(t, stackOnGitHub(tc.predecessor))
+			code, stdout, stderr := runBacklog(t, "backlog", "stack", "o/r#7", "--stack-on", tc.stackOn, "--json")
+			if code != 1 || !strings.Contains(stderr, tc.stderr) {
+				t.Errorf("exit %d, stderr:\n%s", code, stderr)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+			}
+			if got["message"] == "" || got["message"] == nil {
+				t.Error("the refusal has no message")
+			}
+			delete(got, "message")
+			tc.want["repo"], tc.want["number"] = "o/r", 7.0
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("refusal = %v, want %v", got, tc.want)
+			}
+
+			if code, stdout, _ := runBacklog(t, "backlog", "stack", "o/r#7", "--stack-on", tc.stackOn); code != 1 || stdout != "" {
+				t.Errorf("without --json: exit %d, stdout %q", code, stdout)
+			}
+		})
+	}
+}
+
+func TestStackOnTakesOnlyAPositiveDecimalInteger(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, stackOnGitHub("o/r"))
+	for _, command := range []string{"stack", "closes"} {
+		for _, value := range []string{"", "0", "-1", "+11", "011", "0x0b", "#11", "11 ", "o/r#11", "99999999999999999999"} {
+			code, stdout, stderr := runBacklog(t, "backlog", command, "o/r#7", "--stack-on="+value)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "--stack-on") {
+				t.Errorf("%s --stack-on=%q: exit %d, stdout %q, stderr:\n%s", command, value, code, stdout, stderr)
+			}
+		}
+	}
+	if code, _, stderr := runBacklog(t, "backlog", "stack", "o/r#7"); code != 2 || !strings.Contains(stderr, "--stack-on <PR> is required") {
+		t.Errorf("stack without --stack-on: exit %d, stderr:\n%s", code, stderr)
+	}
+	if code, _, _ := runBacklog(t, "backlog", "stack", "o/r", "--stack-on", "11"); code != 1 {
+		t.Errorf("stack on a malformed item: exit %d, want 1", code)
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("a malformed command line reached the network: %v", fake.requests)
+	}
+}
+
+func TestClosesCountsTheSiblingsBelowOnlyWithStackOn(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, stackOnGitHub("o/r"))
+
+	code, stdout, stderr := runBacklog(t, "backlog", "closes", "o/r#7")
+	if code != 0 || stdout != "Closes #7\n" {
+		t.Errorf("without --stack-on: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+	want := []string{"GET /repos/o/r/issues/7/parent", "GET /repos/o/r/issues/9/sub_issues?page=1&per_page=25"}
+	if !slices.Equal(fake.requests, want) {
+		t.Errorf("without --stack-on it read %v, want %v", fake.requests, want)
+	}
+
+	code, stdout, stderr = runBacklog(t, "backlog", "closes", "o/r#7", "--stack-on", "11")
+	if code != 0 || stdout != "Closes #7\nCloses #9\n" {
+		t.Errorf("with --stack-on: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = runBacklog(t, "backlog", "closes", "o/r#7", "--stack-on", "12", "--json")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "o/r#12") {
+		t.Errorf("on an unreadable pull request: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
 	}
 }

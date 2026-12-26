@@ -8,6 +8,11 @@ With `AGTK_ASK_TOOL` set, a **stop** that "Every stop" in `references/stopping.m
 
 ## A restart
 
+**In a stacked run** ("A stacked run" in `SKILL.md`, a progress comment with a `Base:` line included), read "A
+restart" in `references/stacked.md` first. It takes the pull request lookup before the checks below, counts
+the item's own commits from the recorded base commit instead of from the source, and says when a branch that
+does not match the comment was rewritten by GitHub.
+
 Read the table and the branch off the comment, then check each claim against git, as the run
 trusts nothing it cannot see:
 
@@ -75,7 +80,9 @@ whose head carries the same name. Only a pull request whose head is in `$repo` a
 the list returns is ignored, never reviewed, waited on, labelled or linked.
 
 Exactly one matches → it is `$pr`, its URL `$pr_url`, and the run skips to step 8's review loop
-on it, then step 9. That loop takes step 8's argument rule: interactive,
+on it, then step 9. In a stacked run the pull request joins its stack first ("A pull request that is
+already open" in `references/stacked.md`), before it is marked in review. That loop takes step 8's
+argument rule: interactive,
 `review-pull-request <N>`; unattended, `review-pull-request <N> --checked-authors`, for the same
 reason step 8 passes `--checked-authors` to `open-pr`. Unattended, first mark the item in review,
 as step 8 does, through "Changing the item's state label":
@@ -159,6 +166,6 @@ agtk code-review loop status --phase local   # or --phase pr
   report, and unattended the closing or stop comment, says the ledger was lost and the phase
   restarted. A rebase at step 7 rewrites every head the `local` ledger recorded, so a restart
   whose source moved always restarts that phase. The `pr` ledger is not lost that way: once the
-  pull request is open, the branch is brought current by a merge, never a rebase. A `pr` ledger
-  lost another way restarts the pass count, never the range: the engine chooses what each pull
-  request review reads ("On a pull request" in `triage.md`).
+  pull request is open, the branch is brought current by a merge, never a rebase, unless GitHub rewrites
+  a stacked branch (`references/stacked.md`). A `pr` ledger lost another way restarts the pass count,
+  never the range: the engine chooses what each pull request review reads ("On a pull request" in `triage.md`).

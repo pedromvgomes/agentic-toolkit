@@ -17,7 +17,7 @@ requires:
   - instructions/caller-named-tools
 extensions:
   claude:
-    argument_hint: "[pr title] [--base <branch>] [--checked-authors]"
+    argument_hint: "[pr title] [--base <branch>] [--stack-on <PR>] [--checked-authors]"
 ---
 
 # Open PR
@@ -35,11 +35,23 @@ ended.
 the base is the repository's default branch. A caller whose work starts from another branch
 passes it; every step below that says "base" means this branch.
 
+`--stack-on <PR>` takes the number of the pull request this one is stacked on. It needs `--base`,
+naming that pull request's head branch. Step 0 checks it, and section 4 joins the stack once the
+pull request is open, before the first review.
+
 ## 0 — Refuse the obvious mistakes
 
 Stop, and say which applies, if any of these hold:
 
 - The current branch is the default branch. A pull request needs somewhere to come from.
+- `--stack-on` was given and `--base` was not, or the named pull request is not open, has its head
+  outside this repository, or has a head branch other than `--base`. This must print
+  `["open",true,"<base>"]`:
+
+  ```bash
+  gh api "repos/{owner}/{repo}/pulls/<PR>" \
+    --jq '[.state, .head.repo.full_name == .base.repo.full_name, .head.ref]'
+  ```
 - Nothing separates this branch from its base (`--base`, else the default branch). There is no
   change to open.
 - A pull request is already open for this branch from this repository. Say so, give its URL,
@@ -64,6 +76,8 @@ Dispatch the `wrap-session-reviewer` subagent with:
 - `scope`: `branch_commits` — the commits on this branch that are not on its base.
   This is the only scope that means anything here. Do not ask which scope to use; `wrap-session`
   asks because a session being wrapped might not be a branch being shipped, and this one is.
+- `base`: the branch named by `--base`, when one was passed. Omit it otherwise, and the reviewer
+  compares with the repository's default branch. Passing the default branch explicitly is harmless.
 - `repo_root`: the absolute repository root.
 - `session_summary`: one to three sentences on what this branch does, at the level of themes and
   modules touched.
@@ -179,14 +193,18 @@ Push the branch and set upstream if it has none.
 The title is a conventional-commit subject, because squash merge makes it a subject on the
 default branch and no commit message underneath can correct it. Take it from the argument if
 one was given; otherwise derive it from the branch's commits. The pull request is opened with
-`gh pr create --base <base>`, naming the base explicitly: a pull request that opens against the
+`gh pr create --base '<base>'`, naming the base explicitly: a pull request that opens against the
 default branch when the work starts from another one carries every commit of the difference.
+
+A branch name is data: git allows `$(...)`, backticks and quotes in one. Write the base as one
+single-quoted argument, with every `'` in it written as `'\''`, never in a double-quoted or unquoted
+string.
 
 The title is never written on a command line, in double or single quotes: `$(...)`, backticks and
 `$VAR` expand inside double quotes, and a `'` in the title ends single ones. Write it to
 `title="$(mktemp)"` through a Bash heredoc whose quoted delimiter is fresh and random — generated
 in a Bash call of its own once the title is final, matching no line of it, never a fixed word —
-and pass it as `gh pr create --base <base> --title "$(cat "$title")" --body-file <body>`.
+and pass it as `gh pr create --base '<base>' --title "$(cat "$title")" --body-file <body>`.
 
 Shell variables do not survive between Bash calls, so once the delimiter's own Bash call has
 printed `MMD_<hex>` (generated per the issue-diagrams skill's fresh-delimiter rule, absent from
@@ -198,12 +216,12 @@ title="$(mktemp)"
 cat > "$title" <<'MMD_<hex>'
 <the conventional-commit subject>
 MMD_<hex>
-gh pr create --base <base> --title "$(cat "$title")" --body-file <body>
+gh pr create --base '<base>' --title "$(cat "$title")" --body-file <body>
 rm -f "$title"
 ```
 
 Where GraphQL is refused, the git instruction's REST form of `gh pr create` takes the same title,
-base and body file.
+base and body file; its call starts with `base='<base>'`, quoted as above.
 
 The body says what the change does and why, and links whatever it closes. When the caller names
 a backlog item, the body carries `Closes #<item>`; on a Feature's last slice it also carries
@@ -211,6 +229,11 @@ a backlog item, the body carries `Closes #<item>`; on a Feature's last slice it 
 carries no co-authorship trailer and no link back to the session that produced it.
 
 Report the URL.
+
+**With `--stack-on`, join the stack now, before section 5**: read `references/stack.md` and follow
+it, with `$repo` this repository's `owner/repo`, `$lower` the named pull request and `$new` the one
+just opened. Without `--stack-on`, do not read it. When it stops, this skill stops there: the pull
+request is open and not reviewed, and the report says so.
 
 ## 5 — Review it, posted
 

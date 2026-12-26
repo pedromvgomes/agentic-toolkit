@@ -275,8 +275,8 @@ an item whose title matches a goal exactly:
 pages "repos/$repo/issues/$feature/sub_issues?" | jq -r '[.number, .state, .title] | @tsv'
 ```
 
-An item already carrying `agtk:queued`, `agtk:in-progress` or `agtk:in-review` is somebody's work
-in progress: leave it as it is and say what the plan now says differently.
+An item already carrying `agtk:queued`, `agtk:in-progress`, `agtk:built` or `agtk:in-review` is
+somebody's work in progress: leave it as it is and say what the plan now says differently.
 
 This skill never removes a link, never closes an issue and never deletes a label.
 

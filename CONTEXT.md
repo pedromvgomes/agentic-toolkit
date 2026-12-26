@@ -935,7 +935,7 @@ _Avoid_: stage, phase, tier, batch
 
 **Feature stack**:
 The one GitHub stack that holds the pull requests of a **Feature** the **Factory** runs without
-waiting for merges: the lowest targets the default branch, each other one the branch of the pull
+waiting for merges: the lowest targets the source branch, each other one the branch of the pull
 request below it. Such a run is a stacked run. Items of one **Wave** are built side by side and
 join the stack one at a time. Unrelated to a **Stack**, which is a manifest; say "Feature stack" in
 full.
@@ -1025,10 +1025,11 @@ _Avoid_: legacy label, stale label, old label
 
 **Factory**:
 The loop that starts **Workflow Execution**s from their triggers without a person starting them:
-queuing detailed **Backlog item**s whose **Predecessor**s are done, sweeping stalled items back to the
-queue, and dispatching. A Workflow Execution does what its **Workflow Definition**'s **Step**s do
-and nothing more; the one that implements a Backlog item takes it from queued to an open pull
-request and stops there because its own Steps do.
+queuing detailed **Backlog item**s whose **Predecessor**s are done or, in a stacked run, have their
+pull requests in the **Feature stack**, sweeping stalled items back to the queue, and dispatching. A
+Workflow Execution does what its **Workflow Definition**'s **Step**s do and nothing more; the one
+that implements a Backlog item takes it from queued to an open pull request, or to a pushed branch
+when it is told to build only, and stops there because its own Steps do.
 _Avoid_: pipeline, automation, bot
 
 **Dispatcher**:

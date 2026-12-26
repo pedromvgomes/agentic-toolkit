@@ -106,6 +106,14 @@ func TestListReportsEveryStateAnItemCarries(t *testing.T) {
 	}
 }
 
+func TestListReportsABuiltItemByItsState(t *testing.T) {
+	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelBuilt: {issue(2, "built", backlog.LabelBuilt)}}}
+	items := list(t, f)
+	if len(items) != 1 || !slices.Equal(items[0].States, []string{backlog.LabelBuilt}) {
+		t.Errorf("items = %+v, want the one built item", items)
+	}
+}
+
 func TestAPredecessorIsDoneOnlyWhenClosedAsCompleted(t *testing.T) {
 	completed := githubapp.Issue{Number: 1, State: "closed", StateReason: "completed"}
 	for name, other := range map[string]githubapp.Issue{

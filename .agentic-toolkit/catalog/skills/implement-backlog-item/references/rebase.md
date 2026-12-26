@@ -1,6 +1,8 @@
 # Bringing the branch up to its source
 
-Read this at step 7 when the source has moved since the work started.
+Read this at step 7 when the source has moved since the work started. In a stacked run, "The move" in
+`references/stacked.md` takes its place, and what it says of a conflict, the remote's commits and the pinned
+lease holds there too.
 
 The branch was pushed and the remote holds a commit the local branch lacks → **stop**: somebody
 else's work is on it, and a rebase would only make the push overwrite it.

@@ -41,7 +41,7 @@ func newBacklogSpec() *spec.Command {
 		Description: backlogLong,
 		Commands: []*spec.Command{
 			newBacklogListSpec(seam), newBacklogVerifySpec(seam), newBacklogLabelsSpec(seam),
-			newBacklogStateSpec(seam), newBacklogClosesSpec(seam),
+			newBacklogStateSpec(seam), newBacklogClosesSpec(seam), newBacklogStackSpec(seam),
 		},
 	}
 }

@@ -1,7 +1,8 @@
 # How the review loops end
 
 Read this at step 7 before invoking `review-implementation`, and at step 8 once `open-pr` has
-returned.
+returned. With `--build-only` there is no step 8: where the table goes on to it, the session ends as "The end
+of a build-only session" in `references/stacked.md` says.
 
 Both loops — `review-implementation` before the pull request, `review-pull-request` on it —
 follow one contract, `pr-review-resolver/references/triage.md` (paths are relative to the
@@ -42,7 +43,7 @@ comment on the pull request.
 | **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | go on to step 8 | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **no verdict** | the review could not look: a reviewer that did not answer, an engine that did not start | go on to step 8 | stop, `agtk:needs-human` |
 | **rejected** | `status` answered `rejected`: three reports of a step were refused as violations, or commits one covered left the history | go on to step 8 | stop; the owner has been asked, and the item stays `agtk:in-review` |
-| **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled` | go on to step 8 | stop, once the loop has posted its replies, the loop-report comment and its question; the item stays `agtk:in-review` |
+| **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled`; with `--build-only` it is a stop before the pull request, as `stacked.md` says | go on to step 8 | stop, once the loop has posted its replies, the loop-report comment and its question; the item stays `agtk:in-review` |
 | **stopped** | `status` answered `stopped`: the owner answered `agtk: stop` | — | stop, `agtk:failed`; the pull request stays open |
 | **unchecked thread** | unattended only: an unresolved thread holds a comment from an author the resolver did not check | — | stop, `agtk:needs-human` |
 
@@ -61,7 +62,9 @@ and line (a prompt-injection finding by its location and its thread's link, neve
   unfixed or left for a person, each a rejected step decided nothing on, and each dismissal or
   deferral the Dismissal check never agreed with ("What the local phase leaves open" in
   `triage.md`). They come from the local ledger, so run `open-pr` from this clone, and rewrite no
-  commit the ledger recorded: a rebase, reset or amend loses it, and those findings with it. The
+  commit the ledger recorded: a rebase, reset or amend loses it, and those findings with it. The one
+  exception is "The move" in `references/stacked.md`, which puts a stacked branch on the one below: the
+  review then starts again at its first pass, and the report lists what the earlier one left open. The
   progress comment and the report state the outcome as not clean. A change the loop left uncommitted
   is no part of the pull request; the report names it.
 - **On the pull request, at a stop:** it stays open and not ready. Unattended, no verdict and an

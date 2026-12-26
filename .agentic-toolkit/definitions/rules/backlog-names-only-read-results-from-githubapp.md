@@ -12,8 +12,8 @@ import graph cannot keep the credential out; the allow-list of names does.
 ## Applies to
 
 Every non-test file under `source/toolkit/internal/backlog`. It may name `Issue`, `Permission`,
-`IssueTrust`, `Actor`, `BodyEdit`, `LabelEvent`, `ErrNotFound`, `ErrForbidden` and
-`ErrGraphQLUnavailable`, and imports no other package of this module.
+`IssueTrust`, `Actor`, `BodyEdit`, `LabelEvent`, `PullRequest`, `Stack`, `StackedPullRequest`,
+`ErrNotFound`, `ErrForbidden` and `ErrGraphQLUnavailable`, and imports no other package of this module.
 
 ## Example
 

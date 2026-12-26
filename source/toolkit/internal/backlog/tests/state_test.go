@@ -148,7 +148,7 @@ func TestAStopWhoseLabelCannotBeAddedLeavesTheItemInProgress(t *testing.T) {
 }
 
 func TestAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
-	for _, old := range []string{backlog.LabelBlocked, backlog.LabelFailed, backlog.LabelNeedsHuman} {
+	for _, old := range []string{backlog.LabelBlocked, backlog.LabelBuilt, backlog.LabelFailed, backlog.LabelNeedsHuman} {
 		store := &fakeStateStore{labels: []string{old, backlog.LabelQueued}}
 		if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress); err != nil {
 			t.Fatal(err)
@@ -166,6 +166,40 @@ func TestOnlyAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
 	}
 	if want := []string{"add agtk:in-review", "remove agtk:in-progress"}; !slices.Equal(store.calls, want) {
 		t.Errorf("calls = %v, want %v", store.calls, want)
+	}
+}
+
+// agtk:built says no session holds the item, so moving to it releases the
+// session's label, and removing the session labels alone leaves it on.
+func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelThroughNone(t *testing.T) {
+	store := &fakeStateStore{labels: []string{backlog.LabelInProgress}}
+	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelBuilt); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"add agtk:built", "remove agtk:in-progress"}; !slices.Equal(store.calls, want) {
+		t.Errorf("calls = %v, want %v", store.calls, want)
+	}
+	store = &fakeStateStore{labels: []string{backlog.LabelBuilt}}
+	if _, err := backlog.SetState(context.Background(), store, 7, backlog.StateNone); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.calls) != 0 {
+		t.Errorf("calls = %v, want agtk:built left on", store.calls)
+	}
+}
+
+// A built item queued again can stop before its pickup, or reach its pull
+// request after a pickup that could not take the label off. Neither then waits
+// to open a pull request.
+func TestAStopAndAReviewTakeOffTheBuiltLabel(t *testing.T) {
+	for _, to := range []string{backlog.LabelInReview, backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo} {
+		store := &fakeStateStore{labels: []string{backlog.LabelQueued, backlog.LabelBuilt}}
+		if _, err := backlog.SetState(context.Background(), store, 7, to); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"remove agtk:queued", "add " + to, "remove agtk:built"}; !slices.Equal(store.calls, want) {
+			t.Errorf("calls = %v, want %v", store.calls, want)
+		}
 	}
 }
 

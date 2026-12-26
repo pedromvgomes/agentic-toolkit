@@ -14,6 +14,12 @@ type CloseReader interface {
 	ReadSubIssues(ctx context.Context, number int) ([]githubapp.Issue, error)
 }
 
+// StackCloseReader is what ClosesOnStack reads through.
+type StackCloseReader interface {
+	CloseReader
+	PullReader
+}
+
 // ClosesResult names the issues a pull request for one item closes when it
 // merges: the item, its Feature when the item is the Feature's last open
 // slice, and that Feature's Initiative when the Feature is the Initiative's
@@ -31,6 +37,23 @@ type ClosesResult struct {
 // Feature closes only itself, and a Feature with no Initiative closes only
 // itself.
 func Closes(ctx context.Context, reader CloseReader, number int) (ClosesResult, error) {
+	return closes(ctx, reader, number, stackPlace{})
+}
+
+// ClosesOnStack is Closes for an item whose pull request goes on top of pull
+// request stackOn of repo. A sibling whose own pull request is at or below
+// stackOn lands no later than the item, so it does not keep the Feature open.
+func ClosesOnStack(ctx context.Context, reader StackCloseReader, repo string, number, stackOn int) (ClosesResult, error) {
+	at, refusal := readStackPlace(ctx, reader, repo, stackOn)
+	if refusal != nil {
+		return ClosesResult{}, fmt.Errorf("%s: %s", refusal.Reason, refusal.Message)
+	}
+	return closes(ctx, reader, number, at)
+}
+
+// closes is Closes with the siblings below holds landing with the item. The
+// zero stackPlace holds none.
+func closes(ctx context.Context, reader CloseReader, number int, below stackPlace) (ClosesResult, error) {
 	res := ClosesResult{Number: number, Closes: []int{number}}
 	feature, ok, err := reader.ReadParent(ctx, number)
 	if err != nil {
@@ -40,7 +63,7 @@ func Closes(ctx context.Context, reader CloseReader, number int) (ClosesResult, 
 		return res, nil
 	}
 	res.Feature = &feature.Number
-	last, err := onlyOpenChild(ctx, reader, feature.Number, number)
+	last, err := onlyOpenChild(ctx, reader, feature.Number, number, below)
 	if err != nil {
 		return ClosesResult{}, err
 	}
@@ -57,7 +80,7 @@ func Closes(ctx context.Context, reader CloseReader, number int) (ClosesResult, 
 		return res, nil
 	}
 	res.Initiative = &initiative.Number
-	last, err = onlyOpenChild(ctx, reader, initiative.Number, feature.Number)
+	last, err = onlyOpenChild(ctx, reader, initiative.Number, feature.Number, stackPlace{})
 	if err != nil {
 		return ClosesResult{}, err
 	}
@@ -67,15 +90,16 @@ func Closes(ctx context.Context, reader CloseReader, number int) (ClosesResult, 
 	return res, nil
 }
 
-// onlyOpenChild reports that child is the only open sub-issue of parent.
-func onlyOpenChild(ctx context.Context, reader CloseReader, parent, child int) (bool, error) {
+// onlyOpenChild reports that child is the only open sub-issue of parent, apart
+// from the ones below holds.
+func onlyOpenChild(ctx context.Context, reader CloseReader, parent, child int, below stackPlace) (bool, error) {
 	subs, err := reader.ReadSubIssues(ctx, parent)
 	if err != nil {
 		return false, fmt.Errorf("reading the sub-issues of #%d: %w", parent, err)
 	}
 	var open []int
 	for _, sub := range subs {
-		if sub.State == "open" {
+		if sub.State == "open" && (sub.Number == child || !below.holds(sub)) {
 			open = append(open, sub.Number)
 		}
 	}

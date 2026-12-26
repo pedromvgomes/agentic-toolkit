@@ -959,7 +959,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   `roots`, the list of its threads' root ids. It also takes `issue` and `failure_scenario`, the
   claim and the `Fails when:` text of its first thread's comment as written: a question to the
   owner states them ("Asking the owner"). The Fixer gives the review file `origin_base`, the
-  pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
+  pull request's merge base (`git merge-base 'origin/<base>' HEAD`; the name is data, written as one
+  single-quoted argument with every `'` in it as `'\''`), so a no-gain dismissal's
   evidence can be checked against what the change edits. It also copies into the file, as top-level
   `rules_base`, the `pull_request.rules_base` of the pass's review when it has one; a run that holds
   no review output reads it as `rules_base` of `agtk code-review explain --pr <N> --json`, which runs

@@ -22,6 +22,11 @@ exit: 0
     "description": "A session is working on it"
   },
   {
+    "name": "agtk:built",
+    "color": "c5def5",
+    "description": "Built and pushed; waiting for its turn to open a pull request"
+  },
+  {
     "name": "agtk:in-review",
     "color": "5319e7",
     "description": "Its pull request is open and awaiting review"

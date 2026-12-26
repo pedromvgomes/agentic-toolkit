@@ -22,8 +22,10 @@ You will receive a prompt containing:
 - `scope` — one of `uncommitted`, `branch_commits`, or `both`
 - `repo_root` — absolute path to the repository root
 - `session_summary` — short prose description of what the session worked on
+- `base` — optional. The branch the work is compared against, when it is not the repository's default branch (for example, the
+  `--base` that `open-pr` was given). Omitted, the default branch is the base.
 
-Parse these from the prompt. If any is missing, return an error in the summary and stop.
+Parse the required inputs from the prompt. If any of them is missing, return an error in the summary and stop. `base` is not required.
 
 ## Workflow
 
@@ -36,12 +38,16 @@ Based on `scope`:
 - **uncommitted**: `git status --porcelain`. Parse each line — the path starts at column 4 (or column 4 after the rename arrow ` -> ` for renames). Includes
   staged, unstaged, untracked. Skip lines starting with `!!` (ignored).
 - **branch_commits**:
-    1. Determine the default branch. Try `git symbolic-ref refs/remotes/origin/HEAD` and strip `refs/remotes/origin/` to get the name. Fallback chain if
-       that fails: `main`, `master`, `develop`.
-    2. Find the merge-base against the **remote** ref: `git merge-base HEAD origin/<default_branch>`. Fall back to the local
-       `<default_branch>` only when no remote-tracking ref exists. A local default branch is only as current as the last time
+    1. Determine the base branch. If `base` was given, it is the base branch, and the default branch is not consulted. Otherwise
+       determine the default branch: try `git symbolic-ref refs/remotes/origin/HEAD` and strip `refs/remotes/origin/` to get the
+       name. Fallback chain if that fails: `main`, `master`, `develop`.
+    2. Find the merge-base against the **remote** ref: `git merge-base HEAD 'origin/<base_branch>'`. A branch name is
+       data that may hold `$(...)`, backticks or quotes: write it as one single-quoted argument, every `'` in it as `'\''`. Fall back to the local
+       `<base_branch>` only when no remote-tracking ref exists. A local base branch is only as current as the last time
        somebody checked it out, and in a bare-repo worktree layout nobody ever does — so preferring it silently widens the range
-       to include work that landed upstream months ago, and the review reports on files this branch never touched.
+       to include work that landed upstream months ago, and the review reports on files this branch never touched. When the base
+       is another branch, such as a parent branch in a stack, its commits are not on this branch's range either, so they must not
+       be reviewed: the merge-base is the only correct starting point.
     3. `git diff --name-only <merge_base>...HEAD`
 - **both**: union of the two sets above. Deduplicate.
 
