@@ -509,7 +509,8 @@ the session, and they can be combined:
 - **`--stack-on <PR number>`** builds on that pull request's branch and joins its stack. `agtk backlog
   stack owner/repo#N --stack-on <PR>` decides whether the item may, and on which branch: it refuses a
   fork, a pull request closed without merging, and a predecessor that is neither completed nor has
-  its pull request at or below the named one. An item's pull request is recognised by its branch,
+  its pull request at or below the named one. A pull request no review has read, or one a review
+  flagged, does not refuse it: naming it is your decision to run its work. An item's pull request is recognised by its branch,
   `feat/backlog-<number>-…`.
 - **`--build-only`** ends after the push, with the item `agtk:built` and no pull request.
 
