@@ -54,7 +54,8 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
 
 - The usage stack has to render the hook. Without it, work after a wake-up is unattributed.
 - An export interval above ten seconds leaves a session's children unattributed.
-- `agtk` run from a plain terminal is not measured, even in a repo that opted in.
+- `agtk` run from a plain terminal is not measured, even in a repo that opted in, unless the terminal
+  ran `agtk session init SHELL`, which opts it in.
 - A daemon that is killed loses up to ten seconds of a child's rows. One that restarts forgets prompts,
   skills and stamps, so running sessions are unattributed until their next prompt.
 - `agtk` started by a background subagent after a newer prompt is stamped with the newer prompt's skill:
