@@ -172,9 +172,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "An empty base reaches DetectBase, but no shipped or documented caller supplies one; only a person's own unset variable does, and it spoils only their own unposted local review.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/codereview_loop_run.go:90",
@@ -281,9 +282,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:authorization",
+      "check_reason": "The cause is what the marker records, in files the change does not touch, and the fix needs a new marker across writing, reading and approval. The same review already counted before the change. With an unchanged head the interim re-review needs --force.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/marker.go:114-126",
@@ -387,9 +389,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:argument-injection",
+      "check_reason": "MergeBase passes the ref bare, but every caller passes a local flag, a constant or a commit id, and --pr refuses --rules-base. Only a person typing a git option as their own rules base is affected.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/codereview.go:118",
@@ -439,9 +442,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "An empty base reaches DetectBase, but no shipped or documented caller supplies one; only a person's own unset variable does, and it spoils only their own unposted local review.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/codereview_loop_run.go:110-113",
@@ -489,9 +493,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:authorization",
+      "check_reason": "Same cause as 4a0ea57c51cd, and the deferral holds for this scenario. With an unchanged head the interim re-review needs --force; after a push --full works.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/marker.go:114-126",
@@ -543,9 +548,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:trust-boundary",
+      "check_reason": "Same cause as 4a0ea57c51cd. The already-reviewed answer only reads what the marker carries, so no local fix distinguishes the reviews. With an unchanged head the interim re-review needs --force.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/marker.go:114-126",
@@ -611,13 +617,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "13f4f995111731a3ebd9ec191217e59903dcc2f9",
-    "pass": 2,
-    "review_base": null,
-    "started": "2026-12-26T01:52:08Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "4127d50ca582cd7ba9577fe15189a7b9249487df",
   "phase": "pr",
   "steps": [
@@ -664,6 +664,23 @@
       "pass": 2,
       "recorded": "2026-12-26T01:52:05Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "0376323d4f4e",
+        "292501300b19",
+        "4a0ea57c51cd",
+        "84fd046ccb8f",
+        "f2a39335a167"
+      ],
+      "head_after": "13f4f995111731a3ebd9ec191217e59903dcc2f9",
+      "head_before": "13f4f995111731a3ebd9ec191217e59903dcc2f9",
+      "pass": 2,
+      "recorded": "2026-12-26T01:53:27Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
