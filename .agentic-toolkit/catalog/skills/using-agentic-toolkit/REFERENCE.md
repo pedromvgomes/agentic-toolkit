@@ -333,8 +333,8 @@ token (`agtk usage login`), replaces a Collector of a different agtk version or 
 Only `HOME`, `PATH`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables,
 `SSL_CERT_FILE`, `SSL_CERT_DIR` and `AGTK_USAGE_*` reach the Collector from the starting shell;
 `GH_TOKEN` does not.
-`agtk monitor stop` waits for the exports being received to be answered, for held rows to be sent and
-for the process to exit;
+`agtk monitor stop` waits for the exports being received to be answered, for held rows to be sent or
+staged in the Outbox and for the process to exit;
 rows held in the Outbox and not yet sent stay on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows held for another token stay until such a Collector runs or the Outbox bound displaces them, so a container
 or job discarded after stop sets `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a
 running Collector, which keeps sending with the token it loaded until `agtk monitor stop`. The files `collector.pid`, `collector.log`, `collector.lock` and `monitor.lock` are in the usage state

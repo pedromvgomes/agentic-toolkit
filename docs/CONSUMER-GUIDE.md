@@ -1198,7 +1198,8 @@ The Collector runs with a restricted environment: `HOME`, `PATH`, `TMPDIR`, `XDG
 `XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR` and every
 `AGTK_USAGE_*` variable reach it, and nothing else in the starting shell does, `GH_TOKEN` included.
 `agtk monitor stop` signals the Collector, waits for the exports being received to be answered, for
-held rows to be sent and for the process to exit, and succeeds when none is running. Rows held in the Outbox and not yet sent stay
+held rows to be sent or staged in the Outbox and for the process to exit, and succeeds when none is
+running. Rows held in the Outbox and not yet sent stay
 on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows
 held for another token stay until such a Collector runs or the Outbox bound displaces them; a container or job discarded after stop sets
 `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a running Collector, which keeps
