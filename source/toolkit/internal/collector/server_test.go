@@ -209,14 +209,14 @@ func TestARegistrationWhoseClientGaveUpLeavesTheEarlierEntry(t *testing.T) {
 	}
 }
 
-func TestARegistrationWhoseLookupTimesOutKeepsTheStoredIdentity(t *testing.T) {
-	// A cwd of "slow" answers only when the lookup's context ends.
+func TestARegistrationWhoseLookupTimesOutKeepsTheStoredIdentityOfTheSameDirectory(t *testing.T) {
+	// While stalled, a lookup ends only when its context does.
+	stalled := false
 	resolve := func(ctx context.Context, cwd string, lookup usageidentity.LookupEnv) usageidentity.Identity {
 		var id usageidentity.Identity
-		switch cwd {
-		case "slow":
+		if stalled {
 			<-ctx.Done()
-		case "repo":
+		} else if cwd == "repo" {
 			id.Repo = optional("o/r")
 		}
 		project, _ := lookup(usageidentity.ProjectEnv)
@@ -233,18 +233,26 @@ func TestARegistrationWhoseLookupTimesOutKeepsTheStoredIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, c := range []struct{ id, first, cwd, project, wantProject, wantRepo string }{
-		{id: "kept", first: "repo", cwd: "slow", wantProject: "repo", wantRepo: "o/r"},
-		{id: "blank", first: "repo", cwd: "slow", project: " ", wantProject: "repo", wantRepo: "o/r"},
-		{id: "named", first: "repo", cwd: "slow", project: "body", wantProject: "body", wantRepo: "o/r"},
-		{id: "moved", cwd: "slow", wantProject: "slow"},
-		{id: "new", cwd: "slow", wantProject: "slow"},
-		{id: "gone", first: "repo", cwd: "none", wantProject: "none"},
+	for _, c := range []struct {
+		id, first, cwd, project string
+		answers                 bool
+		wantProject, wantRepo   string
+	}{
+		{id: "kept", first: "repo", cwd: "repo", wantProject: "repo", wantRepo: "o/r"},
+		{id: "blank", first: "repo", cwd: "repo", project: " ", wantProject: "repo", wantRepo: "o/r"},
+		{id: "named", first: "repo", cwd: "repo", project: "body", wantProject: "body", wantRepo: "o/r"},
+		{id: "resumed elsewhere", first: "repo", cwd: "other", wantProject: "other"},
+		{id: "no cwd", first: "repo"},
+		{id: "moved", cwd: "repo", wantProject: "repo"},
+		{id: "new", cwd: "repo", wantProject: "repo"},
+		{id: "gone", first: "repo", cwd: "none", answers: true, wantProject: "none"},
 	} {
+		stalled = false
 		body := `{"session_id":"` + c.id + `","monitoring_environment":"LOCAL","cwd":"`
 		if c.first != "" {
 			want(t, register(t, base, body+c.first+`"}`), 204)
 		}
+		stalled = !c.answers
 		want(t, register(t, base, body+c.cwd+`","project":"`+c.project+`"}`), 204)
 		sess, ok, err := s.store.GetSession(c.id)
 		if err != nil || !ok || sess.Project != c.wantProject || sess.Repo != c.wantRepo {

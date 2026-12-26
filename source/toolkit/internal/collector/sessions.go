@@ -2,6 +2,8 @@ package collector
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -37,10 +39,11 @@ type RegistrationBody struct {
 // handleSessions registers a session, replacing any registration under the
 // same id, except that the store keeps a parent the new one does not name.
 // The Project and repo are resolved once, here; the working directory is used
-// for that and kept nowhere. A lookup cut short has no repo and must not
-// replace a complete entry: nothing is stored for a client that gives up, and
-// when the lookup's time bound ends it, PutSessionCutShort keeps what a stored
-// entry holds.
+// for that and only its digest is kept, to tell whether a later registration
+// is for the same directory. A lookup cut short has no repo and must not
+// replace a complete entry for that directory: nothing is stored for a client
+// that gives up, and when the lookup's time bound ends it, PutSessionCutShort
+// keeps what an entry with the same digest holds.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
@@ -72,6 +75,10 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		MonitoringEnvironment: b.MonitoringEnvironment,
 		ParentSessionID:       b.ParentSessionID,
 		LastSeen:              s.now(),
+	}
+	if b.Cwd != "" {
+		sum := sha256.Sum256([]byte(b.Cwd))
+		sess.CwdDigest = hex.EncodeToString(sum[:])
 	}
 	if id.Project != nil {
 		sess.Project = *id.Project

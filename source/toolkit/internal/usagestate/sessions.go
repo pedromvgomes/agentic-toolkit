@@ -34,6 +34,11 @@ type Session struct {
 	// through, as Batch.Destination gives it, or "" for one given none.
 	// PutSession and PutSessionCutShort set it.
 	Destination string `json:"destination,omitempty"`
+	// CwdDigest is the SHA-256 hex digest of the working directory Project and
+	// Repo were resolved from, or "" when that is unknown. It tells whether a
+	// later registration is for the same directory, and is a digest because the
+	// directory is not stored. It is never sent.
+	CwdDigest string `json:"cwd_digest,omitempty"`
 }
 
 // sessionsDoc is the on-disk form:
@@ -54,11 +59,16 @@ func (s *Store) PutSession(id string, sess Session) error {
 }
 
 // PutSessionCutShort is PutSession for a sess whose identity lookup was cut
-// short, so it must not replace a complete entry: an entry with the same
-// destination keeps its repo, and its Project unless projectNamed says that
-// sess carries one named explicitly.
+// short, so it must not replace a complete entry for the same working
+// directory: an entry with the same destination and the same non-empty
+// CwdDigest keeps its repo, and its Project unless projectNamed says that sess
+// carries one named explicitly. The identity of any other entry is replaced,
+// since a session resumed in another directory may be in another repository.
 func (s *Store) PutSessionCutShort(id string, sess Session, projectNamed bool) error {
 	return s.putSession(id, sess, func(old Session, sess *Session) {
+		if sess.CwdDigest == "" || old.CwdDigest != sess.CwdDigest {
+			return
+		}
 		sess.Repo = old.Repo
 		if !projectNamed {
 			sess.Project = old.Project
