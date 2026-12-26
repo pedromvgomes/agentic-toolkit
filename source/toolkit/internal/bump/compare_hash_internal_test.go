@@ -442,3 +442,25 @@ func TestTheExecuteBitBehindALinkedEntryFileIsNotPartOfTheHash(t *testing.T) {
 		t.Error("the execute bit of a linked entry file, which render does not copy, is part of the hash")
 	}
 }
+
+func TestAHashedRecordHoldsTheExecuteBitOfACopiedFileOnly(t *testing.T) {
+	repo := fstest.MapFS{
+		"run.sh": {Data: []byte("x"), Mode: 0o700},
+		"l":      {Data: []byte("run.sh"), Mode: fs.ModeSymlink},
+	}
+	for copied, bit := range map[bool]string{true: "true", false: "false"} {
+		var file, link bytes.Buffer
+		if err := hashFile(&file, repo, "run.sh", "rel", copied); err != nil {
+			t.Fatal(err)
+		}
+		if err := hashResolvedLink(&link, repo, repo, "l", "rel", "run.sh", copied); err != nil {
+			t.Fatal(err)
+		}
+		if want := "rel\x00" + bit + "\x001\x00x"; file.String() != want {
+			t.Errorf("file record = %q, want %q", file.String(), want)
+		}
+		if want := "rel\x00resolved\x006\x00run.sh\x00" + bit + "\x001\x00x"; link.String() != want {
+			t.Errorf("link record = %q, want %q", link.String(), want)
+		}
+	}
+}

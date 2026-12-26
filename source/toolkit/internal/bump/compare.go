@@ -980,37 +980,39 @@ func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
 }
 
 func hashFile(w io.Writer, fsys fs.FS, name, rel string, copied bool) error {
-	raw, executable, err := readHashed(fsys, name)
+	raw, info, err := readHashed(fsys, name)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "%s\x00%t\x00%d\x00", rel, copied && executable, len(raw))
+	_, err = fmt.Fprintf(w, "%s\x00%t\x00%d\x00", rel, copied && hasExecuteBit(info), len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}
 	return err
 }
 
-// readHashed reads name whole, refusing a file over maxHashedFile, and reports
-// whether it has an execute bit.
-func readHashed(fsys fs.FS, name string) (raw []byte, executable bool, err error) {
+// readHashed reads name whole, refusing a file over maxHashedFile, and returns
+// what is known of the file.
+func readHashed(fsys fs.FS, name string) (raw []byte, info fs.FileInfo, err error) {
 	f, err := fsys.Open(name)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err == nil {
 		raw, err = io.ReadAll(io.LimitReader(f, maxHashedFile+1))
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	if len(raw) > maxHashedFile {
-		return nil, false, fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
+		return nil, nil, fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
 	}
-	return raw, info.Mode()&0o111 != 0, nil
+	return raw, info, nil
 }
+
+func hasExecuteBit(info fs.FileInfo) bool { return info.Mode()&0o111 != 0 }
 
 // hashLink hashes a symlink by its target text, never by what it points at, so
 // a link in untrusted content can neither be read through nor escape the tree.
@@ -1033,11 +1035,11 @@ func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string
 	if err != nil {
 		return err
 	}
-	raw, executable, err := readHashed(repo, canonical)
+	raw, info, err := readHashed(repo, canonical)
 	if err != nil {
 		return fmt.Errorf("symbolic link %s: %w", name, err)
 	}
-	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%t\x00%d\x00", rel, len(target), target, copied && executable, len(raw))
+	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%t\x00%d\x00", rel, len(target), target, copied && hasExecuteBit(info), len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}
