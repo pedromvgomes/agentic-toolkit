@@ -180,6 +180,19 @@ func unusableStacks() map[string]struct {
 	}
 }
 
+// A merged pull request does not hold the work its reopened issue still needs,
+// while an open one may be that work.
+func TestAReopenedItemIsHeldByAnOpenPullRequestOnly(t *testing.T) {
+	reopened := openIn(stackRepo, 1)
+	reopened.StateReason = "reopened"
+	for state, held := range map[string]bool{"open": true, "merged": false} {
+		f := blockedBy(stackOf(stacked(11, state, "feat/backlog-1-one"), stacked(12, "open", "feat/backlog-2-two")), reopened)
+		if _, refusal := backlog.DecideStack(context.Background(), f, stackRepo, 7, 12); (refusal == nil) != held {
+			t.Errorf("with the pull request %s, refusal = %+v", state, refusal)
+		}
+	}
+}
+
 func TestAnUnusablePullRequestIsRefusedWithItsReason(t *testing.T) {
 	cases := unusableStacks()
 	add := func(name string, change func(f *fakeReader)) {

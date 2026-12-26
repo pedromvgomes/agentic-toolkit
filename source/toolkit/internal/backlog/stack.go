@@ -131,15 +131,19 @@ type stackPlace struct {
 	pull    githubapp.PullRequest
 	landsOn string
 	above   []int
-	// items are the items whose pull request is at or below pull.
+	// items are the items whose pull request is at or below pull, each true
+	// when one of them is still open.
 	items map[int]bool
 }
 
 // holds reports whether issue's pull request is at or below the named one.
 // An issue number means something only in its own repository, so an issue from
-// another one, or from none GitHub named, is never held.
+// another one, or from none GitHub named, is never held. An issue reopened
+// after its pull request merged has work left that the merged one does not hold.
 func (s stackPlace) holds(issue githubapp.Issue) bool {
-	return strings.EqualFold(issue.Repository, s.repo) && s.items[issue.Number]
+	open, held := s.items[issue.Number]
+	reopened := issue.State == "open" && issue.StateReason == "reopened"
+	return strings.EqualFold(issue.Repository, s.repo) && held && (open || !reopened)
 }
 
 // itemBranchRE is the branch an item's pull request is recognised by. Only an
@@ -190,7 +194,7 @@ func readStackPlace(ctx context.Context, reader PullReader, repo string, stackOn
 		}
 		if m := itemBranchRE.FindStringSubmatch(p.HeadRef); m != nil {
 			if n, err := strconv.Atoi(m[1]); err == nil {
-				at.items[n] = true
+				at.items[n] = at.items[n] || !p.Merged
 			}
 		}
 	}
