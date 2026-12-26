@@ -1,0 +1,17 @@
+{
+  "branch": "claude/sharp-fermi-2gjiuw",
+  "created": "2026-12-26T01:23:20Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "7f2ec8651512db63aad4a124c4a1f5f4659cf5f5",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-26T01:23:20Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
