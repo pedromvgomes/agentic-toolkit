@@ -118,7 +118,8 @@ agtk backlog state "$item" --to agtk:in-progress   # or agtk:built, agtk:in-revi
 
 It removes `agtk:queued`, `agtk:in-progress` and `agtk:in-review` as the item carries them, except
 the target, and adds the target when the item lacks it; a pickup also removes `agtk:blocked`,
-`agtk:built`, `agtk:failed` and `agtk:needs-human`. It never applies `agtk:queued`, and neither does anything
+`agtk:built`, `agtk:failed` and `agtk:needs-human`, and a move to `agtk:failed`, `agtk:needs-human` or
+`agtk:needs-info` removes `agtk:built`. It never applies `agtk:queued`, and neither does anything
 else here. `agtk:queued` comes off first, and a target that cannot be added leaves the other labels
 on, since a detailed item with no state label reads as ready to queue.
 

@@ -170,8 +170,8 @@ func TestOnlyAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
 }
 
 // agtk:built says no session holds the item, so moving to it releases the
-// session's label, and only a pickup takes it off again.
-func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelUntilAPickup(t *testing.T) {
+// session's label, and removing the session labels alone leaves it on.
+func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelThroughNone(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelInProgress}}
 	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelBuilt); err != nil {
 		t.Fatal(err)
@@ -185,6 +185,20 @@ func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelUntilAPickup(t *testing
 	}
 	if len(store.calls) != 0 {
 		t.Errorf("calls = %v, want agtk:built left on", store.calls)
+	}
+}
+
+// A built item queued again can stop before its pickup, and must not then
+// read as both stopped and waiting to open a pull request.
+func TestAStopTakesOffTheBuiltLabel(t *testing.T) {
+	for _, to := range []string{backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo} {
+		store := &fakeStateStore{labels: []string{backlog.LabelQueued, backlog.LabelBuilt}}
+		if _, err := backlog.SetState(context.Background(), store, 7, to); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"remove agtk:queued", "add " + to, "remove agtk:built"}; !slices.Equal(store.calls, want) {
+			t.Errorf("calls = %v, want %v", store.calls, want)
+		}
 	}
 }
 

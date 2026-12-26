@@ -43,9 +43,11 @@ const (
 		"agtk:in-progress and agtk:in-review, except the target. A target that\n" +
 		"cannot be added leaves those two on, because a detailed item with no state\n" +
 		"label reads as ready to queue (ADR 0064). A move to agtk:in-progress also\n" +
-		"removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human; any\n" +
-		"other move leaves those on. --to is one of agtk:in-progress, agtk:built,\n" +
-		"agtk:in-review, agtk:failed, agtk:needs-human or agtk:needs-info, or\n" +
+		"removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human. A move\n" +
+		"to agtk:failed, agtk:needs-human or agtk:needs-info also removes\n" +
+		"agtk:built. No other move takes those off. --to is one of\n" +
+		"agtk:in-progress, agtk:built, agtk:in-review, agtk:failed,\n" +
+		"agtk:needs-human or agtk:needs-info, or\n" +
 		"`none`, which removes and adds nothing more.\n" +
 		"\n" +
 		"agtk:queued is never a target and is never applied: the trust check\n" +
