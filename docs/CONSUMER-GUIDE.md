@@ -414,6 +414,24 @@ This applies to `--scope user` too, where the files in your home directory are u
 version control, so nothing restores them. Claude Code's user scope writes no MCP servers; Codex's
 does.
 
+### Symbolic links in a project
+
+A rendered file is replaced by rename, never written through: a link at its name becomes a regular
+file (an untracked one needs `--force`). Every path a project render reads, writes or removes
+(rendered files, `settings.json`, `.mcp.json`, `CLAUDE.md`, `.codex/config.toml`, the
+`.agtk-manifest.json` sidecars and every file they record) has to stay inside the project and out of
+any `.git` directory once its links are followed, since a repository can commit a link. Otherwise
+that platform's render writes nothing and `agtk status` reports the refusal; for Codex, status reads
+only the sidecar, so it reports only that path.
+
+Links that stay inside the project work: `CLAUDE.md -> AGENTS.md`,
+`.claude/skills -> ../.agents/skills`, `.claude` as a link to another folder of the project. For an
+existing link that leads outside, such as `.claude/skills` into a dotfiles repository, remove the
+link and render again. A bundle that carries a `.git` directory is refused; remove the folder from
+the definition. A sidecar entry that climbs out of its root with `..` fails until it is deleted.
+
+`--scope user` is exempt: only you can place a link in your home directory, so yours are followed.
+
 ## A custom review manifest
 
 A repo that declares no review manifest gets the built-in one, and `agtk

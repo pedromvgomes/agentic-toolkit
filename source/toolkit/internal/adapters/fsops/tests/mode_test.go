@@ -231,21 +231,34 @@ func TestDetectCollisions_AnUntrackedLinkIsACollision(t *testing.T) {
 	}
 }
 
-func TestCheckContainment(t *testing.T) {
+func TestPreflight(t *testing.T) {
+	const refused = "test: %s leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path"
 	cases := map[string]struct {
-		link, target string // a link planted under the tmp directory
-		root, dest   string
-		want         string // "" means allowed; %s is the tmp directory
+		links    map[string]string // under the tmp directory, name to target
+		followed string
+		op       string
+		key      string // a manifest key under the root p/.claude
+		want     bool
 	}{
-		"nothing exists yet":             {root: "r", dest: "r/a/b/f"},
-		"a file at the root":             {root: "r", dest: "r/f"},
-		"a linked directory inside":      {link: "r/a", target: "other", root: "r", dest: "r/a/f"},
-		"a link to the root itself":      {link: "r/a", target: ".", root: "r", dest: "r/a/f"},
-		"a root that is a link":          {link: "l", target: "r", root: "l", dest: "l/other/f"},
-		"a link out of the root":         {link: "r/a", target: "../out", root: "r", dest: "r/a/b/f", want: "test: %[1]s/r/a leads outside %[1]s/r or into a .git directory; not writing %[1]s/r/a/b/f"},
-		"a link into .git":               {link: "r/a", target: ".git/hooks", root: "r", dest: "r/a/f", want: "test: %[1]s/r/a leads outside %[1]s/r or into a .git directory; not writing %[1]s/r/a/f"},
-		"a .git spelled in another case": {link: "r/a", target: ".GIT", root: "r", dest: "r/a/f", want: "test: %[1]s/r/a leads outside %[1]s/r or into a .git directory; not writing %[1]s/r/a/f"},
-		"a dangling link":                {link: "r/a", target: "gone", root: "r", dest: "r/a/b/f", want: "test: resolve %[1]s/r/a: lstat %[1]s/r/gone: no such file or directory"},
+		"nothing exists yet":             {followed: "p/a/b", want: true},
+		"the project itself":             {followed: "p", want: true},
+		"a link staying inside":          {links: map[string]string{"p/a": "other"}, followed: "p/a/f", want: true},
+		"a dangling link staying inside": {links: map[string]string{"p/a": "gone"}, followed: "p/a", want: true},
+		"an absolute link inside":        {links: map[string]string{"p/a": "%s/p/other"}, followed: "p/a/f", want: true},
+		"a project that is a link":       {links: map[string]string{"alias": "p"}, followed: "alias/other/f", want: true},
+		"a link out":                     {links: map[string]string{"p/a": "../out"}, followed: "p/a/f"},
+		"a dangling link out":            {links: map[string]string{"p/a": "../gone"}, followed: "p/a"},
+		"an absolute link out":           {links: map[string]string{"p/a": "%s/out"}, followed: "p/a/f"},
+		"a link climbing from a link":    {links: map[string]string{"p/a": "other", "p/b": "a/../../out"}, followed: "p/b"},
+		"a link into .git":               {links: map[string]string{"p/a": ".git/hooks"}, followed: "p/a/f"},
+		"a .git in another case":         {followed: "p/.GIT/f"},
+		"links that never end":           {links: map[string]string{"p/a": "a"}, followed: "p/a"},
+		"a followed name that is a link": {links: map[string]string{"p/f": "../out/f"}, followed: "p/f"},
+		"an op name that is a link":      {links: map[string]string{"p/f": "../out/f"}, op: "p/f", want: true},
+		"an op in a linked directory":    {links: map[string]string{"p/a": "../out"}, op: "p/a/f"},
+		"an op named .git":               {op: "p/a/.git"},
+		"a key that is a link":           {links: map[string]string{"p/.claude/f": "../../out/f"}, key: "f", want: true},
+		"a key in a linked directory":    {links: map[string]string{"p/.claude/a": "../../out"}, key: "a/f"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -253,42 +266,88 @@ func TestCheckContainment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, dir := range []string{"r/other", "r/.git/hooks", "r/.GIT", "out"} {
+			for _, dir := range []string{"p/other", "p/.git/hooks", "p/.claude", "out"} {
 				if err := os.MkdirAll(filepath.Join(tmp, dir), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if tc.link != "" {
-				if err := os.Symlink(tc.target, filepath.Join(tmp, tc.link)); err != nil {
+			for at, target := range tc.links {
+				if err := os.Symlink(strings.Replace(target, "%s", tmp, 1), filepath.Join(tmp, at)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			op := fsops.WholeOp{AbsPath: filepath.Join(tmp, tc.dest)}
-			err = fsops.New("test").CheckContainment(filepath.Join(tmp, tc.root), []fsops.WholeOp{op})
+			project := "p"
+			if _, ok := tc.links["alias"]; ok {
+				project = "alias"
+			}
+			paths := fsops.Paths{Project: filepath.Join(tmp, project), Root: filepath.Join(tmp, "p", ".claude"), Manifest: fsops.NewManifestState()}
+			var named string
 			switch {
-			case tc.want == "" && err != nil:
+			case tc.followed != "":
+				named = filepath.Join(tmp, tc.followed)
+				paths.Followed = []string{named}
+			case tc.op != "":
+				named = filepath.Join(tmp, tc.op)
+				paths.Ops = []fsops.WholeOp{{AbsPath: named}}
+			default:
+				named = filepath.Join(paths.Root, tc.key)
+				paths.Manifest.Files[tc.key] = "h"
+			}
+			err = fsops.New("test").Preflight(paths)
+			want := fmt.Sprintf(refused, named)
+			if tc.want && err != nil {
 				t.Errorf("err = %v, want none", err)
-			case tc.want != "" && (err == nil || err.Error() != fmt.Sprintf(tc.want, tmp)):
-				t.Errorf("err = %v, want %q", err, fmt.Sprintf(tc.want, tmp))
+			} else if !tc.want && (err == nil || err.Error() != want) {
+				t.Errorf("err = %v, want %q", err, want)
 			}
 		})
 	}
 }
 
-func TestRemoveStale_RefusesAnEntryInGitAndRetainsTheRecordOfOneItCannotRemove(t *testing.T) {
+// The bound on a chain of links is exact: one more link than it is refused.
+func TestPreflightResolvesAChainOfFortyLinks(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 1; i <= 41; i++ {
+		if err := os.Symlink(fmt.Sprintf("l%d", i-1), filepath.Join(tmp, fmt.Sprintf("l%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name string) error {
+		return fsops.New("test").Preflight(fsops.Paths{Project: tmp, Followed: []string{filepath.Join(tmp, name)}})
+	}
+	if err := check("l40"); err != nil {
+		t.Errorf("40 links: %v", err)
+	}
+	if err := check("l41"); err == nil {
+		t.Error("41 links were followed")
+	}
+}
+
+func TestPreflightNamesEveryEntryThatLeavesTheRootAndEachPathOnce(t *testing.T) {
+	project := t.TempDir()
+	root := filepath.Join(project, ".claude")
+	m := fsops.NewManifestState()
+	m.Files["../x"], m.Files["."], m.Files[".git/config"] = "h", "h", "h"
+	op := fsops.WholeOp{AbsPath: filepath.Join(root, ".git", "config")}
+
+	err := fsops.New("test").Preflight(fsops.Paths{Project: project, Root: root, Ops: []fsops.WholeOp{op, {AbsPath: filepath.Join(root, "z")}}, Manifest: m})
+
+	sidecar := filepath.Join(root, fsops.ManifestFileName)
+	want := fmt.Sprintf("test: %s: entry %q leaves %s; delete the entry\n", sidecar, ".", root) +
+		fmt.Sprintf("test: %s: entry %q leaves %s; delete the entry\n", sidecar, "../x", root) +
+		fmt.Sprintf("test: %s leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path", op.AbsPath)
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+func TestRemoveStale_RefusesAKeyThatLeavesTheRootAndRetainsTheRecordOfOneItCannotRemove(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	config := filepath.Join(root, ".git", "config")
-	if err := os.WriteFile(config, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(root, "full", "kept"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	old := fsops.NewManifestState()
-	old.Files[".git/config"], old.Files["full"] = "h1", "h2"
+	old.Files["a/.."], old.Files["full"] = "h1", "h2"
 	old.Executables["full"] = true
 	newManifest := fsops.NewManifestState()
 
@@ -296,8 +355,8 @@ func TestRemoveStale_RefusesAnEntryInGitAndRetainsTheRecordOfOneItCannotRemove(t
 	if len(errs) != 2 {
 		t.Fatalf("errs = %v", errs)
 	}
-	if _, err := os.Stat(config); err != nil {
-		t.Errorf("an entry inside .git was removed: %v", err)
+	if _, err := os.Stat(root); err != nil {
+		t.Errorf("the root was removed: %v", err)
 	}
 	if newManifest.Files["full"] != "h2" || !newManifest.Executables["full"] || len(newManifest.Files) != 1 {
 		t.Errorf("new manifest = %+v", newManifest)

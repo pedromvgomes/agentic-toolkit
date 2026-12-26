@@ -2,6 +2,7 @@ package claude
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -214,12 +215,27 @@ func frontmatterPlusBody(frontmatter any, body string) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// checkContainment refuses a project render that a committed link would lead
-// out of .claude. Under user scope only the user can place a link, so one that
-// leads a directory to their dotfiles is followed.
-func checkContainment(scope Scope, roots scopeRoots, ops []fsops.WholeOp) error {
-	if scope == ScopeUser {
+// readManifest reads the sidecar once Preflight has passed its own path.
+func readManifest(roots scopeRoots) (fsops.ManifestState, error) {
+	sidecar := filepath.Join(roots.ScopeRoot, fsops.ManifestFileName)
+	if err := preflight(roots, fsops.Paths{Followed: []string{sidecar}}); err != nil {
+		return fsops.ManifestState{}, err
+	}
+	return wholeOps.ReadManifest(roots.ScopeRoot)
+}
+
+// preflightRender checks everything a render of ops over manifest touches.
+func preflightRender(roots scopeRoots, ops []fsops.WholeOp, manifest fsops.ManifestState) error {
+	shared := []string{settingsPath(roots), mcpJSONPath(roots), instructionsPath(roots)}
+	return preflight(roots, fsops.Paths{Followed: shared, Ops: ops, Manifest: manifest})
+}
+
+// preflight applies Preflight to a project render. Under user scope only the
+// user can place a link, so theirs are followed wherever they lead.
+func preflight(roots scopeRoots, paths fsops.Paths) error {
+	if roots.Scope == ScopeUser {
 		return nil
 	}
-	return wholeOps.CheckContainment(roots.ScopeRoot, ops)
+	paths.Project, paths.Root = roots.ProjectRoot, roots.ScopeRoot
+	return wholeOps.Preflight(paths)
 }

@@ -111,12 +111,11 @@ func Render(plan *resolver.Plan, opts Options) error {
 		return err
 	}
 
-	manifest, err := wholeOps.ReadManifest(roots.ScopeRoot)
+	manifest, err := readManifest(roots)
 	if err != nil {
 		return err
 	}
-
-	if err := checkContainment(opts.Scope, roots, ops); err != nil {
+	if err := preflightRender(roots, ops, manifest); err != nil {
 		return err
 	}
 	if !opts.Force {

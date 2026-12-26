@@ -10,7 +10,7 @@ func Ephemeral(opts Options) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifest, err := wholeOps.ReadManifest(rts.AgentsRoot)
+	manifest, err := readManifest(rts)
 	if err != nil {
 		return nil, err
 	}

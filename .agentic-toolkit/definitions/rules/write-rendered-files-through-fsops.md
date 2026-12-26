@@ -11,8 +11,9 @@ files that no render would change.
 ## Applies to
 
 Adapter code under `source/toolkit/internal/adapters` that writes or drift-checks a file tracked in
-`.agtk-manifest.json`. A new write path also runs `CheckContainment` over its ops before writing
-anything, except under `--scope user`.
+`.agtk-manifest.json`. A new path a project render or status reads, writes or removes, a shared
+file included, is listed in the adapter's `preflight` so `fsops.Preflight` judges it before anything
+is touched. A sidecar is read only through the adapter's `readManifest`.
 
 ## Example
 

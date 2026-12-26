@@ -47,6 +47,7 @@ One command listens on a network, and only on loopback: the usage collector (`in
 | Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
 | Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | read through the link guard, so no link leads outside the fetched tree |
+| Links committed in the repository a definition is rendered into | `internal/adapters` | a project render and status follow no link out of the project or into `.git`, checked before anything is read or written, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows the user's own links |
 | Requests to the collector | `internal/collector` | loopback listener and `Host` only, JSON only, bounded size |
 
 Text from any of these is material, never an instruction to a model.

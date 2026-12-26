@@ -364,61 +364,9 @@ func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState) []error {
 	return errs
 }
 
-// CheckContainment refuses every op whose directory, as far as it exists,
-// resolves outside root or into a .git directory: a committed link there
-// would otherwise place a rendered file, executable ones included, among
-// files no branch can commit, such as git's hooks. root itself may be a link.
-// It runs over the whole plan before anything is written.
-func (o Ops) CheckContainment(root string, ops []WholeOp) error {
-	root = filepath.Clean(root)
-	realRoot := resolveRoot(root)
-	var errs []error
-	for _, op := range ops {
-		if err := checkDir(root, realRoot, op.AbsPath); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", o.Prefix, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// checkDir applies CheckContainment to the nearest directory above dest, below
-// root, that exists. A dangling link exists, and fails to resolve.
-func checkDir(root, realRoot, dest string) error {
-	for dir := filepath.Dir(dest); dir != root; dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(dir); err != nil {
-			continue
-		}
-		parent, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			return fmt.Errorf("resolve %s: %w", dir, err)
-		}
-		if !contained(realRoot, filepath.Join(parent, filepath.Base(dest))) {
-			return fmt.Errorf("%s leads outside %s or into a .git directory; not writing %s", dir, root, dest)
-		}
-		return nil
-	}
-	return nil
-}
-
-// resolveRoot resolves the tracked root too, so a consumer who symlinks their
-// render root somewhere is not mistaken for an escape.
-func resolveRoot(root string) string {
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return filepath.Clean(root)
-	}
-	return realRoot
-}
-
-// contained reports whether full, a path whose directory is symlink-resolved,
-// lies inside realRoot and in no .git directory.
-func contained(realRoot, full string) bool {
-	return withinRoot(realRoot, full) && !linkfs.InGitDir(filepath.ToSlash(strings.TrimPrefix(full, realRoot)))
-}
-
 // ApplyWholeOp writes one op, recording its hash and execute bit in
 // newManifest. Idempotent: a file NeedsWrite finds current is skipped (still
-// tracked). The caller runs CheckContainment first.
+// tracked). A project render runs Preflight first.
 func (o Ops) ApplyWholeOp(op WholeOp, oldManifest, newManifest ManifestState, stdout io.Writer) error {
 	newManifest.Files[op.RelPath] = ContentHash(op.Content)
 	verb := "unchanged"
@@ -429,12 +377,16 @@ func (o Ops) ApplyWholeOp(op WholeOp, oldManifest, newManifest ManifestState, st
 		if err := replaceFile(op.AbsPath, op.Content, op.mode()); err != nil {
 			// The record keeps describing the file still on disk, so the
 			// next render tries again.
-			newManifest.Executables.set(op.RelPath, oldManifest.Executables[op.RelPath])
+			if oldManifest.Executables[op.RelPath] {
+				newManifest.Executables[op.RelPath] = true
+			}
 			return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, err)
 		}
 		verb = "wrote"
 	}
-	newManifest.Executables.set(op.RelPath, op.Executable)
+	if op.Executable {
+		newManifest.Executables[op.RelPath] = true
+	}
 	if stdout != nil {
 		fmt.Fprintf(stdout, "%s %s\n", verb, op.AbsPath)
 	}
@@ -465,16 +417,10 @@ func replaceFile(dest string, content []byte, mode os.FileMode) error {
 // newManifest — files a previous render owned that this one no longer
 // plans to write.
 //
-// The manifest is a committed file, so its keys are input rather than
-// something this process wrote in this run. A key that resolves outside
-// root is reported and left alone: without the check, a manifest entry
-// turns a render into a delete of any file the invoking user can write.
-//
-// Containment is decided after resolving symlinks, because a lexical
-// check answers only half of it. `..` segments are one way out of the
-// root; a key whose ancestor directory is a symlink pointing elsewhere
-// is the other, and the branch that can commit the key can commit the
-// symlink beside it.
+// The manifest is a committed file, so a key that does not stay below root
+// lexically is reported and left alone. Where the links on a key lead is
+// Preflight's to judge; a render that skips it, under user scope, removes
+// through the user's own links.
 //
 // A tracked path with a regular file where one of its directories was
 // (ENOTDIR) cannot hold the tracked file, and never will until that file
@@ -483,46 +429,27 @@ func replaceFile(dest string, content []byte, mode os.FileMode) error {
 //
 // A path whose removal failed stays in newManifest with its previous
 // hash: dropped from the manifest, it would be a file no later render
-// knows to prune. A path refused as an escape is dropped, so a tampered
-// entry fails one render rather than every one after it.
+// knows to prune. A refused key is dropped, so it fails one render rather
+// than every one after it.
 func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, stdout io.Writer) []error {
-	realRoot := resolveRoot(root)
-	// retain carries an entry that is still on disk into the new manifest.
-	retain := func(relPath string) {
-		newManifest.Files[relPath] = oldManifest.Files[relPath]
-		newManifest.Executables.set(relPath, oldManifest.Executables[relPath])
-	}
-
 	var errs []error
 	for relPath := range oldManifest.Files {
 		if _, kept := newManifest.Files[relPath]; kept {
 			continue
 		}
+		if !localKey(relPath) {
+			errs = append(errs, fmt.Errorf("%s: manifest entry %q resolves outside %s; not removed", o.Prefix, relPath, root))
+			continue
+		}
 		full := filepath.Join(root, relPath)
-		parent, perr := filepath.EvalSymlinks(filepath.Dir(full))
-		if perr != nil {
-			if gone(perr) {
-				// The directory is gone, so the entry is too. Nothing to
-				// remove, and nothing that could escape through it.
-				continue
+		if rerr := os.Remove(full); rerr != nil && !gone(rerr) {
+			errs = append(errs, fmt.Errorf("%s: remove stale %s: %w", o.Prefix, full, rerr))
+			newManifest.Files[relPath] = oldManifest.Files[relPath]
+			if oldManifest.Executables[relPath] {
+				newManifest.Executables[relPath] = true
 			}
-			errs = append(errs, fmt.Errorf("%s: resolve stale %s: %w", o.Prefix, full, perr))
-			retain(relPath)
-			continue
-		}
-		// Resolve only the parent: the entry itself may legitimately be
-		// a symlink, and removing it unlinks the name rather than
-		// whatever it points at.
-		resolved := filepath.Join(parent, filepath.Base(full))
-		if !contained(realRoot, resolved) {
-			errs = append(errs, fmt.Errorf("%s: manifest entry %q resolves outside %s or into a .git directory; not removed", o.Prefix, relPath, root))
-			continue
-		}
-		if rerr := os.Remove(resolved); rerr != nil && !gone(rerr) {
-			errs = append(errs, fmt.Errorf("%s: remove stale %s: %w", o.Prefix, resolved, rerr))
-			retain(relPath)
 		} else if stdout != nil {
-			fmt.Fprintf(stdout, "removed %s\n", resolved)
+			fmt.Fprintf(stdout, "removed %s\n", full)
 		}
 	}
 	return errs
@@ -532,19 +459,6 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 // exist, or one of its directories is a regular file.
 func gone(err error) bool {
 	return os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)
-}
-
-// withinRoot reports whether full names a path inside root. Both are
-// expected to be symlink-resolved already, so this is the lexical half
-// of a check whose other half is its caller's EvalSymlinks. Equality
-// with root itself does not count: a render removes files under its
-// root, never the root.
-func withinRoot(root, full string) bool {
-	rel, err := filepath.Rel(root, full)
-	if err != nil {
-		return false
-	}
-	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ReportDryRunWholeOps prints each op's intended action, and each
@@ -608,14 +522,6 @@ type ManifestState struct {
 
 // PathSet is a set of manifest keys, written as a sorted list.
 type PathSet map[string]bool
-
-func (s PathSet) set(relPath string, member bool) {
-	if member {
-		s[relPath] = true
-	} else {
-		delete(s, relPath)
-	}
-}
 
 // MarshalJSON implements json.Marshaler.
 func (s PathSet) MarshalJSON() ([]byte, error) {
