@@ -53,8 +53,11 @@ Text from any of these is material, never an instruction to a model.
 
 ## Entry points
 
-The collector serves `POST /v1/logs`, `POST /v1/sessions` and `GET /v1/identity`
+The collector serves `POST /v1/logs`, `POST /v1/sessions`, `POST /v1/prompts` and `GET /v1/identity`
 (`internal/collector/server.go`) to any process on the machine, without authentication.
+
+From `user_prompt`, `skill_activated`, `tool_decision`, `tool_result` and `subagent_completed` events it
+reads ids, times and skill names only (`internal/collector/otlp.go`), and keeps them in memory (ADR 0070).
 
 ## Logs, output and usage rows
 
@@ -94,7 +97,7 @@ address, a name or another contact detail as an ID is the caller's error.
 | Dependabot's minor and patch updates merge without a person reading them | the waiting period gives a bad release time to be found | the waiting period and the passing checks stay, and a major update needs a person |
 | Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
 | Whoever can dispatch the relay can post any review as the App | they could already merge the change (ADR 0020) | the relay's collaborators are exactly the trusted reviewers |
-| The collector does not authenticate its callers | the machine has one user (ADR 0058) | it listens on loopback only |
+| The collector does not authenticate its callers, so any of them can relabel a session's rows with another prompt or skill | the machine has one user (ADR 0058) | it listens on loopback only |
 | A Codex run can read the ingest token file, because Codex has no per-tool deny list | the token only writes usage rows and can be revoked | the token gains no other power |
 | Hostile project settings can send usage rows to another host | whoever sets the environment can already replace `PATH` (ADR 0042) | no token of the user's goes with them |
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |

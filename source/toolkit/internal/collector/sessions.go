@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
@@ -24,12 +25,16 @@ type registrationBody struct {
 	Cwd                   string `json:"cwd"`
 	MonitoringEnvironment string `json:"monitoring_environment"`
 	Project               string `json:"project"`
+	// AwaitParent asks for the session's rows to carry the prompt and skill
+	// its parent was in when the registration was received.
+	AwaitParent bool `json:"await_parent"`
 }
 
 // handleSessions registers a session, replacing any registration under the
 // same id. The Project and repo are resolved once, here; the working
 // directory is used for that and kept nowhere.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	received := s.now()
 	raw, ok := readBody(w, r, maxRegistration)
 	if !ok {
 		return
@@ -64,13 +69,27 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if id.Repo != nil {
 		sess.Repo = *id.Repo
 	}
-	err := s.store.PutSession(b.SessionID, sess)
+	err := s.putRegistration(b, sess, received)
 	if err == nil {
 		_, err = s.store.EvictSessions(s.now())
 	}
+	s.labels.evict(s.now())
+	s.children.evict(s.now())
 	if err != nil {
 		http.Error(w, "session table unwritable", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// putRegistration stores sess and starts the child b asks for, as one step to
+// every export and every other registration.
+func (s *Server) putRegistration(b registrationBody, sess usagestate.Session, received time.Time) error {
+	s.registering.Lock()
+	defer s.registering.Unlock()
+	if err := s.store.PutSession(b.SessionID, sess); err != nil {
+		return err
+	}
+	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
+	return nil
 }

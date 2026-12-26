@@ -48,11 +48,12 @@ const (
 		"while it holds collector.lock there, and waits until it exits; monitor.lock\n" +
 		"keeps concurrent starts and stops from racing. A collector that is not\n" +
 		"running is not an error.\n" +
-		"Stop waits for the exports being received to be answered; rows held in the\n" +
-		"outbox and not yet sent stay on disk; the next collector whose ingest token has the same key id and\n" +
-		"endpoint sends them, and rows held for another token stay until such a\n" +
-		"collector runs or the outbox bound displaces them. A\n" +
-		"container or job discarded after stop sets usage.outbox_max_bytes to 0.\n" +
+		"Stop waits for the exports being received to be answered, and for the rows\n" +
+		"held for sessions awaiting their parent to be sent or staged in the outbox.\n" +
+		"Rows in the outbox and not yet sent stay on disk; the next collector whose\n" +
+		"ingest token has the same key id and endpoint sends them, and rows held for\n" +
+		"another token stay until such a collector runs or the outbox bound displaces\n" +
+		"them. A container or job discarded after stop sets usage.outbox_max_bytes to 0.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the collector is not running\n" +

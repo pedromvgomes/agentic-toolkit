@@ -64,15 +64,21 @@
           "type": ["string", "null"]
         },
         "prompt_id": {
-          "description": "The prompt the request answers; null when unknown.",
+          "description": "The prompt the request's work belongs to, which can differ from the one in the harness's own records; null when unknown.",
           "type": ["string", "null"]
         },
-        "parent_prompt_id": { "type": ["string", "null"] },
+        "parent_prompt_id": {
+          "description": "The parent session's prompt when this session was registered; null when there is no parent, the sender was not asked to wait for it, or its prompt is unknown.",
+          "type": ["string", "null"]
+        },
         "skill": {
-          "description": "The skill active on the request; null when none.",
+          "description": "The skill of the request's work; null when none is known.",
           "type": ["string", "null"]
         },
-        "parent_skill": { "type": ["string", "null"] },
+        "parent_skill": {
+          "description": "The skill active in parent_prompt_id when this session was registered; null when parent_prompt_id is null or no skill with a known name was active.",
+          "type": ["string", "null"]
+        },
         "agent_name": {
           "description": "The subagent's name; null on the main thread.",
           "type": ["string", "null"]

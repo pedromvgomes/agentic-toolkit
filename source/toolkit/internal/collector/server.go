@@ -67,6 +67,26 @@ type Server struct {
 	timeout time.Duration
 	http    *http.Server
 
+	// registering is held to write a registration, in the session table and in
+	// children, and to read both for an export, so that neither sees half of the
+	// other. It is taken before the Store's lock, children.mu and labels.mu, and
+	// is never held over a send.
+	registering sync.RWMutex
+	// labels places each row in the prompt and skill its work belongs to.
+	labels *labels
+	// children stamps the rows of sessions started from another one.
+	children *children
+	// after calls f in its own goroutine once d has passed. It is the timer a
+	// child settles on, and runs on for a child settled before then.
+	after func(d time.Duration, f func())
+	// abandonAfter is how long Shutdown waits for settlements it cancelled.
+	abandonAfter time.Duration
+	// settlePause is the time between two attempts to stage settled rows.
+	settlePause time.Duration
+	// settleCtx is cancelled when a Shutdown's context ends, ending any send
+	// of settled rows in flight.
+	settleCtx    context.Context
+	stopSettling context.CancelFunc
 	// dest is the Sender's destination; store stages batches bound to it.
 	dest string
 	// interval is the time between two flushes nothing triggered.
@@ -87,18 +107,24 @@ type Server struct {
 // New returns a Server over opts. Call Serve to start it.
 func New(opts Options) *Server {
 	s := &Server{
-		sender:    opts.Sender,
-		store:     opts.Store.WithDestination(opts.Sender.Destination()),
-		resolve:   opts.Resolve,
-		now:       opts.Now,
-		version:   opts.AgtkVersion,
-		timeout:   opts.RequestTimeout,
-		dest:      opts.Sender.Destination(),
-		interval:  flushInterval,
-		kick:      make(chan struct{}, 1),
-		flushDone: make(chan struct{}),
+		sender:       opts.Sender,
+		store:        opts.Store.WithDestination(opts.Sender.Destination()),
+		resolve:      opts.Resolve,
+		now:          opts.Now,
+		version:      opts.AgtkVersion,
+		timeout:      opts.RequestTimeout,
+		dest:         opts.Sender.Destination(),
+		labels:       newLabels(),
+		children:     newChildren(),
+		after:        func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+		abandonAfter: abandonAfter,
+		settlePause:  settlePause,
+		interval:     flushInterval,
+		kick:         make(chan struct{}, 1),
+		flushDone:    make(chan struct{}),
 	}
 	s.flushCtx, s.stopFlush = context.WithCancel(context.Background())
+	s.settleCtx, s.stopSettling = context.WithCancel(context.Background())
 	if s.resolve == nil {
 		s.resolve = usageidentity.ResolveIdentity
 	}
@@ -108,6 +134,7 @@ func New(opts Options) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/logs", s.handleLogs)
 	mux.HandleFunc("POST /v1/sessions", s.handleSessions)
+	mux.HandleFunc("POST /v1/prompts", s.handlePrompts)
 	mux.HandleFunc("GET /v1/identity", s.handleIdentity)
 	s.http = &http.Server{Handler: loopbackHostOnly(mux), ReadHeaderTimeout: opts.RequestTimeout, ReadTimeout: opts.RequestTimeout}
 	return s
@@ -160,12 +187,17 @@ func (s *Server) Serve(l net.Listener) error {
 }
 
 // Shutdown stops accepting connections and waits for the requests in flight,
-// the sends they make included, then stops the flush loop, cancelling the
-// send of a flush in flight, and waits for it to end. It returns early with
-// ctx's error when ctx ends first. A cancelled flush keeps its batches and
-// stamps no failure.
+// the sends they make included, then settles every waiting child and forwards
+// their rows, then stops the flush loop, cancelling the send of a flush in
+// flight, and waits for it to end. It returns early with ctx's error when ctx
+// ends first; the children's rows not forwarded by then are staged in the
+// Outbox, and counted lost when it does not take them. A cancelled flush keeps
+// its batches and stamps no failure.
 func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.http.Shutdown(ctx)
+	if serr := s.settleAll(ctx); err == nil {
+		err = serr
+	}
 	s.mu.Lock()
 	s.stopped = true
 	started := s.loopStarted
@@ -235,15 +267,20 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool
 }
 
 // handleLogs parses an OTLP logs export and forwards the rows of its
-// registered sessions. Events of a session nobody registered are dropped and
-// counted, as are the records that are not API requests. The exporter is
-// answered 503 when forward could not take the rows.
+// registered sessions, each under the prompt and skill its work belongs to.
+// API requests of a session nobody registered are dropped and counted, as are
+// the records parseLogs ignores; observations of such a session are discarded
+// uncounted. The rows of a child that has not settled are kept and answered 200.
+// The exporter is answered 503 when forward could not take the other rows.
+//
+// The exporter hanging up does not cancel the send: ingest may store a row whose
+// request was abandoned, and a send cut short would count it lost.
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	body, ok := readBody(w, r, maxBody)
 	if !ok {
 		return
 	}
-	events, ignored, err := parseLogs(body)
+	events, observations, ignored, err := parseLogs(body)
 	if err != nil {
 		http.Error(w, "malformed OTLP body", http.StatusBadRequest)
 		return
@@ -251,17 +288,56 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	delta := usagestate.Counters{IgnoredEvents: int64(ignored)}
 	var ids []string
 	asked := map[string]bool{}
-	for _, e := range events {
-		if !asked[e.sessionID] {
-			asked[e.sessionID] = true
-			ids = append(ids, e.sessionID)
+	ask := func(id string) {
+		if !asked[id] {
+			asked[id] = true
+			ids = append(ids, id)
 		}
 	}
-	seen, err := s.store.SeeSessions(ids, s.now())
+	for _, e := range events {
+		ask(e.sessionID)
+	}
+	for _, o := range observations {
+		ask(o.sessionID)
+	}
+	rows, err := s.placeExport(ids, events, observations, &delta)
 	if err != nil {
 		http.Error(w, "session table unreadable", http.StatusInternalServerError)
 		return
 	}
+	status, _ := s.forward(context.WithoutCancel(r.Context()), rows, &delta)
+	s.count(delta)
+	if status != http.StatusOK {
+		http.Error(w, "rows not forwarded", status)
+	}
+}
+
+// placeExport records what an export says of its registered sessions, those
+// among ids, and returns the rows of its events that are to be forwarded now. It
+// adds the events of other sessions to delta. No registration takes effect while
+// it runs, so a row is mapped and placed under the same one.
+func (s *Server) placeExport(ids []string, events []apiRequest, observations []observation, delta *usagestate.Counters) ([]usagerow.Row, error) {
+	s.registering.RLock()
+	defer s.registering.RUnlock()
+	now := s.now()
+	seen, err := s.store.SeeSessions(ids, now)
+	if err != nil {
+		return nil, err
+	}
+	var known []observation
+	for _, o := range observations {
+		if _, ok := seen[o.sessionID]; ok {
+			known = append(known, o)
+		}
+	}
+	for _, e := range events {
+		if _, ok := seen[e.sessionID]; ok {
+			known = append(known, observation{kind: apiRequestEvent, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.began, sequence: e.sequence, agentID: e.agentID, parentAgentID: e.parentAgentID})
+		}
+	}
+	// Everything the export says is recorded before any row of it is mapped:
+	// the records of an export are in no order.
+	s.labels.record(known, now)
 	var rows []usagerow.Row
 	for _, e := range events {
 		sess, ok := seen[e.sessionID]
@@ -275,11 +351,20 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 			parentSessionID:       optional(sess.ParentSessionID),
 			monitoringEnvironment: sess.MonitoringEnvironment,
 		}
-		rows = append(rows, e.row(reg, s.version))
+		rows = append(rows, s.attribute(e).row(reg, s.version))
 	}
-	status := s.forward(r.Context(), rows, &delta)
-	s.count(delta)
-	if status != http.StatusOK {
-		http.Error(w, "rows not forwarded", status)
+	return s.children.place(rows, seen, now), nil
+}
+
+// attribute returns e with the prompt and skill its work belongs to, as of when
+// the request began: a skill activated while it ran may be one it chose. Its
+// timestamp is left as it is.
+func (s *Server) attribute(e apiRequest) apiRequest {
+	promptID, skill := s.labels.origin(e.sessionID, work{promptID: e.promptID, agentID: e.agentID, at: e.began})
+	e.promptID = promptID
+	// A skill the event names is the harness's own and is never replaced.
+	if e.skill == "" {
+		e.skill = skill
 	}
+	return e
 }
