@@ -16,6 +16,12 @@ import (
 // to satisfy Reader.
 var _ backlog.Reader = (*githubapp.ReadClient)(nil)
 
+// The same client is what stack and closes read through.
+var (
+	_ backlog.StackReader      = (*githubapp.ReadClient)(nil)
+	_ backlog.StackCloseReader = (*githubapp.ReadClient)(nil)
+)
+
 // fakeReader answers every read from fields, and records what was read.
 type fakeReader struct {
 	issue    githubapp.Issue
@@ -35,9 +41,15 @@ type fakeReader struct {
 	labelled    map[string][]githubapp.Issue
 	labelledErr error
 
-	predecessors map[int][]githubapp.Issue
-	parents      map[int]githubapp.Issue
-	parentErr    error
+	predecessors    map[int][]githubapp.Issue
+	predecessorsErr error
+	parents         map[int]githubapp.Issue
+	parentErr       error
+
+	pulls    map[int]githubapp.PullRequest
+	pullErr  error
+	stacks   map[int]githubapp.Stack
+	stackErr error
 
 	permReads     []string
 	trustReads    int
@@ -92,7 +104,15 @@ func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]gith
 }
 
 func (f *fakeReader) ReadPredecessors(_ context.Context, number int) ([]githubapp.Issue, error) {
-	return f.predecessors[number], nil
+	return f.predecessors[number], f.predecessorsErr
+}
+
+func (f *fakeReader) ReadPullRequest(_ context.Context, number int) (githubapp.PullRequest, error) {
+	return f.pulls[number], f.pullErr
+}
+
+func (f *fakeReader) ReadStack(_ context.Context, number int) (githubapp.Stack, error) {
+	return f.stacks[number], f.stackErr
 }
 
 func (f *fakeReader) ReadParentOfVisibleIssue(_ context.Context, number int) (githubapp.Issue, bool, error) {

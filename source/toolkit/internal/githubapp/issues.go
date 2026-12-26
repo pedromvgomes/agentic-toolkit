@@ -45,7 +45,11 @@ func classifyRead(err error) error {
 // Issue is one issue as GitHub's REST API reports it.
 type Issue struct {
 	Number int
-	Title  string
+	// Repository is the "owner/repo" the issue is in, and empty when GitHub
+	// names none. A predecessor or a sub-issue can be in another repository
+	// than the one it was read through.
+	Repository string
+	Title      string
 	// State is "open" or "closed".
 	State string
 	// StateReason is why the issue is in its state — "completed",
@@ -69,12 +73,14 @@ type Issue struct {
 
 // issuePayload is the part of a REST issue that Issue carries.
 type issuePayload struct {
-	Number      int    `json:"number"`
-	Title       string `json:"title"`
-	State       string `json:"state"`
-	StateReason string `json:"state_reason"`
-	Body        string `json:"body"`
-	User        *struct {
+	Number int `json:"number"`
+	// RepositoryURL is the API's address of the repository.
+	RepositoryURL string `json:"repository_url"`
+	Title         string `json:"title"`
+	State         string `json:"state"`
+	StateReason   string `json:"state_reason"`
+	Body          string `json:"body"`
+	User          *struct {
 		Login string `json:"login"`
 		Type  string `json:"type"`
 	} `json:"user"`
@@ -85,8 +91,10 @@ type issuePayload struct {
 }
 
 func (p issuePayload) issue() Issue {
+	_, repository, _ := strings.Cut(p.RepositoryURL, "/repos/")
 	out := Issue{
 		Number:      p.Number,
+		Repository:  repository,
 		Title:       p.Title,
 		State:       p.State,
 		StateReason: p.StateReason,

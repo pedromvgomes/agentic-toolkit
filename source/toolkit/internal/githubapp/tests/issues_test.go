@@ -72,6 +72,21 @@ func TestAPullRequestReadAsAnIssueSaysSo(t *testing.T) {
 	}
 }
 
+// A number alone does not identify an issue, since a predecessor can be in
+// another repository.
+func TestAnIssueNamesTheRepositoryItIsIn(t *testing.T) {
+	c, _ := readClient(t, get(blockedByPath, 200, `[`+
+		`{"number":3,"state":"open","repository_url":"https://api.github.com/repos/other/gadgets"},`+
+		`{"number":4,"state":"open"}]`))
+	issues, err := c.ReadPredecessors(context.Background(), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issues[0].Repository != "other/gadgets" || issues[1].Repository != "" {
+		t.Errorf("repositories = %q and %q, want other/gadgets and none", issues[0].Repository, issues[1].Repository)
+	}
+}
+
 // A deleted author names nobody, and must read as nobody rather than fail the
 // read: who wrote the issue is the caller's decision to refuse on.
 func TestAnIssueByADeletedAccountHasNoAuthor(t *testing.T) {

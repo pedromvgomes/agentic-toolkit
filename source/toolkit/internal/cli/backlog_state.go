@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"go.vipengele.org/cli/spec"
@@ -69,8 +70,47 @@ const (
 		"stub still waiting is an open sub-issue, so the slice before it is never\n" +
 		"the last. It only reads, with the token in GH_TOKEN, then GITHUB_TOKEN,\n" +
 		"then gh's login for github.com. With --json, stdout is\n" +
-		"{\"number\",\"feature\",\"initiative\",\"closes\"}."
-	backlogClosesJSONUsage = "emit the answer as JSON on stdout"
+		"{\"number\",\"feature\",\"initiative\",\"closes\"}.\n" +
+		"\n" +
+		"--stack-on names the pull request the item's own goes on top of. An open\n" +
+		"sub-issue of the Feature whose pull request is that one, or below it in\n" +
+		"its stack, then does not keep the Feature open. Its pull request is\n" +
+		"recognised as `agtk backlog stack` does. A pull request or a stack that\n" +
+		"cannot be read or built on is an error."
+	backlogClosesJSONUsage    = "emit the answer as JSON on stdout"
+	backlogClosesStackOnUsage = "the number of the pull request this item's own goes on top of"
+
+	backlogStackSummary = "Decide whether a backlog item may build on another item's pull request, and on which branch"
+	backlogStackLong    = "Reads the item, its predecessors, the pull request --stack-on names and\n" +
+		"that pull request's stack, and writes nothing (ADR 0069). The item may\n" +
+		"build on it when each predecessor is closed as completed or has its own\n" +
+		"pull request at or below the named one, merged or still open. When the\n" +
+		"named one has merged, only merged ones count. When it is in no stack, only\n" +
+		"that pull request counts.\n" +
+		"\n" +
+		"An item's pull request is recognised by its branch,\n" +
+		"feat/backlog-<number>-<name>, and never by its title or body. A\n" +
+		"predecessor in another repository never matches one.\n" +
+		"\n" +
+		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+		"for github.com, never as an App registration.\n" +
+		"\n" +
+		"Allowed, it exits 0 and prints one `<field> <value>` line for each of:\n" +
+		"number and stack_on, the item and the pull request; stack_on_state, open\n" +
+		"or merged; base, the branch to build on; lands_on, the branch the stack\n" +
+		"lands on; stack, the stack's number or 0; above, the pull requests above\n" +
+		"the named one from the bottom up, `[]` when there are none. With --json,\n" +
+		"stdout is one object with those fields.\n" +
+		"\n" +
+		"Refused, it exits 1 and stderr names the reason and what was found: fork,\n" +
+		"closed (without merging), predecessor-not-in-stack, or\n" +
+		"could-not-determine when a read failed or GitHub's answers do not fit\n" +
+		"together. With --json, stdout also carries the refusal as\n" +
+		"{\"repo\",\"number\",\"stack_on\",\"kind\",\"reason\",\"message\"}, where kind is\n" +
+		"\"not-trusted\" or \"could-not-determine\", and predecessor-not-in-stack adds\n" +
+		"\"predecessors\", the numbers of the ones that refuse the item."
+	backlogStackStackOnUsage = "the number of the pull request to build on"
+	backlogStackJSONUsage    = "emit the answer, allowed or refused, as JSON on stdout"
 )
 
 func newBacklogStateSpec(seam clientSeam) *spec.Command {
@@ -137,20 +177,41 @@ func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to str
 }
 
 func newBacklogClosesSpec(seam clientSeam) *spec.Command {
+	stackOn := spec.StringFlag("stack-on", backlogClosesStackOnUsage)
 	jsonOut := spec.BoolFlag("json", backlogClosesJSONUsage)
 	return &spec.Command{
 		Name:        "closes",
 		Summary:     backlogClosesSummary,
-		Description: synopsis("agtk backlog closes owner/repo#N", backlogClosesLong),
+		Description: synopsis("agtk backlog closes owner/repo#N [--stack-on <PR>]", backlogClosesLong),
 		Args:        spec.ExactArgs(1),
-		Flags:       []spec.Flag{jsonOut},
+		Flags:       []spec.Flag{stackOn, jsonOut},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
-			return runBacklogCloses(ctx, invocationEnv(inv), seam, inv.Args[0], jsonOut.Get(inv))
+			below := 0
+			// An empty value is an unset variable in the caller's shell, and
+			// must not read as a run that named no pull request.
+			if stackOn.IsSet(inv) {
+				var err error
+				if below, err = parseStackOn(stackOn.Get(inv)); err != nil {
+					return err
+				}
+			}
+			return runBacklogCloses(ctx, invocationEnv(inv), seam, inv.Args[0], below, jsonOut.Get(inv))
 		},
 	}
 }
 
-func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string, jsonOut bool) error {
+// parseStackOn reads the number of a pull request, written in plain decimal.
+func parseStackOn(s string) (int, error) {
+	number, err := strconv.Atoi(s)
+	if err != nil || !backlogNumRE.MatchString(s) {
+		return 0, &flagUsageError{msg: fmt.Sprintf("--stack-on %q is not a pull request number: want a positive integer", s)}
+	}
+	return number, nil
+}
+
+// runBacklogCloses prints what the item's pull request closes. stackOn is the
+// pull request it goes on top of, 0 when there is none.
+func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string, stackOn int, jsonOut bool) error {
 	repo, number, err := parseBacklogItem(ref)
 	if err != nil {
 		return err
@@ -159,7 +220,12 @@ func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string
 	if err != nil {
 		return err
 	}
-	res, err := backlog.Closes(ctx, reader, number)
+	var res backlog.ClosesResult
+	if stackOn == 0 {
+		res, err = backlog.Closes(ctx, reader, number)
+	} else {
+		res, err = backlog.ClosesOnStack(ctx, reader, repo, number, stackOn)
+	}
 	if err != nil {
 		return fmt.Errorf("work out what %s#%d closes with the token in %s: %w", repo, number, variable, err)
 	}
@@ -171,5 +237,72 @@ func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string
 		fmt.Fprintf(&b, "Closes #%d\n", n)
 	}
 	_, err = env.Stdout.Write([]byte(b.String()))
+	return err
+}
+
+// backlogStackRefusedJSON is stack's answer for an item that may not build on
+// the pull request.
+type backlogStackRefusedJSON struct {
+	Repo         string              `json:"repo"`
+	Number       int                 `json:"number"`
+	StackOn      int                 `json:"stack_on"`
+	Kind         backlog.Kind        `json:"kind"`
+	Reason       backlog.StackReason `json:"reason"`
+	Message      string              `json:"message"`
+	Predecessors []int               `json:"predecessors,omitempty"`
+}
+
+func newBacklogStackSpec(seam clientSeam) *spec.Command {
+	stackOn := spec.StringFlag("stack-on", backlogStackStackOnUsage)
+	jsonOut := spec.BoolFlag("json", backlogStackJSONUsage)
+	return &spec.Command{
+		Name:        "stack",
+		Summary:     backlogStackSummary,
+		Description: synopsis("agtk backlog stack owner/repo#N --stack-on <PR>", backlogStackLong),
+		Args:        spec.ExactArgs(1),
+		Flags:       []spec.Flag{stackOn, jsonOut},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			if err := requiredFlag(inv, stackOn, "<PR>"); err != nil {
+				return err
+			}
+			below, err := parseStackOn(stackOn.Get(inv))
+			if err != nil {
+				return err
+			}
+			return runBacklogStack(ctx, invocationEnv(inv), seam, inv.Args[0], below, jsonOut.Get(inv))
+		},
+	}
+}
+
+func runBacklogStack(ctx context.Context, env *Env, seam clientSeam, ref string, stackOn int, jsonOut bool) error {
+	repo, number, err := parseBacklogItem(ref)
+	if err != nil {
+		return err
+	}
+	reader, _, err := backlogReader(seam, repo)
+	if err != nil {
+		return err
+	}
+	res, refusal := backlog.DecideStack(ctx, reader, repo, number, stackOn)
+	if refusal != nil {
+		if jsonOut {
+			if err := writeJSON(env, backlogStackRefusedJSON{
+				Repo: repo, Number: number, StackOn: stackOn, Kind: refusal.Reason.Kind(),
+				Reason: refusal.Reason, Message: refusal.Message, Predecessors: refusal.Predecessors,
+			}); err != nil {
+				return err
+			}
+		}
+		verdict := "may not build on"
+		if refusal.Reason == backlog.StackUndetermined {
+			verdict = "could not determine whether it may build on"
+		}
+		return fmt.Errorf("%s#%d: %s #%d (%s): %q", repo, number, verdict, stackOn, refusal.Reason, refusal.Message)
+	}
+	if jsonOut {
+		return writeJSON(env, res)
+	}
+	_, err = fmt.Fprintf(env.Stdout, "number %d\nstack_on %d\nstack_on_state %s\nbase %s\nlands_on %s\nstack %d\nabove %v\n",
+		res.Number, res.StackOn, res.StackOnState, res.Base, res.LandsOn, res.Stack, res.Above)
 	return err
 }
