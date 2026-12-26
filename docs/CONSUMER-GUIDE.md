@@ -1097,7 +1097,8 @@ commands); before the subcommand they are a usage error (exit 2):
   `agtk render`) at the next session start. Until then `agtk status` reports the stack as live
   (drift) and exits non-zero, even when the stack changed no file agtk tracks: it reads the record
   from the Claude and the Codex sidecar manifests, and names a stack rendered for both platforms
-  once.
+  once. A platform taken out of `platforms:` is not rendered, so the stack stays live there:
+  status names the platform, and putting it back and running `agtk render` removes the stack.
 
   A local path resolves against the working directory. The stack's filesystem is rooted at the
   nearest ancestor of the file holding `.agentic-toolkit/`, or at the file's own directory when

@@ -273,7 +273,8 @@ a network failure. `--dry-run` fetches and lists, never prompts. A local path's 
 content is listed, not confirmed. Manifest and lockfile are not written: the next `agtk render`
 without it, or a user-level session-start render at the next session start, prunes what it added on the platforms it renders,
 and until then `agtk status` reports the drift and exits non-zero (it reads the Claude and Codex
-sidecars, and names a stack live in both once). A local path resolves against the working
+sidecars, names a stack live in both once, and says when one is left on a platform taken out of
+`platforms:`, which only putting the platform back and rendering removes). A local path resolves against the working
 directory; its filesystem is rooted at the nearest ancestor holding `.agentic-toolkit/`, else the
 file's own directory. Bare names and `root:` resolve under that root, `./` entries beside the stack
 file, and a `../` leaving the root is refused.
