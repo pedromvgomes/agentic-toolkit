@@ -158,7 +158,7 @@ code directly rather than from delegation.
 
 You see one final plan, and you see it through `ExitPlanMode`: the command enters plan mode only
 once the plan is final, after the review, so whatever you have hooked onto plan approval — a
-plan-review tool such as Plannotator — sees the plan you are approving. It never asks for approval
+plan-review tool — sees the plan you are approving. It never asks for approval
 in the conversation instead. Approve it, and it goes onto the backlog. With `AGTK_ASK_TOOL` set,
 the plan goes through the question tool instead.
 

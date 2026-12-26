@@ -183,8 +183,8 @@ The plan opens with a `## Summary` of what it covers: what the Feature's items b
 they make and the risks they carry, in two to three minutes of reading, and how many items, and so
 pull requests, the Feature now has.
 
-`ExitPlanMode` is the approval step: whatever the user has hooked onto it — a plan-review tool such
-as Plannotator, say — runs there and nowhere else. **Never print the plan in the conversation and
+`ExitPlanMode` is the approval step: whatever the user has hooked onto it — a plan-review tool,
+say — runs there and nowhere else. **Never print the plan in the conversation and
 ask for approval instead.** An approval given in chat skips every one of those hooks, and the user
 cannot tell from the answer that their review tool never saw the plan.
 
