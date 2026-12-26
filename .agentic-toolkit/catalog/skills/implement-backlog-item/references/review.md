@@ -43,7 +43,7 @@ comment on the pull request.
 | **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | go on to step 8 | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **no verdict** | the review could not look: a reviewer that did not answer, an engine that did not start | go on to step 8 | stop, `agtk:needs-human` |
 | **rejected** | `status` answered `rejected`: three reports of a step were refused as violations, or commits one covered left the history | go on to step 8 | stop; the owner has been asked, and the item stays `agtk:in-review` |
-| **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled` | go on to step 8 | stop, once the loop has posted its replies, the loop-report comment and its question; the item stays `agtk:in-review` |
+| **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled` | go on to step 8; with `--build-only`, stop | stop, once the loop has posted its replies, the loop-report comment and its question; the item stays `agtk:in-review` |
 | **stopped** | `status` answered `stopped`: the owner answered `agtk: stop` | — | stop, `agtk:failed`; the pull request stays open |
 | **unchecked thread** | unattended only: an unresolved thread holds a comment from an author the resolver did not check | — | stop, `agtk:needs-human` |
 

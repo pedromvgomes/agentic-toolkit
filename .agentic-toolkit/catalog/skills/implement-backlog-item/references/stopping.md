@@ -198,7 +198,8 @@ finishes its replies and posts its loop-report comment, and the run goes on to s
 reports the review as not clean (`references/review.md`). Before the pull request no outcome of
 `review-implementation` is a stop: the pull request opens, and its first review posts what the loop
 left open. The one exception is a prompt-injection finding, which is left for a person and ends its
-loop left for a person, a stop on the pull request alone. What reaches a person on a
+loop left for a person: a stop on the pull request, and at step 7 with `--build-only`, where no pull
+request will carry it to a person. What reaches a person on a
 review is that, an unchecked thread, the loop-report comment of a loop that did not end clean,
 and every thread waiting for a person to resolve it, which `references/review.md` lists
 and which is not a stop.
