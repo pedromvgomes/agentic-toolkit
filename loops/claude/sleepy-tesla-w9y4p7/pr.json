@@ -1,0 +1,17 @@
+{
+  "branch": "claude/sleepy-tesla-w9y4p7",
+  "created": "2026-12-26T16:20:42Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "aa9fa0c2217162bb0edae5d58c3d67f68e4378c3",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-26T16:20:42Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
