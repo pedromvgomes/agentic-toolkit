@@ -76,6 +76,8 @@ type Server struct {
 	after func(d time.Duration, f func())
 	// abandonAfter is how long Shutdown waits for settlements it cancelled.
 	abandonAfter time.Duration
+	// settlePause is the time between two attempts to stage settled rows.
+	settlePause time.Duration
 	// settleCtx is cancelled when a Shutdown's context ends, ending any send
 	// of settled rows in flight.
 	settleCtx    context.Context
@@ -111,6 +113,7 @@ func New(opts Options) *Server {
 		children:     newChildren(),
 		after:        func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		abandonAfter: abandonAfter,
+		settlePause:  settlePause,
 		interval:     flushInterval,
 		kick:         make(chan struct{}, 1),
 		flushDone:    make(chan struct{}),

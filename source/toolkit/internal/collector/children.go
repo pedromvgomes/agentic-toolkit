@@ -20,6 +20,10 @@ const (
 	// the Store's bounded wait for its lock twice over: once to stage, once to
 	// count.
 	abandonAfter = 5 * time.Second
+	// settleAttempts is how often a settlement tries to stage its rows, and
+	// settlePause the time between two attempts.
+	settleAttempts = 3
+	settlePause    = 500 * time.Millisecond
 )
 
 // children holds, by session id, the sessions registered with await_parent. It
@@ -155,22 +159,41 @@ func (s *Server) finish(b *settlement) {
 // the rows, and only a send fails. When abandon counted b lost before it ended,
 // that count is taken back and what became of the rows is counted instead.
 func (s *Server) forwardSettled(b *settlement) {
-	var delta usagestate.Counters
-	rows := firstOfEachID(b.rows)
-	status, res := s.forward(s.settleCtx, rows, &delta)
-	// forward counts the rows of a failed send itself. A Stage that failed
-	// before it wrote a batch let go of no row but the rejected ones: what
-	// it reports as dropped is either still pending or lost here.
-	if status != http.StatusOK && res.NotHeld == 0 && res.Staged == 0 {
-		delta.OverflowDrops -= int64(res.Dropped)
-		delta.LostRows += int64(len(rows) - res.Skipped - res.Rejected)
-	}
+	delta := s.stageSettled(firstOfEachID(b.rows))
 	c := s.children
 	c.mu.Lock()
 	delete(c.underway, b)
 	delta.LostRows -= int64(b.lost)
 	c.mu.Unlock()
 	s.count(delta)
+}
+
+// stageSettled forwards rows, up to settleAttempts times while no batch is
+// written, and returns the counts of the last attempt. A send that failed is not
+// repeated. An attempt that returns once settleCtx has ended is the last, and a
+// pause settleCtx ends is followed by one more. A row too large for the Outbox
+// is logged to rejected.log by each attempt and counted once.
+func (s *Server) stageSettled(rows []usagerow.Row) usagestate.Counters {
+	for attempt := 1; ; attempt++ {
+		var delta usagestate.Counters
+		status, res := s.forward(s.settleCtx, rows, &delta)
+		if status == http.StatusOK || res.NotHeld != 0 || res.Staged != 0 {
+			// forward counts the rows of a failed send itself.
+			return delta
+		}
+		if attempt == settleAttempts || s.settleCtx.Err() != nil {
+			// A Stage that failed before it wrote a batch let go of no row but
+			// the rejected ones: what it reports as dropped is either still
+			// pending or lost here.
+			delta.OverflowDrops -= int64(res.Dropped)
+			delta.LostRows += int64(len(rows) - res.Skipped - res.Rejected)
+			return delta
+		}
+		select {
+		case <-s.settleCtx.Done():
+		case <-time.After(s.settlePause):
+		}
+	}
 }
 
 // settleAll waits for the settlements under way, then forwards the rows of

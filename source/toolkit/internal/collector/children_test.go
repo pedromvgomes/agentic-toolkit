@@ -342,7 +342,14 @@ func TestAFailedStageOfSettledRowsCountsEachRowOnce(t *testing.T) {
 	}
 	rows := testRows(t, "dup", "big", "new")
 	rows[1].Model = strings.Repeat("m", int(3*one))
+	began := time.Now()
 	r.s.forwardSettled(&settlement{rows: rows})
+	if took := time.Since(began); took < 2*settlePause {
+		t.Errorf("gave up after %v, want two pauses of %v", took, settlePause)
+	}
+	if n := rejections(t, r); n != 3 {
+		t.Errorf("%d attempts, want 3", n)
+	}
 	// dup is pending still, big was rejected as too large, and old, which was
 	// to make room for new, was not displaced.
 	if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1, LostRows: 1}) {
@@ -350,6 +357,141 @@ func TestAFailedStageOfSettledRowsCountsEachRowOnce(t *testing.T) {
 	}
 	if n := r.pending(t); n != 2 {
 		t.Errorf("%d rows pending, want old and dup", n)
+	}
+}
+
+// failingSettlement returns a rig whose Stage fails to write a batch until
+// unblock is called, and a settlement of a row too large for the Outbox and one
+// that fits. Each attempt to stage it logs one rejection.
+func failingSettlement(t *testing.T) (r *rig, b *settlement, unblock func()) {
+	t.Helper()
+	r = newUnservedRig(t, rigOpts{bound: 2 << 10})
+	blocked := filepath.Join(r.dir, "outbox", "00000001.json")
+	if err := os.MkdirAll(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b = &settlement{rows: testRows(t, "big", "new")}
+	b.rows[0].Model = strings.Repeat("m", 3<<10)
+	r.s.children.underway[b] = struct{}{}
+	return r, b, func() {
+		if err := os.Remove(blocked); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// rejections counts the lines of r's rejected.log.
+func rejections(t *testing.T, r *rig) int {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(r.dir, "rejected.log"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return bytes.Count(raw, []byte("\n"))
+}
+
+// wantOnlyBigLost checks that new was staged and big alone was let go.
+func wantOnlyBigLost(t *testing.T, r *rig) {
+	t.Helper()
+	if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1}) {
+		t.Errorf("counters %+v, want big an overflow drop and nothing lost", c)
+	}
+	if n := r.pending(t); n != 1 {
+		t.Errorf("%d rows pending, want new", n)
+	}
+}
+
+func TestSettledRowsAreStagedByALaterAttempt(t *testing.T) {
+	r, b, unblock := failingSettlement(t)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		r.s.forwardSettled(b)
+	}()
+	eventually(t, "the first attempt", func() bool { return rejections(t, r) == 1 })
+	unblock()
+	<-ended
+	wantOnlyBigLost(t, r)
+}
+
+func TestAStageThatLeavesNoRowToStageIsNotRepeated(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rows    int
+		pending int
+		stage   error
+	}{
+		"every row is too large":              {1, 0, nil},
+		"an error after the batch is written": {2, 1, errors.New("full")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, b, unblock := failingSettlement(t)
+			unblock()
+			st, err := usagestate.OpenWith(r.dir, 2<<10, usagestate.Hooks{AfterBatchWrite: func() error { return tc.stage }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.s.store = st.WithDestination(r.s.dest)
+			b.rows = b.rows[:tc.rows]
+			r.s.forwardSettled(b)
+			if n := rejections(t, r); n != 1 {
+				t.Errorf("%d attempts, want 1", n)
+			}
+			if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1}) {
+				t.Errorf("counters %+v, want big an overflow drop", c)
+			}
+			if n := r.pending(t); n != tc.pending {
+				t.Errorf("%d rows pending, want %d", n, tc.pending)
+			}
+		})
+	}
+}
+
+func TestSettledRowsGetOneMoreAttemptWhenTheContextEndsDuringAPause(t *testing.T) {
+	for name, works := range map[string]bool{"it works": true, "it fails": false} {
+		t.Run(name, func(t *testing.T) {
+			r, b, unblock := failingSettlement(t)
+			r.s.settlePause = time.Hour
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				r.s.forwardSettled(b)
+			}()
+			eventually(t, "the first attempt", func() bool { return rejections(t, r) == 1 })
+			// The settlement is still under way, so abandoning it counts its rows.
+			r.s.abandon()
+			if c := r.counters(t); c != (usagestate.Counters{LostRows: 2}) {
+				t.Errorf("counters %+v while the settlement pauses, want 2 lost", c)
+			}
+			if works {
+				unblock()
+			}
+			r.s.stopSettling()
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the pause did not end with the context")
+			}
+			if n := rejections(t, r); n != 2 {
+				t.Errorf("%d attempts, want 2", n)
+			}
+			if works {
+				wantOnlyBigLost(t, r)
+			} else if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1, LostRows: 1}) {
+				t.Errorf("counters %+v, want big an overflow drop and new lost", c)
+			}
+		})
+	}
+}
+
+func TestSettledRowsGetOneAttemptOnceTheContextHasEnded(t *testing.T) {
+	r, b, _ := failingSettlement(t)
+	r.s.stopSettling()
+	r.s.forwardSettled(b)
+	if n := rejections(t, r); n != 1 {
+		t.Errorf("%d attempts, want 1", n)
+	}
+	if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1, LostRows: 1}) {
+		t.Errorf("counters %+v, want big an overflow drop and new lost", c)
 	}
 }
 
