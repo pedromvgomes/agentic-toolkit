@@ -1,17 +1,132 @@
 {
   "branch": "claude/sleepy-tesla-w9y4p7",
   "created": "2026-12-26T16:20:42Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/sessions.go:48-51",
+        "source/toolkit/internal/collector/server.go:225-235",
+        "source/toolkit/internal/collector/sessions.go:57-73",
+        "source/toolkit/go.mod:10"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 73,
+        "failure_scenario": "config.yaml sets usage.request_timeout: 2s (Validate accepts any positive value; config_test.go:74 uses 200ms), and monitor/run.go:88 passes it to the Collector. A session-start hook runs `agtk session init CLAUDE` in a repository where git takes longer than 2s, such as a slow network mount. The connection's read deadline expires about 2s after the request starts, just before the handler's own 2s context. net/http cancels r.Context() while the client is still waiting (its bound is 5s). The handler returns at line 72 without storing the session, and all of that session's usage is counted as UnregisteredDrops. The timeout test does not catch this because it sets s.timeout after New, so the server's ReadTimeout is not the short value.",
+        "fingerprint": "1d21fc572548",
+        "issue": "The early return on r.Context().Err() treats an ended request context as 'the client gave up'. The same RequestTimeout is also the http.Server's ReadTimeout (server.go:113), and net/http cancels the request context when its background read hits that connection deadline while the handler runs. The read deadline starts before the handler's own timeout, so with usage.request_timeout at or below resolveTimeout (3s) it fires first. A slow lookup then stores nothing, PutSessionCutShort is never reached, and every event of the session is dropped. The handler also writes no status, so the client gets an implicit 200 and reports 'the daemon answered 200'. At the origin base the session was stored whatever the lookup did. The step I could not run is net/http's background read cancelling the context at ReadTimeout; it is from knowledge of the standard library.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5061575432
+        ],
+        "severity": "AMBER",
+        "start_line": 71
+      },
+      "fingerprint": "1d21fc572548",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": null,
+      "reason": "The read deadline is no longer armed while the identity is resolved. handleSessions reads the whole body first, and reading it to its end is what starts net/http's background read, which clears the connection's read deadline before it reads (startBackgroundRead, net/http/server.go in the Go version go.mod pins). Only the handler's own bound can end the lookup, so PutSessionCutShort runs and the answer is 204. Run against a served Server built through New with RequestTimeout 1s and a resolver that stalls until its context ends, five registrations in a row each answered 204 and the session was stored.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security",
+      "commit": "da3b80b1b579017d16d2209088e56d720c3073c0",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:79-81",
+        "source/toolkit/internal/cli/tests/credential_surface_test.go:774"
+      ],
+      "finding": {
+        "category": "security",
+        "end_line": 17,
+        "failure_scenario": "A later edit makes sessioninit, or a helper only it imports, depend on internal/githubapp. This package runs in every session-start hook and builds the body posted to the unauthenticated loopback listener. The guard test still passes because sessioninit is not in its list, so the App-key boundary is crossed with no failing check. No such import exists now.",
+        "fingerprint": "02d6237cb822",
+        "issue": "docs/THREAT_MODEL.md, 'Mechanisms to reuse', says credential_surface_test.go keeps other packages from reaching the credentials and 'add a new package to its lists'. The change adds the usage package sessioninit, which imports collector and so transitively the ingest-token packages, but does not add it to any list there. TestTheIngestTokenPackagesCannotReachTheCredential (credential_surface_test.go:774) checks only usagetoken, usageingest, collector and monitor. The invariant in docs/ARCHITECTURE.md that the usage packages cannot import githubapp is therefore unenforced for this package. Nothing leaks today; what is lost is the guard.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/sessioninit/sessioninit.go",
+        "roots": [
+          5061575435
+        ],
+        "severity": "AMBER",
+        "start_line": 17
+      },
+      "fingerprint": "02d6237cb822",
+      "fix_files": [
+        "source/toolkit/internal/cli/tests/credential_surface_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 17,
+      "loses": "The maintainers lose the check that keeps the App's key out of reach of the package that builds what is posted to the loopback listener.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/sessioninit/sessioninit.go",
+      "reachable_by": "source/toolkit/internal/sessioninit/sessioninit.go:17",
+      "reason": "The threat model asks for a new package to be added to the lists of credential_surface_test.go, and no list named sessioninit.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheIngestTokenPackagesCannotReachTheCredential",
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "aa9fa0c2217162bb0edae5d58c3d67f68e4378c3",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-26T16:20:42Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "da3b80b1b579017d16d2209088e56d720c3073c0"
+      ],
+      "fingerprints": [
+        "02d6237cb822",
+        "1d21fc572548"
+      ],
+      "head_after": "da3b80b1b579017d16d2209088e56d720c3073c0",
+      "head_before": "aa9fa0c2217162bb0edae5d58c3d67f68e4378c3",
+      "pass": 1,
+      "recorded": "2026-12-26T16:22:58Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
