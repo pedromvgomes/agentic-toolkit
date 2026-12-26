@@ -742,16 +742,314 @@
       "path": "CONTEXT.md",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": {
+        "head": "aef3ed129ae07c7a27158e2d64bf41447de20b62",
+        "time": "2026-12-26T13:08:18Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:accepted-risk-widened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:accepted-risk-widened",
+        "failure_scenario": "ny local process that knows a registered session id posts `{\"session_id\":S,\"prompt_id\":P,\"tool_use_id\":T}` to /v1/prompts, or a forged skill_activated event to /v1/logs. Later genuine rows of S that carry no skill leave with the prompt and skill the caller chose, and nothing flags them. This corrupts cost attribution silently, and the edited table is the only thing that declares it acceptable.",
+        "fingerprint": "fccb1706a87f",
+        "issue": "The change widens an accepted risk in the threat model. The base accepts only that the collector does not authenticate its callers; the edit also accepts that any caller can relabel another session's rows with a different prompt or skill, through the new POST /v1/prompts and the newly read prompt, skill and tool events. The threat-model review note requires such an edit to be filed for the owner to confirm. The writer already holds local access to the machine and could already register sessions and post rows to the collector, so this gives them little beyond that. The question for the owner is whether the relabelling gap is worth closing where it starts.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060467076
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "fccb1706a87f",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "aef3ed129ae07c7a27158e2d64bf41447de20b62",
+        "time": "2026-12-26T13:08:20Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "ntry point: any local process, with no in-tree caller of /v1/prompts found (the docs say agtk has no command that sends it). Session S is registered and exporting. The process posts a `tool_decision` for S to /v1/logs with prompt.id=X and tool_use_id=T, plus a `skill_activated` for X naming skill K at an earlier time. It then posts {session_id:S, prompt_id:<S's current prompt>, tool_use_id:T} to /v1/prompts. handlePrompts (source/toolkit/internal/collector/prompts.go) checks only that S is registered, and records the wake-up. For later genuine api_request rows of S with no skill of their own, labels.origin follows the wake-up to X, so they reach ingest with prompt_id X and skill K. At the base, prompt_id and skill came only from the genuine event, so another caller could not alter them.",
+        "fingerprint": "b1cc80693b8b",
+        "issue": "The change widens an accepted risk in the threat model, and review-notes/threat-model.md requires the owner to confirm that. The base row accepted only 'The collector does not authenticate its callers'. The new row also accepts that any caller can change the prompt and skill on another session's genuine rows. That integrity loss is new. It comes from the unauthenticated `POST /v1/prompts` route and from `user_prompt`/`skill_activated`/`tool_decision` records, which now steer attribution. The mislabelling is silent: the row is sent to ingest as genuine and no counter records it. The writer must already be a process on the user's machine that knows the session id. Such a process can already register sessions and post invented rows through `/v1/sessions` and `/v1/logs`, so it gains no credential or access, hence AMBER. The question for the owner is whether to accept forged attribution on genuine rows.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060467081
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "b1cc80693b8b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:data-loss",
+      "commit": "2234071776cb8e94f7ffddb03c220934c9812a70",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/children.go:176"
+      ],
+      "finding": {
+        "category": "correctness:data-loss",
+        "failure_scenario": "ith the default Outbox bound (32 MiB), a client posts /v1/sessions with await_parent and the child's exports are held and answered 200. When the 10s timer fires, another process holds usage.lock (usagestate/lock_unix.go) for more than 2s, for example a stalled filesystem write or a suspended agtk process. Store.Stage returns ErrBusy, forward returns 503, and forwardSettled computes LostRows. `ch.held` is already nil, so nothing keeps the rows. If the lock stays held for another 2s, AddCounters also fails and `_ = s.store.AddCounters(delta)` discards the error. The child's rows are gone and the counters say nothing was lost.",
+        "fingerprint": "e959517acacb",
+        "issue": "A settlement tries to stage the held rows exactly once. Those rows were already answered 200, and up to ten seconds of a session's rows depend on that single attempt. A transient Store error such as ErrBusy drops all of them, although no caller is waiting and a retry would cost nothing. The loss is recorded through AddCounters, which needs the same lock and whose error `count` discards, so under the same contention the rows vanish with no trace.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/children.go",
+        "roots": [
+          5060467085
+        ],
+        "severity": "AMBER",
+        "start_line": 166
+      },
+      "fingerprint": "e959517acacb",
+      "fix_files": [
+        "source/toolkit/internal/collector/children.go",
+        "source/toolkit/internal/collector/server.go",
+        "source/toolkit/internal/collector/children_test.go"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "b9b30f90d6721e3cd0c594069ffc0c7857ae7d00",
+        "fingerprints": [
+          "6d59a8a0a973"
+        ]
+      },
+      "line": 166,
+      "loses": "The user loses the token-usage rows a child session made in its first ten seconds, which were acknowledged to the exporter.",
+      "needs": [
+        {
+          "condition": "The Store fails, or stays locked for more than its 2s wait, at the one moment the child settles",
+          "line": "source/toolkit/internal/usagestate/lock_unix.go:20"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/collector/children.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1170",
+      "reason": "A settlement tries up to three times, half a second apart, while no batch was written, and counts only its last attempt. A failure that outlasts every attempt still loses the rows.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSettledRowsAreStagedByALaterAttempt",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:attribution",
+      "commit": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/labels.go:213"
+      ],
+      "finding": {
+        "category": "correctness:attribution",
+        "failure_scenario": "n prompt p1 with skill `review`, the main agent starts subagent ag, which finishes. In a later typed prompt p5 with skill `other`, the main agent sends ag a follow-up message and it runs again under the same agent_id. Its api_request events name p5. If they carry no skill.name, origin() follows a.start.at back to p1 and the rows leave with prompt_id p1 and skill `review`. If they do carry `other`, the skill is kept but the prompt is still rewritten to p1, pairing p1 with a skill that never ran there. The unconfirmed step is that the harness reuses the agent_id when an agent is continued; no capture in the repository covers it.",
+        "fingerprint": "6f9de9400032",
+        "issue": "A subagent is tied for its whole life to the prompt open when its first request began. A subagent that finished and is later continued by the main agent under the same agent_id has its new requests charged to the original prompt and skill, not to the prompt that asked for the new work. The row's own prompt.id is overwritten, so the correct value cannot be recovered downstream. ADR 0070 and the guide list the known attribution limits and do not mention this one.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/labels.go",
+        "roots": [
+          5060467094
+        ],
+        "severity": "AMBER",
+        "start_line": 232
+      },
+      "fingerprint": "6f9de9400032",
+      "fix_files": [
+        "source/toolkit/internal/collector/labels.go",
+        "source/toolkit/internal/collector/otlp.go",
+        "source/toolkit/internal/collector/labels_test.go",
+        "source/toolkit/internal/collector/otlp_test.go",
+        "source/toolkit/internal/collector/subagent_skill_test.go",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 232,
+      "loses": "Whoever reads usage by prompt or skill: the cost of continued work is charged to an older prompt and its skill.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reachable_by": "source/toolkit/internal/collector/server.go:342",
+      "reason": "An agent has one start per run. A subagent_completed event ends a run, and work takes the prompt, time and parent of the earliest sighting of its own run.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAContinuedSubagentsRowsTakeThePromptThatContinuedIt",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:concurrency",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/sessions.go:73",
+        "source/toolkit/internal/collector/children.go:283"
+      ],
+      "finding": {
+        "category": "correctness:concurrency",
+        "failure_scenario": "wo POST /v1/sessions for session c with await_parent, one naming parent A and one naming parent B, overlap, for instance when a client times out and registers again with a different parent. Interleaving: PutSession(A), PutSession(B), startChild(B), startChild(A). The table holds parent B and children holds parent A. In `place`, `*r.ParentSessionID == ch.parentID` is false for every row of c, so all of them are sent at once with null parent_prompt_id and parent_skill. I found no caller in the tree that posts registrations; the entry point is the loopback endpoint.",
+        "fingerprint": "e5d32af2a7af",
+        "issue": "The session table and the in-memory child are updated in two separate steps with no lock across both. Concurrent registrations of one session id can leave the table naming one parent and the child naming another. `place` then treats every row as mapped under another registration and never stamps it, for the life of the registration.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5060467096
+        ],
+        "severity": "AMBER",
+        "start_line": 73
+      },
+      "fingerprint": "e5d32af2a7af",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 73,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "Two registrations of the same session id overlap, and their table writes and child starts interleave in opposite orders",
+          "line": "source/toolkit/internal/collector/sessions.go:73"
+        },
+        {
+          "condition": "The two registrations of that one session name different parent sessions",
+          "line": "source/toolkit/internal/collector/children.go:283"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Two independent unlikely conditions are needed, and the rows are still sent with their own prompt, skill and tokens: only the parent prompt and parent skill stay empty.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": null,
+      "reason": "A row stays unstamped only when two registrations of one session overlap, land in opposite orders and name different parents. With the same parent the rows are stamped in either order.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "e45ff4a68b7c",
+      "fix_files": [],
+      "line": 51,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/monitor.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "08846f4db538",
+      "fix_files": [],
+      "line": 32,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": "source/toolkit/internal/usagestate/counters.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "aef3ed129ae07c7a27158e2d64bf41447de20b62",
-    "pass": 2,
-    "review_base": "26acfcf88f464bdf960be1f8ee3d54667bdffa83",
-    "started": "2026-12-26T13:08:15Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -778,6 +1076,33 @@
       ],
       "pass": 1,
       "recorded": "2026-12-26T12:22:08Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "2234071776cb8e94f7ffddb03c220934c9812a70",
+        "df249f452f110b4bd616ae45e2dc4d45a239957a",
+        "4d5ddfde241609b40c1959a9035de49d4d8d3c18"
+      ],
+      "fingerprints": [
+        "6f9de9400032",
+        "b1cc80693b8b",
+        "e5d32af2a7af",
+        "e959517acacb",
+        "fccb1706a87f"
+      ],
+      "head_after": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
+      "head_before": "aef3ed129ae07c7a27158e2d64bf41447de20b62",
+      "other_commits": [
+        {
+          "commit": "df249f452f110b4bd616ae45e2dc4d45a239957a",
+          "reason": "The two GREEN remarks: the help of agtk monitor stop and the description of the lost-rows counter."
+        }
+      ],
+      "pass": 2,
+      "recorded": "2026-12-26T13:38:52Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
