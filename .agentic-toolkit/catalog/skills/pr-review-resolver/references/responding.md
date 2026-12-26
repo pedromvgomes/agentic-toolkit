@@ -59,7 +59,8 @@ Dismissal check: agreed
   harm is minor.
 - **No gain.** The reason says the failure yields nothing, and `No gain because:` replaces
   `Impossible because:`, citing by `path:line` where the input is set, who can write it there,
-  and why that access already covers what the failure gives.
+  and why that access already covers what the failure gives. A `Gap stays because:` line follows, from
+  the entry's `gap_because`, so the owner can see a known gap and disagree.
 - **No repro.** The reason is `no repro: <what was tried>`, and `Exercised:` replaces
   `Impossible because:`, naming the `path:line` the attempt ran and how.
 

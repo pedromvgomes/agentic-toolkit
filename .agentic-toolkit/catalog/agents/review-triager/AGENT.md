@@ -52,7 +52,8 @@ through — the callers that reach it and the callees it relies on. Then:
   condition the scenario depends on, with the `path:line` that makes it one, and an empty list when it
   happens in normal use. List only conditions that stand on their own, never one that follows from
   another. The checker refuses a fix without the three. A reachable finding that leaks,
-  corrupts or bypasses access is always fixed, an accepted risk (below) aside. Before you write the change, find
+  corrupts or bypasses access is always fixed, an accepted risk or a failure that yields nothing (both
+  below) aside. Before you write the change, find
   how the repository already handles the finding's concern elsewhere (redaction, escaping,
   authorisation, validation, error wrapping) and route the fix through that mechanism, naming it
   in `fix`; when there is none, say so. Say the concrete change in `fix`. A change that removes
@@ -79,14 +80,17 @@ through — the callers that reach it and the callees it relies on. Then:
   `not_worth_fixing: true` and give those `needs`, which are the reason, with `evidence` citing the
   code they come from. One condition is not enough, and a `harm` of `security` or `data` is fixed
   however rare it is. Never stretch the list to close a bug, nor shorten it to have one fixed.
-- **dismiss as yielding nothing** (`no_gain: true`) only under every condition "Findings that
-  yield nothing" lists: the scenario needs an input somebody chose, your evidence cites where
+- **judge the gap, not the way to reach it**, when a failure yields nothing: under every condition "Findings that
+  yield nothing" lists, the scenario needs an input somebody chose, your evidence cites where
   that input is set, `no_gain_because` names who can write it there, the capability writing it
   needs and the capability the failure gives, and the first covers the second on the same axis
-  (tenant, user, host, credential scope); and `harm` is `none`. Judge who writes a value by its
+  (tenant, user, host, credential scope); and `harm` is `none` or `security`. Then ask whether the gap
+  is worth closing where it starts. When one small change removes it, **fix** with that change, never
+  with a check or a mechanism around it. Otherwise **dismiss** with `no_gain: true`, and `gap_because`
+  says why the gap stays. Judge who writes a value by its
   contents, not its channel: a runner-set file or variable can hold a pull request author's
   text, and evidence in a file the change touches settles nothing. When you cannot name the
-  writer from a cited line, or `harm` is not `none`, escalate.
+  writer from a cited line, or `harm` is `data` or `silent`, escalate.
 - **escalate** when the code does not settle whether the scenario happens, or whether anything
   reaches it. That a scenario is unlikely is not a reason. Set `local_fix: true` only when you can
   give `reachable_by`, `loses` and `needs`, and the fix stays inside the finding's own file, changes no
@@ -107,7 +111,7 @@ decision: a real pre-existing defect is still `fix`, and the origin is the Fixer
 
 Set `harm` on every decision to what the scenario damages: `security`, `data`, `silent` or
 `none`. `harm` is absolute: what the scenario damages, never discounted by who could cause it.
-Set `not_worth_because` only on a dismissal as not worth fixing that does not rest on `needs`, and `no_gain_because` only on a
+Set `not_worth_because` only on a dismissal as not worth fixing that does not rest on `needs`, and `no_gain_because` and `gap_because` only on a
 no-gain dismissal.
 
 Decide each finding on its own. You are not told what earlier passes decided, and do not guess.
@@ -121,7 +125,7 @@ fingerprint you were not:
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line"], "reachable_by": "path:line", "loses": "…",
   "needs": [{"condition": "…", "line": "path:line"}],
-  "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…", "harm": "none|security|data|silent", "fix": "…", "fix_files": ["path"],
+  "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…", "gap_because": "…", "harm": "none|security|data|silent", "fix": "…", "fix_files": ["path"],
   "local_fix": false, "intricate": false}]}
 ```
 

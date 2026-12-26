@@ -48,6 +48,7 @@ var (
 		{"reachable_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"loses", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"not_worth_fixing", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"not_worth_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"no_gain", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"no_gain_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"gap_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -1436,18 +1437,22 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 }
 
 // checkHarm holds a decision's harm to the contract: a harm is one of harms,
-// and no gain is a reason only to dismiss, only with harm none and only with
-// its grounds named.
+// and no gain is a reason only to dismiss, only with harm none or security, and
+// only with its grounds and why the gap stays named. Lost data and a silent
+// failure hurt people other than whoever wrote the input.
 func checkHarm(fp string, e obj, errs *[]string) {
 	if ledgerdoc.Truthy(e["no_gain"]) {
 		if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
 			*errs = append(*errs, fp+": no gain is only a reason to dismiss")
 		}
-		if e["harm"] != "none" {
-			*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain with harm %s; only harm none may be", fp, ledgerdoc.Repr(e["harm"])))
+		if e["harm"] != "none" && e["harm"] != "security" {
+			*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain with harm %s; only harm none or security may be", fp, ledgerdoc.Repr(e["harm"])))
 		}
 		if strings.TrimSpace(ledgerdoc.AsString(e["no_gain_because"])) == "" {
 			*errs = append(*errs, fp+": dismissed as no gain with no no_gain_because naming who writes the input and what the failure gives them")
+		}
+		if strings.TrimSpace(ledgerdoc.AsString(e["gap_because"])) == "" {
+			*errs = append(*errs, fp+": dismissed as no gain with no gap_because saying why the gap is not worth closing where it starts")
 		}
 	}
 	if harm := e["harm"]; harm != nil && !slices.Contains(harms, ledgerdoc.AsString(harm)) {
@@ -1611,6 +1616,7 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 			"not_worth_because": e["not_worth_because"],
 			"no_gain":           ledgerdoc.Truthy(e["no_gain"]),
 			"no_gain_because":   e["no_gain_because"],
+			"gap_because":       e["gap_because"],
 			"harm":              e["harm"],
 			"commit":            commit,
 			"test":              e["test"],

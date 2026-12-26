@@ -577,9 +577,9 @@ scenario** would damage if it could happen, or, when something reaches it, with 
 conditions it needs as the reason; one that is reachable and leaks, corrupts or bypasses
 access is never dismissed on that ground. One whose whole harm the **Threat model** accepts is dismissed
 on that entry, unless the change edits the document. A `security:prompt-injection` finding is never dismissed at
-all. A finding dismissed for yielding nothing needs a limited impact, a cited line showing where its
-hostile input is set and who can write it there, and that writer already holding at least what the
-failure would give them, on the same axis. A change
+all. A finding dismissed for yielding nothing needs a cited line showing who can write its hostile input,
+that writer already holding at least what the failure would give them, on the same axis, and a reason
+why the gap it comes from is not worth closing where it starts. A change
 that removes the behaviour a finding concerns is never its fix, unless the finding's own claim is
 that the code should not exist.
 Never handed to a **Reviewer**. On a pull request a dismissal is

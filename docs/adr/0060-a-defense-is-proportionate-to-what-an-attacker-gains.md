@@ -4,6 +4,9 @@ Amended by `docs/adr/0063-a-finding-is-weighed-before-it-is-fixed.md` for the im
 and by `docs/adr/0066-a-repository-states-its-rules-in-documents-a-review-reads-at-the-base.md` for a risk
 the owner has accepted in writing, which a reviewer does not file.
 
+Amended by `docs/adr/0070-a-finding-that-yields-nothing-is-judged-by-its-gap.md` for the severity and the triage
+of a failure that yields nothing but would do security harm.
+
 Amends the triage contract's **Dismissal**
 (`docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md`) and the
 reviewers' severity calibration
