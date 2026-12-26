@@ -99,7 +99,7 @@ address, a name or another contact detail as an ID is the caller's error.
 | Hostile project settings can send usage rows to another host | whoever sets the environment can already replace `PATH` (ADR 0042) | no token of the user's goes with them |
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |
 | The session that fixes findings can edit the review ledger, its acceptances and its pass cap | the ledger is a record, not a control (ADRs 0051 and 0052) | nothing treats the ledger as proof to a third party |
-| A session started with `--stack-on` runs a pull request's unmerged work with its own credentials, whether or not a review has read it or flagged it | pushing a branch of this repository takes write access to it, and whoever has that can already change what the repository's sessions run (ADR 0069) | `agtk backlog stack` refuses a fork's branch, and the caller names the pull request |
+| A session started with `--stack-on` runs a pull request's unmerged work with its own credentials, whether or not a review has read it or flagged it | whoever starts the session names the pull request, so running its work, flagged or steered by injected text included, is their decision (ADR 0069) | `agtk backlog stack` refuses a fork's branch, and a flagged pull request stays unmerged with its finding open |
 | `AGTK_ALLOW_UNSIGNED=1` installs on the checksum alone | the person installing chose it | it stays off by default |
 
 ### Gaps not accepted
