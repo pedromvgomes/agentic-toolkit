@@ -382,16 +382,236 @@
       "path": "source/toolkit/internal/triagecheck/record.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:argument-injection",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview.go:118",
+        "source/toolkit/internal/cli/codereview.go:147",
+        "source/toolkit/internal/cli/codereview_loop_run.go:112",
+        "docs/CONSUMER-GUIDE.md:543-544",
+        ".agentic-toolkit/catalog/skills/review-implementation/SKILL.md:43-44",
+        ".agentic-toolkit/catalog/skills/panel-code-review/SKILL.md:54-58"
+      ],
+      "finding": {
+        "category": "security:argument-injection",
+        "failure_scenario": "The value comes from the command line, through the `rules-base` flag in newChangeSpecFlags or newCodeReviewLoopRunSpec. With `agtk code-review run --base lower --rules-base=--independent`, review.MergeBase runs `git merge-base --independent HEAD`. As I read git, that prints HEAD's own commit and exits 0. resolveRulesBase returns that commit as the rules base, so the manifest, prompts, notes, stacks and documents are all read from the reviewed branch's own commit. The output reports it as a valid `rules_base`.",
+        "fingerprint": "292501300b19",
+        "issue": "The --rules-base value goes to `git merge-base` as a bare positional argument, with no leading-dash check and no --end-of-options. A value that git reads as a mode option resolves to the head itself instead of failing. The rules are then silently read from the branch under review, although the function's comment says a ref that does not resolve fails. The value is set by whoever runs agtk, or by a skill passing on a branch name. I found no untrusted writer in the tree, so the harm is a silent failure of the guard and not a privilege gain. I did not run git to confirm its output for this argument list.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview.go",
+        "roots": [
+          5058229650
+        ],
+        "severity": "AMBER",
+        "start_line": 196,
+        "thread_text": "**AMBER \u2014 security:argument-injection**\n\nThe --rules-base value goes to `git merge-base` as a bare positional argument, with no leading-dash check and no --end-of-options. A value that git reads as a mode option resolves to the head itself instead of failing. The rules are then silently read from the branch under review, although the function's comment says a ref that does not resolve fails. The value is set by whoever runs agtk, or by a skill passing on a branch name. I found no untrusted writer in the tree, so the harm is a silent failure of the guard and not a privilege gain. I did not run git to confirm its output for this argument list.\n\n**Fails when:** The value comes from the command line, through the `rules-base` flag in newChangeSpecFlags or newCodeReviewLoopRunSpec. With `agtk code-review run --base lower --rules-base=--independent`, review.MergeBase runs `git merge-base --independent HEAD`. As I read git, that prints HEAD's own commit and exits 0. resolveRulesBase returns that commit as the rules base, so the manifest, prompts, notes, stacks and documents are all read from the reviewed branch's own commit. The output reports it as a valid `rules_base`.\n\nPass `--end-of-options` before the refs in review.MergeBase, as reviewgit.IsAncestor already does. That covers --base and --origin-base as well.\n\n<sub>reported by security</sub>\n\n<!-- agtk:finding v1 292501300b19 -->\n"
+      },
+      "fingerprint": "292501300b19",
+      "fix_files": [],
+      "harm": "silent",
+      "issue": null,
+      "line": 196,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Every non-test caller of review.MergeBase and resolveRulesBase, the catalog skills, the workflows and the docs were searched. The value comes only from the --rules-base flag of a local run, the skills forward the branch name their invoker gave, no workflow runs these commands, and the pull request path passes commit ids and never this flag. Only that person's own local review is affected.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/codereview.go",
+      "reachable_by": null,
+      "reason": "The mechanism is real: git merge-base --independent HEAD prints HEAD, confirmed by running it. Nothing in the code as it ships supplies such a value: it takes whoever runs agtk typing a git option as their own rules base.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_loop_run.go:110-113",
+        "source/toolkit/internal/cli/codereview_loop_run.go:306-311",
+        "docs/CONSUMER-GUIDE.md:543-545",
+        ".agentic-toolkit/catalog/skills/review-implementation/SKILL.md:92-97"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A caller runs `agtk code-review loop run --local --base \"$below\" --rules-base main` on a stacked branch with `below` unset. No origin base is in the ledger, so `refuseRecordedBases` passes. `loopRunTarget` sets `target.base = \"\"`, and `resolveTarget` calls `DetectBase` and measures from origin/HEAD. The panel is spent on the whole stack with exit 0 and no message. `triage record` stores main's merge base as `origin_base`, and a rerun with the correct `--base lower` fails with \"the ledger holds what --base would name\". No caller in the tree passes an empty value; the trigger is the command line.",
+        "fingerprint": "f2a39335a167",
+        "issue": "`loop run --local --base \"\"` is accepted and silently reviews from the default branch, while an empty `--rules-base` in the same command is refused as a usage error. `baseNamed` is carried but only read by `refuseRecordedBases`. The stacked branch is then reviewed together with the lower branches' commits, and their code is judged as introduced by this change. Once the pass is recorded from its document, the wrong origin base is the phase's, and `--base` is refused on every later pass.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_loop_run.go",
+        "roots": [
+          5058229662
+        ],
+        "severity": "AMBER",
+        "start_line": 310,
+        "thread_text": "**AMBER \u2014 correctness**\n\n`loop run --local --base \"\"` is accepted and silently reviews from the default branch, while an empty `--rules-base` in the same command is refused as a usage error. `baseNamed` is carried but only read by `refuseRecordedBases`. The stacked branch is then reviewed together with the lower branches' commits, and their code is judged as introduced by this change. Once the pass is recorded from its document, the wrong origin base is the phase's, and `--base` is refused on every later pass.\n\n**Fails when:** A caller runs `agtk code-review loop run --local --base \"$below\" --rules-base main` on a stacked branch with `below` unset. No origin base is in the ledger, so `refuseRecordedBases` passes. `loopRunTarget` sets `target.base = \"\"`, and `resolveTarget` calls `DetectBase` and measures from origin/HEAD. The panel is spent on the whole stack with exit 0 and no message. `triage record` stores main's merge base as `origin_base`, and a rerun with the correct `--base lower` fails with \"the ledger holds what --base would name\". No caller in the tree passes an empty value; the trigger is the command line.\n\nIn `loopRun`, before a pass is opened, return a flagUsageError when `a.baseNamed && a.base == \"\"`, matching the \"--rules-base names no ref\" refusal.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 f2a39335a167 -->\n"
+      },
+      "fingerprint": "f2a39335a167",
+      "fix_files": [],
+      "harm": "silent",
+      "issue": null,
+      "line": 310,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "The catalog, docs, workflows and Go sources were searched for callers of loop run. The only non-test caller of loopRun is the command itself, no skill, hook or workflow invokes loop run --local, and no shipped text passes an empty or variable --base.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/codereview_loop_run.go",
+      "reachable_by": null,
+      "reason": "An explicitly empty --base reaches the default branch, but nothing that ships or is documented passes one. Only a caller's own unset variable reaches it, and it affects only that caller's own local pass and ledger.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:authorization",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewrun/marker.go:114-126",
+        "source/toolkit/internal/cli/codereview_pr.go:791-793",
+        "source/toolkit/internal/reviewapprove/gate.go:58-85"
+      ],
+      "finding": {
+        "category": "security:authorization",
+        "failure_scenario": "1. The author of a change pushes branch `lower`, whose .agentic-toolkit/code-review/manifest.yaml has a weak panel and an `exclude:` covering upper.go. They open pull request 7 from `upper` against `lower`, not yet in a GitHub stack.\n2. `agtk code-review run --pr 7` finds StackBaseRef empty, so rulesRef() is the merge base on `lower`. The weak rules apply, upper.go is not shown to any reviewer, and a verdict=complete marker with no findings is posted for head H.\n3. The pull request is added to a stack landing on `main`, with H unchanged.\n4. `run --pr 7` finds carriesAVerdictFor(H) true and runs no panel. `approve --pr 7` reads only the floor from main, finds a complete review of H with no findings, and posts APPROVE.\n5. If a commit is pushed instead, chooseScope computes merge-base(main tip, H), which equals t.rulesBase, and narrows to H..new. The code excluded in step 2 is never read under main's rules, and approval accepts the chain.",
+        "fingerprint": "84fd046ccb8f",
+        "issue": "A posted review does not record which commit its rules were read at, so a review judged by an unmerged branch's rules still counts once the pull request has a rules base. chooseScope recomputes merge-base(current landing tip, since). That describes git history, not the rules the earlier review used. The already-reviewed shortcut and reviewapprove.Check look only at the marker's head. ReviewMarker holds Head, Since, Complete and Findings, and nothing about rules. The change's guarantee that a stacked change is never judged by the branch below is therefore bypassed, and an App approval can rest on a review whose panel, prompts and exclusions the unmerged branch chose. A memory candidate in this change describes the gap as accepted, but docs/THREAT_MODEL.md at the base does not list it as an accepted risk. It does list 'the meaning of a review' as protected.",
+        "origin": "preexisting",
+        "path": "source/toolkit/internal/cli/codereview_pr.go",
+        "roots": [
+          5058229826
+        ],
+        "severity": "RED",
+        "start_line": 1,
+        "thread_text": "**RED \u2014 security:authorization** \u00b7 _pre-existing_\n\nA posted review does not record which commit its rules were read at, so a review judged by an unmerged branch's rules still counts once the pull request has a rules base. chooseScope recomputes merge-base(current landing tip, since). That describes git history, not the rules the earlier review used. The already-reviewed shortcut and reviewapprove.Check look only at the marker's head. ReviewMarker holds Head, Since, Complete and Findings, and nothing about rules. The change's guarantee that a stacked change is never judged by the branch below is therefore bypassed, and an App approval can rest on a review whose panel, prompts and exclusions the unmerged branch chose. A memory candidate in this change describes the gap as accepted, but docs/THREAT_MODEL.md at the base does not list it as an accepted risk. It does list 'the meaning of a review' as protected.\n\n**Fails when:** 1. The author of a change pushes branch `lower`, whose .agentic-toolkit/code-review/manifest.yaml has a weak panel and an `exclude:` covering upper.go. They open pull request 7 from `upper` against `lower`, not yet in a GitHub stack.\n2. `agtk code-review run --pr 7` finds StackBaseRef empty, so rulesRef() is the merge base on `lower`. The weak rules apply, upper.go is not shown to any reviewer, and a verdict=complete marker with no findings is posted for head H.\n3. The pull request is added to a stack landing on `main`, with H unchanged.\n4. `run --pr 7` finds carriesAVerdictFor(H) true and runs no panel. `approve --pr 7` reads only the floor from main, finds a complete review of H with no findings, and posts APPROVE.\n5. If a commit is pushed instead, chooseScope computes merge-base(main tip, H), which equals t.rulesBase, and narrows to H..new. The code excluded in step 2 is never read under main's rules, and approval accepts the chain.\n\nRecord the commit the rules were read at in ReviewMarker. When it differs from the current t.rulesRef(), or is absent on a pull request with a rules base, have carriesAVerdictFor, chooseScope and reviewapprove.Check treat that review as not covering the head, so the whole change is read again.\n\n<sub>reported by security</sub>\n\n<!-- agtk:finding v1 84fd046ccb8f -->\n"
+      },
+      "fingerprint": "84fd046ccb8f",
+      "fix_files": [],
+      "harm": "security",
+      "issue": "pedromvgomes/agentic-toolkit#379",
+      "line": 1,
+      "loses": "The repository's owner: a stacked change can be approved on a review whose panel, prompts and exclusions an unmerged branch chose.",
+      "needs": [
+        {
+          "condition": "The pull request is reviewed to a verdict while based on the unmerged branch, before it joins the stack",
+          "line": "source/toolkit/internal/cli/codereview_pr.go:736"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/codereview_pr.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_pr.go:736",
+      "reason": "The gap is in what the Review marker records, which this change does not touch, and the item assigns it to issue 379: the fix needs a new marker across the posting, reading and approving of reviews. Waiting is acceptable because the same review already counted before this change, a full re-review replaces it, and the owner chose in the session to leave it to that issue.",
+      "risk": null,
+      "severity": "RED",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:trust-boundary",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewrun/marker.go:114-126",
+        "source/toolkit/internal/cli/codereview_pr.go:992-994",
+        "source/toolkit/internal/reviewapprove/gate.go:123-139"
+      ],
+      "finding": {
+        "category": "security:trust-boundary",
+        "failure_scenario": "Pull request 7 is opened with base `lower`, an unmerged branch whose commit replaces `.agentic-toolkit/code-review/manifest.yaml` and the reviewer prompt with ones that find nothing. It is not in a GitHub stack yet, so `StackBaseRef` is empty and `anchorPullRequest` leaves `rulesBase` empty. `code-review run --pr 7` reads the rules at the merge base on `lower` and posts a complete, clean review of head H. The pull request is then added to the stack landing on main, with no push. `run --pr 7` now has a rules base, but `carriesAVerdictFor(reviews, H)` is true, so it returns `AlreadyReviewed` and no panel runs under main's rules. `code-review approve --pr 7` reads only the floor at the rules base, finds a complete review of H with no findings, and posts APPROVE. If a commit is pushed instead, `chooseScope` finds the landing merge base unchanged and narrows to the new commit, so the earlier code is never read under main's rules.",
+        "fingerprint": "0376323d4f4e",
+        "issue": "A completed review counts for a pull request above the lowest of a stack even when it was judged by the unmerged lower branch's rules. The change moves such a pull request's rules to the landing branch. The three places that accept an earlier review (the already-reviewed answer here, `chooseScope`'s narrowing, and `approve`) never learn which commit that review's rules were read at. The review marker records no rules base, and `chooseScope` only compares merge-base(landing tip, since) with today's, which describes history and not that review. The author of the lower branch can therefore still decide the manifest, prompts and notes behind a verdict that approval counts, which is the hole ADR 0069 closes. The change's own memory candidate (20261225-marker-does-not-say-which-rules-judged.md) describes this and says the owner accepted it, but docs/THREAT_MODEL.md at the base lists no such accepted risk.",
+        "origin": "preexisting",
+        "path": "source/toolkit/internal/cli/codereview_pr.go",
+        "roots": [
+          5058229907
+        ],
+        "severity": "RED",
+        "start_line": 1,
+        "thread_text": "**RED \u2014 security:trust-boundary** \u00b7 _pre-existing_\n\nA completed review counts for a pull request above the lowest of a stack even when it was judged by the unmerged lower branch's rules. The change moves such a pull request's rules to the landing branch. The three places that accept an earlier review (the already-reviewed answer here, `chooseScope`'s narrowing, and `approve`) never learn which commit that review's rules were read at. The review marker records no rules base, and `chooseScope` only compares merge-base(landing tip, since) with today's, which describes history and not that review. The author of the lower branch can therefore still decide the manifest, prompts and notes behind a verdict that approval counts, which is the hole ADR 0069 closes. The change's own memory candidate (20261225-marker-does-not-say-which-rules-judged.md) describes this and says the owner accepted it, but docs/THREAT_MODEL.md at the base lists no such accepted risk.\n\n**Fails when:** Pull request 7 is opened with base `lower`, an unmerged branch whose commit replaces `.agentic-toolkit/code-review/manifest.yaml` and the reviewer prompt with ones that find nothing. It is not in a GitHub stack yet, so `StackBaseRef` is empty and `anchorPullRequest` leaves `rulesBase` empty. `code-review run --pr 7` reads the rules at the merge base on `lower` and posts a complete, clean review of head H. The pull request is then added to the stack landing on main, with no push. `run --pr 7` now has a rules base, but `carriesAVerdictFor(reviews, H)` is true, so it returns `AlreadyReviewed` and no panel runs under main's rules. `code-review approve --pr 7` reads only the floor at the rules base, finds a complete review of H with no findings, and posts APPROVE. If a commit is pushed instead, `chooseScope` finds the landing merge base unchanged and narrows to the new commit, so the earlier code is never read under main's rules.\n\nRecord the commit the rules were read at in the review marker. When a target has a rules base, treat a complete review whose marker names a different commit, or none, as no verdict in the already-reviewed check, in `chooseScope` and in `approve`. If the owner does accept the risk, state it with its condition in docs/THREAT_MODEL.md.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 0376323d4f4e -->\n"
+      },
+      "fingerprint": "0376323d4f4e",
+      "fix_files": [],
+      "harm": "security",
+      "issue": "pedromvgomes/agentic-toolkit#379",
+      "line": 1,
+      "loses": "The repository's owner: a stacked change can be approved on a review whose panel, prompts and exclusions an unmerged branch chose.",
+      "needs": [
+        {
+          "condition": "The pull request is reviewed to a verdict while based on the unmerged branch, before it joins the stack",
+          "line": "source/toolkit/internal/cli/codereview_pr.go:736"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/codereview_pr.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_pr.go:736",
+      "reason": "The gap is in what the Review marker records, which this change does not touch, and the item assigns it to issue 379: the fix needs a new marker across the posting, reading and approving of reviews. Waiting is acceptable because the same review already counted before this change, a full re-review replaces it, and the owner chose in the session to leave it to that issue.",
+      "risk": null,
+      "severity": "RED",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "92e9b2e37c5a",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+      "reason": "A wording remark on the triage contract. The checker fails closed, so the cost is a repeated triage, and a commit now would only be read by a further whole review.",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "13f4f995111731a3ebd9ec191217e59903dcc2f9",
-    "pass": 2,
-    "review_base": "7f2ec8651512db63aad4a124c4a1f5f4659cf5f5",
-    "started": "2026-12-26T01:50:28Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "4127d50ca582cd7ba9577fe15189a7b9249487df",
   "phase": "pr",
   "steps": [
@@ -421,6 +641,22 @@
       ],
       "pass": 1,
       "recorded": "2026-12-26T01:41:06Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "0376323d4f4e",
+        "292501300b19",
+        "84fd046ccb8f",
+        "f2a39335a167"
+      ],
+      "head_after": "13f4f995111731a3ebd9ec191217e59903dcc2f9",
+      "head_before": "13f4f995111731a3ebd9ec191217e59903dcc2f9",
+      "pass": 2,
+      "recorded": "2026-12-26T01:52:05Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
