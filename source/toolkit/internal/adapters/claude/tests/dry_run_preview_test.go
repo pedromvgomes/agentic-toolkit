@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -104,5 +105,58 @@ func TestDryRunRefusesThePermissionsTheRenderRefuses(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("dry run accepted a permissions value the render refuses")
+	}
+}
+
+// A dropped deny or ask rule widens what an agent session may do, so both the
+// preview and the render name it, whether or not an earlier render owned the key.
+func TestARenderNamesTheRestrictingRulesItDrops(t *testing.T) {
+	supplied := map[string]any{"allow": []any{"Bash(ls)"}, "deny": []any{"Read(./kept)"}}
+	for name, tc := range map[string]struct {
+		file string
+		plan *resolver.Plan
+	}{
+		"first render": {
+			file: `{"permissions":{"allow":["Bash(mine)"],"deny":["Read(./.env)","Read(./kept)"],"ask":["Bash(git push)"]}}`,
+			plan: makePlan([]resolver.PlannedDefinition{
+				pdSetting("perms", "perms", map[string]any{"permissions": supplied}, "default"),
+			}, "default"),
+		},
+		"clearing a managed key": {
+			file: `{"_meta":{"agtk":{"managed":["permissions"]}},"permissions":{"deny":["Read(./.env)"],"ask":["Bash(git push)"]}}`,
+			plan: makePlan(nil, "default"),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tmp := t.TempDir()
+			settings := filepath.Join(tmp, ".claude", "settings.json")
+			if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(settings, []byte(tc.file), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lines := func(verb string) string {
+				return verb + ` permissions.deny rule "Read(./.env)" from ` + settings + ": no definition supplies it\n" +
+					verb + ` permissions.ask rule "Bash(git push)" from ` + settings + ": no definition supplies it\n"
+			}
+
+			if out := previewRender(t, tmp, claude.ScopeProject, tc.plan); !strings.HasSuffix(out, lines("would drop")) || strings.Count(out, "would drop") != 2 {
+				t.Errorf("preview = %q, want it to end with %q", out, lines("would drop"))
+			}
+			if got := mustRead(t, settings); got != tc.file {
+				t.Errorf("dry run changed settings.json: %s", got)
+			}
+
+			var out bytes.Buffer
+			if err := claude.Render(tc.plan, claude.Options{
+				Scope: claude.ScopeProject, ScopeRoot: filepath.Join(tmp, ".claude"), ProjectRoot: tmp, Stdout: &out,
+			}); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			if !strings.Contains(out.String(), lines("dropped")) || strings.Count(out.String(), "dropped") != 2 {
+				t.Errorf("render output = %q, want it to hold %q", out.String(), lines("dropped"))
+			}
+		})
 	}
 }

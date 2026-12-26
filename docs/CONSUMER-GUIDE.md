@@ -402,8 +402,9 @@ replaces them. In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`,
 key it renders, as a whole: entries you wrote under that key, before the first render or since,
 are gone after the next one. A key an earlier render wrote stays agtk's until a render with
 nothing to put there removes it, entries you added since included. Keys no render has claimed are
-preserved. There is no refusal and no `--force` check for this, and `--dry-run` names the files
-without listing what a render drops.
+preserved. There is no refusal and no `--force` check for this. `--dry-run` names the files, and on
+Claude Code both it and the render name each `permissions.deny` and `permissions.ask` rule the
+render drops from `settings.json`. Nothing else dropped is listed.
 
 - **Claude Code.** The keys are `mcpServers` in `.mcp.json`, and `hooks`, `permissions` and every
   other key a settings definition names in `settings.json`.
