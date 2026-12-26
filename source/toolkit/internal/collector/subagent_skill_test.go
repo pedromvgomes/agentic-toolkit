@@ -1,6 +1,11 @@
 package collector
 
-import "testing"
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // subagentSkill is what Claude Code 2.1.358 exports when the main agent, which
 // runs no skill, starts a subagent that activates one. The activation carries
@@ -56,4 +61,76 @@ func TestAMainAgentsChildDoesNotTakeASubagentsSkill(t *testing.T) {
 	r.wantParents(t, map[string][2]string{
 		"main-before": {}, "ag-chose": {}, "ag-after": {}, "child": {"p1", ""},
 	})
+}
+
+// TestASubagentStartsWhenItsFirstRequestBegins covers what happens while the
+// first request of a subagent runs. The request is reported when it ends, under
+// the prompt open by then.
+func TestASubagentStartsWhenItsFirstRequestBegins(t *testing.T) {
+	review := []event{typed("p1", 1), activated("p1", "review", 2)}
+	// sub's request begins at second 3 and ends at second 10.
+	first := func(prompt string, kv ...string) event {
+		return req("sub", prompt, 10, append([]string{"agent_id", "ag", "duration_ms", "7000"}, kv...)...)
+	}
+	for _, tc := range []struct {
+		name string
+		evs  []event
+		// want is the prompt_id and skill of sub.
+		want [2]string
+	}{
+		{"a new prompt arrives", append(review, typed("p2", 6), first("p2")), [2]string{"p1", "review"}},
+		{"a new prompt with a skill arrives", append(review, typed("p2", 6), activated("p2", "other", 7), first("p2")), [2]string{"p1", "review"}},
+		{"the main agent activates a skill", append(review, activated("p1", "nested", 5), first("p1")), [2]string{"p1", "review"}},
+		{"the main agent activates its only skill", []event{typed("p1", 1), activated("p1", "late", 5), first("p1")}, [2]string{"p1", ""}},
+		{"the starting subagent activates a skill",
+			append(review, req("starter", "p1", 3, "agent_id", "g", "duration_ms", "1000"),
+				rec("skill_activated", "p1", 5, "skill.name", "late", "agent_id", "g"), first("p1", "parent_agent_id", "g")),
+			[2]string{"p1", "review"}},
+		{"it makes a tool call after a new prompt and a skill",
+			append(review, activated("p1", "nested", 5), typed("p2", 6), called("p2", "t", 9, "agent_id", "ag"), first("p2")),
+			[2]string{"p1", "review"}},
+		{"nothing says how long it ran", append(review, activated("p1", "nested", 5), req("sub", "p1", 10, "agent_id", "ag")), [2]string{"p1", "nested"}},
+		{"no prompt is known", []event{activated("p1", "review", 2), first("p1")}, [2]string{"p1", "review"}},
+		{"only a later prompt is known", []event{typed("p2", 6), first("p2")}, [2]string{"p2", ""}},
+	} {
+		for order, evs := range map[string][]event{"in order": tc.evs, "reversed": reversed(tc.evs)} {
+			t.Run(tc.name+", "+order, func(t *testing.T) {
+				r := newRig(t, rigOpts{})
+				r.register(t, "s")
+				want(t, post(t, r.base+"/v1/logs", "application/json", timedLogsJSON(evs), nil), 200)
+				for _, row := range r.wire.rows() {
+					if row["request_id"] != "sub" {
+						continue
+					}
+					prompt, _ := row["prompt_id"].(string)
+					skill, _ := row["skill"].(string)
+					if got := [2]string{prompt, skill}; got != tc.want {
+						t.Errorf("sub is in %q, want %q", got, tc.want)
+					}
+					if row["timestamp"] != first("p1").extra["event.timestamp"] {
+						t.Errorf("sub's timestamp is %v, want the one reported", row["timestamp"])
+					}
+					for key := range row {
+						if strings.Contains(key, "duration") {
+							t.Errorf("%s was sent", key)
+						}
+					}
+					return
+				}
+				t.Error("sub was not sent")
+			})
+		}
+	}
+}
+
+// timedLogsJSON is logsJSON with duration_ms an integer attribute, as Claude
+// Code exports it.
+func timedLogsJSON(evs []event) []byte {
+	return bytes.ReplaceAll(logsJSON(evs...), []byte(`"duration_ms","value":{"stringValue"`), []byte(`"duration_ms","value":{"intValue"`))
+}
+
+func reversed(evs []event) []event {
+	evs = slices.Clone(evs)
+	slices.Reverse(evs)
+	return evs
 }

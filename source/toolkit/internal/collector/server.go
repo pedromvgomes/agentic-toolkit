@@ -306,7 +306,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, e := range events {
 		if _, ok := seen[e.sessionID]; ok {
-			known = append(known, observation{kind: apiRequestEvent, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: e.sequence, agentID: e.agentID, parentAgentID: e.parentAgentID})
+			known = append(known, observation{kind: apiRequestEvent, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.began, sequence: e.sequence, agentID: e.agentID, parentAgentID: e.parentAgentID})
 		}
 	}
 	// Everything the export says is recorded before any row of it is mapped:

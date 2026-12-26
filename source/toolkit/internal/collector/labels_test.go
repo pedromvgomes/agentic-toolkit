@@ -31,6 +31,7 @@ func toolObs(prompt, tool, agent string, at int) observation {
 	return observation{kind: toolDecisionEvent, sessionID: "s", promptID: prompt, toolUseID: tool, agentID: agent, timestamp: sec(at)}
 }
 
+// requestObs is a request that began at second at.
 func requestObs(prompt, agent string, at int) observation {
 	return observation{kind: apiRequestEvent, sessionID: "s", promptID: prompt, agentID: agent, timestamp: sec(at)}
 }
@@ -126,8 +127,8 @@ func TestOrigin(t *testing.T) {
 	woken := map[string]string{"w": "t"}
 	main := func(prompt string) work { return work{promptID: prompt, at: sec(100)} }
 	agent := func(prompt string, at int) work { return work{promptID: prompt, agentID: "g", at: sec(at)} }
-	// g activates "own" at second 4 and starts h, first seen at second 6, which
-	// starts i, first seen at second 8.
+	// g activates "own" at second 4 and starts h, whose first request begins at
+	// second 6 and which starts i, whose first request begins at second 8.
 	chain := slices.Concat(nested, []observation{requestObs("p", "g", 1), agentSkillObs("p", "g", "own", 4),
 		startedByAgent("g", requestObs("p", "h", 6)), startedByAgent("h", requestObs("p", "i", 8))})
 	by := func(agentID string) work { return work{promptID: "p", agentID: agentID, at: sec(9)} }
@@ -159,6 +160,14 @@ func TestOrigin(t *testing.T) {
 
 		{"agent's earliest sighting", slices.Concat(nested, []observation{requestObs("p", "g", 1), toolObs("q", "t", "g", 5), requestObs("r", "g", 9), requestObs("", "g", 0)}),
 			nil, agent("r", 9), "p", "a"},
+		{"agent whose request names a newer prompt", slices.Concat(nested, []observation{promptObs("p", 0, 0), promptObs("q", 2, 3), requestObs("q", "g", 1)}),
+			nil, agent("q", 9), "p", "a"},
+		{"agent started before any known prompt", slices.Concat(nested, []observation{promptObs("q", 2, 3), requestObs("p", "g", 1)}),
+			nil, agent("p", 9), "p", "a"},
+		{"nested agent whose starter outlived its prompt", slices.Concat(chain, []observation{promptObs("p", 0, 0), promptObs("q", 7, 3)}),
+			nil, work{promptID: "q", agentID: "i", at: sec(9)}, "p", "own"},
+		{"agent started in a wake-up that names a newer prompt", slices.Concat(started, []observation{promptObs("p", 0, 0), promptObs("w", 10, 3), promptObs("q", 12, 4), requestObs("q", "g", 11)}),
+			woken, agent("q", 13), "p", "a"},
 		{"agent never seen", nested, nil, agent("p", 5), "p", "b"},
 		{"agent first seen in a wake-up", slices.Concat(started, []observation{requestObs("w", "g", 10)}), woken, agent("w", 10), "p", "a"},
 		{"agent's own skill", slices.Concat(nested, []observation{requestObs("p", "g", 1), agentSkillObs("p", "g", "own", 6)}), nil, agent("p", 6), "p", "own"},
@@ -175,8 +184,8 @@ func TestOrigin(t *testing.T) {
 		{"three levels", chain, nil, by("i"), "p", "own"},
 		{"own skill before the starter's", slices.Concat(chain, []observation{agentSkillObs("p", "h", "mine", 7)}), nil, by("h"), "p", "mine"},
 		{"the nearest starter's skill", slices.Concat(chain, []observation{agentSkillObs("p", "h", "mine", 7)}), nil, by("i"), "p", "mine"},
-		{"starter's skill activated after the first sighting", slices.Concat(chain, []observation{agentSkillObs("p", "g", "late", 7)}), nil, by("h"), "p", "own"},
-		{"starter's only skill activated after the first sighting", slices.Concat(nested, []observation{requestObs("p", "g", 1),
+		{"starter's skill activated after the start", slices.Concat(chain, []observation{agentSkillObs("p", "g", "late", 7)}), nil, by("h"), "p", "own"},
+		{"starter's only skill activated after the start", slices.Concat(nested, []observation{requestObs("p", "g", 1),
 			startedByAgent("g", requestObs("p", "h", 6)), agentSkillObs("p", "g", "late", 7)}), nil, by("h"), "p", "a"},
 		{"starter that outlived its prompt", slices.Concat(nested, []observation{requestObs("p", "g", 1), skillObs("q", "c", 5, 3),
 			startedByAgent("g", requestObs("q", "h", 6))}), nil, work{promptID: "q", agentID: "h", at: sec(9)}, "p", "a"},

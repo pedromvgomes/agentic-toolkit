@@ -1129,7 +1129,8 @@ on the machine can post to it.
   `prompt.id`, `model`, the input, output, cache-read and cache-creation token counts, the event
   timestamp, `user.account_uuid`, `user.email`, `organization.id`, `agent.name`, `agent_id`,
   `skill.name` and the harness's `service.version`. It also reads `event.sequence`, to order events,
-  and `parent_agent_id`, to know which subagent started another, and sends neither. The
+  `parent_agent_id`, to know which subagent started another, and `duration_ms`, to know when a request
+  began, and sends none of the three. The
   registered project, repository, parent session and monitoring environment are added. Of
   `user_prompt`, `skill_activated`, `tool_decision` and `tool_result` events it reads only ids, times
   and the skill name, and holds them in memory. Every other attribute is dropped while the record is
@@ -1156,8 +1157,9 @@ last for their prompt. Activations are named only when the harness runs with
 `OTEL_LOG_TOOL_DETAILS=1`.
 
 Work belongs to whoever started it. A subagent's rows take the prompt of the agent that started it,
-main agent or subagent, as of the subagent's first event, and so on back. They take that agent's skill
-too, unless the subagent had activated one itself.
+main agent or subagent, as of the moment the subagent's first request began, and so on back. They take
+that agent's skill too, unless the subagent had activated one itself. A prompt or skill that arrives while
+that request runs did not start the subagent.
 
 - **Wake-ups.** `POST /v1/prompts` with `session_id`, `prompt_id` and `tool_use_id` reports that the
   prompt was written because background work started by that tool use finished. Its rows then count
@@ -1178,6 +1180,8 @@ reasons. The limits:
 - A Collector that is killed loses up to ten seconds of held rows. One that restarts forgets prompts,
   skills and parent stamps: a running session's rows gain no skill until its next prompt, and a
   session that was waiting for its parent stays without one.
+- A prompt or skill that arrives in the milliseconds between a subagent's launch and its first request
+  counts as what started it. For a request without `duration_ms`, that lasts until the request ends.
 - A session started by a subagent is stamped as if the main agent had started it at that time: its
   registration names no agent.
 - When a person asks for two skills in one prompt, the second counts as nested in the first.

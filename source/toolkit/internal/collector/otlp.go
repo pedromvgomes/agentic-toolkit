@@ -27,6 +27,9 @@ const (
 // of the real one without OTEL_LOG_TOOL_DETAILS=1.
 const customSkill = "custom_skill"
 
+// maxRequest is the longest an API request is believed to have run.
+const maxRequest = time.Hour
+
 // apiRequest holds the allowlisted fields of one api_request event and
 // nothing else: every other attribute is discarded while the record is
 // parsed, so no field outside the list can reach a row.
@@ -39,7 +42,11 @@ type apiRequest struct {
 	outputTokens     int64
 	cacheReadTokens  int64
 	cacheWriteTokens int64
-	timestamp        time.Time
+	// timestamp is when the request ended.
+	timestamp time.Time
+	// began is when the request was sent: timestamp when the event does not say
+	// how long it ran. It places the event's work and is never part of a row.
+	began time.Time
 	// sequence is event.sequence, which restarts at 0 when a session resumes.
 	sequence         int64
 	accountUUID      string
@@ -62,6 +69,8 @@ type observation struct {
 	kind      string
 	sessionID string
 	promptID  string
+	// timestamp is the event's, except for an api_request: that one is when the
+	// request began.
 	timestamp time.Time
 	// sequence is event.sequence, which restarts at 0 when a session resumes.
 	sequence int64
@@ -130,6 +139,7 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 			for _, lr := range sl.LogRecords {
 				var e apiRequest
 				var name, toolUseID string
+				var durationMS int64
 				for _, a := range lr.Attributes {
 					v := a.Value
 					switch a.Key {
@@ -169,6 +179,8 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 						e.skill = v.StringValue
 					case "event.sequence":
 						e.sequence = count(v.IntValue)
+					case "duration_ms":
+						durationMS = count(v.IntValue)
 					case "tool_use_id":
 						toolUseID = v.StringValue
 					}
@@ -185,6 +197,10 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 						continue
 					}
 					e.harnessVersion = version
+					e.began = e.timestamp
+					if durationMS > 0 && durationMS <= maxRequest.Milliseconds() {
+						e.began = e.timestamp.Add(-time.Duration(durationMS) * time.Millisecond)
+					}
 					events = append(events, e)
 				case userPromptEvent, skillActivatedEvent, toolDecisionEvent, toolResultEvent:
 					if e.sessionID == "" || e.promptID == "" {

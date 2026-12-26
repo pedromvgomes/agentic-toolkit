@@ -306,13 +306,15 @@ email and organization ids, agent name and id, skill name and the harness versio
 inputs and parameters, file contents and the working directory are dropped while the record is
 parsed, before anything is buffered or sent. Of `user_prompt`, `skill_activated`, `tool_decision`
 and `tool_result` events it reads only ids, times and the skill name, into memory. It never sends
-the `parent_agent_id` it reads, which says which subagent started another.
+the `parent_agent_id` it reads, which says which subagent started another, or the `duration_ms`, which
+says when a request began.
 
 A row's `prompt_id` is the prompt its work belongs to. A row keeps the `skill.name` of its request,
 else takes the latest skill its agent had activated by then (named only with
 `OTEL_LOG_TOOL_DETAILS=1`); the main agent's skills last for their prompt. Work belongs to whoever
 started it: a subagent's rows take the prompt of the agent that started it, main agent or subagent,
-as of the subagent's first event, and that agent's skill unless the subagent had activated one.
+as of the moment the subagent's first request began, and that agent's skill unless the subagent had
+activated one.
 `POST /v1/prompts` (`session_id`, `prompt_id`, `tool_use_id`) reports a **Wake-up**, whose rows then
 count to the prompt and skill of the agent that started the work; a skill activated after the Wake-up
 is used before that one. A registration with `parent_session_id` and `"await_parent": true` holds the
@@ -320,8 +322,9 @@ session's rows for ten seconds and stamps them with the parent's prompt and skil
 registration. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; a logs export interval above ten seconds leaves waiting sessions unattributed; a
 killed Collector loses up to ten seconds of held rows, and a restarted one forgets prompts, skills
-and stamps; a session started by a subagent is stamped as if the main agent had started it at that
-time; of two skills asked for in one prompt, the second counts as nested in the first.
+and stamps; a prompt or skill that arrives in the milliseconds between a subagent's launch and its first
+request counts as what started it; a session started by a subagent is stamped as if the main agent
+had started it at that time; of two skills asked for in one prompt, the second counts as nested in the first.
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints

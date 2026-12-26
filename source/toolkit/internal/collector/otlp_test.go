@@ -251,3 +251,34 @@ func TestParseLogsKeepsAnAPIRequestsSequence(t *testing.T) {
 		t.Fatalf("events=%+v err=%v, want sequence 12", events, err)
 	}
 }
+
+func TestAnAPIRequestBeganItsDurationBeforeItsTimestamp(t *testing.T) {
+	ended := time.Unix(1797000001, 0)
+	for name, tc := range map[string]struct {
+		duration string
+		ran      time.Duration
+	}{
+		"integer":         {`{"intValue":639}`, 639 * time.Millisecond},
+		"integer string":  {`{"intValue":"639"}`, 639 * time.Millisecond},
+		"absent":          {"", 0},
+		"text":            {`{"stringValue":"639"}`, 0},
+		"negative":        {`{"intValue":-5}`, 0},
+		"the longest":     {`{"intValue":3600000}`, time.Hour},
+		"too long":        {`{"intValue":3600001}`, 0},
+		"overflows nanos": {`{"intValue":"9223372036854775807"}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			attrs := []string{str("event.name", "api_request"), str("request_id", "req"), str("session.id", "sess")}
+			if tc.duration != "" {
+				attrs = append(attrs, `{"key":"duration_ms","value":`+tc.duration+`}`)
+			}
+			events, _, _, err := parseLogs(logsBody(logRecord("1797000001000000000", attrs...)))
+			if err != nil || len(events) != 1 {
+				t.Fatalf("events=%d err=%v", len(events), err)
+			}
+			if e := events[0]; !e.timestamp.Equal(ended) || !e.began.Equal(ended.Add(-tc.ran)) {
+				t.Errorf("ended %v and began %v, want %v and %v before it", e.timestamp, e.began, ended, tc.ran)
+			}
+		})
+	}
+}

@@ -52,7 +52,10 @@ type promptLabels struct {
 // agentLabels is one subagent. Its activations are its own, whichever prompt
 // they name: an agent that outlives its prompt reports the newer one.
 type agentLabels struct {
-	first sighting
+	// start is the earliest known moment the agent was at work, which is when
+	// its first request began. Its promptID is the one that event names, which
+	// can be a prompt that arrived while the request ran.
+	start sighting
 	// parentID is the subagent that started it, empty for the main agent.
 	parentID    string
 	activations []activation
@@ -109,10 +112,10 @@ func (l *labels) record(observations []observation, now time.Time) {
 		if o.agentID != "" && o.promptID != "" {
 			a := s.agents[o.agentID]
 			if a == nil {
-				a = &agentLabels{first: seen}
+				a = &agentLabels{start: seen}
 				s.agents[o.agentID] = a
-			} else if seen.before(a.first.stamp) {
-				a.first = seen
+			} else if seen.before(a.start.stamp) {
+				a.start = seen
 			}
 			if o.parentAgentID != "" {
 				a.parentID = o.parentAgentID
@@ -215,13 +218,18 @@ func (s *sessionLabels) activations(w work) []activation {
 }
 
 // startedBy returns the work that started w, and false when nothing known did.
-// A subagent was started by its parent when it was first seen, and a wake-up by
-// the call that started the background work. An agent never seen counts as the
-// main agent.
+// A subagent was started by its parent when its first request began, in the
+// prompt open then, and a wake-up by the call that started the background work.
+// The prompt a subagent's events name counts only when no prompt is known to
+// have been open. An agent never seen counts as the main agent.
 func (s *sessionLabels) startedBy(w work) (work, bool) {
 	if w.agentID != "" {
 		if a := s.agents[w.agentID]; a != nil {
-			return work{promptID: a.first.promptID, agentID: a.parentID, at: a.first.at}, true
+			promptID, ok := s.promptAt(a.start.at)
+			if !ok {
+				promptID = a.start.promptID
+			}
+			return work{promptID: promptID, agentID: a.parentID, at: a.start.at}, true
 		}
 		return work{promptID: w.promptID, at: w.at}, true
 	}
@@ -253,6 +261,10 @@ func (l *labels) promptAt(sessionID string, at time.Time) (promptID string, ok b
 	if s == nil {
 		return "", false
 	}
+	return s.promptAt(at)
+}
+
+func (s *sessionLabels) promptAt(at time.Time) (promptID string, ok bool) {
 	var latest stamp
 	for id, p := range s.prompts {
 		if p.open && !p.opened.at.After(at) && (!ok || latest.before(p.opened)) {
