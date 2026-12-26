@@ -1263,16 +1263,180 @@
       "path": "source/toolkit/internal/collector/labels.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": {
+        "head": "8e7420de8d236606927080f6445495421eecc2bf",
+        "time": "2026-12-26T13:58:43Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": " local process that knows a registered session id posts `{\"session_id\":S,\"prompt_id\":P2,\"tool_use_id\":T1}` to /v1/prompts (route at source/toolkit/internal/collector/server.go:137). T1 is a call made in prompt P1. handlePrompts checks only that S is registered, so later rows of S in P2 leave under P1 and its skill. Per-skill cost is wrong and nothing records that a relabel took place.",
+        "fingerprint": "b1cc80693b8b",
+        "issue": "The change edits an accepted-risk row of the threat model to cover a new power. Any unauthenticated local caller can now relabel another session's rows. review-notes/threat-model.md says a newly accepted risk is a finding that names what it loosens, so the owner can confirm it. At the base, the row accepted only that callers are not authenticated. The writer already holds a process on the same single-user machine, and could already post invented rows for a registered session. The new effect is that genuine rows of a running session are silently given another prompt_id or skill, with no counter or log entry. The question for the owner is whether that gap is worth closing where it starts, or is accepted as written.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060867671
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "b1cc80693b8b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 4,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "8e7420de8d236606927080f6445495421eecc2bf",
+        "time": "2026-12-26T13:58:45Z"
+      },
+      "accepted_by": "Yes, for every pass (Recommended)",
+      "category": "security:accepted-risk-widened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:accepted-risk-widened",
+        "failure_scenario": " local process that knows a registered session id posts `{\"session_id\":S,\"prompt_id\":P,\"tool_use_id\":T}` to `/v1/prompts` (route at source/toolkit/internal/collector/server.go:137, unauthenticated). T is a tool call from an earlier prompt where a costly skill was active. handlePrompts stores the mapping through labels.wakeUp. Every later genuine api_request row of prompt P then passes through attribute/origin and is sent to ingest under the other prompt, and under its skill when the event names none. The usage totals are wrong and nothing shows that they were altered. At the origin base a caller could add forged rows but could not change the labels on the harness's own rows. agtk ships no command that calls this route; the trigger is any local HTTP client.",
+        "fingerprint": "fccb1706a87f",
+        "issue": "The change edits the threat model to accept a wider risk that it introduces. The base document accepts only that 'The collector does not authenticate its callers'. The edited row also accepts that any caller can relabel a session's rows with another prompt or skill. That power comes from the new in-memory labels, `POST /v1/prompts` and `await_parent`. Under review-notes/threat-model.md, a newly accepted risk in the document is a finding for the owner to confirm. The writer is any process on the user's machine, which the base model already puts out of scope and which could already post forged rows to `/v1/logs`. It therefore gains no new access, but the relabelling is silent: no counter or log records it. The question for the owner is whether mislabelling the harness's genuine rows is acceptable on the same terms as forging new ones.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5060867677
+        ],
+        "severity": "AMBER",
+        "start_line": 100
+      },
+      "fingerprint": "fccb1706a87f",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 100,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 4,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the widened risk as written in docs/THREAT_MODEL.md.",
+      "risk": "Any process on the user's machine that knows a registered session id can post a false wake-up or forged events, and that session's unlabelled rows are then sent under another prompt and skill with no trace.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "3985857904212cc123bb61f58be224f75972284d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/labels.go:173"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "1 starts background call t1 with skill `review` active. The user types p3 at second 10 with no skill, and its first request begins at second 12. t1 finishes while p3 is still running, and the client posts /v1/prompts {session, p3, t1}. origin() for {p3, main, 12} looks up wakeUps[p3]=t1, whose call was made in p1. The row that began at second 12 and is exported afterwards, and every later row of p3, leaves as p1/review although the user's own prompt caused it. Similarly, posting {p2,t1} and then {p2,t2} leaves only t2. The labels tests treat a repeated user_prompt under one id as real (`mid-turn prompt keeps its first time`), so prompts do reuse an id mid-turn. The trigger is POST /v1/prompts (collector/server.go:137). No sender is in the tree, and I could not confirm that Claude Code's hook reports a wake-up under an id already in use.",
+        "fingerprint": "e04bd9a0df1d",
+        "issue": "A wake-up is stored as one tool_use_id per prompt id, with no time. It therefore applies to the whole prompt, including work that began before the report, and a second report for the same prompt replaces the first. If a wake-up is reported under a prompt id that already has typed work, all of that typed work is charged to the older prompt and its skill. If two background tasks finish into one prompt, only the last one reported counts. Usage is silently charged to the wrong skill, which is what this mechanism exists to prevent.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/labels.go",
+        "roots": [
+          5060867682
+        ],
+        "severity": "AMBER",
+        "start_line": 169
+      },
+      "fingerprint": "e04bd9a0df1d",
+      "fix_files": [
+        "source/toolkit/internal/collector/labels.go",
+        "source/toolkit/internal/collector/prompts.go",
+        "source/toolkit/internal/collector/labels_test.go",
+        "source/toolkit/internal/collector/server_test.go",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "CONTEXT.md",
+        ".agentic-toolkit/definitions/instructions/agentic-toolkit-repo.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 169,
+      "loses": "Whoever reads per-skill cost: the usage of a prompt a person typed is recorded under an older prompt and its skill.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1166",
+      "reason": "Every prompt is reported when it is submitted and the first report of an id is final, so a notification that names a running prompt changes nothing. The owner chose this design over keeping reports to wake-ups only.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestRowsLeaveWithThePromptAndSkillTheirWorkBelongsTo/background work that finishes while a typed prompt runs",
+      "tracked": null
+    },
+    {
+      "category": "performance",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "64c0575beaa1",
+      "fix_files": [],
+      "line": 123,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 4,
+      "path": "source/toolkit/internal/collector/labels.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "8e7420de8d236606927080f6445495421eecc2bf",
-    "pass": 4,
-    "review_base": "4d5ddfde241609b40c1959a9035de49d4d8d3c18",
-    "started": "2026-12-26T13:57:00Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "36f77735c6b3f8e544bbd8983ddb6c4ca0ec325f",
   "phase": "pr",
   "steps": [
@@ -1358,6 +1522,23 @@
       "pass": 3,
       "recorded": "2026-12-26T13:53:08Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "3985857904212cc123bb61f58be224f75972284d"
+      ],
+      "fingerprints": [
+        "b1cc80693b8b",
+        "e04bd9a0df1d",
+        "fccb1706a87f"
+      ],
+      "head_after": "3985857904212cc123bb61f58be224f75972284d",
+      "head_before": "8e7420de8d236606927080f6445495421eecc2bf",
+      "pass": 4,
+      "recorded": "2026-12-26T15:56:01Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
