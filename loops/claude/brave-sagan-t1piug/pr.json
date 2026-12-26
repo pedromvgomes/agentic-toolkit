@@ -1,0 +1,644 @@
+{
+  "branch": "claude/brave-sagan-t1piug",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "security:accepted-risk-loosened",
+        "confidence": "medium",
+        "corroboration": 2,
+        "end_line": 102,
+        "evidence": "| A session started with `--stack-on` runs a pull request's unmerged work with its own credentials, whether or not a review has read it or flagged it | the session that wrote that work already ran it in the same repository with the same kind of credentials, so building on it yields nothing more (ADR 0069) | only a branch of this repository, which takes write access to push, is built on |",
+        "failure_scenario": "Item 1's pull request 50 (`feat/backlog-1-one`) is open. Its review records a `security:prompt-injection` finding as `left`, and the owner has not answered `agtk: cleared`. The caller starts `/implement-backlog-item owner/repo#2 --stack-on 50 --unattended`. Step 3 of references/stacked.md runs `agtk backlog stack`. DecideStack (source/toolkit/internal/backlog/stack.go:81-126) checks only the item, its predecessors, fork/closed state and the stack, then returns base `feat/backlog-1-one` with exit 0. The session branches from it, and its implementers read the flagged text and run that branch's test suites with the session's credentials, while the owner's question on pull request 50 is still open.",
+        "fingerprint": "bbb7d427c55b",
+        "id": "f1",
+        "issue": "The change removes the `suspected-injection` refusal from `agtk backlog stack` and adds an accepted risk that covers its absence. The threat-model review note (review-notes/threat-model.md) says a newly accepted risk is a finding that names what it loosens, so the owner confirms it. What it loosens: an unattended session may now check out, build and test a branch whose review already recorded an uncleared prompt-injection finding, using its own GitHub token and model credentials. Nothing in DecideStack reads the review state, and no output warns the caller. The same document still says the content of a change under review is \"untrusted whoever wrote it, a collaborator or an agent session included\".\n\nThe stated reason is also broader than what the code enforces. It assumes a session wrote the work and already ran it with the same kind of credentials. DecideStack accepts any open same-repository pull request, whoever or whatever pushed it, and an item with no open predecessors passes the predecessor check on any of them. The harm is steered use of the session's credentials. It is AMBER because putting content on such a branch already takes write access to the repository.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewer": "unified",
+        "severity": "AMBER",
+        "start_line": 102,
+        "suggestion": "Have the owner explicitly confirm this accepted risk. If it is not intended, restore the refusal for an uncleared injection finding. If it is, base the reason on what the code enforces (pushing the branch takes write access) rather than on a session having already run the work, and say in docs/FEATURE-FLOW.md that a flagged pull request does not refuse the item.",
+        "unverified": false
+      },
+      "fingerprint": "bbb7d427c55b",
+      "outcome": "carried",
+      "reason": "The behaviour is as described, by reading the code. The owner decided it stays: building on the work gives an attacker nothing beyond the write access that pushing the branch already takes. The only fix is to restore the refusal the owner had removed. No redesign was dispatched in this pass: removing the check in 73669d6 was the rethink of this chain, and the owner chose it.",
+      "redesigned_chain": "c8b04a0f6863",
+      "tried": [
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:trust-boundary",
+          "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+          "decision": "escalate",
+          "dismissal_check": null,
+          "escalation": "reproduced",
+          "evidence": [
+            "source/toolkit/internal/backlog/stack.go:128",
+            "docs/THREAT_MODEL.md:45"
+          ],
+          "finding": {
+            "category": "security:trust-boundary",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 45,
+            "evidence": "| Another pull request's unmerged work | `internal/backlog` | an unattended session builds on it only when its caller names the pull request and `agtk backlog stack` accepts it: open, on a branch of this repository, with every predecessor of the item completed or holding its own pull request at or below it in that stack.",
+            "failure_scenario": "Pull request #50 for item 42 is open, and its review was left for a person because of a suspected prompt injection, or has not run yet. A caller starts item 43 with `--unattended --stack-on 50`. `DecideStack` finds #50 open, in this repository and on `feat/backlog-42-x`, and allows it. The session creates its worktree from `origin/feat/backlog-42-x`, so its implementers work in a tree holding #50's instruction files. Step 7 then runs every suite that tree's Makefile, package manifest and CI files define, with the session's GitHub token in scope. Content the base threat model calls untrusted has run with credentials before any person or completed review accepted it.",
+            "fingerprint": "b9cb17598894",
+            "id": "f6",
+            "issue": "This edit to the threat model accepts a new source of executable input, so the owner has to confirm it (review-notes/threat-model.md). The base document says the content of a change under review is untrusted \"whoever wrote it, a collaborator or an agent session included\", and that nothing inside it runs. The new row lets an unattended session check out, build on and run another pull request's unmerged content once `agtk backlog stack` accepts it. That command checks only state, repository and branch name. It does not check for a completed review, a clean verdict, an open `security:prompt-injection` finding, or who wrote the commits. The row also says the pull request must be \"open\", while `DecideStack` accepts a merged one too.",
+            "origin": "introduced",
+            "path": "docs/THREAT_MODEL.md",
+            "reviewer": "security",
+            "severity": "AMBER",
+            "start_line": 45,
+            "suggestion": "Have the owner confirm the loosening. State in the document that the stacked session runs that unmerged content with its own credentials, whether a review of the lower pull request must have ended first, and that a merged pull request is accepted too. If a review is required, enforce it in `agtk backlog stack`, at least by refusing a lower pull request that was left for a person.",
+            "unverified": false
+          },
+          "fingerprint": "b9cb17598894",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "source/toolkit/internal/reviewloop/question.go",
+            "source/toolkit/internal/reviewloop/state.go",
+            "source/toolkit/internal/cli/backlog_state.go",
+            "source/toolkit/internal/cli/prwait.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "line": 45,
+          "loses": "The person or Factory whose session runs a stacked item: the work it builds on, flagged as hostile, runs with that session's credentials.",
+          "needs": [
+            {
+              "condition": "an open pull request at or below the named one holds a suspected prompt injection nobody has cleared",
+              "line": "source/toolkit/internal/backlog/stack.go:128"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 1,
+          "path": "docs/THREAT_MODEL.md",
+          "reachable_by": "source/toolkit/internal/cli/backlog_state.go:311",
+          "reason": "A session could build on, and run, an open pull request whose review had left a suspected prompt injection for a person. The owner decided that a standing one refuses the item and that unreviewed work stays allowed. With the check disabled, TestAnItemMayNotBuildOnASuspectedInjection fails.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestAnItemMayNotBuildOnASuspectedInjection, TestTheInjectionsThatStandAreReadFromABranchsStateAlone, TestStackRefusesWhileASuspectedInjectionStands",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:guard-bypass",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/toolkit/internal/reviewloop/reviewloop.go:271-286"
+          ],
+          "finding": {
+            "category": "security:guard-bypass",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 144,
+            "evidence": "\treturn standingLeft(ledger, slices.Concat(ledgerdoc.AsList(ledger[\"entries\"]), ledgerdoc.AsList(ledger[\"carried_in\"]))), nil",
+            "failure_scenario": "1. PR #11 (feat/backlog-1-one) has pr-phase pass 1 recorded, with a `security:prompt-injection` entry whose outcome is `left`. `agtk backlog stack o/r#7 --stack-on 11` refuses with suspected-injection.\n2. The branch is rewritten. This is routine here: landing the lower part of a stack rewrites the branches above, stacked.md step 9 tells a person to use **Rebase stack**, and anyone who can push the branch can amend and force-push.\n3. The item is restarted and the review loop begins (stacked.md: \"the review loop starts again at its first pass\"). readStored returns the ledger as lost (ledger.go:516-517), and readForBegin (reviewloop.go:271-286) saves a new one with empty `entries`.\n4. The hostile text is still in the branch and the owner has answered nothing, but ParseInjections now returns an empty list.\n5. `agtk backlog stack` exits 0 and the item's session starts from that branch. The hole stays open until a new pass both re-finds and records the injection. If the new review misses it, the hole stays open for good.",
+            "fingerprint": "f4582b2ff322",
+            "id": "f6",
+            "issue": "The injection guard forgets a standing, uncleared prompt-injection finding once the lower branch's history is rewritten and its review loop begins again. ParseInjections reads only `entries` and `carried_in`. When the last recorded head is no longer in the branch's history, readForBegin replaces the ledger with `\"entries\": []any{}` and keeps only `carried_in` and the closed `questions`. An injection that a pr-phase pass recorded lives only in `entries`, so it disappears without any `agtk: cleared` answer. `agtk backlog stack` then accepts the pull request, and an unattended session checks out and runs the suspected content with its own credentials. This breaks the rule the change adds to docs/THREAT_MODEL.md, that a standing injection \"refuses it until the owner clears the finding\".",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/reviewloop/question.go",
+            "reviewer": "security",
+            "severity": "RED",
+            "start_line": 138,
+            "suggestion": "When readForBegin replaces a lost ledger, carry each finding from standingLeft over the old `entries` into the new ledger's `carried_in` with outcome `left`, as it already does for `carried_in` and `questions`. ParseInjections then keeps refusing until an owner's `cleared` answer. Add a test that rewrites the branch, begins again, and expects the injection to still stand.",
+            "unverified": false
+          },
+          "fingerprint": "f4582b2ff322",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 138,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/toolkit/internal/reviewloop/question.go",
+          "reachable_by": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md:180",
+          "reason": "The check forgot a finding when a rewritten branch began its loop again. The owner had the check removed: building on the work gives an attacker nothing beyond what the session that wrote it already had. No code reads the loop's record for this decision, so the scenario cannot happen.",
+          "risk": null,
+          "severity": "RED",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/toolkit/internal/reviewloop/reviewloop.go:271-286"
+          ],
+          "finding": {
+            "category": "security",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 50,
+            "evidence": "\tstanding, err := reviewloop.ParseInjections(data, branch)\n\treturn len(standing) > 0, err",
+            "failure_scenario": "Pull request A's pr phase records an injection finding as `left` and its owner has not answered. The pull request below lands and GitHub rewrites A's branch, so the last recorded head leaves its history. A restarted session runs `begin`, which finds the ledger lost and saves a new one with `entries: []` (reviewloop.go:271) to agtk-state. From then until the new pass is triaged and recorded, or for good if the new review does not report the finding again, `agtk backlog stack --stack-on A` finds nothing standing and exits 0. The next item's unattended session builds on and runs the branch that still holds the suspected text.",
+            "fingerprint": "24e26cd1f797",
+            "id": "f4",
+            "issue": "A standing injection that the pull request phase itself recorded disappears from the gate when the pr ledger is rebuilt after a history rewrite. readForBegin starts the new ledger with empty `entries` and keeps only `carried_in`, so the uncleared finding is gone until a later pass is recorded with it again. docs/THREAT_MODEL.md says the finding refuses the item \"until the owner clears the finding\"; here it stops refusing without any answer from the owner.",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/cli/backlog_state.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 49,
+            "suggestion": "When readForBegin replaces a ledger lost to a rewrite, carry its uncleared injection findings into the new one (for example into `carried_in` as `left`), together with the owner's `cleared` answers.",
+            "unverified": false
+          },
+          "fingerprint": "24e26cd1f797",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 49,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/toolkit/internal/cli/backlog_state.go",
+          "reachable_by": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md:180",
+          "reason": "Same defect as f4582b2ff322. The owner had the check removed: building on the work gives an attacker nothing beyond what the session that wrote it already had. No code reads the loop's record for this decision, so the scenario cannot happen.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:guard-bypass",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/toolkit/internal/reviewloop/ledger.go:437-447"
+          ],
+          "finding": {
+            "category": "security:guard-bypass",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 80,
+            "evidence": "\t\tif fp := ledgerdoc.AsString(e[\"fingerprint\"]); e[\"outcome\"] == OpenLeft && !Remark(e) && !settled[fp] {\n\t\t\tleft[fp] = true\n\t\t}",
+            "failure_scenario": "Case A: the pr-phase review of PR #11 reports a `security:prompt-injection` finding. The triage reports for that pass are rejected three times (MaxViolations), so the phase is `rejected` and waits for the owner, possibly for days. The finding is in `open.findings` with its category, and `entries` has nothing for it. Case B: the same happens in the local phase, then the pull request is opened. OpenFindings returns the finding as OpenUndecided and CarryIn writes it to `carried_in` with outcome `undecided`. In both cases standingLeft skips it, HasStandingInjection returns false, and `agtk backlog stack o/r#7 --stack-on 11` accepts. The next item's unattended session then builds on and runs that branch with its own credentials. The same gap exists for a shorter time between every review being posted and its triage being recorded.",
+            "fingerprint": "3dcf70dbeb07",
+            "id": "f7",
+            "issue": "The guard counts only findings whose outcome is exactly `left`. An injection the review has reported but no accepted triage report has recorded is ignored. Such a finding sits in the open step (`open.reviewed.fingerprints`, or `open.findings` after a rejected report). When it comes from the local phase, it is stored in `carried_in` with outcome `undecided` (open.go:132-151). `agtk backlog stack` therefore exits 0 while the lower pull request's own review already says it carries text written to steer a model. The documentation accepts only a pull request \"not reviewed yet\"; this one has been reviewed.",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/reviewloop/state.go",
+            "reviewer": "security",
+            "severity": "RED",
+            "start_line": 78,
+            "suggestion": "In ParseInjections, also count findings by category. Treat any uncleared finding in `carried_in` or `open.findings` whose `finding.category` is a prompt-injection category as standing, using the same matching as triagecheck's isInjected. For an open pass that holds only reviewed fingerprints, have RecordReview store which of them are prompt-injection findings, and count those too.",
+            "unverified": false
+          },
+          "fingerprint": "3dcf70dbeb07",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 78,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/toolkit/internal/reviewloop/state.go",
+          "reachable_by": "source/toolkit/internal/triagecheck/triagecheck.go:427",
+          "reason": "The check missed a finding no pass had recorded. The owner had the check removed: building on the work gives an attacker nothing beyond what the session that wrote it already had. No code reads the loop's record for this decision, so the scenario cannot happen.",
+          "risk": null,
+          "severity": "RED",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/toolkit/internal/reviewloop/ledger.go:437-447"
+          ],
+          "finding": {
+            "category": "security",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 78,
+            "evidence": "\t\tif fp := ledgerdoc.AsString(e[\"fingerprint\"]); e[\"outcome\"] == OpenLeft && !Remark(e) && !settled[fp] {",
+            "failure_scenario": "A pull request's review reports a security:prompt-injection finding. The triage report for that pass is refused as a violation, so triagecheck.reject calls RejectReport (triagecheck.go:427), which saves the finding under open[\"findings\"] (ledger.go:446) and appends nothing to `entries`. After three refusals the phase is `rejected` and stays so until the owner answers. Meanwhile the next item runs `agtk backlog stack --stack-on <that PR>`. ParseInjections reads only `entries` and `carried_in`, finds no `left` outcome and returns nothing, so the command exits 0 and the session builds on the branch. The same happens when the local phase ends rejected: openFindings yields the finding as OpenUndecided (open.go:145), CarryIn stores it with outcome `undecided`, and standingLeft skips it until a pull request pass is recorded.",
+            "fingerprint": "9fde3088a21f",
+            "id": "f2",
+            "issue": "The gate recognises an injection only by the outcome `left`, so an injection finding the ledger holds under any other form does not refuse the item. Two such forms exist: a finding under `open.findings` of a step whose report was rejected, and a finding carried in as `undecided` because the local phase's step was rejected. In both, the review has reported a `security:prompt-injection` finding, the owner has not cleared it, and the state on agtk-state records it with its category. The unattended session then builds on and runs that branch with its own credentials, which is what docs/THREAT_MODEL.md says is refused.",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/reviewloop/state.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 78,
+            "suggestion": "In ParseInjections, also count findings under `open.findings` and `carried_in` whose stored category is security:prompt-injection or a sub-category of it, unless cleared. Reuse the category match triagecheck's isInjected already makes by moving it somewhere both packages can import.",
+            "unverified": false
+          },
+          "fingerprint": "9fde3088a21f",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 78,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/toolkit/internal/reviewloop/state.go",
+          "reachable_by": "source/toolkit/internal/triagecheck/triagecheck.go:427",
+          "reason": "Same defect as 3dcf70dbeb07. The owner had the check removed: building on the work gives an attacker nothing beyond what the session that wrote it already had. No code reads the loop's record for this decision, so the scenario cannot happen.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/toolkit/internal/reviewloop/reviewloop.go:271-286"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 143,
+            "evidence": "\treturn standingLeft(ledger, slices.Concat(ledgerdoc.AsList(ledger[\"entries\"]), ledgerdoc.AsList(ledger[\"carried_in\"]))), nil",
+            "failure_scenario": "1) The local phase leaves an injection finding F as `left`. references/review.md says to go on to step 8, so the first pull request review writes F into `carried_in` through CarryIn (codereview_carry.go:99). 2) The owner answers `agtk: cleared`, so `answers` holds F and `agtk backlog stack` accepts. 3) The lower part of the stack lands and GitHub rewrites this branch, so readStored reports the ledger lost (ledger.go:516). The next `begin` runs readForBegin, which writes `entries: []`, keeps `carried_in` (reviewloop.go:275) and writes no `answers`. 4) `agtk backlog stack owner/repo#N --stack-on <PR>` now finds F in `carried_in` with no clearance and refuses. 5) The old question was closed (reviewloop.go:282). If the restarted review does not report F under the same fingerprint, no entry for F is recorded, so askingOf (codereview_ask.go:376) asks nothing and the refusal lasts until the pull request merges. F is not added again from the local ledger either, because it is already marked handed over.",
+            "fingerprint": "b6a0ac22e6e0",
+            "id": "f1",
+            "issue": "ParseInjections counts a `left` finding in `carried_in` as standing, but a carried finding can outlive its clearance with nothing left for the owner to answer. When a pr ledger is lost to a history rewrite, readForBegin copies `carried_in` into the new ledger and drops `answers` and `entries`. `agtk code-review ask` builds its questions from `entries` only, never from `carried_in`. The item is then refused with `suspected-injection` although the owner already cleared the finding, and the documented way out (answer `agtk: cleared` on its question) may not exist. Every later item of the Feature stops at agtk:needs-human.",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/reviewloop/question.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 143,
+            "suggestion": "Keep the owner's `cleared` answers in readForBegin when a lost ledger is rebuilt with its `carried_in`, and have askingOf also ask about a `left` carried finding that has no entry and is not cleared. Add a test that rebuilds a lost ledger holding a cleared carried finding.",
+            "unverified": false
+          },
+          "fingerprint": "b6a0ac22e6e0",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 143,
+          "loses": "The owner of the Feature, whose items stop on a finding they cleared.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/toolkit/internal/reviewloop/question.go",
+          "reachable_by": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md:180",
+          "reason": "The check could refuse on a finding already cleared. The owner had the check removed: building on the work gives an attacker nothing beyond what the session that wrote it already had. No code reads the loop's record for this decision, so the scenario cannot happen.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:trust-boundary",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "escalate",
+          "dismissal_check": null,
+          "escalation": "reproduced",
+          "evidence": [
+            "source/toolkit/internal/reviewloop/answers.go:94-102"
+          ],
+          "finding": {
+            "category": "security:trust-boundary",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 51,
+            "evidence": "\tdata, found, err := readLoopState(ctx, r.ReadClient, branch)\n\tif !found || err != nil {\n\t\treturn false, err\n\t}\n\tstanding, err := reviewloop.ParseInjections(data, branch)\n\treturn len(standing) > 0, err",
+            "failure_scenario": "The session working on PR #11 reads the injected text and is steered by it. It holds a token that can push `agtk-state`, since it saves the pr ledger there on every step. It pushes loops/feat/backlog-1-one/pr.json with `{\"option\":\"cleared\",\"finding\":\"<fp>\",\"by\":\"owner\",...}` under `answers`, or with the `left` entry removed. The file passes checkShape. `agtk backlog stack o/r#7 --stack-on 11` reads it, finds nothing standing, and exits 0. A fresh, unsteered session for item 7 then builds on and runs the hostile branch with its own credentials, although the owner never answered. The writer already holds repository write access; what it gains is a second session's execution past a guard meant to need the owner.",
+            "fingerprint": "26f63ffda6b2",
+            "id": "f8",
+            "issue": "The review ledger now acts as a control, which breaks the condition of a risk docs/THREAT_MODEL.md accepts. That document accepts that \"The session that fixes findings can edit the review ledger\" because \"the ledger is a record, not a control\", and only while \"nothing treats the ledger as proof to a third party\". HasStandingInjection takes the ledger's `answers` entry as proof, to a different session, that the owner cleared the injection. It never checks the thread or the write access of whoever answered. The session most exposed to the injected text, the one fixing the lower pull request, is also the one that writes this file, and nothing reports a forged clearance. The accepted-risk row was left as it was, so it is now untrue.",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/cli/backlog_state.go",
+            "reviewer": "security",
+            "severity": "AMBER",
+            "start_line": 44,
+            "suggestion": "Before honouring a clearance, verify it on the pull request: read the question's thread and require an `agtk: cleared` reply from an account with write access other than the App, as approval already does for its markings. If the ledger is to stay the only source, have the owner confirm that and rewrite the accepted-risk row in docs/THREAT_MODEL.md to say the ledger now decides whether another session builds on a branch.",
+            "unverified": false
+          },
+          "fingerprint": "26f63ffda6b2",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 44,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/toolkit/internal/cli/backlog_state.go",
+          "reachable_by": "source/toolkit/internal/cli/backlog_state.go:44",
+          "reason": "The check treated the review ledger as a control. Traced in the code: it read the ledger's answers alone. The owner had the check removed: building on the work gives an attacker nothing beyond what the session that wrote it already had. No code reads the loop's record for this decision, so the scenario cannot happen.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "escalate",
+          "dismissal_check": null,
+          "escalation": "reproduced",
+          "evidence": [
+            "source/toolkit/internal/cli/backlog_state.go:44-48",
+            "docs/THREAT_MODEL.md:102"
+          ],
+          "finding": {
+            "category": "security",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 45,
+            "evidence": "While it is open, the session runs the unmerged content with its own credentials, whether or not a review has read it yet.",
+            "failure_scenario": "Pull request A is opened by another session and its first review has not been recorded, so agtk-state holds no pr.json for its branch. The next item is started with `--stack-on A`. HasStandingInjection returns false for the absent file, `agtk backlog stack` exits 0, and the session checks out A's branch and runs its test suites with its own GitHub and model credentials. If A's content was steered by injected text, it runs before any reviewer has looked at it. The document now records this as accepted.",
+            "fingerprint": "c41505fef48b",
+            "id": "f5",
+            "issue": "The change edits the threat model to state a newly accepted risk: an unattended session runs another pull request's unmerged content with its own credentials even when no review has read it. review-notes/threat-model.md makes a newly accepted risk a finding that names what it loosens, so the owner confirms it. The edit also widens the accepted pull request from \"open\" to \"open or merged\". The injection gate gives no protection in the window before the first review is recorded, because a missing ledger is read as nothing standing.",
+            "origin": "introduced",
+            "path": "docs/THREAT_MODEL.md",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 45,
+            "suggestion": "Have the repository owner confirm that building on an unreviewed open pull request is an accepted risk. If it is not, refuse an open pull request whose review loop has recorded no pass.",
+            "unverified": false
+          },
+          "fingerprint": "c41505fef48b",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 45,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "docs/THREAT_MODEL.md",
+          "reachable_by": "source/toolkit/internal/cli/backlog_state.go:44",
+          "reason": "Traced in the code: a pull request with no review is accepted. The owner says this is no new problem, since the session that wrote the work already ran it with the same access. The threat model lists it among the accepted risks, with its condition.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:threat-model-loosened",
+          "commit": "73669d6fdc5ea2b875e0762db14d47ff95c69dec",
+          "decision": "escalate",
+          "dismissal_check": null,
+          "escalation": "reproduced",
+          "evidence": [
+            "source/toolkit/internal/cli/backlog_state.go:44-48",
+            "docs/THREAT_MODEL.md:102"
+          ],
+          "finding": {
+            "category": "security:threat-model-loosened",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 45,
+            "evidence": "While it is open, the session runs the unmerged content with its own credentials, whether or not a review has read it yet.",
+            "failure_scenario": "An item's session opens PR #11 with steering text or a hostile build script that it picked up from a dependency or a fetched page. Before any review of #11 runs there is no loops/feat/backlog-1-one/pr.json on agtk-state, so readLoopState returns found=false and HasStandingInjection returns false. A caller starts item 7 with `--stack-on 11`; `agtk backlog stack` exits 0, and the session checks out that branch and runs its test suites and scripts with its GitHub token and signing key in scope. Under the edited document this is allowed behaviour, so no later review would report it.",
+            "fingerprint": "dbe2b34e3353",
+            "id": "f9",
+            "issue": "The change edits the threat model to accept a new risk, and the review note review-notes/threat-model.md requires that to be filed so the owner confirms it. The row now says an unattended session runs another pull request's unmerged content with its own credentials even when no review has read it. The base document has no such allowance. It says the content of a change under review is \"untrusted whoever wrote it, a collaborator or an agent session included\", and that nothing inside a reviewed head is run. The new prompt-injection check cannot help here, because a pull request with no loop state counts as having no injection.",
+            "origin": "introduced",
+            "path": "docs/THREAT_MODEL.md",
+            "reviewer": "security",
+            "severity": "AMBER",
+            "start_line": 45,
+            "suggestion": "Have the owner confirm this explicitly. If it is accepted, add it to the Accepted risks table with why it is accepted and the condition it holds under. Otherwise make `agtk backlog stack` refuse an open pull request at or below the named one until a review of its current head has reached a verdict.",
+            "unverified": false
+          },
+          "fingerprint": "dbe2b34e3353",
+          "fix_files": [
+            "source/toolkit/internal/backlog/stack.go",
+            "docs/THREAT_MODEL.md"
+          ],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 45,
+          "loses": "The user running the next item's session.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "docs/THREAT_MODEL.md",
+          "reachable_by": "source/toolkit/internal/cli/backlog_state.go:44",
+          "reason": "Traced in the code: a pull request with no review is accepted. The owner says this is no new problem, since the session that wrote the work already ran it with the same access. The threat model lists it among the accepted risks, with its condition.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security",
+          "check_reason": "No code reads the state file for this decision, so a 404 on it can turn nothing off.",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "agree",
+          "escalation": null,
+          "evidence": [
+            "source/toolkit/internal/cli/prwait.go:241-242",
+            ".agentic-toolkit/catalog/skills/implement-backlog-item/references/stacked.md:180"
+          ],
+          "finding": {
+            "category": "security",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 48,
+            "evidence": "\tdata, found, err := readLoopState(ctx, r.ReadClient, branch)\n\tif !found || err != nil {\n\t\treturn false, err\n\t}",
+            "failure_scenario": "In a private repository, the caller sets GH_TOKEN to a token with issues and pull-request read access and no contents access, while git fetches with a separate credential. The pull request below holds an uncleared injection finding on agtk-state. `agtk backlog stack` reads the issue, the predecessors, the pull request and the stack successfully. The contents request answers 404, readLoopState maps ErrNotFound to found=false (prwait.go:301), HasStandingInjection returns false with no error, and the command exits 0. The session builds on the suspected branch with no sign that the check never ran. The unconfirmed step is that GitHub answers 404, not 403, for this token.",
+            "fingerprint": "5ac2011de040",
+            "id": "f3",
+            "issue": "The injection check treats every 404 on the state file as \"no loop ran\" and accepts. GitHub can also answer 404 rather than 403 for contents a token may not read in a private repository. A token that lacks contents access therefore turns the check off silently, while docs/THREAT_MODEL.md states that state that cannot be read refuses the item. The help text asks for contents access, but nothing enforces or reports its absence.",
+            "origin": "introduced",
+            "path": "source/toolkit/internal/cli/backlog_state.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 45,
+            "suggestion": "On a 404, confirm once that the token can read the repository's contents, for example by reading something known to exist on the default branch, and return an error when it cannot, so the item is refused as could-not-determine.",
+            "unverified": false
+          },
+          "fingerprint": "5ac2011de040",
+          "fix_files": [],
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "c8b04a0f686312fa226ab8079f2f1d4b2b41b866",
+            "fingerprints": [
+              "b9cb17598894"
+            ]
+          },
+          "line": 45,
+          "loses": null,
+          "needs": null,
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": "The only shipped caller of `agtk backlog stack` is the stacked run of implement-backlog-item, whose other steps read contents with the same token.",
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "dismissed",
+          "pass": 2,
+          "path": "source/toolkit/internal/cli/backlog_state.go",
+          "reachable_by": null,
+          "reason": "It needs a token without contents access, and the only shipped caller already needs that access for its other steps. The state file is also not read for this decision.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        }
+      ]
+    }
+  ],
+  "created": "2026-12-26T08:04:26Z",
+  "entries": [],
+  "max": 5,
+  "open": null,
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
