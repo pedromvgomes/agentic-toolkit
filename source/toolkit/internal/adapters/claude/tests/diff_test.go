@@ -139,3 +139,16 @@ func TestDiff_StalePlanShrinks(t *testing.T) {
 		t.Errorf("Stale should list rules/naming.md, got %v", d.Stale)
 	}
 }
+
+func TestDiffOfAnMCPOnlyPlanNamesNoSettings(t *testing.T) {
+	tmp := t.TempDir()
+	d, err := claude.Diff(mcpOnlyPlan(), claude.Options{
+		Scope: claude.ScopeProject, ScopeRoot: filepath.Join(tmp, ".claude"), ProjectRoot: tmp,
+	})
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if d.HasSettings {
+		t.Error("an MCP server counts as a settings.json change")
+	}
+}

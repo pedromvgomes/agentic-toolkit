@@ -158,8 +158,10 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		switch def.Category {
 		case definitions.CategoryInstruction:
 			d.HasInstructions = true
-		case definitions.CategoryHook, definitions.CategoryMCP, definitions.CategorySetting:
+		case definitions.CategoryHook, definitions.CategorySetting:
 			d.HasSettings = true
+		case definitions.CategoryMCP:
+			// Renders to .mcp.json, never to settings.json.
 		case definitions.CategoryWorkflow:
 			// Touches neither CLAUDE.md nor settings.json (ADR 0031).
 		case definitions.CategoryReviewNote:
