@@ -285,16 +285,112 @@
       "path": "source/toolkit/internal/collector/sessions.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/sessions.go:48-51",
+        "source/toolkit/internal/collector/server.go:225-234",
+        "source/toolkit/internal/collector/server.go:113",
+        "source/toolkit/go.mod:10",
+        "source/toolkit/internal/collector/sessions_moved_test.go:38-47"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 73,
+        "failure_scenario": "The user sets usage.request_timeout: 2s (config.go accepts any positive value up to 1h) and starts the collector. A session-start hook runs `agtk session init CLAUDE` in a checkout on a slow mount where `git config --get remote.origin.url` takes longer than 2s. session.go:109 calls monitor.Register, which POSTs /v1/sessions and waits up to 5s. At 2s from the start of the request the server's ReadTimeout expires and cancels r.Context(). ResolveIdentity returns with no repo, line 71 is true, and the handler returns without storing or writing a status. The client receives 200 and prints `session not registered: the daemon answered 200`. handleLogs then counts every event of that session as UnregisteredDrops. The base stored the session without a repo in this case. The lookup-timeout test in server_test.go sets s.timeout to 50ms after the server is built with a one second ReadTimeout, so it does not exercise equal timeouts; sessions_moved_test.go does use equal one second timeouts and would be the test to run to confirm this.",
+        "fingerprint": "1d21fc572548",
+        "issue": "The early return treats every ended request context as a client that gave up. The http.Server is built with ReadTimeout equal to the same RequestTimeout (server.go:113). By my reading of net/http, once the body is consumed its background read keeps running under that read deadline, and a timeout there cancels the request context while the client is still connected. The read deadline starts when the request starts being read, before the resolve timeout starts, so with a request timeout of 3s or less it fires first. PutSessionCutShort is then skipped, nothing is stored, and the handler returns an implicit 200. The session stays unregistered and all its usage events are dropped, although the change intends such a session to be stored without a repo. The unconfirmed step is the net/http behaviour: I could not open the standard library source or run the tests here.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5061878954
+        ],
+        "severity": "AMBER",
+        "start_line": 71
+      },
+      "fingerprint": "1d21fc572548",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": null,
+      "reason": "No read deadline is armed while the identity is resolved. handleSessions reads the body to its end first, and at that end net/http runs startBackgroundRead, which clears the read deadline before it reads (net/http/server.go:737 in Go 1.27.5). Only a client that has gone ends the request context. sessions_moved_test.go covers the case: one second for both timeouts, a git that outlasts the bound, and 204 with a stored session.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "no-repro",
+      "evidence": [
+        "source/toolkit/internal/gitremote/gitremote.go:89-98",
+        "source/toolkit/internal/usageidentity/identity.go:65-79",
+        "source/toolkit/go.mod:10"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 73,
+        "failure_scenario": "One Claude session starts with CLAUDE_PROJECT_DIR on a hung NFS mount, and its hook runs `agtk session init CLAUDE`, which posts that cwd to the collector. The collector's exec of git blocks in the child's chdir. A second session then starts in a healthy local checkout of owner/repo and registers. Its exec waits on the fork lock, ResolveIdentity returns at resolveTimeout with a nil Repo, and handleSessions stores Project as the directory's base name and an empty repo with a 204. The second session's usage rows are sent under the wrong Project with a null repo.",
+        "fingerprint": "042caca824df",
+        "issue": "The lookup goroutine is abandoned, not ended, when git cannot start. On Linux, os/exec holds the process-wide syscall.ForkLock while the child changes into cmd.Dir before exec, so a working directory on a stalled mount can block that goroutine with the lock held. Every later lookup in the same daemon then blocks on the lock, each leaving another goroutine behind, and is cut short after 3s. Sessions in healthy repositories are stored with no repo and a Project taken from the directory name until the mount recovers or the daemon restarts, with nothing reported. At the base the same stall blocked the later lookups too, by hanging their handlers. The fork behaviour is from my knowledge of the Go runtime and was not checked here.",
+        "origin": "preexisting",
+        "path": "source/toolkit/internal/usageidentity/identity.go",
+        "roots": [
+          5061878961
+        ],
+        "severity": "AMBER",
+        "start_line": 65
+      },
+      "fingerprint": "042caca824df",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 65,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/toolkit/internal/usageidentity/identity.go",
+      "reachable_by": null,
+      "reason": "no repro: on Linux with Go 1.27.5 and a FUSE mount whose server never answers, git was started with cmd.Dir on that mount as gitremote.go does. Three such starts stayed blocked for over 4s while six starts in a healthy directory of the same process each finished in 1 to 2 ms. With one start blocked, runtime.GC() took 1 ms and a healthy start after it 2 ms, so a collection does not freeze the process either. A stack dump shows why: os.StartProcess calls os.Stat on the directory before it forks (os/exec_posix.go:31), so the start blocks in an ordinary system call, before the fork lock is taken and before any child exists. Not tried: a mount that stalls between that Stat and the child's chdir.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
-    "pass": 4,
-    "review_base": "c338f88ceb65daffca7ca82b3799d72949676bd5",
-    "started": "2026-12-26T17:29:30Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -353,6 +449,20 @@
       "pass": 3,
       "recorded": "2026-12-26T16:35:28Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "042caca824df",
+        "1d21fc572548"
+      ],
+      "head_after": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
+      "head_before": "6704723f4d4408e7fe56cae76b36a3e7e73f4560",
+      "pass": 4,
+      "recorded": "2026-12-26T17:32:07Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
