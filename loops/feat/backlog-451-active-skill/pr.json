@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "b1cc80693b8b",
+      "head": "26acfcf88f464bdf960be1f8ee3d54667bdffa83",
+      "pass": 1,
+      "step": "pass",
+      "time": "2026-12-26T12:11:31Z"
+    }
+  ],
   "branch": "feat/backlog-451-active-skill",
   "carried_in": [
     {
