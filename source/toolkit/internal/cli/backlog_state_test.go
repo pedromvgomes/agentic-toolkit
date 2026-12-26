@@ -312,3 +312,12 @@ func TestAJSONResultThatCannotBeWrittenFailsTheStateCommand(t *testing.T) {
 		t.Error("a JSON result written to a closed pipe exited zero")
 	}
 }
+
+// 0 names no pull request, so a refused value never stands for one.
+func TestARefusedStackOnNamesNoPullRequest(t *testing.T) {
+	for _, s := range []string{"", "0", "-3", "+3", "abc"} {
+		if number, err := parseStackOn(s); err == nil || number != 0 {
+			t.Errorf("parseStackOn(%q) = %d, %v", s, number, err)
+		}
+	}
+}

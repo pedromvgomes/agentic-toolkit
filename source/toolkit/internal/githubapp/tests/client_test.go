@@ -445,6 +445,16 @@ func TestAStackIsReadFromTheBottomUp(t *testing.T) {
 	}
 }
 
+// GitHub numbers stacks from 1, so the first one is read like any other.
+func TestTheFirstStackIsRead(t *testing.T) {
+	c, net := readClient(t, exchange{method: http.MethodGet, path: "/repos/acme/widgets/stacks/1", status: 200,
+		body: `{"number": 1, "base": {"ref": "trunk"}, "pull_requests": [{"number": 7, "head": {"ref": "lower"}}]}`})
+	if got, err := c.ReadStack(context.Background(), 1); err != nil || got.Number != 1 {
+		t.Errorf("read %+v, %v", got, err)
+	}
+	net.done()
+}
+
 func TestAMalformedStackIsRefused(t *testing.T) {
 	const pulls = `"pull_requests": [{"number": 7, "head": {"ref": "lower"}}]`
 	for name, body := range map[string]string{
