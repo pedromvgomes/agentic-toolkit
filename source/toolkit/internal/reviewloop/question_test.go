@@ -1,8 +1,10 @@
 package reviewloop
 
 import (
+	"encoding/json"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -202,6 +204,52 @@ func TestTheQuestionsOfABranchAreReadFromItsStateAlone(t *testing.T) {
 		"a question that is none": `{"version":1,"phase":"pr","branch":"feat","max":5,"created":"t","unreliable":null,"open":null,"steps":[],"entries":[],"questions":["x"]}`} {
 		if _, err := ParseQuestions([]byte(body), "feat"); err == nil || !strings.Contains(err.Error(), "the review loop's state of feat is unreadable") {
 			t.Errorf("state that is %s gave %v", name, err)
+		}
+	}
+}
+
+// What stands is what status calls left, and what the local phase left for a
+// person before any pass of this one records it.
+func TestTheInjectionsThatStandAreReadFromABranchsStateAlone(t *testing.T) {
+	const fp, other = "0123456789ab", "ba9876543210"
+	left := obj{"fingerprint": fp, "severity": "GREEN", "decision": "escalate", "outcome": "left", "dismissal_check": nil, "path": "a.go"}
+	remark := obj{"fingerprint": fp, "severity": "GREEN", "decision": nil, "outcome": "left", "dismissal_check": nil, "path": "a.go"}
+	asked := obj{"fingerprint": fp, "severity": "RED", "decision": "fix", "outcome": "asked", "dismissal_check": nil, "path": "a.go"}
+	answer := func(finding, option string) obj {
+		return obj{"question": "q", "option": option, "finding": finding, "by": "o", "url": "u", "at": "t", "passes": 1}
+	}
+	carried := func(outcome string) obj { return obj{"fingerprint": fp, "outcome": outcome} }
+	for name, c := range map[string]struct {
+		entries, carried, answers []any
+		want                      []string
+	}{
+		"nothing":                        {},
+		"left":                           {entries: []any{left}, want: []string{fp}},
+		"left and cleared":               {entries: []any{left}, answers: []any{answer(fp, AnswerCleared)}},
+		"left with another one cleared":  {entries: []any{left}, answers: []any{answer(other, AnswerCleared)}, want: []string{fp}},
+		"left with the loop stopped":     {entries: []any{left}, answers: []any{answer(fp, AnswerStop)}, want: []string{fp}},
+		"a remark":                       {entries: []any{remark}},
+		"a bug the owner is asked about": {entries: []any{asked}},
+		"carried in":                     {carried: []any{carried("left")}, want: []string{fp}},
+		"carried in and recorded":        {entries: []any{left}, carried: []any{carried("left")}, want: []string{fp}},
+		"carried in and cleared":         {carried: []any{carried("left")}, answers: []any{answer(fp, AnswerCleared)}},
+		"a bug carried in":               {carried: []any{carried("carried")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := validLedger()
+			l["phase"], l["entries"], l["carried_in"], l["answers"] = "pr", append([]any{}, c.entries...), append([]any{}, c.carried...), append([]any{}, c.answers...)
+			data, err := json.Marshal(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := ParseInjections(data, "feat"); err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("standing = %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+	for _, body := range []string{"", "{", `{"entries": []}`} {
+		if _, err := ParseInjections([]byte(body), "feat"); err == nil || !strings.Contains(err.Error(), "the review loop's state of feat is unreadable") {
+			t.Errorf("state %q gave %v", body, err)
 		}
 	}
 }

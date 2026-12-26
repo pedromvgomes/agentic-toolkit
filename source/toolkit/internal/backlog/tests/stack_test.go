@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -144,6 +145,62 @@ func TestAnItemMayNotBuildWhereAPredecessorIsMissing(t *testing.T) {
 				t.Errorf("refusal = %+v, want %s naming %v", refusal, backlog.StackPredecessorMissing, tc.missing)
 			}
 		})
+	}
+}
+
+// The session runs what it builds on, so a suspected injection anywhere in that
+// work refuses the item, and one outside it does not.
+func TestAnItemMayNotBuildOnASuspectedInjection(t *testing.T) {
+	const one, two, three = "feat/backlog-1-one", "feat/backlog-2-two", "feat/backlog-3-three"
+	mergedBelow := func() *fakeReader { return stackOf(stacked(11, "merged", one), stacked(12, "open", two)) }
+	merged := func() *fakeReader { return stackOf(stacked(11, "merged", one), stacked(12, "merged", two)) }
+	inNoStack := alone()
+	inNoStack.pulls[12] = inNoStack.pulls[11]
+	for name, tc := range map[string]struct {
+		reader     *fakeReader
+		injected   []string
+		unreadable string
+		reason     backlog.StackReason
+		pulls      []int
+		reads      []string
+	}{
+		"on the named one":            {threeHigh(), []string{two}, "", backlog.StackInjection, []int{12}, []string{one, two}},
+		"on one below":                {threeHigh(), []string{one}, "", backlog.StackInjection, []int{11}, []string{one, two}},
+		"on both":                     {threeHigh(), []string{one, two}, "", backlog.StackInjection, []int{11, 12}, []string{one, two}},
+		"on one in no stack":          {inNoStack, []string{one}, "", backlog.StackInjection, []int{12}, []string{one}},
+		"on one above":                {threeHigh(), []string{three}, "", "", nil, []string{one, two}},
+		"on a merged one below":       {mergedBelow(), []string{one}, "", "", nil, []string{two}},
+		"on the named one, merged":    {merged(), []string{one, two}, "", "", nil, nil},
+		"on none":                     {threeHigh(), nil, "", "", nil, []string{one, two}},
+		"in a review nobody can read": {threeHigh(), nil, one, backlog.StackUndetermined, nil, []string{one}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.reader.injected, tc.reader.reviewErr = map[string]bool{}, map[string]error{}
+			for _, branch := range tc.injected {
+				tc.reader.injected[branch] = true
+			}
+			if tc.unreadable != "" {
+				tc.reader.reviewErr[tc.unreadable] = errRead
+			}
+			_, refusal := backlog.DecideStack(context.Background(), tc.reader, stackRepo, 7, 12)
+			if refusal == nil {
+				refusal = &backlog.StackRefusal{}
+			}
+			if refusal.Reason != tc.reason || !slices.Equal(refusal.PullRequests, tc.pulls) {
+				t.Errorf("refusal = %+v, want %q naming %v", refusal, tc.reason, tc.pulls)
+			}
+			for _, n := range tc.pulls {
+				if !strings.Contains(refusal.Message, fmt.Sprintf("%s#%d", stackRepo, n)) {
+					t.Errorf("the message does not name #%d: %s", n, refusal.Message)
+				}
+			}
+			if !slices.Equal(tc.reader.reviewReads, tc.reads) {
+				t.Errorf("read the reviews of %v, want %v", tc.reader.reviewReads, tc.reads)
+			}
+		})
+	}
+	if kind := backlog.StackInjection.Kind(); kind != backlog.Untrusted {
+		t.Errorf("kind = %s, want %s", kind, backlog.Untrusted)
 	}
 }
 
