@@ -2,6 +2,7 @@ package collector
 
 import (
 	"cmp"
+	"slices"
 	"sync"
 	"time"
 
@@ -47,15 +48,14 @@ type promptLabels struct {
 	activations []activation
 }
 
-// agentLabels is one subagent. Its activations are its own, whichever prompt
-// they name: an agent that outlives its prompt reports the newer one.
+// agentLabels is one subagent, which runs once for each time it is started or
+// continued. A completion ends a run, and can arrive after events of the next
+// one, so every sighting is kept, until its session is evicted, and the runs
+// are told apart on reading. Its activations are its own, whichever prompt they
+// name: an agent that outlives its prompt reports the newer one.
 type agentLabels struct {
-	// start is the earliest known moment the agent was at work, which is when
-	// its first request began. Its promptID is the one that event names, which
-	// can be a prompt that arrived while the request ran.
-	start sighting
-	// parentID is the subagent that started it, empty for the main agent.
-	parentID    string
+	sightings   []sighting
+	completions []time.Time
 	activations []activation
 }
 
@@ -65,9 +65,15 @@ type activation struct {
 	skill string
 }
 
+// sighting is a moment an agent was at work, which for a request is when it
+// began.
 type sighting struct {
 	stamp
+	// promptID is the prompt the event names, which can be one that arrived
+	// while the request ran.
 	promptID string
+	// parentID is the subagent that started the agent, empty for the main agent.
+	parentID string
 }
 
 type toolCall struct {
@@ -99,24 +105,24 @@ func (l *labels) session(id string, now time.Time) *sessionLabels {
 
 // record remembers observations received at now, in any order and any number of
 // times. An observation of any kind, api_request included, that has an agent id
-// and a prompt id is a sighting of that agent. Every skill_activated has a
-// prompt id.
+// and a prompt id is a sighting of that agent, except a subagent_completed,
+// which ends its run. Every skill_activated has a prompt id.
 func (l *labels) record(observations []observation, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, o := range observations {
 		s := l.session(o.sessionID, now)
-		seen := sighting{stamp: stamp{o.timestamp, o.sequence}, promptID: o.promptID}
+		seen := sighting{stamp: stamp{o.timestamp, o.sequence}, promptID: o.promptID, parentID: o.parentAgentID}
 		if o.agentID != "" && o.promptID != "" {
 			a := s.agents[o.agentID]
 			if a == nil {
-				a = &agentLabels{start: seen}
+				a = &agentLabels{}
 				s.agents[o.agentID] = a
-			} else if seen.before(a.start.stamp) {
-				a.start = seen
 			}
-			if o.parentAgentID != "" {
-				a.parentID = o.parentAgentID
+			if o.kind == subagentCompletedEvent {
+				a.completions = append(a.completions, o.timestamp)
+			} else {
+				a.sightings = append(a.sightings, seen)
 			}
 		}
 		switch o.kind {
@@ -202,32 +208,61 @@ func (l *labels) origin(sessionID string, w work) (promptID, skill string) {
 	}
 }
 
-// activations returns those of the agent that did w. The main agent's are those
-// of w's prompt.
-func (s *sessionLabels) activations(w work) []activation {
-	if w.agentID != "" {
-		if a := s.agents[w.agentID]; a != nil {
-			return a.activations
+// sameRun reports whether at is no earlier than from and in the same run of the
+// agent. An event stamped as its completion is part of the run that ended.
+func (a *agentLabels) sameRun(from, at time.Time) bool {
+	return !from.After(at) && !slices.ContainsFunc(a.completions, func(c time.Time) bool {
+		return !c.Before(from) && c.Before(at)
+	})
+}
+
+// start returns the earliest sighting of the run the agent was in at the time,
+// and false when it was not seen at work in one by then.
+func (a *agentLabels) start(at time.Time) (first sighting, ok bool) {
+	for _, seen := range a.sightings {
+		if a.sameRun(seen.at, at) && (!ok || seen.before(first.stamp)) {
+			first, ok = seen, true
 		}
-	} else if p := s.prompts[w.promptID]; p != nil {
-		return p.activations
 	}
-	return nil
+	return first, ok
+}
+
+// activations returns those of the agent that did w, in the run w is part of.
+// The main agent's are those of w's prompt.
+func (s *sessionLabels) activations(w work) []activation {
+	if w.agentID == "" {
+		if p := s.prompts[w.promptID]; p != nil {
+			return p.activations
+		}
+		return nil
+	}
+	var run []activation
+	if a := s.agents[w.agentID]; a != nil {
+		for _, act := range a.activations {
+			if a.sameRun(act.at, w.at) {
+				run = append(run, act)
+			}
+		}
+	}
+	return run
 }
 
 // startedBy returns the work that started w, and false when nothing known did.
-// A subagent was started by its parent when its first request began, in the
-// prompt open then, and a wake-up by the call that started the background work.
-// The prompt a subagent's events name counts only when no prompt is known to
-// have been open. An agent never seen counts as the main agent.
+// A run of a subagent was started by its parent when the run's first request
+// began, in the prompt open then, and a wake-up by the call that started the
+// background work. The prompt a subagent's events name counts only when no
+// prompt is known to have been open. An agent not seen at work by the time of w
+// counts as the main agent: a parent that had completed did not start w.
 func (s *sessionLabels) startedBy(w work) (work, bool) {
 	if w.agentID != "" {
 		if a := s.agents[w.agentID]; a != nil {
-			promptID, ok := s.promptAt(a.start.at)
-			if !ok {
-				promptID = a.start.promptID
+			if start, ok := a.start(w.at); ok {
+				promptID, ok := s.promptAt(start.at)
+				if !ok {
+					promptID = start.promptID
+				}
+				return work{promptID: promptID, agentID: start.parentID, at: start.at}, true
 			}
-			return work{promptID: promptID, agentID: a.parentID, at: a.start.at}, true
 		}
 		return work{promptID: w.promptID, at: w.at}, true
 	}

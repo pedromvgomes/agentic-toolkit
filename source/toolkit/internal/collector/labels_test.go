@@ -42,6 +42,10 @@ func startedByAgent(parent string, o observation) observation {
 	return o
 }
 
+func completedObs(prompt, agent string, at int) observation {
+	return observation{kind: subagentCompletedEvent, sessionID: "s", promptID: prompt, agentID: agent, timestamp: sec(at)}
+}
+
 // recorded returns the labels after the observations arrive one at a time, in
 // the order given or reversed, each delivered twice.
 func recorded(obs []observation, reversed bool) *labels {
@@ -225,6 +229,66 @@ func TestOrigin(t *testing.T) {
 				for prompt, tool := range tc.wakeUps {
 					l.wakeUp("s", prompt, tool, labelsEpoch)
 				}
+				if got, skill := l.origin("s", tc.of); got != tc.want || skill != tc.wantSkill {
+					t.Errorf("origin = %q with skill %q, want %q with %q", got, skill, tc.want, tc.wantSkill)
+				}
+			})
+		})
+	}
+}
+
+func TestARunOfAnAgentIsPlacedByItsOwnStart(t *testing.T) {
+	// g runs three times: in p from second 2 to 4, activating "own", in q from
+	// second 12 to 15 and in r from second 21. A tool result shares the second
+	// of the first completion.
+	runs := []observation{
+		promptObs("p", 0, 0), skillObs("p", "a", 1, 1),
+		requestObs("p", "g", 2), agentSkillObs("p", "g", "own", 3), toolObs("p", "x", "g", 4), completedObs("p", "g", 4),
+		promptObs("q", 10, 0), skillObs("q", "b", 11, 1),
+		requestObs("q", "g", 12), toolObs("q", "y", "g", 13), completedObs("q", "g", 15),
+		promptObs("r", 20, 0), requestObs("r", "g", 21),
+	}
+	// g starts h, which outlives it and is continued in q.
+	nested := []observation{
+		promptObs("p", 0, 0), skillObs("p", "a", 1, 1), requestObs("p", "g", 2), agentSkillObs("p", "g", "own", 3),
+		startedByAgent("g", requestObs("p", "h", 4)), completedObs("p", "g", 5), completedObs("p", "h", 7),
+		promptObs("q", 10, 0), skillObs("q", "b", 11, 1), startedByAgent("g", requestObs("q", "h", 12)),
+	}
+	// The wake-up w is for call t. g is continued in it, and q arrives while
+	// the first request of that run runs.
+	woken := []observation{
+		promptObs("p", 0, 0), skillObs("p", "a", 1, 1), requestObs("p", "g", 2), toolObs("p", "t", "", 3), skillObs("p", "z", 4, 2), completedObs("p", "g", 5),
+		promptObs("w", 10, 0), promptObs("q", 13, 0), requestObs("q", "g", 12),
+	}
+	early, late := requestObs("q", "g", 3), requestObs("r", "g", 3)
+	early.sequence, late.sequence = 1, 2
+	g := func(prompt string, at int) work { return work{promptID: prompt, agentID: "g", at: sec(at)} }
+	h := func(prompt string, at int) work { return work{promptID: prompt, agentID: "h", at: sec(at)} }
+	for _, tc := range []struct {
+		name      string
+		obs       []observation
+		of        work
+		want      string
+		wantSkill string
+	}{
+		{"the first run", runs, g("p", 2), "p", "a"},
+		{"the first run as it completes", runs, g("p", 4), "p", "own"},
+		{"continued in a later prompt with a skill", runs, g("q", 12), "q", "b"},
+		{"the second run as it completes", runs, g("q", 15), "q", "b"},
+		{"continued twice", runs, g("r", 21), "r", ""},
+		{"outlives its prompt without completing", []observation{promptObs("p", 0, 0), skillObs("p", "a", 1, 1), requestObs("p", "g", 2),
+			promptObs("q", 10, 0), skillObs("q", "b", 11, 1), requestObs("q", "g", 12)}, g("q", 12), "p", "a"},
+		{"continued in a wake-up", woken, g("q", 12), "p", "a"},
+		{"a continued agent starts another", append(slices.Clone(runs), startedByAgent("g", requestObs("q", "h", 14))), h("q", 14), "q", "b"},
+		{"a nested agent's first run", nested, h("p", 6), "p", "own"},
+		{"a nested agent continued after its parent completed", nested, h("q", 12), "q", "b"},
+		{"a parent seen only later", []observation{promptObs("p", 0, 0), skillObs("p", "a", 1, 1), startedByAgent("g", requestObs("p", "h", 2)),
+			promptObs("q", 10, 0), requestObs("q", "g", 12)}, h("p", 2), "p", "a"},
+		{"sightings at one time split by sequence", []observation{late, early}, g("r", 3), "q", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bothOrders(t, tc.obs, func(t *testing.T, l *labels) {
+				l.wakeUp("s", "w", "t", labelsEpoch)
 				if got, skill := l.origin("s", tc.of); got != tc.want || skill != tc.wantSkill {
 					t.Errorf("origin = %q with skill %q, want %q with %q", got, skill, tc.want, tc.wantSkill)
 				}

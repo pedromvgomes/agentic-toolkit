@@ -172,6 +172,7 @@ func TestParseLogsObservesPromptSkillAndToolEvents(t *testing.T) {
 		record("skill_activated", `"1"`),
 		record("tool_decision", `2`),
 		record("tool_result", `"3"`),
+		record("subagent_completed", `4`),
 	))
 	if err != nil || len(events) != 0 || ignored != 0 {
 		t.Fatalf("events=%d ignored=%d err=%v", len(events), ignored, err)
@@ -185,7 +186,9 @@ func TestParseLogsObservesPromptSkillAndToolEvents(t *testing.T) {
 	decision, result := base("tool_decision", 2), base("tool_result", 3)
 	decision.toolUseID, decision.agentID, decision.parentAgentID = "toolu", "agent", "starter"
 	result.toolUseID, result.agentID, result.parentAgentID = "toolu", "agent", "starter"
-	want := []observation{base("user_prompt", 0), skill, decision, result}
+	completed := base("subagent_completed", 4)
+	completed.agentID = "agent"
+	want := []observation{base("user_prompt", 0), skill, decision, result, completed}
 	if !slices.Equal(observations, want) {
 		t.Errorf("observations\n got %+v\nwant %+v", observations, want)
 	}
@@ -211,7 +214,7 @@ func TestParseLogsReadsTheCustomSkillPlaceholderAsNoSkill(t *testing.T) {
 
 func TestParseLogsIgnoresAnObservedEventItCannotPlace(t *testing.T) {
 	var records []string
-	for _, name := range []string{"user_prompt", "skill_activated", "tool_decision", "tool_result"} {
+	for _, name := range []string{"user_prompt", "skill_activated", "tool_decision", "tool_result", "subagent_completed"} {
 		records = append(records,
 			logRecord("1", str("event.name", name), str("prompt.id", "prompt")),
 			logRecord("1", str("event.name", name), str("session.id", "sess")))

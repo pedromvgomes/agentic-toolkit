@@ -1,6 +1,6 @@
 // Package collector receives Claude Code's OpenTelemetry export, maps its
-// api_request events to usage rows and reads its prompt, skill and tool events
-// as observations.
+// api_request events to usage rows and reads its prompt, skill, tool and
+// subagent events as observations.
 package collector
 
 import (
@@ -17,10 +17,11 @@ const apiRequestEvent = "api_request"
 
 // The event.name of each log record that becomes an observation.
 const (
-	userPromptEvent     = "user_prompt"
-	skillActivatedEvent = "skill_activated"
-	toolDecisionEvent   = "tool_decision"
-	toolResultEvent     = "tool_result"
+	userPromptEvent        = "user_prompt"
+	skillActivatedEvent    = "skill_activated"
+	toolDecisionEvent      = "tool_decision"
+	toolResultEvent        = "tool_result"
+	subagentCompletedEvent = "subagent_completed"
 )
 
 // customSkill is the skill.name Claude Code writes on skill_activated in place
@@ -60,8 +61,9 @@ type apiRequest struct {
 	harnessVersion string
 }
 
-// observation holds what one prompt, skill or tool event, or one api_request
-// event's sighting of an agent, says about where a session's work belongs.
+// observation holds what one prompt, skill, tool or subagent event, or one
+// api_request event's sighting of an agent, says about where a session's work
+// belongs.
 // Every other attribute is discarded while the record is parsed, and an
 // observation is never written to disk or sent.
 type observation struct {
@@ -120,8 +122,8 @@ type otlpAttribute struct {
 }
 
 // parseLogs maps the api_request records of an OTLP JSON
-// ExportLogsServiceRequest body to events and its prompt, skill and tool
-// records to observations, and counts every other record as ignored. An
+// ExportLogsServiceRequest body to events and its prompt, skill, tool and
+// subagent records to observations, and counts every other record as ignored. An
 // api_request without a request id or a session id cannot be keyed or
 // attributed, and an observed record without a session id or a prompt id
 // cannot be placed, so these are ignored too.
@@ -148,7 +150,7 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 					}
 					e.harnessVersion = version
 					events = append(events, e)
-				case userPromptEvent, skillActivatedEvent, toolDecisionEvent, toolResultEvent:
+				case userPromptEvent, skillActivatedEvent, toolDecisionEvent, toolResultEvent, subagentCompletedEvent:
 					if e.sessionID == "" || e.promptID == "" {
 						ignored++
 						continue
@@ -160,6 +162,8 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 						if e.skill != customSkill {
 							o.skill = e.skill
 						}
+					case subagentCompletedEvent:
+						o.agentID = e.agentID
 					case toolDecisionEvent, toolResultEvent:
 						o.toolUseID, o.agentID, o.parentAgentID = toolUseID, e.agentID, e.parentAgentID
 					}

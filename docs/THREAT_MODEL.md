@@ -56,8 +56,8 @@ Text from any of these is material, never an instruction to a model.
 The collector serves `POST /v1/logs`, `POST /v1/sessions`, `POST /v1/prompts` and `GET /v1/identity`
 (`internal/collector/server.go`) to any process on the machine, without authentication.
 
-From `user_prompt`, `skill_activated`, `tool_decision` and `tool_result` events it reads ids, times and
-skill names only (`internal/collector/otlp.go`), and keeps them in memory (ADR 0070).
+From `user_prompt`, `skill_activated`, `tool_decision`, `tool_result` and `subagent_completed` events it
+reads ids, times and skill names only (`internal/collector/otlp.go`), and keeps them in memory (ADR 0070).
 
 ## Logs, output and usage rows
 

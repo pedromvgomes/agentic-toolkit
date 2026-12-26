@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
 // subagentSkill is what Claude Code 2.1.358 exports when the main agent, which
@@ -121,6 +123,43 @@ func TestASubagentStartsWhenItsFirstRequestBegins(t *testing.T) {
 				t.Error("sub was not sent")
 			})
 		}
+	}
+}
+
+// TestAContinuedSubagentsRowsTakeThePromptThatContinuedIt sends what Claude Code
+// 2.1.358 exports when the main agent sends a finished subagent a message in a
+// later prompt: the same agent_id, the new prompt and no skill.name.
+func TestAContinuedSubagentsRowsTakeThePromptThatContinuedIt(t *testing.T) {
+	ag := []string{"agent_id", "ag"}
+	completed := func(prompt string, at int) event {
+		return rec("subagent_completed", prompt, at, append([]string{"duration_ms", "1000", "agent_type", "probe"}, ag...)...)
+	}
+	first := []event{typed("p1", 1), activated("p1", "review", 2), called("p1", "spawn", 3), req("first", "p1", 5, ag...), completed("p1", 6)}
+	second := []event{typed("p2", 10), activated("p2", "other", 11), called("p2", "send", 12), req("second", "p2", 14, ag...), completed("p2", 15)}
+	for name, exports := range map[string][][]event{
+		"one export per prompt":     {first, second},
+		"one export":                {slices.Concat(first, second)},
+		"one export, in reverse":    {reversed(slices.Concat(first, second))},
+		"the completion comes last": {first[:4], append(slices.Clone(second), first[4])},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, rigOpts{})
+			r.register(t, "s")
+			for _, evs := range exports {
+				want(t, post(t, r.base+"/v1/logs", "application/json", timedLogsJSON(evs), nil), 200)
+			}
+			got := map[string][2]any{}
+			for _, row := range r.wire.rows() {
+				id, _ := row["request_id"].(string)
+				got[id] = [2]any{row["prompt_id"], row["skill"]}
+			}
+			if wanted := map[string][2]any{"first": {"p1", "review"}, "second": {"p2", "other"}}; !maps.Equal(got, wanted) {
+				t.Errorf("rows (prompt, skill) = %v, want %v", got, wanted)
+			}
+			if c := r.counters(t); c != (usagestate.Counters{}) {
+				t.Errorf("counters %+v, want none", c)
+			}
+		})
 	}
 }
 

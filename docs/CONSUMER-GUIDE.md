@@ -1132,10 +1132,10 @@ on the machine can post to it.
   `parent_agent_id`, to know which subagent started another, and `duration_ms`, to know when a request
   began, and sends none of the three. The
   registered project, repository, parent session and monitoring environment are added. Of
-  `user_prompt`, `skill_activated`, `tool_decision` and `tool_result` events it reads only ids, times
-  and the skill name, and holds them in memory. Every other attribute is dropped while the record is
-  parsed, so prompts, tool inputs and parameters, file contents and the working directory are never
-  buffered or sent. Records of any other kind are counted and ignored.
+  `user_prompt`, `skill_activated`, `tool_decision`, `tool_result` and `subagent_completed` events it
+  reads only ids, times and the skill name, and holds them in memory. Every other attribute is dropped
+  while the record is parsed, so prompts, tool inputs and parameters, file contents and the working
+  directory are never buffered or sent. Records of any other kind are counted and ignored.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
   forwarded; the events of any other session are dropped and counted. A session is registered
   with `POST /v1/sessions`, and agtk has no command that registers one, so a Collector whose sessions
@@ -1159,7 +1159,9 @@ Activations are named only when the harness runs with `OTEL_LOG_TOOL_DETAILS=1`.
 Work belongs to whoever started it. A subagent's rows take the prompt of the agent that started it,
 main agent or subagent, as of the moment the subagent's first request began, and so on back. They take
 that agent's skill too, unless the subagent had activated one itself. A prompt or skill that arrives while
-that request runs did not start the subagent.
+that request runs did not start the subagent. A finished subagent that is sent a new message runs again:
+the rows of that run take the prompt and skill of what continued it, and those of earlier runs stay as
+they are. A `subagent_completed` event ends a run.
 
 - **Wake-ups.** `POST /v1/prompts` with `session_id`, `prompt_id` and `tool_use_id` reports that the
   prompt was written because background work started by that tool use finished. Its rows then count
@@ -1182,6 +1184,8 @@ reasons. The limits:
   session that was waiting for its parent stays without one.
 - A prompt or skill that arrives in the milliseconds between a subagent's launch and its first request
   counts as what started it. For a request without `duration_ms`, that lasts until the request ends.
+- When a `subagent_completed` event was not received, the work of a continued subagent stays on the prompt
+  and skill of the run before.
 - A session started by a subagent is stamped as if the main agent had started it at that time: its
   registration names no agent.
 - When a person asks for two skills in one prompt, the second counts as nested in the first.
