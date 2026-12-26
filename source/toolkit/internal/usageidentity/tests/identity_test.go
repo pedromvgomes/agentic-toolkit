@@ -3,10 +3,12 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 )
@@ -171,6 +173,30 @@ func TestAnEndedContextResolvesNoRepo(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	id := usageidentity.ResolveIdentity(ctx, dir, env(nil))
+	wantPtr(t, "Repo", id.Repo, nil)
+	wantPtr(t, "Project", id.Project, ptr("work"))
+}
+
+// A git that ignores its context, here through a child holding its output
+// pipe open, does not hold the caller past the deadline.
+func TestAGitThatOutlastsTheContextResolvesNoRepo(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nsleep 5\n:\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	id := usageidentity.ResolveIdentity(ctx, dir, env(nil))
+	if took := time.Since(start); took > 600*time.Millisecond {
+		t.Errorf("ResolveIdentity took %s, want it to return at the deadline", took)
+	}
 	wantPtr(t, "Repo", id.Repo, nil)
 	wantPtr(t, "Project", id.Project, ptr("work"))
 }

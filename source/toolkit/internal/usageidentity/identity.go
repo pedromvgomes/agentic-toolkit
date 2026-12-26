@@ -34,6 +34,7 @@ type LookupEnv func(key string) (string, bool)
 // Repo is the origin remote's owner/name as gitremote.RemoteSlugContext reads
 // it under ctx, and nil when cwd is empty, is not a git checkout, has no
 // origin, has an origin RemoteSlug refuses, or ctx ends before git answers.
+// ResolveIdentity returns when ctx ends even if git itself does not.
 // RemoteSlug accepts only a two-segment owner/repository address, so a GitLab
 // subgroup, a nested GitHub Enterprise organisation, a local path and Claude
 // Code's cloud proxy form http://local_proxy@127.0.0.1:PORT/git/owner/repo all
@@ -52,16 +53,30 @@ func ResolveIdentity(ctx context.Context, cwd string, lookup LookupEnv) Identity
 // repoOf reads the origin remote of the checkout at cwd. An empty cwd is not
 // looked up: git would run in this process's own directory and report a
 // repository the session never ran in.
+//
+// The lookup runs on its own goroutine because cancelling its context does not
+// bound it: a process on a stalled mount may never start or be reaped, and a
+// child of git can hold its output pipes open.
 func repoOf(ctx context.Context, cwd string) *string {
 	if cwd == "" {
 		return nil
 	}
-	slug, err := gitremote.RemoteSlugContext(ctx, cwd, gitremote.DefaultRemote)
-	if err != nil {
+	found := make(chan *string, 1)
+	go func() {
+		slug, err := gitremote.RemoteSlugContext(ctx, cwd, gitremote.DefaultRemote)
+		if err != nil {
+			found <- nil
+			return
+		}
+		s := slug.String()
+		found <- &s
+	}()
+	select {
+	case repo := <-found:
+		return repo
+	case <-ctx.Done():
 		return nil
 	}
-	s := slug.String()
-	return &s
 }
 
 // projectOf applies the Project precedence: the explicit variable, then the
