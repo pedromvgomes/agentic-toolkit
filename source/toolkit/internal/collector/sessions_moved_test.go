@@ -12,7 +12,7 @@ import (
 func TestASessionResumedInAnotherRepositoryIsNotCostedToTheFirstWhenTheLookupTimesOut(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
-		t.Skip("git is not installed")
+		t.Fatal(err)
 	}
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
