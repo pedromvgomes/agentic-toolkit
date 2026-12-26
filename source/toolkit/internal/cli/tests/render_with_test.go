@@ -984,3 +984,25 @@ func TestStatusReportsAnEphemeralStackLeftOnADroppedPlatform(t *testing.T) {
 		})
 	}
 }
+
+// A status of --stack alone reads no `platforms:`, so it names the stack
+// live on Codex without saying the field lacks it.
+func TestStatusOfAStackAloneDoesNotBlameThePlatformsField(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := mcpOnlyKit(t)
+	source, err := filepath.Abs("testdata/primary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+
+	stdout, _, err := runCLI(t, work, "--source", source, "--stack", "default", "status", "--cache", cache)
+	if err == nil {
+		t.Fatalf("status exited 0 with an ephemeral stack live: %q", stdout)
+	}
+	if !strings.Contains(stdout, "ephemeral stack live on codex: "+kit) || strings.Contains(stdout, "platforms:") {
+		t.Errorf("status = %q, want the Codex stack named and no mention of platforms:", stdout)
+	}
+}

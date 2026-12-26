@@ -312,7 +312,11 @@ func ephemeralOnDroppedPlatforms(plan *resolver.Plan, workDir string, scope clau
 		if err != nil {
 			return nil, err
 		}
-		if len(recorded) > 0 {
+		if len(recorded) > 0 && plan.EntryManifest == nil {
+			// A plan resolved from --stack alone read no platforms: field.
+			out = append(out, fmt.Sprintf("ephemeral stack live on %s: %s — run `agtk render` without --source and --stack to remove it",
+				p, showEphemeral(recorded)))
+		} else if len(recorded) > 0 {
 			out = append(out, fmt.Sprintf("ephemeral stack live on %s, which platforms: does not name: %s — add %s to platforms: and run `agtk render` to remove it",
 				p, showEphemeral(recorded), p))
 		}
