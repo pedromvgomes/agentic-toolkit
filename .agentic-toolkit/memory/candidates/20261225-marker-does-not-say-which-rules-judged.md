@@ -11,5 +11,6 @@ saw:
 no stack is judged by that branch's rules. `ReviewMarker` (`reviewrun/marker.go`) records Head, Since,
 Complete and Findings, not the commit the rules were read at. `chooseScope` recomputes
 merge-base(landing tip, since), which describes history and not that review, so narrowing, the
-already-reviewed answer and approval all accept it. `run --pr N --full` reads the whole change again.
+already-reviewed answer and approval all accept it. `run --pr N --force --full` reads
+the whole change again; without `--force` an unchanged head stops at the already-reviewed answer.
 The owner accepted this and tracks it in issue 379.
