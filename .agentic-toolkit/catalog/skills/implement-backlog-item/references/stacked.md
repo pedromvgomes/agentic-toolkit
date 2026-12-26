@@ -15,7 +15,18 @@ merged. Two branches matter:
 **`$recorded`** is the commit the item's own commits start after. The progress comment records it. It
 decides which commits are rewritten and force-pushed, so it is never guessed.
 
-Shell variables do not survive between Bash calls, so write the values into each command.
+Shell variables do not survive between Bash calls, so each call that uses one starts by assigning it, and the
+commands keep `"$base"` as written. **A branch name is data**: git allows `$(...)`, backticks and quotes in
+one, and another pull request chooses its own. Never type one into a double-quoted or unquoted string. Where
+the value can be read, read it in the same call, with nothing retyped:
+
+```bash
+base="$(jq -r .base "$work/stack.json")"                  # what `agtk backlog stack` printed (steps 3 and 8)
+base="$(gh api "repos/$repo/pulls/$pr" --jq .base.ref)"   # an open pull request's base (a restart, steps 8 and 9)
+```
+
+Otherwise write `base='<value>'`, with every `'` in the value written as `'\''`. The same holds for the commands
+of `SKILL.md` and the other references that take `origin/$base`.
 
 ## Arguments
 

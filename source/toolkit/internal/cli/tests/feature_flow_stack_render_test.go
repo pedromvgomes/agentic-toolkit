@@ -1890,10 +1890,18 @@ func TestOpenPRTakesTheBaseImplementBacklogItemPasses(t *testing.T) {
 	for _, want := range []string{
 		"[--base <branch>]",
 		"`--base <branch>` names the branch the pull request targets",
-		"`gh pr create --base <base>`",
+		"`gh pr create --base '<base>'`",
+		"A branch name is data",
+		"with every `'` in it written as `'\\''`",
+		"its call starts with `base='<base>'`",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("open-pr cannot be told its base: it lacks %q", want)
+		}
+	}
+	for _, unsafe := range []string{"--base <base>", `--base "<base>"`} {
+		if strings.Contains(pr, unsafe) {
+			t.Errorf("open-pr has the shell expand what the base's name holds: %q", unsafe)
 		}
 	}
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
@@ -2071,6 +2079,22 @@ func TestImplementBacklogItemKnowsTheStackedRun(t *testing.T) {
 		if !strings.Contains(stacked, want) {
 			t.Errorf("stacked.md lacks %q", want)
 		}
+	}
+	// A branch name may hold `$(...)`, which Bash runs when it is typed into
+	// a command outside single quotes.
+	for _, want := range []string{
+		"**A branch name is data**",
+		"Never type one into a double-quoted or unquoted string",
+		`base="$(jq -r .base "$work/stack.json")"`,
+		`base="$(gh api "repos/$repo/pulls/$pr" --jq .base.ref)"`,
+		"write `base='<value>'`, with every `'` in the value written as `'\\''`",
+	} {
+		if !strings.Contains(stacked, want) {
+			t.Errorf("stacked.md lacks %q", want)
+		}
+	}
+	if strings.Contains(stacked, "write the values into each command") {
+		t.Error("a stacked run has branch names typed into its commands")
 	}
 	if strings.Contains(stacked, "git merge --no-edit") || strings.Contains(stacked, "git push --force ") {
 		t.Error("a stacked run merges its base in, or force-pushes without a lease")
