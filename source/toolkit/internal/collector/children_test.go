@@ -124,6 +124,8 @@ func TestAChildsRowsCarryTheParentsWorkAtItsRegistration(t *testing.T) {
 	nested := []event{typed("p2", 10), activated("p2", "nested", 11)}
 	bySubagent := []event{typed("p1", 1), activated("p1", "review", 2), called("p1", "t0", 3, "agent_id", "ag"),
 		activated("p1", "nested", 4), called("p1", "t1", 5, "agent_id", "ag")}
+	ownSkill := []event{typed("p1", 1), activated("p1", "review", 2),
+		rec("skill_activated", "p1", 4, "skill.name", "own", "agent_id", "ag"), called("p1", "t1", 5, "agent_id", "ag")}
 	for _, tc := range []struct {
 		name string
 		// before is exported before the child registers at second 20, and late
@@ -141,6 +143,7 @@ func TestAChildsRowsCarryTheParentsWorkAtItsRegistration(t *testing.T) {
 		{"a skill activated in a wake-up", review, nested, true, [2]string{"p1", "nested"}},
 		{"a skill activated in a wake-up of work without one", plain, nested, true, [2]string{"p1", "nested"}},
 		{"a wake-up of a subagent's call after the main agent's next skill", bySubagent, []event{typed("p2", 10)}, true, [2]string{"p1", "review"}},
+		{"a wake-up of a call by a subagent with its own skill", ownSkill, []event{typed("p2", 10)}, true, [2]string{"p1", "own"}},
 	} {
 		for _, bound := range []int64{0, 1 << 20} {
 			t.Run(fmt.Sprintf("%s, bound %d", tc.name, bound), func(t *testing.T) {

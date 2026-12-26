@@ -172,7 +172,8 @@ type work struct {
 // An agent's work belongs where the agent was first seen, and a wake-up's
 // where the call that started the work was made. The skill is that of the
 // first activation met on the way back: the agent's own, then the main agent's
-// in each prompt. An agent's activation applies to no other agent's work.
+// in each prompt. An agent's activation applies to its own work and to the work
+// after a wake-up of background work it started, and to no other.
 func (l *labels) origin(sessionID string, w work) (promptID, skill string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

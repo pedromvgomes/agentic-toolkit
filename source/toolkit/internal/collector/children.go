@@ -133,7 +133,9 @@ func (s *Server) take(chs ...*child) *settlement {
 
 // workAt returns the prompt the main agent's work at the time belongs to and
 // its skill, nil where unknown. A registration does not say which agent started
-// the child, so a skill a subagent activated is never the child's.
+// the child, so it is stamped as the main agent's work: a subagent's skill
+// reaches it only when that work is in a wake-up of background work the
+// subagent started.
 func (s *Server) workAt(sessionID string, at time.Time) (promptID, skill *string) {
 	id, ok := s.labels.promptAt(sessionID, at)
 	if !ok {

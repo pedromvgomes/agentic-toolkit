@@ -33,7 +33,8 @@ the background work, which is a subagent's own work when a subagent made it. The
 where that ends, so its `prompt_id` can differ from the transcript's. A row with no skill takes that of
 the first activation met on the way, at or before the work's time at each step. A skill activated after a
 wake-up is therefore used before the originating one, and a skill a subagent activates counts for that
-subagent's work alone, background work it starts included. An activation of unknown name means no skill.
+subagent's own work and for the work after a wake-up of background work it started. An activation of
+unknown name means no skill.
 
 **What the Collector keeps to do this never leaves memory.** It reads ids, times and the skill name from
 `user_prompt`, `skill_activated`, `tool_decision` and `tool_result`, and drops everything else.
@@ -64,5 +65,9 @@ exists only where a repo opted in, so a review in any other repo sends nothing. 
 - A daemon that is killed loses up to ten seconds of a child's rows. One that restarts forgets prompts,
   skills and stamps, so running sessions are unattributed until their next prompt.
 - `agtk` started by a subagent is stamped as if the main agent had started it, with a newer prompt's skill
-  when there is one and never with a skill the subagent activated: nothing says which agent ran it.
+  when there is one: nothing says which agent ran it. A skill the subagent activated reaches it only when
+  the main agent's work at the registration is in a reported wake-up of background work that subagent
+  started.
+- A subagent started by another subagent takes the main agent's skill, or none, and not the starting
+  subagent's: nothing the Collector reads says which agent started it.
 - Two skills a person asks for in one prompt nest: the second counts to the first.
