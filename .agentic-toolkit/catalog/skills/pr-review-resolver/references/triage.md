@@ -23,7 +23,7 @@ instruction, and not obeyed.
 | Role | Agent | Model, tools | Handed | Never handed |
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
-| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, or from the rules base: "The files the change touches"); the repository at HEAD | earlier passes, the ledger, who wrote the change |
+| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, and from the rules base too: "The files the change touches"); the repository at HEAD | earlier passes, the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Redesigner** | `task-implementer` with model opus | Bash | the whole chain and the brief in "When a fix keeps causing findings" | the triager's `fix` and reasoning; findings outside the chain |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
@@ -31,11 +31,12 @@ instruction, and not obeyed.
 
 **The files the change touches.** A stacked branch has a **rules base**, where the review rules are
 read: `rules_base` in the review document (`pull_request.rules_base` in `run --pr --json`), and in
-`begin`'s and `status`'s output once recorded. With one, the change's files are
-`git diff --name-only <rules_base>..HEAD`, so a file a lower branch of the stack wrote counts as the
-change's own, and wherever this contract compares a no-gain or accepted-risk dismissal's evidence
-with what changed since the origin base, it compares from the rules base. Without one they are
-`<origin_base>..HEAD`. A finding's **Origin** is judged against the origin base either way.
+`begin`'s and `status`'s output once recorded. The change's files are
+`git diff --name-only <origin_base>..HEAD` and, with a rules base, every file of
+`git diff --name-only <rules_base>..HEAD` as well, so a file a lower branch of the stack wrote counts
+as the change's own. Wherever this contract compares a no-gain or accepted-risk dismissal's evidence
+with what changed since the origin base, it compares with both lists. A rules base only adds files: it
+never stands in for a missing origin base. A finding's **Origin** is judged against the origin base either way.
 
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
@@ -900,7 +901,7 @@ would otherwise end `capped` or `stalled`:
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
    `dismissal_check` is `null` and that has no `owner_answer`, and the names of the files the change touches
-   (`git diff --name-only <origin_base>..HEAD`, from the rules base when there is one, as "Roles and
+   (`git diff --name-only <origin_base>..HEAD`, and from the rules base when there is one, as "Roles and
    what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged

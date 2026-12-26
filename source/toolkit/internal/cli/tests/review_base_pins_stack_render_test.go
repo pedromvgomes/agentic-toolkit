@@ -78,7 +78,7 @@ func TestTheReviewSkillsPassBothBranchesOn(t *testing.T) {
 			"`--base <branch>` and `--rules-base <branch>`",
 			"Both or neither",
 			"`--rules-base <rules_base>` whenever `begin` prints `rules_base`",
-			"it is `<rules_base>..HEAD` instead",
+			"add the list of `<rules_base>..HEAD`",
 		},
 	} {
 		body := strings.Join(strings.Fields(readSkillBody(t, apply, name)), " ")

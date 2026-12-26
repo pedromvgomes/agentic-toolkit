@@ -1472,14 +1472,15 @@ func isSecurity(f obj) bool {
 // that is not security by category and whose harm is stated as none, such as one
 // about the document itself.
 //
-// The change is every file that differs between its base and HEAD. The base is the
-// rules base when the phase has one: the origin base of a stacked branch is the
-// branch below, whose files are unmerged work too. Otherwise it is the origin
-// base the phase's first pass recorded. Only the first pass, which
-// records its document's origin_base, may take it from the review document: a
-// later pass's document is whatever it was handed, and a base at or after the
-// change would narrow the changed set to nothing. A dismissal of either kind
-// with no base to compare against is refused.
+// The change is every file that differs between the origin base and HEAD, and,
+// when the phase has a rules base, every file that differs between that and HEAD:
+// the origin base of a stacked branch is the branch below, whose files are
+// unmerged work too. A later pass's document can name the rules base, and one at
+// or after the change has nothing after it, so the rules base only adds files and
+// never stands in for the origin base. That one is what the phase's first pass
+// recorded, and only the first pass, which records its document's origin_base,
+// may take it from the review document. A dismissal of either kind with no origin
+// base to compare against is refused.
 //
 // The review read the threat model at the tip of the base branch, where the owner
 // may have stopped accepting a risk since the change branched off. A dismissal
@@ -1503,14 +1504,11 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, ru
 	if len(all) == 0 {
 		return nil
 	}
-	name, base := "origin_base", ledger.OriginBase()
-	if rulesBase != "" {
-		name, base = "rules_base", rulesBase
+	originBase := ledger.OriginBase()
+	if m, ok := review.(obj); ok && originBase == "" && open.Pass == 1 {
+		originBase = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
 	}
-	if m, ok := review.(obj); ok && base == "" && open.Pass == 1 {
-		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
-	}
-	if base == "" {
+	if originBase == "" {
 		for _, h := range all {
 			*errs = append(*errs, fmt.Sprintf("%s: dismissed %s with no origin_base to compare its evidence against; the phase recorded none", h.fp, h.kind))
 		}
@@ -1529,9 +1527,16 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, ru
 			}
 		}
 	}
-	changed, err := c.git.ChangedSince(base)
-	if err != nil {
-		return ledgerdoc.Refuse("%s %s names no commit to compare a dismissal's evidence against: %v", name, ledgerdoc.Repr(base), err)
+	changed := map[string]bool{}
+	for _, base := range []struct{ name, commit string }{{"origin_base", originBase}, {"rules_base", rulesBase}} {
+		if base.commit == "" {
+			continue
+		}
+		files, err := c.git.ChangedSince(base.commit)
+		if err != nil {
+			return ledgerdoc.Refuse("%s %s names no commit to compare a dismissal's evidence against: %v", base.name, ledgerdoc.Repr(base.commit), err)
+		}
+		maps.Copy(changed, files)
 	}
 	for _, h := range all {
 		for _, file := range h.files {

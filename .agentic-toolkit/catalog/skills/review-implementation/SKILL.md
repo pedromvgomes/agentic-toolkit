@@ -102,7 +102,7 @@ no new review or triage. Then, each pass:
 3. If the run reached no verdict, stop (see "Stopping").
 4. Dispatch `review-triager` with this pass's RED and AMBER findings and the output of
    `git diff --name-only <origin_base>..HEAD`, nothing else. When there is a rules base (`rules_base`
-   in the review's JSON or in `begin`'s output), it is `<rules_base>..HEAD` instead: a file a lower
+   in the review's JSON or in `begin`'s output), add the list of `<rules_base>..HEAD`: a file a lower
    branch of the stack wrote is the change's own for no-gain and accepted-risk evidence, while each
    finding's origin stays judged against `origin_base`.
 5. Read `chains` in `agtk code-review loop status --phase local`: a finding on a fix already corrected

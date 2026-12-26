@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
@@ -185,5 +186,38 @@ func TestADocumentDoesNotReplaceTheRulesBaseTheReviewRecorded(t *testing.T) {
 				t.Errorf("the phase holds the rules base %v, want %s", out["rules_base"], landing)
 			}
 		})
+	}
+}
+
+// A rules base only adds to the files the change wrote. A document built by hand
+// can name one at or after the change, which has no file of the change after it.
+func TestARulesBaseDoesNotNarrowWhatTheChangeWrote(t *testing.T) {
+	r, _, lower := stackedChange(t)
+	r.mustBegin("pass")
+	mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": lower}, []any{}))
+	r.commitFile("c.go", "// 2\n")
+	r.mustBegin("pass")
+	wantFailure(t, "the branch's own file",
+		r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "rules_base": r.head()}, noGainOn("c.go:1")),
+		violating("fp-1: dismissed as no gain on evidence the change itself wrote: c.go"))
+}
+
+// A rules base can be any commit a document names, so it does not stand in for
+// the origin base the phase lacks.
+func TestARulesBaseDoesNotStandInForAMissingOriginBase(t *testing.T) {
+	r, landing, _ := stackedChange(t)
+	r.mustBegin("pass")
+	wantFailure(t, "no origin base",
+		r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "rules_base": landing}, noGainOn("a.go:3")),
+		violating("fp-1: dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none"))
+}
+
+// A refused rules base is empty, so nothing can be recorded or compared from it.
+func TestARefusedRulesBaseIsEmpty(t *testing.T) {
+	r := newRepo(t)
+	c := &checker{git: reviewgit.Repo{Dir: r.dir}}
+	base, err := c.rulesBase(&reviewloop.Ledger{}, obj{"rules_base": "nope"}, reviewloop.OpenStep{})
+	if err == nil || base != "" {
+		t.Errorf("a rules base naming no commit = %q, %v; want none and a refusal", base, err)
 	}
 }
