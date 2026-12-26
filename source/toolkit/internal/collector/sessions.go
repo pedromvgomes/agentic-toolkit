@@ -35,7 +35,8 @@ type RegistrationBody struct {
 	MonitoringEnvironment string `json:"monitoring_environment"`
 	Project               string `json:"project"`
 	// AwaitParent asks for the session's rows to carry the prompt and skill
-	// its parent was in when the registration was received.
+	// its parent was in when the registration was received. A later registration
+	// without it undoes that only when it names another parent.
 	AwaitParent bool `json:"await_parent,omitempty"`
 }
 
@@ -104,7 +105,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// putRegistration stores sess and starts the child b asks for, as one step to
+// putRegistration stores sess and has startChild apply b, as one step to
 // every export and every other registration. cutShort says that sess's identity
 // lookup was cut short.
 func (s *Server) putRegistration(b RegistrationBody, sess usagestate.Session, cutShort bool, received time.Time) error {

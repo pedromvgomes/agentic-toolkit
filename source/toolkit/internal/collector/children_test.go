@@ -215,7 +215,7 @@ func TestTheDefaultChildTimerFires(t *testing.T) {
 
 func TestRegisteringAChildAgainSettlesTheEarlierRegistrationAtOnce(t *testing.T) {
 	for _, await := range []bool{true, false} {
-		t.Run(fmt.Sprint("await_parent ", await), func(t *testing.T) {
+		t.Run(fmt.Sprintf("await_parent %v, or another parent named without it", await), func(t *testing.T) {
 			entered, release := make(chan struct{}), make(chan struct{})
 			var once sync.Once
 			r := newChildRig(t, rigOpts{timeout: 5 * time.Second, answer: func(ctx context.Context, ids []string) (int, string, error) {
@@ -233,7 +233,11 @@ func TestRegisteringAChildAgainSettlesTheEarlierRegistrationAtOnce(t *testing.T)
 			want(t, postLogs(t, r.base, api("old", "c")), 200)
 			r.at(8)
 			// The answer does not wait for the send, which is blocked.
-			want(t, register(t, r.base, fmt.Sprintf(`{"session_id":"c","parent_session_id":"s","await_parent":%v,"monitoring_environment":"GHA"}`, await)), 204)
+			parent := "s2"
+			if await {
+				parent = "s"
+			}
+			want(t, register(t, r.base, fmt.Sprintf(`{"session_id":"c","parent_session_id":%q,"await_parent":%v,"monitoring_environment":"GHA"}`, parent, await)), 204)
 			<-entered
 			want(t, postLogs(t, r.base, api("new", "c")), 200)
 			free()
@@ -248,6 +252,43 @@ func TestRegisteringAChildAgainSettlesTheEarlierRegistrationAtOnce(t *testing.T)
 					t.Errorf("%v sent with %v, want %s", row["request_id"], row["monitoring_environment"], env)
 				}
 			}
+		})
+	}
+}
+
+func TestAChildsOwnHookDoesNotUndoItsRegistration(t *testing.T) {
+	for name, fields := range map[string]string{
+		"no parent":              ``,
+		"no parent to wait for":  `"await_parent":true,`,
+		"the parent it inherits": `"parent_session_id":"s",`,
+	} {
+		hook := `{"session_id":"c",` + fields + `"monitoring_environment":"GHA"}`
+		newRig := func(t *testing.T) *childRig {
+			r := newChildRig(t, rigOpts{})
+			want(t, postLogs(t, r.base, typed("p1", 1), activated("p1", "review", 2), typed("p2", 7)), 200)
+			r.at(5)
+			r.child(t, "c")
+			return r
+		}
+		t.Run(name+", waiting", func(t *testing.T) {
+			r := newRig(t)
+			want(t, postLogs(t, r.base, api("before", "c")), 200)
+			r.at(8)
+			want(t, register(t, r.base, hook), 204)
+			want(t, postLogs(t, r.base, api("after", "c")), 200)
+			if got, n := r.wire.requests(), len(r.timers.delays); len(got) != 0 || n != 1 {
+				t.Errorf("sent %q with %d timers started, want the rows held on the first timer", got, n)
+			}
+			r.timers.fire()
+			r.wantParents(t, map[string][2]string{"before": {"p1", "review"}, "after": {"p1", "review"}})
+		})
+		t.Run(name+", settled and idle", func(t *testing.T) {
+			r := newRig(t)
+			r.timers.fire()
+			r.at(5 + int(usagestate.SessionIdle/time.Second))
+			want(t, register(t, r.base, hook), 204)
+			want(t, postLogs(t, r.base, api("after", "c")), 200)
+			r.wantParents(t, map[string][2]string{"after": {"p1", "review"}})
 		})
 	}
 }

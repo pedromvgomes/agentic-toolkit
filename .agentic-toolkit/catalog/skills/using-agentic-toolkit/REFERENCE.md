@@ -323,7 +323,8 @@ one. Without it the prompt keeps its own work. The first report of a prompt id i
 finishes while a prompt runs and is reported under its id changes nothing. A registration
 with `parent_session_id` and `"await_parent": true` holds the
 session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
-registration. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
+registration; registering it again without `await_parent`, as its own hook does, changes neither unless
+it names another parent. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; when a typed prompt's report never arrived, background work that finishes while it runs
 counts as its first report and takes its rows; a message typed while a Wake-up runs shares its prompt
 id and counts to what started the Wake-up; a logs export interval above ten seconds leaves waiting sessions unattributed; a

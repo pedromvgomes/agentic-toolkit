@@ -1192,7 +1192,8 @@ they are. A `subagent_completed` event ends a run.
 - **Parent sessions.** A registration with a `parent_session_id` and `"await_parent": true` makes the
   Collector hold the session's rows in memory for ten seconds, answering each export at once, and
   then send them with the parent's prompt and skill as of the registration (`parent_prompt_id`,
-  `parent_skill`). `agtk monitor stop` sends what is held, and rows that can be neither held in the
+  `parent_skill`). Registering the session again without `await_parent`, as its own `agtk session init`
+  hook does, changes neither unless it names another parent. `agtk monitor stop` sends what is held, and rows that can be neither held in the
   Outbox nor sent are counted as lost.
 
 agtk has no command that sends either request.

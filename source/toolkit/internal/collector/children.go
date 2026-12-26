@@ -78,20 +78,29 @@ func newChildren() *children {
 	}
 }
 
-// startChild settles any registration of id that still waits, leaving its send
-// to run on its own, and forgets it. With awaitParent and a parentID it then
-// starts a child that settles settleAfter after start.
+// startChild starts a child that settles settleAfter after start, when given
+// awaitParent and a parentID. Any other registration that names no other parent
+// than an earlier child of id has leaves that child as it is: a session's own
+// hook registers it again, and must not undo what started it. In every other
+// case the earlier child is settled if it still waits, leaving its send to run
+// on its own, and forgotten.
 func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Time) {
 	now := s.now()
 	c := s.children
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old := c.sessions[id]; old != nil && old.waiting {
+	starts := awaitParent && parentID != ""
+	old := c.sessions[id]
+	if old != nil && !starts && (parentID == "" || parentID == old.parentID) {
+		old.lastSeen = now
+		return
+	}
+	if old != nil && old.waiting {
 		c.settling.Add(1)
 		go s.finish(s.take(old))
 	}
 	delete(c.sessions, id)
-	if !awaitParent || parentID == "" {
+	if !starts {
 		return
 	}
 	ch := &child{parentID: parentID, start: start, lastSeen: now, waiting: !c.closed}
