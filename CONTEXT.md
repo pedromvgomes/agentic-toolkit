@@ -1202,9 +1202,9 @@ _Avoid_: top-level skill, parent skill, outer run
 **Session registration**:
 The notice `agtk` gives the **Collector daemon** when it starts a session, naming the new
 **Session id**, its parent's and the **Monitoring environment**. Given only by an `agtk` that itself runs
-in a session with a **Session id**, so a repo that never opted in to monitoring is not measured. The
-**Collector** answers it by stamping the new session with its parent's **Active skill** at that moment.
-Without one, a started session's rows are not collected.
+in a session with a **Session id**, so a repo that never opted in to monitoring is not measured. When it
+asks the **Collector** to wait for the parent, the new session's rows are stamped with the parent's
+**Active skill** at that moment. Without a registration, a started session's rows are not collected.
 _Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:
