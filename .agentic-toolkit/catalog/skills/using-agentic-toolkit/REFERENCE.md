@@ -27,7 +27,7 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 ```
 .agentic-toolkit/definitions/
 ├── skills/code-review-style/SKILL.md      # skill "code-review-style"
-├── skills/code-review-style/checklist.md  # companion, copied verbatim
+├── skills/code-review-style/checklist.md  # companion, copied verbatim, execute bit included
 ├── agents/perf-profiler/AGENT.md          # agent "perf-profiler"
 ├── rules/no-experimental-apis.md          # rule "no-experimental-apis"
 ├── instructions/house-style.md            # instruction "house-style"
@@ -38,7 +38,7 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 └── workflows/release.yaml                 # workflow "release"; renders nothing
 ```
 
-A companion inside a skill or agent bundle may be a relative symbolic link to a regular file elsewhere in the same repository (a sibling skill's reference file, say): the render copies that file. Every other link fails the render, local or fetched: an absolute target, a target outside the repository, a link to a directory, a dangling link, a chain of more than eight links or a cycle. The bundle directory itself must not be a link.
+A companion inside a skill or agent bundle may be a relative symbolic link to a regular file elsewhere in the same repository (a sibling skill's reference file, say): the render copies that file, execute bit included. Every other link fails the render, local or fetched: an absolute target, a target outside the repository, a link to a directory, a dangling link, a chain of more than eight links or a cycle. The bundle directory itself must not be a link.
 
 Anything the shape does not cover is ignored, not failed — a `README.md` beside the hooks is not
 a broken definition. A skill or agent is a *directory*; a loose `.agentic-toolkit/definitions/skills/foo.md` is
@@ -478,6 +478,20 @@ in it is overwritten freely; a file present on disk but *absent* from it makes t
 with `exists and is not tracked by agtk; rerun with --force to overwrite`. Deleting the manifest
 does not reset anything — it escalates every previously-rendered file to untracked, so the next
 render refuses on all of them.
+
+The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
+the execute bit of its source, differs from that record; it does not read the mode on disk, so
+`agtk status` does not notice a manual `chmod`. A rendered file is replaced, never written through:
+a symbolic link at its name becomes a regular file (an untracked one needs `--force`).
+
+Every path a project render reads, writes or removes (rendered files, `settings.json`,
+`.mcp.json`, `CLAUDE.md`, `.codex/config.toml`, the sidecars and every file they record) has to
+stay inside the project and out of any `.git` directory once its links are followed. Otherwise that
+platform's render writes nothing and `agtk status` reports the refusal (for Codex, status reads
+only the sidecar, so it reports only that path). Links that stay inside the project work, such as
+`CLAUDE.md -> AGENTS.md`. For an existing link that leaves it, `.claude/skills` into a dotfiles
+repository say, remove the link and render again. A sidecar entry that climbs out of its root with
+`..` fails the same way until it is deleted. `--scope user` is exempt: it follows your own links.
 
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers

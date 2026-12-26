@@ -104,11 +104,14 @@ func Render(plan *resolver.Plan, opts Options) error {
 		return err
 	}
 
-	manifest, err := wholeOps.ReadManifest(rts.AgentsRoot)
+	manifest, err := readManifest(rts)
 	if err != nil {
 		return err
 	}
-
+	shared := []string{configPath(rts)}
+	if err := preflight(rts, fsops.Paths{Followed: shared, Ops: ops, Manifest: manifest}); err != nil {
+		return err
+	}
 	if !opts.Force {
 		if cerrs := wholeOps.DetectCollisions(ops, manifest); len(cerrs) > 0 {
 			return errors.Join(cerrs...)
@@ -129,7 +132,7 @@ func Render(plan *resolver.Plan, opts Options) error {
 		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
 	}
 	for _, op := range ops {
-		if err := wholeOps.ApplyWholeOp(op, newManifest, opts.Stdout); err != nil {
+		if err := wholeOps.ApplyWholeOp(op, manifest, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -228,6 +231,7 @@ func onlyManagedKeysRemain(path string) bool {
 // nest — both are derived from ProjectRoot, and the manifest lives under
 // AgentsRoot while every RelPath it tracks is ProjectRoot-relative.
 type roots struct {
+	Scope         Scope
 	ProjectRoot   string // <workdir> or the home directory (or override)
 	AgentsRoot    string // <ProjectRoot>/.agents
 	SubagentsRoot string // <ProjectRoot>/.codex/agents
@@ -235,7 +239,7 @@ type roots struct {
 
 // resolveRoots derives ProjectRoot (and the two roots under it) from opts.
 func resolveRoots(opts Options) (roots, error) {
-	r := roots{}
+	r := roots{Scope: opts.Scope}
 	if opts.ProjectRoot != "" {
 		r.ProjectRoot = filepath.Clean(opts.ProjectRoot)
 	} else {
@@ -259,4 +263,23 @@ func resolveRoots(opts Options) (roots, error) {
 	r.AgentsRoot = filepath.Join(r.ProjectRoot, ".agents")
 	r.SubagentsRoot = filepath.Join(r.ProjectRoot, ".codex", "agents")
 	return r, nil
+}
+
+// readManifest reads the sidecar once Preflight has passed its own path.
+func readManifest(rts roots) (fsops.ManifestState, error) {
+	sidecar := filepath.Join(rts.AgentsRoot, fsops.ManifestFileName)
+	if err := preflight(rts, fsops.Paths{Followed: []string{sidecar}}); err != nil {
+		return fsops.ManifestState{}, err
+	}
+	return wholeOps.ReadManifest(rts.AgentsRoot)
+}
+
+// preflight applies Preflight to a project render. Under user scope only the
+// user can place a link, so theirs are followed wherever they lead.
+func preflight(rts roots, paths fsops.Paths) error {
+	if rts.Scope == ScopeUser {
+		return nil
+	}
+	paths.Project, paths.Root = rts.ProjectRoot, rts.ProjectRoot
+	return wholeOps.Preflight(paths)
 }

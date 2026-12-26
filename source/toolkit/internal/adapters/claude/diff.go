@@ -21,9 +21,11 @@ type Drift struct {
 	// that no longer exist on disk.
 	Missing []string
 
-	// Modified lists tracked file paths whose on-disk content hash
-	// differs from the manifest record (manual edit or external
-	// rewrite).
+	// Modified lists tracked file paths a render would rewrite: the
+	// on-disk content hash differs from the manifest record (manual edit
+	// or external rewrite), or the planned content differs from what is on
+	// disk, or the planned execute bit from the one the manifest records,
+	// or a link holds the name.
 	Modified []string
 
 	// New lists file paths the plan would create that are not currently
@@ -64,7 +66,7 @@ func Ephemeral(opts Options) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifest, err := wholeOps.ReadManifest(roots.ScopeRoot)
+	manifest, err := readManifest(roots)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +89,7 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 	if err != nil {
 		return Drift{}, err
 	}
-	manifest, err := wholeOps.ReadManifest(roots.ScopeRoot)
+	manifest, err := readManifest(roots)
 	if err != nil {
 		return Drift{}, err
 	}
@@ -96,9 +98,13 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		return Drift{}, err
 	}
 
-	planned := make(map[string]string, len(ops))
+	if err := preflightRender(roots, ops, manifest); err != nil {
+		return Drift{}, err
+	}
+
+	planned := make(map[string]fsops.WholeOp, len(ops))
 	for _, op := range ops {
-		planned[op.RelPath] = fsops.ContentHash(op.Content)
+		planned[op.RelPath] = op
 	}
 
 	d := Drift{Ephemeral: manifest.Ephemeral}
@@ -110,16 +116,7 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 	}
 	sort.Strings(trackedKeys)
 	for _, rel := range trackedKeys {
-		recordedHash := manifest.Files[rel]
-		abs := absPath(roots.ScopeRoot, rel)
-		raw, err := os.ReadFile(abs) // #nosec G304 -- reads the file agtk is diffing, at the path the invoker named
-		if err != nil {
-			d.Missing = append(d.Missing, rel)
-			continue
-		}
-		if fsops.ContentHash(raw) != recordedHash {
-			d.Modified = append(d.Modified, rel)
-		}
+		d.compareTracked(absPath(roots.ScopeRoot, rel), rel, manifest.Files[rel])
 	}
 
 	// Files the plan would create that aren't tracked.
@@ -133,17 +130,11 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 			d.New = append(d.New, rel)
 			continue
 		}
-		// Tracked but content has shifted in the plan: a re-render
-		// would write different bytes. Surface as Modified too only
-		// when on-disk content matches the manifest (otherwise the
-		// user-modification signal already covers it).
-		if recorded := manifest.Files[rel]; recorded != planned[rel] {
-			abs := absPath(roots.ScopeRoot, rel)
-			if raw, err := os.ReadFile(abs); err == nil && fsops.ContentHash(raw) == recorded { // #nosec G304 -- reads the file agtk is diffing, at the path the invoker named
-				if !slices.Contains(d.Modified, rel) {
-					d.Modified = append(d.Modified, rel)
-				}
-			}
+		// Tracked, and a render would replace it: the planned content or
+		// execute bit differs from what was rendered, or a link holds the
+		// name. A hand edit or a missing file is already listed.
+		if planned[rel].NeedsWrite(manifest) && !slices.Contains(d.Modified, rel) && !slices.Contains(d.Missing, rel) {
+			d.Modified = append(d.Modified, rel)
 		}
 	}
 
@@ -166,6 +157,23 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		}
 	}
 	return d, nil
+}
+
+// compareTracked lists rel when what holds its name is not the file recorded.
+// A link, or anything else that is not a regular file, is modified and never
+// read: what it leads to is not what agtk rendered.
+func (d *Drift) compareTracked(abs, rel, recorded string) {
+	info, err := os.Lstat(abs)
+	var raw []byte
+	if err == nil && info.Mode().IsRegular() {
+		raw, err = os.ReadFile(abs) // #nosec G304 -- reads the file agtk is diffing, at the path the invoker named
+	}
+	switch {
+	case err != nil:
+		d.Missing = append(d.Missing, rel)
+	case !info.Mode().IsRegular() || fsops.ContentHash(raw) != recorded:
+		d.Modified = append(d.Modified, rel)
+	}
 }
 
 func absPath(scopeRoot, rel string) string {

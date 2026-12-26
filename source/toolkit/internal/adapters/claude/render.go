@@ -5,8 +5,8 @@
 //
 //  1. Whole-owned files (skill, agent, command, rule). agtk owns the
 //     entire file. A sidecar manifest at <scope-root>/.agtk-manifest.json
-//     records which paths were written and their content hashes; on
-//     re-render, files in the manifest can be overwritten freely, files
+//     records which paths were written, their content hashes and which of
+//     them are executable; on re-render, files in the manifest can be overwritten freely, files
 //     present on disk but absent from the manifest trigger a collision
 //     refusal unless Options.Force is set. The write/track machinery
 //     behind this model is shared with every other platform adapter via
@@ -33,8 +33,8 @@
 // note renders nothing either: it is read by a Review, not by Claude Code
 // (ADR 0050).
 //
-// Bundle companion files (skills/agents) are copied verbatim from
-// PlannedDefinition.SourceFS, walking path.Dir(EntryPath) and skipping
+// Bundle companion files (skills/agents) are copied verbatim, execute bit
+// included, from PlannedDefinition.SourceFS, walking path.Dir(EntryPath) and skipping
 // the entry file itself (which is reconstructed from the parsed
 // Definition).
 package claude
@@ -111,11 +111,13 @@ func Render(plan *resolver.Plan, opts Options) error {
 		return err
 	}
 
-	manifest, err := wholeOps.ReadManifest(roots.ScopeRoot)
+	manifest, err := readManifest(roots)
 	if err != nil {
 		return err
 	}
-
+	if err := preflightRender(roots, ops, manifest); err != nil {
+		return err
+	}
 	if !opts.Force {
 		if cerrs := wholeOps.DetectCollisions(ops, manifest); len(cerrs) > 0 {
 			return errors.Join(cerrs...)
@@ -136,7 +138,7 @@ func Render(plan *resolver.Plan, opts Options) error {
 		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
 	}
 	for _, op := range ops {
-		if err := wholeOps.ApplyWholeOp(op, newManifest, opts.Stdout); err != nil {
+		if err := wholeOps.ApplyWholeOp(op, manifest, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
 		}
 	}
