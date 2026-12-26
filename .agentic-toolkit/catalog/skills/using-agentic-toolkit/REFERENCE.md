@@ -468,7 +468,8 @@ moves a stack's content: an older agtk reads an empty memory store on the moved 
 
 **A stack can be gone from its source repository.** `agtk lock`, `agtk lock --frozen` and a
 re-locking `agtk sync` then exit 1 with `failed to parse stack manifest`, and `agtk bump check`
-reports the pin as `error`; a manifest on `@main` meets this without changing. Take the stack's
+reports the pin as `error`, unless it can propose an older version that still has the stack; a
+manifest on `@main` meets this without changing. Take the stack's
 line out of the manifest and run `agtk sync`, which also removes its hooks from
 `.claude/settings.json`. Until then `agtk render`, and `agtk sync` with an unchanged manifest,
 use the locked version.
