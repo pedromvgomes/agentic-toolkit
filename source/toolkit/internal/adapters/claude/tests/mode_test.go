@@ -21,7 +21,7 @@ func scriptPlan(mode fs.FileMode) *resolver.Plan {
 	return makePlan([]resolver.PlannedDefinition{d}, "default")
 }
 
-func TestRenderedScriptsFollowTheSourceExecuteBit(t *testing.T) {
+func TestRenderedScriptsKeepTheSourceExecuteBit(t *testing.T) {
 	tmp := t.TempDir()
 	opts := claude.Options{Scope: claude.ScopeProject, ScopeRoot: filepath.Join(tmp, ".claude"), ProjectRoot: tmp}
 	script := filepath.Join(opts.ScopeRoot, "skills", "s", "run.sh")
@@ -42,53 +42,64 @@ func TestRenderedScriptsFollowTheSourceExecuteBit(t *testing.T) {
 		return d
 	}
 
-	for _, step := range []struct {
-		name string
-		plan *resolver.Plan
-		exec bool
-	}{
-		{"the script lost its bit on disk", scriptPlan(0o755), true},
-		{"the script lost its bit in the source", scriptPlan(0o644), false},
-	} {
-		if err := claude.Render(step.plan, opts); err != nil {
-			t.Fatal(err)
-		}
-		if executable() != step.exec {
-			t.Fatalf("%s: executable = %v after render", step.name, !step.exec)
-		}
-		if d := drift(step.plan); !d.Clean() {
-			t.Fatalf("%s: drift after render: %+v", step.name, d)
-		}
+	plan := scriptPlan(0o755)
+	if err := claude.Render(plan, opts); err != nil {
+		t.Fatal(err)
+	}
+	if !executable() {
+		t.Fatal("the script is not executable after a render")
+	}
+	if d := drift(plan); !d.Clean() {
+		t.Fatalf("drift after render: %+v", d)
+	}
 
-		wrong := fs.FileMode(0o755)
-		if step.exec {
-			wrong = 0o644
-		}
-		if err := os.Chmod(script, wrong); err != nil {
-			t.Fatal(err)
-		}
-		if d := drift(step.plan); !slices.Equal(d.Modified, []string{"skills/s/run.sh"}) {
-			t.Errorf("%s: Modified = %v", step.name, d.Modified)
-		}
-		var out bytes.Buffer
-		dry := opts
-		dry.DryRun, dry.Stdout = true, &out
-		if err := claude.Render(step.plan, dry); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(out.String(), "would update "+script+"\n") {
-			t.Errorf("%s: dry run:\n%s", step.name, out.String())
-		}
-		if err := claude.Render(step.plan, opts); err != nil {
-			t.Fatal(err)
-		}
-		if executable() != step.exec {
-			t.Errorf("%s: the next render left the wrong bit", step.name)
-		}
+	if err := os.Chmod(script, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := drift(plan); !slices.Equal(d.Modified, []string{"skills/s/run.sh"}) {
+		t.Errorf("Modified = %v", d.Modified)
+	}
+	var out bytes.Buffer
+	dry := opts
+	dry.DryRun, dry.Stdout = true, &out
+	if err := claude.Render(plan, dry); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "would update "+script+"\n") {
+		t.Errorf("dry run:\n%s", out.String())
+	}
+	if err := claude.Render(plan, opts); err != nil {
+		t.Fatal(err)
+	}
+	if !executable() {
+		t.Error("the next render left the script without its execute bit")
 	}
 }
 
-func TestDriftNamesAHandEditedScriptWithAWrongBitOnce(t *testing.T) {
+// On a mount that shows every file as executable, status still has to be clean
+// after a render.
+func TestAnExtraExecuteBitIsNoDrift(t *testing.T) {
+	tmp := t.TempDir()
+	opts := claude.Options{Scope: claude.ScopeProject, ScopeRoot: filepath.Join(tmp, ".claude"), ProjectRoot: tmp}
+	plan := scriptPlan(0o644)
+	if err := claude.Render(plan, opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"SKILL.md", "run.sh"} {
+		if err := os.Chmod(filepath.Join(opts.ScopeRoot, "skills", "s", f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := claude.Diff(plan, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.Clean() {
+		t.Errorf("drift: %+v", d)
+	}
+}
+
+func TestDriftNamesAHandEditedScriptWithNoExecuteBitOnce(t *testing.T) {
 	tmp := t.TempDir()
 	opts := claude.Options{Scope: claude.ScopeProject, ScopeRoot: filepath.Join(tmp, ".claude"), ProjectRoot: tmp}
 	plan := scriptPlan(0o755)

@@ -53,12 +53,27 @@ func (op WholeOp) mode() os.FileMode {
 	return 0o644
 }
 
-// ModeWrong reports whether the file on disk is executable when op is not, or
-// the reverse. The other permission bits are the user's and their umask's, so
-// they never count. A file that cannot be stated is not wrong.
-func (op WholeOp) ModeWrong() bool {
+// LacksExecuteBit reports whether op is executable and the file on disk is
+// not. The reverse is not drift: the extra bit breaks nothing, and a mount that
+// shows every file as executable would never compare clean. A file that cannot
+// be stated lacks nothing.
+func (op WholeOp) LacksExecuteBit() bool {
+	if !op.Executable {
+		return false
+	}
 	info, err := os.Stat(op.AbsPath)
-	return err == nil && executable(info) != op.Executable
+	return err == nil && !executable(info)
+}
+
+// addExecuteBit lets whoever may read the file at p run it, leaving its other
+// permission bits as they are.
+func addExecuteBit(p string) error {
+	info, err := os.Stat(p)
+	if err != nil {
+		return err
+	}
+	perm := info.Mode().Perm()
+	return os.Chmod(p, perm|perm&0o444>>2)
 }
 
 func executable(info fs.FileInfo) bool { return info.Mode().Perm()&0o111 != 0 }
@@ -349,7 +364,7 @@ func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState) []error {
 }
 
 // ApplyWholeOp writes one op, updating newManifest with its hash.
-// Idempotent: a file with identical content and the right execute bit is
+// Idempotent: a file with identical content that lacks no execute bit is
 // skipped (still tracked).
 func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Writer) error {
 	hash := ContentHash(op.Content)
@@ -357,7 +372,7 @@ func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Write
 
 	existing, err := os.ReadFile(op.AbsPath)
 	current := err == nil && string(existing) == string(op.Content)
-	if current && !op.ModeWrong() {
+	if current && !op.LacksExecuteBit() {
 		if stdout != nil {
 			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
 		}
@@ -372,8 +387,8 @@ func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Write
 		werr = os.WriteFile(op.AbsPath, op.Content, op.mode()) // #nosec G306 -- 0644 or 0755: an agent asset in the user's repo, meant to be committed and read or run by tools
 	}
 	// WriteFile keeps an existing file's mode.
-	if werr == nil && op.ModeWrong() {
-		werr = os.Chmod(op.AbsPath, op.mode()) // #nosec G302 -- 0755 only for a file executable in its source
+	if werr == nil && op.LacksExecuteBit() {
+		werr = addExecuteBit(op.AbsPath)
 	}
 	if werr != nil {
 		return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, werr)
@@ -483,7 +498,7 @@ func (o Ops) ReportDryRunWholeOps(stdout io.Writer, ops []WholeOp, root string, 
 		switch {
 		case err != nil:
 			fmt.Fprintf(stdout, "would write %s\n", op.AbsPath)
-		case string(existing) == string(op.Content) && !op.ModeWrong():
+		case string(existing) == string(op.Content) && !op.LacksExecuteBit():
 			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
 		default:
 			fmt.Fprintf(stdout, "would update %s\n", op.AbsPath)

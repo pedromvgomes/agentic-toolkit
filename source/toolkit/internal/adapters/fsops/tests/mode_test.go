@@ -90,7 +90,7 @@ func TestBuildActionOps_RecordsWhichCopiedFilesAreExecutable(t *testing.T) {
 	})
 }
 
-func TestApplyWholeOp_CorrectsOnlyTheExecuteBit(t *testing.T) {
+func TestApplyWholeOp_AddsOnlyAMissingExecuteBit(t *testing.T) {
 	cases := map[string]struct {
 		existing string // "" means no file on disk
 		before   fs.FileMode
@@ -101,9 +101,11 @@ func TestApplyWholeOp_CorrectsOnlyTheExecuteBit(t *testing.T) {
 		"new script":                            {"", 0, true, 0o755, "wrote"},
 		"new plain file":                        {"", 0, false, 0o644, "wrote"},
 		"unchanged script missing the bit":      {"body", 0o644, true, 0o755, "wrote"},
-		"unchanged plain file carrying the bit": {"body", 0o755, false, 0o644, "wrote"},
+		"unchanged plain file carrying the bit": {"body", 0o755, false, 0o755, "unchanged"},
 		"changed script missing the bit":        {"old", 0o644, true, 0o755, "wrote"},
-		"changed plain file carrying the bit":   {"old", 0o755, false, 0o644, "wrote"},
+		"changed plain file carrying the bit":   {"old", 0o755, false, 0o755, "wrote"},
+		"private script missing the bit":        {"body", 0o600, true, 0o700, "wrote"},
+		"shared script missing the bit":         {"body", 0o664, true, 0o775, "wrote"},
 		"private script":                        {"body", 0o700, true, 0o700, "unchanged"},
 		"private plain file":                    {"body", 0o600, false, 0o600, "unchanged"},
 		"group-writable plain file":             {"body", 0o664, false, 0o664, "unchanged"},
@@ -145,7 +147,7 @@ func TestApplyWholeOp_CorrectsOnlyTheExecuteBit(t *testing.T) {
 	}
 }
 
-func TestReportDryRunWholeOps_NamesAWrongExecuteBit(t *testing.T) {
+func TestReportDryRunWholeOps_NamesAMissingExecuteBit(t *testing.T) {
 	root := t.TempDir()
 	script := filepath.Join(root, "run.sh")
 	if err := os.WriteFile(script, []byte("body"), 0o600); err != nil {

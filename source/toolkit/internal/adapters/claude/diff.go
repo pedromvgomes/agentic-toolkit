@@ -23,8 +23,8 @@ type Drift struct {
 
 	// Modified lists tracked file paths a render would rewrite: the
 	// on-disk content hash differs from the manifest record (manual edit
-	// or external rewrite), or the planned content or execute bit differs
-	// from what is on disk.
+	// or external rewrite), or the planned content differs from what is on
+	// disk, or a planned script lacks its execute bit there.
 	Modified []string
 
 	// New lists file paths the plan would create that are not currently
@@ -148,7 +148,7 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		}
 	}
 
-	d.Modified = withWrongModes(d.Modified, ops, manifest)
+	d.Modified = withMissingExecuteBits(d.Modified, ops, manifest)
 
 	// Manifest entries the plan no longer covers.
 	for _, rel := range trackedKeys {
@@ -171,11 +171,11 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 	return d, nil
 }
 
-// withWrongModes adds to modified each tracked, planned file whose execute bit
-// a render would correct.
-func withWrongModes(modified []string, ops []fsops.WholeOp, manifest fsops.ManifestState) []string {
+// withMissingExecuteBits adds to modified each tracked, planned file to which a
+// render would add the execute bit.
+func withMissingExecuteBits(modified []string, ops []fsops.WholeOp, manifest fsops.ManifestState) []string {
 	for _, op := range ops {
-		if _, tracked := manifest.Files[op.RelPath]; tracked && op.ModeWrong() && !slices.Contains(modified, op.RelPath) {
+		if _, tracked := manifest.Files[op.RelPath]; tracked && op.LacksExecuteBit() && !slices.Contains(modified, op.RelPath) {
 			modified = append(modified, op.RelPath)
 		}
 	}
