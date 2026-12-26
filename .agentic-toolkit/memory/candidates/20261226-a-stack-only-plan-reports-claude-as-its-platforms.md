@@ -9,6 +9,7 @@ saw:
 `Plan.EffectivePlatforms` (`source/toolkit/internal/resolver/types.go`) returns a hard-coded
 `[claude]` when the plan has no `EntryManifest`, which is what `loadResolveInput`
 (`source/toolkit/internal/cli/lock.go`) produces for `--source`/`--stack`. A platform missing from
-the result is therefore not evidence that `platforms:` dropped it: code that says so checks
-`plan.EntryManifest` first, as `ephemeralOnDroppedPlatforms`
-(`source/toolkit/internal/cli/status.go`) does.
+the result is therefore not evidence that `platforms:` dropped it. `ephemeralOnDroppedPlatforms`
+(`source/toolkit/internal/cli/status.go`) makes no `EntryManifest` check, so its message names the
+platform and never the field. A message that blames `platforms:` has to check that
+`plan.EntryManifest` is set.
