@@ -68,9 +68,10 @@ the same model that accepted it.
 **Every later pass reviews only what changed since the pass before it**: the fix commits that
 pass landed, from the HEAD it began at to HEAD. `begin` prints them as `review_base` and
 `began_at`, and `origin_base`: the base pass 1 judged each finding's **Origin**
-against. On a stacked branch it also prints `rules_base`, where the review rules are read. A later pass passes it as `--origin-base`, so code the branch added before the fix
-commits is still judged introduced rather than pre-existing, and an introduced RED is never
-deferred. The rest of the branch was read one pass ago, and the reviewer is
+against. A later pass passes `origin_base` as `--origin-base`, so code the branch added before the
+fix commits is still judged introduced rather than pre-existing, and an introduced RED is never
+deferred. On a stacked branch `begin` also prints `rules_base`, where the review rules are read,
+and a later pass passes it as `--rules-base`. The rest of the branch was read one pass ago, and the reviewer is
 never handed what earlier passes found or dismissed: a dismissed finding is not raised again
 because the fix commits do not touch it.
 
