@@ -103,16 +103,173 @@
       "severity": "AMBER",
       "test": "TestTheIngestTokenPackagesCannotReachTheCredential",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/collector/server.go:225",
+        "source/toolkit/internal/collector/sessions.go:48-61",
+        "source/toolkit/internal/collector/sessions.go:90-91",
+        "source/toolkit/go.mod:10"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 73,
+        "failure_scenario": "The user sets usage.request_timeout: 1s, which config.Validate accepts, and starts the collector. `agtk session init CLAUDE` posts a registration whose git lookup stalls on a slow mount. The connection's read deadline (request start + 1s) expires just before the resolve context's deadline (body read + 1s) and cancels r.Context(). ResolveIdentity returns no repo, line 71 is true and the handler returns. Nothing is stored, the client reports \"the daemon answered 200\", and all the session's events are dropped.",
+        "fingerprint": "1d21fc572548",
+        "issue": "The handler treats any cancellation of r.Context() as \"the client gave up\" and returns without storing or writing a status. The http.Server also sets ReadTimeout to the same RequestTimeout (server.go:113). As I recall net/http, once the body is read a background read on the connection stays under that read deadline, and when it fires the request context is cancelled although the client is still connected. If so, with usage.request_timeout at or below resolveTimeout, a slow lookup leaves the session unregistered instead of stored through PutSessionCutShort, and the handler answers an implicit 200. I could not read the Go source or run the tests here. sessions_moved_test.go stalls git under a 1s rig timeout and expects 204, so it should fail or be flaky if this reading is right; a stable pass refutes it.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/sessions.go",
+        "roots": [
+          5061599099
+        ],
+        "severity": "AMBER",
+        "start_line": 71
+      },
+      "fingerprint": "1d21fc572548",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/collector/sessions.go",
+      "reachable_by": null,
+      "reason": "The read deadline cannot cancel the request context while the identity is resolved. readBody reads the body to its end first, which starts net/http's background read, and that clears the connection's read deadline before it reads (startBackgroundRead, net/http/server.go in the Go version go.mod pins). Only the handler's own bound ends, so the session is stored through PutSessionCutShort and the client gets 204. Run against a served Server built through New with RequestTimeout 1s and a resolver that stalls until its context ends: five registrations in a row each answered 204 and the session was stored.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "eca8941ba2ea5fc06a51ab52fd357c092ce618c4",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/probe.go:63-67",
+        "source/toolkit/internal/monitor/register.go:34-41",
+        "source/toolkit/internal/cli/session.go:112-118"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 36,
+        "failure_scenario": "The Collector is running on a loaded or just-resumed machine and takes more than 2s to answer GET /v1/identity. The session-start hook runs `agtk session init CLAUDE` (cli/session.go:95 -> registerSession -> monitor.Register). ProbeAt (monitor/probe.go:63-67) hits its deadline and returns Foreign, so registerAt returns (false, nil) and registerSession's switch matches no case. The command exits 0 with empty stderr. The Collector then counts every event of that session as UnregisteredDrops. The same silent loss happens on every session when another program is bound to usage.collector_port.",
+        "fingerprint": "7e3fcb2a7a68",
+        "issue": "Register treats every probe result other than Daemon as \"no Daemon\" and returns false with a nil error. ProbeAt also returns Foreign when the probe hits its 2s timeout, and when another program holds the port. In both cases registerSession prints nothing. Registration has failed, the session's usage rows are dropped for its whole life because nothing retries, and the user sees nothing. The guide promises silence only when no Collector is running, and one stderr line for a failed registration.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/register.go",
+        "roots": [
+          5061599101
+        ],
+        "severity": "AMBER",
+        "start_line": 34
+      },
+      "fingerprint": "7e3fcb2a7a68",
+      "fix_files": [
+        "source/toolkit/internal/monitor/probe.go",
+        "source/toolkit/internal/monitor/register.go",
+        "source/toolkit/internal/monitor/register_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 34,
+      "loses": "The user loses the usage rows of that session until it registers again, and nothing says that the registration did not happen.",
+      "needs": [
+        {
+          "condition": "A running Collector takes more than 2 seconds to answer GET /v1/identity, as on a starved or just-resumed machine",
+          "line": "source/toolkit/internal/monitor/probe.go:14"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/monitor/register.go",
+      "reachable_by": "source/toolkit/internal/cli/session.go:112",
+      "reason": "A probe that times out established neither that nothing listens nor that the listener is something else, so the specified silence does not cover it. A listener that answers as something else stays silent, as specified.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestRegisterReportsAListenerThatDoesNotIdentifyItselfInTime",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:55-58",
+        "source/toolkit/internal/usagestate/sessions.go:86-88",
+        "source/toolkit/internal/usagestate/tests/collector_state_test.go:132",
+        "source/toolkit/internal/sessioninit/sessioninit.go:105-115",
+        "source/toolkit/internal/collector/server.go:273-279",
+        "CONTEXT.md:1213-1218"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 88,
+        "failure_scenario": "Session A is registered with no parent. A's Bash tool runs `claude`, giving session B, which inherits AGTK_SESSION_ID=A and is registered with parent A. B's Bash tool then runs `claude -p --resume A`. A's session-start hook runs `agtk session init CLAUDE` with session_id A and an inherited AGTK_SESSION_ID=B, so sessioninit.go sets ParentSessionID to B and putSession stores it. A's parent is now B and B's parent is A, so rows forwarded from here on for both sessions carry a cyclic chain. Resuming a root session A from an unrelated session C likewise moves A's later cost under C.",
+        "fingerprint": "49c58deb11dd",
+        "issue": "The store keeps an old parent only when the new registration names none, on the stated ground that \"a session's parent does not change\". But `session init CLAUDE` names whatever AGTK_SESSION_ID it inherits, also on resume, so resuming a session from inside another one overwrites its recorded parent. The resumed session's later rows are then costed under a different root, or the parent chain becomes a cycle, which CONTEXT.md sends to Unattributed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/usagestate/sessions.go",
+        "roots": [
+          5061599104
+        ],
+        "severity": "AMBER",
+        "start_line": 86
+      },
+      "fingerprint": "49c58deb11dd",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 86,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched the repository for --resume, --continue, --session-id, AGTK_SESSION_ID, 'session init' and every use of ParentSessionID. No code, skill or hook resumes a Claude session, and no document shows resuming a session from inside its own child. A cycle needs a child session to resume the ancestor that is running it, and even then no row or cost is lost: the rows go to the Unattributed bucket. In the root-session case, counting the resumed work under the session that started it is the documented meaning of a parent.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/usagestate/sessions.go",
+      "reachable_by": null,
+      "reason": "Replacing the parent is the decided behaviour: ADR 0058 has a Claude Code session record the AGTK_SESSION_ID it inherits, and only a registration without a parent keeps the recorded one. A test pins it. The parent is stamped on each row as it is forwarded, so earlier rows keep theirs, and CONTEXT.md defines a cyclic chain as Unattributed.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "aacdc4effebae47774973200f10942563acd877b",
-    "pass": 2,
-    "review_base": "aa9fa0c2217162bb0edae5d58c3d67f68e4378c3",
-    "started": "2026-12-26T16:26:37Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -128,6 +285,23 @@
       "head_before": "aa9fa0c2217162bb0edae5d58c3d67f68e4378c3",
       "pass": 1,
       "recorded": "2026-12-26T16:22:58Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "eca8941ba2ea5fc06a51ab52fd357c092ce618c4"
+      ],
+      "fingerprints": [
+        "1d21fc572548",
+        "49c58deb11dd",
+        "7e3fcb2a7a68"
+      ],
+      "head_after": "eca8941ba2ea5fc06a51ab52fd357c092ce618c4",
+      "head_before": "aacdc4effebae47774973200f10942563acd877b",
+      "pass": 2,
+      "recorded": "2026-12-26T16:29:20Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
