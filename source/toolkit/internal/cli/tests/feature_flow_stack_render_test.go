@@ -1902,6 +1902,9 @@ func TestOpenPRTakesTheBaseImplementBacklogItemPasses(t *testing.T) {
 	if reviewer := readRendered(t, apply, ".claude/agents/wrap-session-reviewer/AGENT.md"); !strings.Contains(reviewer, "`git merge-base HEAD 'origin/<base_branch>'`") {
 		t.Error("wrap-session-reviewer has the shell expand what the base's name holds")
 	}
+	if triage := flatReference(t, apply, "pr-review-resolver", "triage.md"); !strings.Contains(triage, "`git merge-base 'origin/<base>' HEAD`") {
+		t.Error("the triage contract has the shell expand what the base's name holds")
+	}
 	for _, unsafe := range []string{"--base <base>", `--base "<base>"`} {
 		if strings.Contains(pr, unsafe) {
 			t.Errorf("open-pr has the shell expand what the base's name holds: %q", unsafe)
