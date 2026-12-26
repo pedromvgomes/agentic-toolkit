@@ -1186,7 +1186,7 @@ stacks:
 ```yaml
 stacks:
   - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
-  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/bare-repos.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/rtk.yaml@main
 ```
 
 Later entries win on conflicts, so layer narrower/opinionated stacks
@@ -1265,14 +1265,12 @@ and drop content under `./internal-toolkit/skills/`,
 
 ### Recipe 5 — compose several stacks
 
-Once you're pulling in more than one thing, list them all under `stacks:`
-— this repo does exactly this for its own definitions:
+Once you're pulling in more than one thing, list them all under `stacks:`:
 
 ```yaml
 # .agentic-toolkit/manifest.yaml
 stacks:
   - ./.agentic-toolkit/catalog/stacks/default.yaml
-  - ./.agentic-toolkit/catalog/stacks/plannotator.yaml
   - ./.agentic-toolkit/catalog/stacks/serena.yaml
   - ./.agentic-toolkit/catalog/stacks/rtk.yaml
 ```
@@ -1398,3 +1396,14 @@ Limits of the stack:
 - **Skipping the lockfile.** `agtk plan`, `agtk render`, and `agtk
   fetch` all refuse to run without `.agentic-toolkit/lock.yaml`. Run
   `agtk lock` first (or use `agtk sync`).
+- **A stack that is gone.** When a source repository no longer has a
+  stack at the path your manifest names, `agtk lock`, `agtk lock
+  --frozen`, and `agtk sync` when it re-locks, exit 1 with `failed to
+  parse stack manifest` and `no such file or directory` for the stack's
+  path. `agtk bump check` exits 1 and reports the pin with status
+  `error`. Neither the lockfile nor rendered output is written. A
+  manifest on a branch such as `@main` meets this without a change of
+  its own. Take the line out of the manifest and run `agtk sync`, which
+  also removes from `.claude/settings.json` the hooks the stack had put
+  there. Until then, `agtk render`, and `agtk sync` with an unchanged
+  manifest, keep using the locked version.
