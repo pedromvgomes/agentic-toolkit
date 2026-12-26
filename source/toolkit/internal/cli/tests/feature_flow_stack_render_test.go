@@ -140,6 +140,79 @@ func TestOpenPRDocumentsTheBranchBeforeItOpensAnything(t *testing.T) {
 	}
 }
 
+// open-pr's --base is the branch this pull request is compared against. The
+// reviewer dispatched for the documentation step has to be given that branch,
+// or it computes the merge-base against the default branch and reviews the
+// parent branch's commits too.
+func TestOpenPRPassesItsBaseToTheDocumentationReviewer(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	skill := readRendered(t, apply, ".claude/skills/open-pr/SKILL.md")
+	if !strings.Contains(skill, "`base`") || !strings.Contains(skill, "`--base`") {
+		t.Fatalf("open-pr does not pass its base to wrap-session-reviewer:\n%s", skill)
+	}
+
+	agent := readRendered(t, apply, ".claude/agents/wrap-session-reviewer/AGENT.md")
+	if !strings.Contains(agent, "`base`") {
+		t.Fatalf("wrap-session-reviewer declares no base input:\n%s", agent)
+	}
+	if !strings.Contains(agent, "origin/<base_branch>") {
+		t.Error("wrap-session-reviewer computes the merge-base against the default branch even when given a base")
+	}
+}
+
+// A stacked pull request is refused before anything is pushed unless its base
+// is the branch of the one below, and it joins the stack before its first
+// review, which takes its rules from the branch the stack lands on.
+func TestOpenPRJoinsTheStackBeforeItsFirstReview(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	// readRendered appends the references, so the skill's own text is read bare.
+	raw, err := os.ReadFile(filepath.Join(apply, ".claude/skills/open-pr/SKILL.md"))
+	if err != nil {
+		t.Fatalf("open-pr did not reach the consumer: %v", err)
+	}
+	skill := strings.Join(strings.Fields(string(raw)), " ")
+	refusals := strings.Join(strings.Fields(section(t, string(raw), "## 0 —", "## 1 —")), " ")
+	for _, want := range []string{
+		"`--stack-on` was given and `--base` was not",
+		"has a head branch other than `--base`",
+		"[.state, .head.repo.full_name == .base.repo.full_name, .head.ref]",
+	} {
+		if !strings.Contains(refusals, want) {
+			t.Errorf("open-pr does not refuse a bad --stack-on before pushing; step 0 lacks %q", want)
+		}
+	}
+	join := strings.Index(skill, "read `references/stack.md`")
+	if join < 0 || join > strings.Index(skill, "## 5 — Review it") {
+		t.Error("open-pr does not join the stack before the first review")
+	}
+	for _, want := range []string{
+		"`--stack-on <PR>`",
+		"Without `--stack-on`, do not read it.",
+		"the pull request is open and not reviewed, and the report says so",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("open-pr lacks %q", want)
+		}
+	}
+
+	stack := flatReference(t, apply, "open-pr", "stack.md")
+	for _, want := range []string{
+		`gh api -i repos/$repo/stacks -F "pull_requests[]=$lower" -F "pull_requests[]=$new"`,
+		`gh api -i repos/$repo/stacks/$stack/add -F "pull_requests[]=$new"`,
+		"| `$new` is directly after `$lower` | nothing: it has joined |",
+		"| any other pull request is directly after `$lower` | **stop**",
+		"`sleep 10`, then start again at section 1, at most three times",
+		"| 422 | the pull request does not fit the stack | **stop**, without a retry |",
+		"leave `$new` open, start no review of it",
+	} {
+		if !strings.Contains(stack, want) {
+			t.Errorf("open-pr's stack reference lacks %q", want)
+		}
+	}
+}
+
 // The memory store's notes/ has exactly one writer (ADR 0003), and a note
 // needs an anchor — so a finding with no file to point at cannot become one
 // however useful it is, and staging it only buys a rejection later.
