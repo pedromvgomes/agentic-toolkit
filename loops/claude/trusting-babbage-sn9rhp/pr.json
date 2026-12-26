@@ -1,17 +1,120 @@
 {
   "branch": "claude/trusting-babbage-sn9rhp",
   "created": "2026-12-26T06:47:59Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:unpinned-fetch-and-execute",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/hooks/rtk-claude-session-start.yaml:9-10",
+        ".agentic-toolkit/catalog/hooks/rtk-claude-pre-tool-use.yaml:10-11",
+        ".agentic-toolkit/catalog/stacks/rtk.yaml:3-4"
+      ],
+      "finding": {
+        "category": "security:unpinned-fetch-and-execute",
+        "failure_scenario": "A consumer copies Recipe 2 into `.agentic-toolkit/manifest.yaml` and runs `agtk sync`, which writes the rtk SessionStart and PreToolUse hooks into `.claude/settings.json`. Someone who can push to `rtk-ai/rtk` master (a compromised maintainer account, for example) alters `install.sh`. That person has no access to the consumer's machine or to agentic-toolkit. The next Claude Code session on a machine or fresh cloud container without `rtk` on PATH runs `curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh`. The altered script executes as the user with GH_TOKEN and AGTK_SIGNING_KEY_B64 in its environment where those are set. No lockfile or manifest change occurs and nothing verifies the script. This repository's own `.agentic-toolkit/manifest.yaml:6` also lists the stack, so its sessions reach the same path.",
+        "fingerprint": "9636bef8d4a0",
+        "issue": "Recipe 2 now tells consumers to compose the `rtk` stack. Both of that stack's hooks pipe an installer from the mutable `master` branch of a third-party repository into `sh`. This is the same fetch-then-run pattern that this change deletes with the plannotator stack. The consumer's lockfile pins only the agentic-toolkit commit, not the installer, so the threat model's accepted risk for remote stack hooks (\"the lockfile pins the commit\") does not cover it. If the upstream branch is compromised, code runs with the developer's or cloud session's full privileges, including the GitHub token and commit-signing key the threat model protects. The hooks predate this change, and Recipe 5 already named the stack through a local path. The change replaces a `bare-repos.yaml` entry, which does not exist in the catalog, with a working remote reference to this stack. The defective line is in `.agentic-toolkit/catalog/hooks/rtk-claude-session-start.yaml:10`, repeated at `rtk-claude-pre-tool-use.yaml:11`.",
+        "origin": "preexisting",
+        "path": "docs/CONSUMER-GUIDE.md",
+        "roots": [
+          5059281544
+        ],
+        "severity": "AMBER",
+        "start_line": 1189
+      },
+      "fingerprint": "9636bef8d4a0",
+      "fix_files": [],
+      "harm": "security",
+      "issue": "https://github.com/pedromvgomes/agentic-toolkit/issues/720",
+      "line": 1189,
+      "loses": "A consumer who follows Recipe 2, or a developer of this repository, whose session starts without rtk on PATH: a changed upstream script runs as their user and can take the GitHub token and commit-signing key available to the session.",
+      "needs": [
+        {
+          "condition": "Someone gains push access to rtk-ai/rtk master, or its maintainer account is compromised, and alters install.sh",
+          "line": ".agentic-toolkit/catalog/hooks/rtk-claude-session-start.yaml:10"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 1,
+      "path": "docs/CONSUMER-GUIDE.md",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1189",
+      "reason": "The defect is in the rtk hooks, which this change does not touch, and it fails the same way at the change's base. The fix is a pinned, checksummed download per platform with a Go test, which is work of its own beside the removal of another stack.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:memory-candidate",
+      "commit": "8d67cf3538507aab6e37c0b2f2311f45111721d3",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "03d0a4b7822f",
+      "fix_files": [
+        ".agentic-toolkit/memory/candidates/20261226-bump-check-hides-a-gone-stack-behind-an-eligible-version.md"
+      ],
+      "line": 13,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": ".agentic-toolkit/memory/candidates/20261226-bump-check-hides-a-gone-stack-behind-an-eligible-version.md",
+      "reason": "The candidate names the note it corrects and its verdict.",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": "87a82d2685953a07c393536d5a2a0c62495bd60a",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "83fa5fa271b2",
+      "fix_files": [
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "line": 1403,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/CONSUMER-GUIDE.md",
+      "reason": "Both documents state the condition the code checks and promise no fallback to an older version.",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "9556498875f316ce43b22262fb83cfa2bc3f3457",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-26T06:47:59Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "aece2d91ceb56a9869b1a43229d1a005fd2a7b34",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "87a82d2685953a07c393536d5a2a0c62495bd60a",
+        "8d67cf3538507aab6e37c0b2f2311f45111721d3"
+      ],
+      "fingerprints": [
+        "9636bef8d4a0"
+      ],
+      "head_after": "8d67cf3538507aab6e37c0b2f2311f45111721d3",
+      "head_before": "9556498875f316ce43b22262fb83cfa2bc3f3457",
+      "pass": 1,
+      "recorded": "2026-12-26T06:49:12Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
