@@ -30,7 +30,8 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"owns the region between its markers and keeps the rest. In\n" +
 	".claude/settings.json, .mcp.json and .codex/config.toml it owns each\n" +
 	"key it renders, as a whole: a render replaces what you wrote under\n" +
-	"that key, and keeps the keys agtk does not render.\n" +
+	"that key, or removes the key once nothing renders it, and keeps the\n" +
+	"keys no render has claimed.\n" +
 	"\n" +
 	"--with renders a stack over everything else for this run only: its\n" +
 	"definitions beat the manifest's stacks and the repo's own content, and a\n" +

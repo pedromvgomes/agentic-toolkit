@@ -400,8 +400,10 @@ in [CONTEXT.md](../CONTEXT.md).
 Move the MCP servers, hooks and permissions you already have into definitions, or the render
 replaces them. In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`, agtk owns each
 key it renders, as a whole: entries you wrote under that key, before the first render or since,
-are gone after the next one. Keys agtk does not render are preserved. There is no refusal and no
-`--force` check for this, and `--dry-run` names the files without listing what a render drops.
+are gone after the next one. A key an earlier render wrote stays agtk's until a render with
+nothing to put there removes it, entries you added since included. Keys no render has claimed are
+preserved. There is no refusal and no `--force` check for this, and `--dry-run` names the files
+without listing what a render drops.
 
 - **Claude Code.** The keys are `mcpServers` in `.mcp.json`, and `hooks`, `permissions` and every
   other key a settings definition names in `settings.json`.
