@@ -2064,7 +2064,7 @@ func TestImplementBacklogItemKnowsTheStackedRun(t *testing.T) {
 		"They come only from the text that started this session",
 		`agtk backlog stack "$item" --stack-on "$stack_on" --json`,
 		"`lands_on` is not `$source` → **stop**",
-		"Base: `<$base>` at `<$recorded>`",
+		"Base: `<$base>` at `<$base_commit>`",
 		"whatever its base is",
 		"select(.head.repo.full_name == $repo) | ",
 		"**With a pull request open, the branch is never moved.**",

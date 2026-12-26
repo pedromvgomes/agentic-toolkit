@@ -136,7 +136,7 @@ func stackedMoveScript(t *testing.T) string {
 	}
 	joined := strings.Join(script, "\n")
 	for _, want := range []string{
-		`git rebase --onto "origin/$base" "$recorded" "$branch"`,
+		`git rebase --onto "origin/$base" "$base_commit" "$branch"`,
 		`git push --force-with-lease="$branch:$pushed" origin "$branch"`,
 	} {
 		if !strings.Contains(joined, want) {

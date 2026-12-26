@@ -12,7 +12,7 @@ merged. Two branches matter:
   the pull request below, or the item's own pull request is open, whose base it then is. Wherever
   `SKILL.md` starts, compares or rebases the branch on `origin/$source`, use `origin/$base`.
 
-**`$recorded`** is the commit the item's own commits start after. The progress comment records it. It
+**`$base_commit`** is the commit the item's own commits start after. The progress comment records it. It
 decides which commits are rewritten and force-pushed, so it is never guessed.
 
 Shell variables do not survive between Bash calls, so each call that uses one starts by assigning it, and the
@@ -90,7 +90,7 @@ At step 5 the progress comment gets one more line, after `Source:`, with the ful
 created from:
 
 ```
-Base: `<$base>` at `<$recorded>`
+Base: `<$base>` at `<$base_commit>`
 ```
 
 `Source` holds `$source_head`, and `Last checked` the head of `origin/$base`.
@@ -118,7 +118,7 @@ Follow "A restart" in `references/restart.md` in this order, with these differen
    open and the local branch and the remote's diverge, or a listed commit is not on the branch, go to
    "When GitHub has rewritten the branch" before stopping.
 5. **Check the recorded commit**, as below. The commits past it, not those past the source, are the ones to
-   match with the table. The comparison of a changed body is `git diff "$recorded" HEAD`.
+   match with the table. The comparison of a changed body is `git diff "$base_commit" HEAD`.
 6. **With a pull request open, the branch is never moved.** Step 7 leaves "The move" out, and step 8 calls no
    `open-pr`: it goes to "A pull request that is already open". So does a restart with every task `done` or
    `dropped` and `body_changed` unset, straight from here.
@@ -127,10 +127,10 @@ Follow "A restart" in `references/restart.md` in this order, with these differen
 
 ```bash
 line="$(grep -m1 '^Base: ' "$work/progress.md" || grep -m1 '^Source: ' "$work/progress.md")"
-recorded="$(sed -nE 's/^(Base|Source): `[^`]+` at `([0-9a-f]+)`$/\2/p' <<<"$line")"
-[[ "$recorded" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] &&
-  git merge-base --is-ancestor "$recorded" "$branch" &&
-  git log --reverse --first-parent --format='%h %s' "$recorded..$branch"
+base_commit="$(sed -nE 's/^(Base|Source): `[^`]+` at `([0-9a-f]+)`$/\2/p' <<<"$line")"
+[[ "$base_commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] &&
+  git merge-base --is-ancestor "$base_commit" "$branch" &&
+  git log --reverse --first-parent --format='%h %s' "$base_commit..$branch"
 ```
 
 The `Source:` line counts only when there is no `Base:` line at all. A commit id that is not well formed, or
@@ -138,11 +138,11 @@ is not an ancestor of the branch → **stop**. Nothing else is taken from the li
 a reader.
 
 The log must list every commit of the table and, once `restart.md`'s matching is done, no other. A listed
-commit missing from it lies before `$recorded` and a move would drop it. A commit the table cannot account
+commit missing from it lies before `$base_commit` and a move would drop it. A commit the table cannot account
 for may be the item's below, and a move would repeat it. Either → **stop**, as `restart.md` does when the
 comment and the branch disagree.
 
-**Keep the table complete.** Every commit past `$recorded` has a row, since a move and a rewritten branch
+**Keep the table complete.** Every commit past `$base_commit` has a row, since a move and a rewritten branch
 are checked against it. Give each commit the table lacks a row of its own, `done`, with its subject as the
 task: after the review of step 7, once `open-pr` has returned, and after each push of step 9.
 
@@ -167,8 +167,8 @@ its commits, with `$base` the pull request's base read again:
 
 ```bash
 git reset --keep "origin/$branch" &&
-  recorded="$(git merge-base "origin/$base" HEAD)" &&
-  git log --reverse --first-parent --format='%h %s' "$recorded..HEAD"
+  base_commit="$(git merge-base "origin/$base" HEAD)" &&
+  git log --reverse --first-parent --format='%h %s' "$base_commit..HEAD"
 ```
 
 Match them with the table's commits, in order and one to one, by subject. The subject of an old commit comes
@@ -176,7 +176,7 @@ from `git log -1 --format=%s <id>`, or, when it is gone here, from
 `gh api "repos/$repo/commits/<id>" --jq '.commit.message | split("\n")[0]'`. A different count or order, a
 subject that differs or one that cannot be read → **stop**.
 
-When all match, write the new ids into the table, and `$base` and `$recorded` into the `Base:` line, as one
+When all match, write the new ids into the table, and `$base` and `$base_commit` into the `Base:` line, as one
 write. Push nothing. The `pr` ledger names commits that are gone, so the review loop starts again at its
 first pass, and the owner's earlier answers in it are gone: say so in the report. A run that comes here from
 step 9 goes back to "A pull request that is already open".
@@ -188,7 +188,7 @@ step 9 goes back to "A pull request that is already open".
 It replaces "Bring the branch up to its source", in `SKILL.md` and `references/rebase.md`. With the item's
 pull request open, skip it.
 
-First take `$recorded` and the list of commits from "The item's own commits". Then:
+First take `$base_commit` and the list of commits from "The item's own commits". Then:
 
 ```bash
 git fetch origin &&
@@ -198,7 +198,7 @@ git fetch origin &&
 ```
 
 A remote branch that is no ancestor of the local one holds commits this run lacks → the **stop** of
-`rebase.md`. `$now` equal to `$recorded` → there is nothing to move: write `$base` into the `Base:` line and
+`rebase.md`. `$now` equal to `$base_commit` → there is nothing to move: write `$base` into the `Base:` line and
 `$now` into `Last checked`, and go on to the suites.
 
 Otherwise save what an earlier review left open, for the report. It fails when this clone has no ledger,
@@ -211,11 +211,11 @@ agtk code-review loop report --phase local >"$work/review-before-move.md"
 Then replay the item's own commits, and no others, onto the branch to build on:
 
 ```bash
-git rebase --onto "origin/$base" "$recorded" "$branch" &&
+git rebase --onto "origin/$base" "$base_commit" "$branch" &&
   git log --reverse --first-parent --format='%h %s' "origin/$base..$branch"
 ```
 
-`$recorded` is the old end of the work below, so this holds whether the branch below grew, was rewritten, or
+`$base_commit` is the old end of the work below, so this holds whether the branch below grew, was rewritten, or
 was squashed into `$source`. Naming anything else there replays the work below a second time.
 
 Conflicts are handled as `rebase.md` says, its stop included. The new list must have the subjects of the old
@@ -283,7 +283,7 @@ stops, then `git fetch origin`.
 
 - `above` is not empty → **stop**: another pull request is above the named one, and a stack takes a new one
   on top only.
-- `base` is not `$base`, or `$base` is not `$source` and `origin/$base` is no longer at `$recorded` → set
+- `base` is not `$base`, or `$base` is not `$source` and `origin/$base` is no longer at `$base_commit` → set
   `$base` to it and go back to step 7: the move, every suite, the review. A third time → **stop**. When
   `$base` is `$source`, a source that has moved on is no reason to go back, as in any other run.
 
