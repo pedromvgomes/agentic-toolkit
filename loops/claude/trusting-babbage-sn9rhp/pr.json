@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "dec33f39d238",
+      "head": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
+      "pass": 3,
+      "step": "pass",
+      "time": "2026-12-26T06:57:32Z"
+    }
+  ],
   "branch": "claude/trusting-babbage-sn9rhp",
   "created": "2026-12-26T06:47:59Z",
   "entries": [
