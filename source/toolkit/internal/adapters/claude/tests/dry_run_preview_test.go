@@ -84,6 +84,18 @@ func TestDryRunAnnouncesClearingEveryFileAgtkShares(t *testing.T) {
 	}
 }
 
+func TestDryRunOfAnInstructionNamesClaudeMDAlone(t *testing.T) {
+	tmp := t.TempDir()
+	out := previewRender(t, tmp, claude.ScopeProject, makePlan([]resolver.PlannedDefinition{
+		pdInstruction("rule-a", "rule a", "rule A body", "default"),
+	}, "default"))
+
+	want := "would update " + filepath.Join(tmp, "CLAUDE.md") + " (managed region)\n"
+	if out != want {
+		t.Errorf("preview = %q, want %q", out, want)
+	}
+}
+
 func TestDryRunOfNothingInAnUntouchedProjectSaysNothing(t *testing.T) {
 	if out := previewRender(t, t.TempDir(), claude.ScopeProject, makePlan(nil, "default")); out != "" {
 		t.Errorf("preview = %q, want nothing", out)
