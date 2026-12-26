@@ -846,7 +846,7 @@ func isScript(name string, mode fs.FileMode) bool {
 const missing = "missing"
 
 // hashPath hashes the file at name, or every file under it, in lexical
-// order, each with its path relative to name.
+// order, each with its execute bit and its path relative to name.
 func hashPath(fsys fs.FS, name string) (string, error) {
 	return hashTree(fsys, name, nil)
 }
@@ -970,32 +970,36 @@ func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
 }
 
 func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
-	raw, err := readHashed(fsys, name)
+	raw, executable, err := readHashed(fsys, name)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "%s\x00%d\x00", rel, len(raw))
+	_, err = fmt.Fprintf(w, "%s\x00%t\x00%d\x00", rel, executable, len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}
 	return err
 }
 
-// readHashed reads name whole, refusing a file over maxHashedFile.
-func readHashed(fsys fs.FS, name string) ([]byte, error) {
+// readHashed reads name whole, refusing a file over maxHashedFile, and reports
+// whether it has an execute bit, which render copies with the bytes.
+func readHashed(fsys fs.FS, name string) (raw []byte, executable bool, err error) {
 	f, err := fsys.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxHashedFile+1))
+	info, err := f.Stat()
+	if err == nil {
+		raw, err = io.ReadAll(io.LimitReader(f, maxHashedFile+1))
+	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(raw) > maxHashedFile {
-		return nil, fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
+		return nil, false, fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
 	}
-	return raw, nil
+	return raw, info.Mode()&0o111 != 0, nil
 }
 
 // hashLink hashes a symlink by its target text, never by what it points at, so
@@ -1011,7 +1015,7 @@ func hashLink(w io.Writer, fsys fs.FS, name, rel string) error {
 }
 
 // hashResolvedLink hashes the link at name in fsys by its target text and the
-// bytes of canonical in repo, the regular file linkfs.Resolve found for it.
+// bytes and execute bit of canonical in repo, the regular file linkfs.Resolve found for it.
 // The record is tagged apart from both a file and a link recorded by its
 // target alone.
 func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string) error {
@@ -1019,11 +1023,11 @@ func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string
 	if err != nil {
 		return err
 	}
-	raw, err := readHashed(repo, canonical)
+	raw, executable, err := readHashed(repo, canonical)
 	if err != nil {
 		return fmt.Errorf("symbolic link %s: %w", name, err)
 	}
-	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%d\x00", rel, len(target), target, len(raw))
+	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%t\x00%d\x00", rel, len(target), target, executable, len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}

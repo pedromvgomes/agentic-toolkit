@@ -332,3 +332,35 @@ func TestAResolvedLinkRecordFailsWhenTheLinkOrItsTargetCannotBeRead(t *testing.T
 		t.Errorf("an unreadable canonical file: %v, wrote %q; want an error naming the link and nothing written", err, w.String())
 	}
 }
+
+// Render copies a file's execute bit, so a version that changes only that bit
+// changes what is rendered.
+func TestTheExecuteBitOfAFileAndOfALinksTargetIsPartOfTheHash(t *testing.T) {
+	hash := func(own, linked fs.FileMode) string {
+		t.Helper()
+		repo := fstest.MapFS{
+			"skills/foo/run.sh":  {Data: []byte("x"), Mode: own},
+			"skills/foo/link.sh": {Data: []byte("../bar/run.sh"), Mode: fs.ModeSymlink},
+			"skills/bar/run.sh":  {Data: []byte("x"), Mode: linked},
+		}
+		sub, err := fs.Sub(repo, "skills/foo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategorySkill, SourceFS: sub, SourceDir: "skills/foo", RepoFS: repo}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	plain := hash(0o644, 0o644)
+	if hash(0o755, 0o644) == plain {
+		t.Error("a companion's execute bit is not part of the bundle's hash")
+	}
+	if hash(0o644, 0o755) == plain {
+		t.Error("the execute bit of the file a companion link names is not part of the bundle's hash")
+	}
+	if hash(0o600, 0o600) != plain {
+		t.Error("permission bits render does not copy are part of the hash")
+	}
+}
