@@ -6,9 +6,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:unpinned-fetch-and-execute",
-      "commit": null,
+      "check_reason": "The hooks predate the change, but docs/CONSUMER-GUIDE.md:1189, a working remote reference to rtk.yaml@main, is new in it, so the recipe's route to the hooks is opened by this change. The recipe should name a stack whose hooks fetch and run nothing. Pinning the hooks is the pre-existing part and can stay tracked in issue 720.",
+      "commit": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/hooks/rtk-claude-session-start.yaml:9-10",
@@ -45,14 +46,14 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "fixed",
       "pass": 1,
       "path": "docs/CONSUMER-GUIDE.md",
       "reachable_by": "docs/CONSUMER-GUIDE.md:1189",
       "reason": "The defect is in the rtk hooks, which this change does not touch, and it fails the same way at the change's base. The fix is a pinned, checksummed download per platform with a Go test, which is work of its own beside the removal of another stack.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "none: the recipe is prose; the review reads docs/CONSUMER-GUIDE.md:1189",
       "tracked": null
     },
     {
@@ -94,13 +95,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "8d67cf3538507aab6e37c0b2f2311f45111721d3",
-    "pass": 2,
-    "review_base": null,
-    "started": "2026-12-26T06:51:53Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "aece2d91ceb56a9869b1a43229d1a005fd2a7b34",
   "phase": "pr",
   "steps": [
@@ -128,6 +123,21 @@
       "pass": 2,
       "recorded": "2026-12-26T06:51:51Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "9a793ff5d69fe42cb4eca91adca50943433ed85d"
+      ],
+      "fingerprints": [
+        "9636bef8d4a0"
+      ],
+      "head_after": "9a793ff5d69fe42cb4eca91adca50943433ed85d",
+      "head_before": "8d67cf3538507aab6e37c0b2f2311f45111721d3",
+      "pass": 2,
+      "recorded": "2026-12-26T06:52:37Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
