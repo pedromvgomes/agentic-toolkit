@@ -183,8 +183,9 @@ func (s *Server) Serve(l net.Listener) error {
 // the sends they make included, then settles every waiting child and forwards
 // their rows, then stops the flush loop, cancelling the send of a flush in
 // flight, and waits for it to end. It returns early with ctx's error when ctx
-// ends first; the children's rows not forwarded by then are counted lost. A
-// cancelled flush keeps its batches and stamps no failure.
+// ends first; the children's rows not forwarded by then are staged in the
+// Outbox, and counted lost when it does not take them. A cancelled flush keeps
+// its batches and stamps no failure.
 func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.http.Shutdown(ctx)
 	if serr := s.settleAll(ctx); err == nil {

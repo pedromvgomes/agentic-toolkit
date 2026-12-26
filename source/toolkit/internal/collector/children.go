@@ -16,9 +16,10 @@ const (
 	// up to the registration have arrived.
 	settleAfter = 10 * time.Second
 	// abandonAfter is how long Shutdown waits, once its context has ended, for
-	// the settlements it cancelled to count their own rows. It outlasts the
-	// Store's bounded wait for its lock.
-	abandonAfter = 3 * time.Second
+	// the settlements it cancelled to stage or count their own rows. It outlasts
+	// the Store's bounded wait for its lock twice over: once to stage, once to
+	// count.
+	abandonAfter = 5 * time.Second
 )
 
 // afterFunc calls f in its own goroutine once d has passed, unless stop is
@@ -34,8 +35,8 @@ type children struct {
 	// closed is set by Shutdown. No child waits and no settlement joins
 	// settling once it is.
 	closed bool
-	// underway holds the settlements whose rows nobody has accounted for.
-	// Whoever removes one counts its rows.
+	// underway holds the settlements that have not ended and that abandon has
+	// not counted lost.
 	underway map[*settlement]struct{}
 	// settling counts the settlements begun before closed was set.
 	settling sync.WaitGroup
@@ -59,7 +60,11 @@ type child struct {
 }
 
 // settlement is the rows of children that settled together.
-type settlement struct{ rows []usagerow.Row }
+type settlement struct {
+	rows []usagerow.Row
+	// lost is how many of rows abandon counted lost.
+	lost int
+}
 
 func (c *child) stamp(r *usagerow.Row) {
 	r.ParentPromptID, r.ParentSkill = c.parentPromptID, c.parentSkill
@@ -152,36 +157,33 @@ func (s *Server) finish(b *settlement) {
 
 // forwardSettled forwards b's rows and counts those let go. Their exporter was
 // answered already, so a row that is neither held nor answered by ingest is
-// counted lost here or nowhere.
+// counted lost here or nowhere. Once settleCtx has ended the Outbox still takes
+// the rows, and only a send fails. When abandon counted b lost before it ended,
+// that count is taken back and what became of the rows is counted instead.
 func (s *Server) forwardSettled(b *settlement) {
 	var delta usagestate.Counters
 	rows := firstOfEachID(b.rows)
-	if s.settleCtx.Err() != nil {
-		delta.LostRows = int64(len(rows))
-	} else {
-		status, res := s.forward(s.settleCtx, rows, &delta)
-		// forward counts the rows of a failed send itself. A Stage that failed
-		// before it wrote a batch let go of no row but the rejected ones: what
-		// it reports as dropped is either still pending or lost here.
-		if status != http.StatusOK && res.NotHeld == 0 && res.Staged == 0 {
-			delta.OverflowDrops -= int64(res.Dropped)
-			delta.LostRows += int64(len(rows) - res.Skipped - res.Rejected)
-		}
+	status, res := s.forward(s.settleCtx, rows, &delta)
+	// forward counts the rows of a failed send itself. A Stage that failed
+	// before it wrote a batch let go of no row but the rejected ones: what
+	// it reports as dropped is either still pending or lost here.
+	if status != http.StatusOK && res.NotHeld == 0 && res.Staged == 0 {
+		delta.OverflowDrops -= int64(res.Dropped)
+		delta.LostRows += int64(len(rows) - res.Skipped - res.Rejected)
 	}
 	c := s.children
 	c.mu.Lock()
-	_, unaccounted := c.underway[b]
 	delete(c.underway, b)
+	delta.LostRows -= int64(b.lost)
 	c.mu.Unlock()
-	if unaccounted {
-		s.count(delta)
-	}
+	s.count(delta)
 }
 
 // settleAll waits for the settlements under way, then forwards the rows of
 // every waiting child, settled with what is known, in one call. When ctx ends
-// first it cancels what is left, counts the rows not forwarded as lost and
-// returns ctx's error.
+// first it cancels the sends, which leaves the Outbox as the only place for the
+// rows not yet forwarded, waits abandonAfter for the settlements to end,
+// abandons those that have not and returns ctx's error.
 func (s *Server) settleAll(ctx context.Context) error {
 	if ctx.Err() != nil {
 		s.stopSettling()
@@ -218,17 +220,21 @@ func (s *Server) settleAll(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// abandon counts the rows of every settlement still under way as lost.
+// abandon counts the rows of every settlement still under way as lost. The
+// process may exit before such a settlement ends; one that does end corrects
+// the count.
 func (s *Server) abandon() {
 	c := s.children
 	c.mu.Lock()
 	var rows []usagerow.Row
 	for b := range c.underway {
-		rows = append(rows, b.rows...)
+		counted := len(rows)
+		rows = firstOfEachID(append(rows, b.rows...))
+		b.lost = len(rows) - counted
 	}
 	clear(c.underway)
 	c.mu.Unlock()
-	s.count(usagestate.Counters{LostRows: int64(len(firstOfEachID(rows)))})
+	s.count(usagestate.Counters{LostRows: int64(len(rows))})
 }
 
 // place keeps the rows of waiting children and returns the others, those of

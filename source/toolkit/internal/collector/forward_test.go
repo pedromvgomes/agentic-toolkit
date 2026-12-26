@@ -74,7 +74,8 @@ func blockUntilCancelled(entered chan<- struct{}) answerFunc {
 }
 
 // wire is the ingest endpoint as the Sender's Doer: it records every request
-// and answers it through answer.
+// and answers it through answer. Like an http.Client, it sends nothing for a
+// request whose context has ended.
 type wire struct {
 	mu     sync.Mutex
 	answer answerFunc
@@ -83,6 +84,9 @@ type wire struct {
 }
 
 func (w *wire) Do(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
 	data, err := io.ReadAll(req.Body)
 	if err != nil {
 		return nil, err

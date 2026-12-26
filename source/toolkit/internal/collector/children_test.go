@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -570,7 +571,9 @@ func TestShutdownCountsChildRowsLostWhenItsContextEndsDuringASend(t *testing.T) 
 		name string
 		// deaf is a send that does not end when it is cancelled.
 		deaf bool
-	}{{"a send that ends when cancelled", false}, {"a send that does not", true}} {
+		// lost is the count once every send has ended.
+		lost int64
+	}{{"a send that ends when cancelled", false, 3}, {"a send that does not and is accepted", true, 2}} {
 		t.Run(tc.name, func(t *testing.T) {
 			entered, release := make(chan struct{}), make(chan struct{})
 			var once sync.Once
@@ -607,7 +610,7 @@ func TestShutdownCountsChildRowsLostWhenItsContextEndsDuringASend(t *testing.T) 
 			close(release)
 			<-fired
 			<-r.s.children.done
-			r.wantLost(t, 3)
+			r.wantLost(t, tc.lost)
 			if got := r.wire.sent(); !maps.Equal(got, map[string]int{"r1": 1}) {
 				t.Errorf("sent %v, want r1 alone", got)
 			}
@@ -615,12 +618,27 @@ func TestShutdownCountsChildRowsLostWhenItsContextEndsDuringASend(t *testing.T) 
 	}
 }
 
-func TestShutdownWhoseContextHasEndedCountsHeldChildRowsLost(t *testing.T) {
-	for _, bound := range []int64{0, 1 << 20} {
-		t.Run(fmt.Sprint("bound ", bound), func(t *testing.T) {
-			r := newChildRig(t, rigOpts{bound: bound})
+func TestShutdownWhoseContextHasEndedLosesOnlyTheChildRowsTheOutboxDoesNotTake(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		bound   int64
+		broken  bool
+		pending int
+		lost    int64
+	}{
+		{"an Outbox that holds rows", 1 << 20, false, 1, 0},
+		{"an Outbox that holds nothing", 0, false, 0, 1},
+		{"an Outbox that cannot be written", 1 << 20, true, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newChildRig(t, rigOpts{bound: tc.bound})
+			// The flush loop would send a staged row before it is stopped.
+			r.holdDelivery(t)
 			r.child(t, "c")
 			want(t, postLogs(t, r.base, api("r1", "c")), 200)
+			if tc.broken {
+				breakOutbox(t, r.dir)
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			for range 2 {
@@ -628,11 +646,54 @@ func TestShutdownWhoseContextHasEndedCountsHeldChildRowsLost(t *testing.T) {
 					t.Errorf("Shutdown = %v, want %v", err, context.Canceled)
 				}
 			}
-			r.wantLost(t, 1)
-			if got, n := r.wire.requests(), r.pending(t); len(got) != 0 || n != 0 {
-				t.Errorf("sent %q, %d pending, want the row counted alone", got, n)
+			if tc.broken {
+				if err := os.Remove(filepath.Join(r.dir, "outbox")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.wantLost(t, tc.lost)
+			if got, n := r.wire.requests(), r.pending(t); len(got) != 0 || n != tc.pending {
+				t.Errorf("sent %q, %d pending, want nothing sent and %d pending", got, n, tc.pending)
 			}
 		})
+	}
+}
+
+func TestAnAbandonedChildRowThatIsStagedAfterAllIsNotCountedLost(t *testing.T) {
+	r := newChildRig(t, rigOpts{bound: 1 << 20})
+	r.s.abandonAfter = 10 * time.Millisecond
+	r.holdDelivery(t)
+	r.child(t, "c")
+	want(t, postLogs(t, r.base, api("r1", "c")), 200)
+	// Another process holds the usage lock, so the Stage waits.
+	f, err := os.OpenFile(filepath.Join(r.dir, "usage.lock"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	shut := make(chan error, 1)
+	go func() { shut <- r.s.Shutdown(ctx) }()
+	eventually(t, "the settlement to be abandoned", func() bool {
+		c := r.s.children
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.closed && len(c.underway) == 0
+	})
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-shut; !errors.Is(err, context.Canceled) {
+		t.Errorf("Shutdown = %v, want %v", err, context.Canceled)
+	}
+	<-r.s.children.done
+	r.wantLost(t, 0)
+	if n := r.pending(t); n != 1 {
+		t.Errorf("%d pending, want 1", n)
 	}
 }
 
