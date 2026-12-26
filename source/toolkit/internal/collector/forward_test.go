@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -706,6 +707,7 @@ func TestARowTooLargeForTheOutboxIsCountedAndNotSent(t *testing.T) {
 func TestNoDroppedFieldReachesTheWireOrTheOutbox(t *testing.T) {
 	extra := map[string]string{
 		"prompt":          "SENTINEL-prompt",
+		"prompt_text":     "SENTINEL-prompt-text",
 		"tool_input":      "SENTINEL-tool-input",
 		"tool_parameters": "SENTINEL-tool-parameters",
 		"file_contents":   "SENTINEL-file-contents",
@@ -713,12 +715,18 @@ func TestNoDroppedFieldReachesTheWireOrTheOutbox(t *testing.T) {
 	}
 	ev := api("r1", "known")
 	ev.extra = extra
+	observed := maps.Clone(extra)
+	maps.Copy(observed, map[string]string{"prompt.id": "p1", "tool_use_id": "t1", "skill.name": "review"})
+	evs := []event{ev}
+	for _, name := range []string{"user_prompt", "skill_activated", "tool_decision", "tool_result"} {
+		evs = append(evs, event{name: name, sessionID: "known", extra: observed})
+	}
 	for _, bound := range []int64{0, 1 << 20} {
 		t.Run(fmt.Sprint("bound ", bound), func(t *testing.T) {
 			r := newRig(t, rigOpts{bound: bound, interval: 10 * time.Millisecond})
 			release := r.holdDelivery(t)
 			r.register(t, "known")
-			want(t, postLogs(t, r.base, ev), 200)
+			want(t, postLogs(t, r.base, evs...), 200)
 			err := filepath.WalkDir(r.dir, func(path string, d fs.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
 					return err

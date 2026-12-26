@@ -68,6 +68,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		_, err = s.store.EvictSessions(s.now())
 	}
+	s.labels.evict(s.now())
 	if err != nil {
 		http.Error(w, "session table unwritable", http.StatusInternalServerError)
 		return

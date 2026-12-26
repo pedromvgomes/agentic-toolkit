@@ -67,6 +67,8 @@ type Server struct {
 	timeout time.Duration
 	http    *http.Server
 
+	// labels places each row in the prompt and skill its work belongs to.
+	labels *labels
 	// dest is the Sender's destination; store stages batches bound to it.
 	dest string
 	// interval is the time between two flushes nothing triggered.
@@ -94,6 +96,7 @@ func New(opts Options) *Server {
 		version:   opts.AgtkVersion,
 		timeout:   opts.RequestTimeout,
 		dest:      opts.Sender.Destination(),
+		labels:    newLabels(),
 		interval:  flushInterval,
 		kick:      make(chan struct{}, 1),
 		flushDone: make(chan struct{}),
@@ -108,6 +111,7 @@ func New(opts Options) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/logs", s.handleLogs)
 	mux.HandleFunc("POST /v1/sessions", s.handleSessions)
+	mux.HandleFunc("POST /v1/prompts", s.handlePrompts)
 	mux.HandleFunc("GET /v1/identity", s.handleIdentity)
 	s.http = &http.Server{Handler: loopbackHostOnly(mux), ReadHeaderTimeout: opts.RequestTimeout, ReadTimeout: opts.RequestTimeout}
 	return s
@@ -235,15 +239,16 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool
 }
 
 // handleLogs parses an OTLP logs export and forwards the rows of its
-// registered sessions. Events of a session nobody registered are dropped and
-// counted, as are the records that are not API requests. The exporter is
-// answered 503 when forward could not take the rows.
+// registered sessions, each under the prompt and skill its work belongs to.
+// API requests of a session nobody registered are dropped and counted, as are
+// the records parseLogs ignores; observations of such a session are discarded
+// uncounted. The exporter is answered 503 when forward could not take the rows.
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	body, ok := readBody(w, r, maxBody)
 	if !ok {
 		return
 	}
-	events, _, ignored, err := parseLogs(body)
+	events, observations, ignored, err := parseLogs(body)
 	if err != nil {
 		http.Error(w, "malformed OTLP body", http.StatusBadRequest)
 		return
@@ -251,17 +256,38 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	delta := usagestate.Counters{IgnoredEvents: int64(ignored)}
 	var ids []string
 	asked := map[string]bool{}
-	for _, e := range events {
-		if !asked[e.sessionID] {
-			asked[e.sessionID] = true
-			ids = append(ids, e.sessionID)
+	ask := func(id string) {
+		if !asked[id] {
+			asked[id] = true
+			ids = append(ids, id)
 		}
 	}
-	seen, err := s.store.SeeSessions(ids, s.now())
+	for _, e := range events {
+		ask(e.sessionID)
+	}
+	for _, o := range observations {
+		ask(o.sessionID)
+	}
+	now := s.now()
+	seen, err := s.store.SeeSessions(ids, now)
 	if err != nil {
 		http.Error(w, "session table unreadable", http.StatusInternalServerError)
 		return
 	}
+	var known []observation
+	for _, o := range observations {
+		if _, ok := seen[o.sessionID]; ok {
+			known = append(known, o)
+		}
+	}
+	for _, e := range events {
+		if _, ok := seen[e.sessionID]; ok {
+			known = append(known, observation{kind: apiRequestEvent, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: e.sequence, agentID: e.agentID})
+		}
+	}
+	// Everything the export says is recorded before any row of it is mapped:
+	// the records of an export are in no order.
+	s.labels.record(known, now)
 	var rows []usagerow.Row
 	for _, e := range events {
 		sess, ok := seen[e.sessionID]
@@ -275,11 +301,29 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 			parentSessionID:       optional(sess.ParentSessionID),
 			monitoringEnvironment: sess.MonitoringEnvironment,
 		}
-		rows = append(rows, e.row(reg, s.version))
+		rows = append(rows, s.attribute(e).row(reg, s.version))
 	}
 	status := s.forward(r.Context(), rows, &delta)
 	s.count(delta)
 	if status != http.StatusOK {
 		http.Error(w, "rows not forwarded", status)
 	}
+}
+
+// attribute returns e with the prompt and skill its work belongs to. Its
+// timestamp is left as it is.
+func (s *Server) attribute(e apiRequest) apiRequest {
+	at := e.timestamp
+	// A subagent that outlives its prompt reports the newer one.
+	if e.agentID != "" {
+		if promptID, first, ok := s.labels.agentSeen(e.sessionID, e.agentID); ok {
+			e.promptID, at = promptID, first
+		}
+	}
+	e.promptID, at = s.labels.resolve(e.sessionID, e.promptID, at)
+	// A skill the event names is the harness's own and is never replaced.
+	if e.skill == "" {
+		e.skill = s.labels.skillAt(e.sessionID, e.promptID, at)
+	}
+	return e
 }

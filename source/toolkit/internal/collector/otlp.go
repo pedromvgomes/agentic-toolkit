@@ -40,6 +40,8 @@ type apiRequest struct {
 	cacheReadTokens  int64
 	cacheWriteTokens int64
 	timestamp        time.Time
+	// sequence is event.sequence, which restarts at 0 when a session resumes.
+	sequence         int64
 	accountUUID      string
 	userEmail        string
 	organizationUUID string
@@ -49,7 +51,8 @@ type apiRequest struct {
 	harnessVersion   string
 }
 
-// observation holds the allowlisted fields of one prompt, skill or tool event.
+// observation holds what one prompt, skill or tool event, or one api_request
+// event's sighting of an agent, says about where a session's work belongs.
 // Every other attribute is discarded while the record is parsed, and an
 // observation is never written to disk or sent.
 type observation struct {
@@ -62,7 +65,8 @@ type observation struct {
 	sequence int64
 	// skill is set only for skill_activated, and empty when the name is unknown.
 	skill string
-	// toolUseID and agentID are set only for tool_decision and tool_result.
+	// toolUseID is set only for tool_decision and tool_result, and agentID only
+	// for those and api_request.
 	toolUseID string
 	agentID   string
 }
@@ -120,7 +124,6 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 			for _, lr := range sl.LogRecords {
 				var e apiRequest
 				var name, toolUseID string
-				var sequence int64
 				for _, a := range lr.Attributes {
 					v := a.Value
 					switch a.Key {
@@ -157,7 +160,7 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 					case "skill.name":
 						e.skill = v.StringValue
 					case "event.sequence":
-						sequence = count(v.IntValue)
+						e.sequence = count(v.IntValue)
 					case "tool_use_id":
 						toolUseID = v.StringValue
 					}
@@ -180,7 +183,7 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 						ignored++
 						continue
 					}
-					o := observation{kind: name, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: sequence}
+					o := observation{kind: name, sessionID: e.sessionID, promptID: e.promptID, timestamp: e.timestamp, sequence: e.sequence}
 					switch name {
 					case skillActivatedEvent:
 						if e.skill != customSkill {
@@ -210,8 +213,8 @@ func count(n json.Number) int64 {
 }
 
 // row builds the usage row for the event under its session's registration.
-// Skill is the event's skill.name, nil when the prompt has no active skill.
-// Parent skill and parent prompt are not known from the event and stay nil.
+// Prompt and skill are the ones the event holds, nil when empty. Parent skill
+// and parent prompt are not known from the event and stay nil.
 func (e apiRequest) row(reg registration, agtkVersion string) usagerow.Row {
 	return usagerow.Row{
 		RequestID:             e.requestID,

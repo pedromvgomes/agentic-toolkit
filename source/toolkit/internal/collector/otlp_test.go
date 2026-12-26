@@ -220,3 +220,14 @@ func TestParseLogsIgnoresAnObservedEventItCannotPlace(t *testing.T) {
 		t.Errorf("observations=%d ignored=%d err=%v, want 0 and %d", len(observations), ignored, err, len(records))
 	}
 }
+
+func TestParseLogsKeepsAnAPIRequestsSequence(t *testing.T) {
+	events, _, _, err := parseLogs(logsBody(logRecord("1",
+		str("event.name", "api_request"),
+		str("request_id", "req"),
+		str("session.id", "sess"),
+		`{"key":"event.sequence","value":{"intValue":"12"}}`)))
+	if err != nil || len(events) != 1 || events[0].sequence != 12 {
+		t.Fatalf("events=%+v err=%v, want sequence 12", events, err)
+	}
+}
