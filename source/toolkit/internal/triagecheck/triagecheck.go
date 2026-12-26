@@ -139,8 +139,8 @@ var (
 	severities = []string{"RED", "AMBER", "GREEN"}
 	// What a failure scenario damages if it happens, never discounted by who
 	// could make it happen. A no-gain dismissal is judged by this, never by the
-	// finding's category: only harm none may be dismissed as one, whatever the
-	// finding is filed under.
+	// finding's category: only harm none or security may be dismissed as one,
+	// whatever the finding is filed under.
 	harms = []string{"none", "security", "data", "silent"}
 	// A finding whose scenario needs several unlikely conditions at once is
 	// fixed only for a graveHarm, and dismissed on them only for a minorHarm.

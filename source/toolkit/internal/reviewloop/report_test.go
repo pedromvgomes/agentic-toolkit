@@ -676,6 +676,7 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 		e[flag], e[key+"_because"] = true, "nothing <calls> it"
 		entries = append(entries, e)
 	}
+	entries[1]["gap_because"] = "no <small> change removes it"
 	plain := finding(1, "fp-plain", "AMBER", "dismiss", "dismissed")
 	plain["improbable"], plain["improbable_because"] = false, nil
 	unlikely := finding(1, "fp-unlikely", "AMBER", "dismiss", "dismissed")
@@ -685,7 +686,7 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 	out := r.mustReport()
 	for _, want := range []string{
 		"- `fp-not_worth` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing: nothing &lt;calls> it\n",
-		"- `fp-no_gain` at `a.go:3` (pass 1), Dismissal check: unchecked. No gain: nothing &lt;calls> it\n",
+		"- `fp-no_gain` at `a.go:3` (pass 1), Dismissal check: unchecked. No gain: nothing &lt;calls> it. Gap stays: no &lt;small> change removes it\n",
 		"- `fp-improbable` at `a.go:3` (pass 1), Dismissal check: unchecked. Improbable: nothing &lt;calls> it\n",
 		"- `fp-plain` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
 		"- `fp-unlikely` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing. Needs: a &lt;retry> (`a.go:8`); a restart (`a.go:9`)\n",

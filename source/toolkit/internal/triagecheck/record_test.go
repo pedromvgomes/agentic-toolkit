@@ -116,7 +116,7 @@ func TestAReportThatDoesNotHoldTogetherIsRefused(t *testing.T) {
 func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
 	noGain := func(set obj) obj {
 		return with(dismissal("fp-1"), with(obj{"no_gain": true,
-			"no_gain_because": "only a maintainer edits the workflow, and they already run code"}, set))
+			"no_gain_because": "only a maintainer edits the workflow, and they already run code", "gap_because": "closing it takes a guard nobody needs"}, set))
 	}
 	cites := func(evidence ...any) obj { return with(dismissal("fp-1"), obj{"evidence": evidence}) }
 	for _, c := range []struct {
@@ -152,8 +152,10 @@ func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
 		{"no gain but not dismissed", nil,
 			[]any{heldReal(noGain(obj{"decision": "escalate", "escalation": "local-fix", "outcome": "unfixed"}))},
 			[]string{"fp-1: no gain is only a reason to dismiss"}},
-		{"no gain with harm", nil, []any{noGain(obj{"harm": "security"})},
-			[]string{"fp-1: dismissed as no gain with harm 'security'; only harm none may be"}},
+		{"no gain with harm", nil, []any{noGain(obj{"harm": "silent"})},
+			[]string{"fp-1: dismissed as no gain with harm 'silent'; only harm none or security may be"}},
+		{"no gain with no word on the gap", nil, []any{noGain(obj{"gap_because": " "})},
+			[]string{"fp-1: dismissed as no gain with no gap_because saying why the gap is not worth closing where it starts"}},
 		{"no gain without its grounds", nil, []any{noGain(obj{"no_gain_because": ""})},
 			[]string{"fp-1: dismissed as no gain with no no_gain_because naming who writes the input and what the failure gives them"}},
 		{"no gain that is not a boolean", nil, []any{noGain(obj{"no_gain": "yes"})},
@@ -165,7 +167,7 @@ func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
 			[]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
 			[]any{with(dismissal("fp-1"), obj{"decision": "ignore"}), noGain(obj{"fingerprint": "fp-2", "harm": "data"})},
 			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer|accept",
-				"fp-2: dismissed as no gain with harm 'data'; only harm none may be"}},
+				"fp-2: dismissed as no gain with harm 'data'; only harm none or security may be"}},
 		{"ill-shaped documents", []any{"fp-1", obj{"severity": "RED"}}, []any{3, obj{"fingerprint": 1}},
 			[]string{"findings 0 is a str, not an object", "findings 1 has no 'fingerprint'",
 				"report entries 0 is a int, not an object", "report entries 1 'fingerprint' is int"}},
@@ -221,18 +223,26 @@ func TestEvidenceIsHeldToTheLinesAtHead(t *testing.T) {
 		"evidence": []any{"a.go:1-10", "a.go:3-3", "a.go:10", "n.go:2", "a.go:0010\n"}})
 }
 
-// A no-gain dismissal with harm none, its grounds and its evidence is recorded
-// with both fields in the ledger, where the Dismissal check reads them.
+// A no-gain dismissal, its grounds, why its gap stays and its evidence are
+// recorded in the ledger, where the Dismissal check reads them. Harm none and
+// harm security may both yield nothing.
 func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
+	for _, harm := range []string{"none", "security"} {
+		t.Run(harm, func(t *testing.T) { recordNoGain(t, harm) })
+	}
+}
+
+func recordNoGain(t *testing.T, harm string) {
+	t.Helper()
 	r := newRepo(t)
 	base := r.commit("b.go", 0)
 	r.mustBegin("pass")
-	because := "the workflow at a.go:3 is edited only by maintainers, who already run code on the runner"
+	because, gap := "the workflow at a.go:3 is edited only by maintainers, who already run code on the runner", "the workflow has no simpler form"
 	mustHold(t, r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
-		[]any{with(dismissal("fp-1"), obj{"no_gain": true, "no_gain_because": because})}))
+		[]any{with(dismissal("fp-1"), obj{"no_gain": true, "no_gain_because": because, "gap_because": gap, "harm": harm})}))
 	e := entry(t, r.ledger(), 1, "fp-1")
-	wantFields(t, "the no-gain dismissal", e, map[string]any{"no_gain": true, "no_gain_because": because,
-		"not_worth_fixing": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
+	wantFields(t, "the no-gain dismissal", e, map[string]any{"no_gain": true, "no_gain_because": because, "gap_because": gap,
+		"not_worth_fixing": false, "harm": harm, "outcome": "dismissed", "dismissal_check": nil})
 }
 
 // A finding dismissed on a risk the threat model accepts rests on the owner's word, which a change that edits the document does not carry.
@@ -306,7 +316,7 @@ func TestAnAcceptedRiskDismissalIsHeldToTheThreatModelTheReviewRead(t *testing.T
 func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 	noGain := func(evidence ...any) obj {
 		return with(dismissal("fp-1"), obj{"no_gain": true, "evidence": evidence,
-			"no_gain_because": "only a maintainer edits the workflow, and they already run code"})
+			"no_gain_because": "only a maintainer edits the workflow, and they already run code", "gap_because": "closing it takes a guard nobody needs"})
 	}
 	t.Run("evidence in a file changed since the origin base", func(t *testing.T) {
 		r := newRepo(t)

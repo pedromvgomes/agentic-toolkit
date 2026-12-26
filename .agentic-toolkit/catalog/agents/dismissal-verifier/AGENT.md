@@ -25,7 +25,7 @@ You are handed dismissals, and deferrals, which are the same kind of decision: f
 `path:line` evidence it cited, whether it was dismissed as not worth fixing and, if so, what was
 searched and not found or why nobody loses anything (`not_worth_because`) or which
 unlikely conditions its scenario needs (`needs`, each with its `path:line`), whether it was dismissed as yielding nothing
-and, if so, who writes the input and what the failure gives them (`no_gain_because`), and the
+and, if so, who writes the input and what the failure gives them (`no_gain_because`) and why the gap stays (`gap_because`), and the
 harm its scenario would do. You are also handed the names of the files the change touches, so
 you can tell when a dismissal's evidence is a file the change itself wrote. For each one you answer **agree** or **overturn**. Your verdict is final: an
 overturned dismissal is fixed, and nobody checks it again.
@@ -66,8 +66,10 @@ Overturn when:
   cited lines do not show where the input is set or who can write it; somebody with less or
   different access can write it (a pull request author whose text reaches a runner-set file,
   another tenant, user, host or credential scope); the evidence rests on a file the change itself
-  edits; the capability the failure gives is not covered by the one writing the input needs; or
-  the recorded `harm` of `none` is wrong;
+  edits; the capability the failure gives is not covered by the one writing the input needs; one
+  small change would remove the gap where it starts; or the scenario's harm is `data` or `silent`,
+  whatever `harm` was recorded. A `harm` of `security` is no reason of its own to overturn it, and
+  neither is a guard that could be added around the gap;
 - it rests on a risk `docs/THREAT_MODEL.md` accepts, and that entry does not cover the finding's
   whole harm, the condition it states does not hold here, or the change touches that file. When none
   of these is so, agree: the owner's entry establishes the reason, and no code has to;

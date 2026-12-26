@@ -23,7 +23,7 @@ func stackedChange(t *testing.T) (r *repo, landing, lower string) {
 
 func noGainOn(evidence string) []any {
 	return []any{with(dismissal("fp-1"), obj{"no_gain": true, "evidence": []any{evidence},
-		"no_gain_because": "only a maintainer edits the workflow, and they already run code"})}
+		"no_gain_because": "only a maintainer edits the workflow, and they already run code", "gap_because": "closing it takes a guard nobody needs"})}
 }
 
 // The branch below is unmerged work, so what it wrote excuses no finding of the

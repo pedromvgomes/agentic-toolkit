@@ -130,8 +130,10 @@ type reportDismissal struct {
 	// Ground is the named ground the finding was dismissed on, and Because what
 	// the entry gives for it. A plain dismissal has neither, and one that rests
 	// on its scenario's unlikely conditions has Needs, with or without Because.
-	Ground   string   `json:"ground,omitempty"`
-	Because  string   `json:"because,omitempty"`
+	Ground  string `json:"ground,omitempty"`
+	Because string `json:"because,omitempty"`
+	// Gap is why a no-gain finding's gap was left open.
+	Gap      string   `json:"gap,omitempty"`
 	Needs    []Need   `json:"needs,omitempty"`
 	Reason   string   `json:"reason"`
 	Evidence []string `json:"evidence"`
@@ -283,7 +285,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
 		case e["outcome"] == "dismissed" || overturned:
 			ground, because := groundOf(e)
-			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because, Needs: NeedsOf(e),
+			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because, Gap: ledgerdoc.AsString(e["gap_because"]), Needs: NeedsOf(e),
 				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
 		}
 	}
@@ -536,6 +538,9 @@ func (r report) markdown(rows int) string {
 			}
 			if d.Because != "" {
 				line += ": " + mdText(d.Because)
+			}
+			if d.Gap != "" {
+				line += ". Gap stays: " + mdText(d.Gap)
 			}
 			if len(d.Needs) > 0 {
 				line += ". Needs: " + needsText(d.Needs)

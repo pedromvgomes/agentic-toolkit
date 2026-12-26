@@ -57,7 +57,7 @@ The triager answers one JSON document, one decision per RED and AMBER fingerprin
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
   "reachable_by": "path:line", "loses": "…", "needs": [{"condition": "…", "line": "path:line"}],
-  "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…",
+  "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…", "gap_because": "…",
   "harm": "none|security|data|silent",
   "fix": "the concrete change", "fix_files": ["path"], "local_fix": false, "intricate": false}]}
 ```
@@ -69,7 +69,7 @@ nobody is told about), or `none`. `harm` is judged from the scenario, never from
 category, and never discounted by who could make it happen. `reachable_by`, `loses` and `needs` are present
 on every `fix`, and on an `escalate` with `local_fix: true`; `needs` is also the reason of a dismissal
 that rests on it, and `not_worth_because` is present only when
-`not_worth_fixing` is true ("Worth fixing"), and `no_gain_because` only when `no_gain` is ("Findings
+`not_worth_fixing` is true ("Worth fixing"), and `no_gain_because` and `gap_because` only when `no_gain` is ("Findings
 that yield nothing").
 
 | What reading the code shows | Decision |
@@ -80,8 +80,9 @@ that yield nothing").
 | Code at a cited `path:line` makes the scenario impossible | `dismiss`, evidence = that code |
 | A convention finding whose cited rule does not say what the finding claims | `dismiss`, evidence = the rule's `path:line` |
 | A security finding whose whole harm `docs/THREAT_MODEL.md` lists as an accepted risk, under the condition it states, when the change does not touch that file | `dismiss`, evidence = that entry's `path:line` |
-| A failure that meets every condition in "Findings that yield nothing": `harm` `none`, and whoever can write the input already holds what the failure gives | `dismiss`, `no_gain: true`, `no_gain_because` = who writes the input and what the failure gives them, evidence = where the input is set |
-| The same argument, but `harm` other than `none` | `escalate` |
+| A failure that meets every condition in "Findings that yield nothing": whoever can write the input already holds what the failure gives, `harm` is `none` or `security`, and the gap it comes from is worth closing where it starts | `fix`, the one change that removes the gap, never a guard around it |
+| The same, but the gap is not worth closing | `dismiss`, `no_gain: true`, `no_gain_because` = who writes the input and what the failure gives them, `gap_because` = why the gap stays, evidence = what shows who can write the input |
+| The same argument, but `harm` `data` or `silent` | `escalate` |
 | Neither the code nor the finding settles whether the scenario happens, or whether anything reaches it | `escalate` |
 | A `security:prompt-injection` finding, or one filed under a sub-category of it such as `security:prompt-injection:suppression`, whatever the code shows | `escalate`, left for a person |
 
@@ -352,18 +353,31 @@ pipeline does, the category itself or that followed by `:`.
 
 ## Findings that yield nothing
 
-A finding whose failure is real may be dismissed as yielding nothing (`no_gain: true`) only when
-**all** of these hold:
+A failure can be real and still give whoever causes it nothing they do not already have. Triage then
+judges the gap the failure comes from, not the way to reach it: **is that gap worth closing where it
+starts?**
+
+- **Yes**, when one small change removes the gap, such as a safe idiom or less code: `fix` it with that
+  change. A check, a refusal or a new mechanism around the gap is not that change: each is more code
+  for the next pass to find gaps in.
+- **No**: the gap is known and stays. Dismiss it with `no_gain: true`, and say in `gap_because` why
+  closing it is not worth it. The report and the finding's thread name it for the owner. It lands no
+  commit, so it starts no further pass.
+
+Both hold only when **all** of these do:
 
 1. The scenario needs an input somebody chose: a hostile or malformed value, not ordinary use. A
    failure on ordinary input is a defect, whoever could trigger it, and is fixed.
 2. The evidence cites where that input is set, by `path:line` (the workflow, config or code that
-   assigns it), and `no_gain_because` names who can write it there.
+   assigns it), and `no_gain_because` names who can write it there. When the change itself wrote that
+   line, the evidence cites instead a line it did not write that says who can write such a value, and
+   the reason names the other.
 3. Writing the input already needs access equal to or greater than what the failure yields, on
    the same axis: the same tenant, user, host and credential scope. `no_gain_because` names both,
    the capability the input needs and the capability the failure gives. A different tenant, user,
    host or credential scope is a gain.
-4. The impact is limited: `harm` is `none`.
+4. `harm` is `none` or `security`. Lost data and a silent failure hurt people who did not write the
+   input.
 
 Who can write a value is decided by its contents, not its channel. A file or variable the runner
 or the operator sets can still hold text a pull request's author wrote: an event payload's fields,
@@ -374,11 +388,11 @@ nothing, since the person it guards against may be the one who wrote the change.
 refuses a no-gain dismissal whose evidence cites a file changed since the origin base, and one with no origin
 base to compare its evidence against ("The checker").
 
-A finding whose `harm` is other than `none` is never dismissed this way, however strong the
-argument: it is escalated. When the owner is present, the Fixer offers it to them for acceptance
-("Acceptance by the owner") with the argument as the `risk`, before the escalation is resolved
-below; otherwise it is resolved like any other escalation. Every report and reply names
-the dismissal as **no gain**.
+A leaked secret, another person's credentials or access for somebody who lacks it is always a gain,
+whatever the finding's severity. An argument whose `harm` is `data` or `silent` is escalated. When the
+owner is present, the Fixer offers it to them for acceptance ("Acceptance by the owner") with the
+argument as the `risk`, before the escalation is resolved below; otherwise it is resolved like any
+other escalation. Every report and reply names the dismissal as **no gain**.
 
 ## Resolving an escalation
 
@@ -567,7 +581,7 @@ the Dismissal check.
     "evidence": ["path:line"], "reason": "…",
     "reachable_by": "path:line|null", "loses": "…|null",
     "needs": [{"condition": "…", "line": "path:line"}],
-    "not_worth_fixing": false, "not_worth_because": "…|null", "no_gain": false, "no_gain_because": "…|null",
+    "not_worth_fixing": false, "not_worth_because": "…|null", "no_gain": false, "no_gain_because": "…|null", "gap_because": "…|null",
     "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
     "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
@@ -724,8 +738,8 @@ next pass reviews those commits like any fix.
 - None of those four has two or more `needs` unless its `harm` is `security` or `data` or its owner
   answered about it, and a dismissal that lists `needs` has two or more and a `harm` of `none` or
   `silent`. Anything else is a violation.
-- No no-gain dismissal has `harm` other than `none`, cites no evidence, or has an empty
-  `no_gain_because`; `no_gain` is a reason only to dismiss. None cites a file changed between
+- No no-gain dismissal has `harm` other than `none` or `security`, cites no evidence, or has an empty
+  `no_gain_because` or `gap_because`; `no_gain` is a reason only to dismiss. None cites a file changed between
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
   ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
   record.

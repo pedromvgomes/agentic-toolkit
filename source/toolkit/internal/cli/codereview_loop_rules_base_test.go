@@ -72,7 +72,7 @@ func refusesTheLowerBranch(t *testing.T, work, phase, landing, lower string) {
 			"evidence": ["lower.go:1"], "reason": "line 1 stops it", "harm": "none"` + gain + `}]}`
 	}
 	code, stderr := triageRecord(t, work, phase, document,
-		report(`, "no_gain": true, "no_gain_because": "only a maintainer edits it, and they already run code"`))
+		report(`, "no_gain": true, "no_gain_because": "only a maintainer edits it, and they already run code", "gap_because": "closing it takes a guard nobody needs"`))
 	if code == 0 || !strings.Contains(stderr, "fp-1: dismissed as no gain on evidence the change itself wrote: lower.go") {
 		t.Errorf("the lower branch's file as evidence exited %d:\n%s", code, stderr)
 	}
