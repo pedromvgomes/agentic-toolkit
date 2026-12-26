@@ -101,12 +101,14 @@ type otlpLogs struct {
 			Attributes []otlpAttribute `json:"attributes"`
 		} `json:"resource"`
 		ScopeLogs []struct {
-			LogRecords []struct {
-				TimeUnixNano json.Number     `json:"timeUnixNano"`
-				Attributes   []otlpAttribute `json:"attributes"`
-			} `json:"logRecords"`
+			LogRecords []otlpRecord `json:"logRecords"`
 		} `json:"scopeLogs"`
 	} `json:"resourceLogs"`
+}
+
+type otlpRecord struct {
+	TimeUnixNano json.Number     `json:"timeUnixNano"`
+	Attributes   []otlpAttribute `json:"attributes"`
 }
 
 type otlpAttribute struct {
@@ -137,59 +139,7 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 		}
 		for _, sl := range rl.ScopeLogs {
 			for _, lr := range sl.LogRecords {
-				var e apiRequest
-				var name, toolUseID string
-				var durationMS int64
-				for _, a := range lr.Attributes {
-					v := a.Value
-					switch a.Key {
-					case "event.name":
-						name = v.StringValue
-					case "request_id":
-						e.requestID = v.StringValue
-					case "session.id":
-						e.sessionID = v.StringValue
-					case "prompt.id":
-						e.promptID = v.StringValue
-					case "model":
-						e.model = v.StringValue
-					case "input_tokens":
-						e.inputTokens = count(v.IntValue)
-					case "output_tokens":
-						e.outputTokens = count(v.IntValue)
-					case "cache_read_tokens":
-						e.cacheReadTokens = count(v.IntValue)
-					case "cache_creation_tokens":
-						e.cacheWriteTokens = count(v.IntValue)
-					case "event.timestamp":
-						e.timestamp, _ = time.Parse(time.RFC3339Nano, v.StringValue)
-					case "user.account_uuid":
-						e.accountUUID = v.StringValue
-					case "user.email":
-						e.userEmail = v.StringValue
-					case "organization.id":
-						e.organizationUUID = v.StringValue
-					case "agent.name":
-						e.agentName = v.StringValue
-					case "agent_id":
-						e.agentID = v.StringValue
-					case "parent_agent_id":
-						e.parentAgentID = v.StringValue
-					case "skill.name":
-						e.skill = v.StringValue
-					case "event.sequence":
-						e.sequence = count(v.IntValue)
-					case "duration_ms":
-						durationMS = count(v.IntValue)
-					case "tool_use_id":
-						toolUseID = v.StringValue
-					}
-				}
-				if e.timestamp.IsZero() {
-					if ns, err := strconv.ParseInt(lr.TimeUnixNano.String(), 10, 64); err == nil {
-						e.timestamp = time.Unix(0, ns)
-					}
-				}
+				name, toolUseID, e := lr.read()
 				switch name {
 				case apiRequestEvent:
 					if e.requestID == "" || e.sessionID == "" {
@@ -197,10 +147,6 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 						continue
 					}
 					e.harnessVersion = version
-					e.began = e.timestamp
-					if durationMS > 0 && durationMS <= maxRequest.Milliseconds() {
-						e.began = e.timestamp.Add(-time.Duration(durationMS) * time.Millisecond)
-					}
 					events = append(events, e)
 				case userPromptEvent, skillActivatedEvent, toolDecisionEvent, toolResultEvent:
 					if e.sessionID == "" || e.promptID == "" {
@@ -225,6 +171,69 @@ func parseLogs(body []byte) (events []apiRequest, observations []observation, ig
 		}
 	}
 	return events, observations, ignored, nil
+}
+
+// read returns the record's event.name, its tool_use_id and its allowlisted
+// fields, and discards every other attribute. An event without a timestamp of
+// its own takes the record's. began is the timestamp when the duration is
+// negative or longer than maxRequest.
+func (r otlpRecord) read() (name, toolUseID string, e apiRequest) {
+	var durationMS int64
+	for _, a := range r.Attributes {
+		v := a.Value
+		switch a.Key {
+		case "event.name":
+			name = v.StringValue
+		case "request_id":
+			e.requestID = v.StringValue
+		case "session.id":
+			e.sessionID = v.StringValue
+		case "prompt.id":
+			e.promptID = v.StringValue
+		case "model":
+			e.model = v.StringValue
+		case "input_tokens":
+			e.inputTokens = count(v.IntValue)
+		case "output_tokens":
+			e.outputTokens = count(v.IntValue)
+		case "cache_read_tokens":
+			e.cacheReadTokens = count(v.IntValue)
+		case "cache_creation_tokens":
+			e.cacheWriteTokens = count(v.IntValue)
+		case "event.timestamp":
+			e.timestamp, _ = time.Parse(time.RFC3339Nano, v.StringValue)
+		case "user.account_uuid":
+			e.accountUUID = v.StringValue
+		case "user.email":
+			e.userEmail = v.StringValue
+		case "organization.id":
+			e.organizationUUID = v.StringValue
+		case "agent.name":
+			e.agentName = v.StringValue
+		case "agent_id":
+			e.agentID = v.StringValue
+		case "parent_agent_id":
+			e.parentAgentID = v.StringValue
+		case "skill.name":
+			e.skill = v.StringValue
+		case "event.sequence":
+			e.sequence = count(v.IntValue)
+		case "duration_ms":
+			durationMS = max(0, count(v.IntValue))
+		case "tool_use_id":
+			toolUseID = v.StringValue
+		}
+	}
+	if e.timestamp.IsZero() {
+		if ns, err := strconv.ParseInt(r.TimeUnixNano.String(), 10, 64); err == nil {
+			e.timestamp = time.Unix(0, ns)
+		}
+	}
+	e.began = e.timestamp
+	if durationMS <= maxRequest.Milliseconds() {
+		e.began = e.timestamp.Add(-time.Duration(durationMS) * time.Millisecond)
+	}
+	return name, toolUseID, e
 }
 
 // count reads an OTLP intValue, which JSON encodes as a string or a number.

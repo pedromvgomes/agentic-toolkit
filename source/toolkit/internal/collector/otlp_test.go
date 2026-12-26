@@ -222,6 +222,15 @@ func TestParseLogsIgnoresAnObservedEventItCannotPlace(t *testing.T) {
 	}
 }
 
+func TestParseLogsIgnoresAnAPIRequestWithoutARequestOrSessionID(t *testing.T) {
+	events, _, ignored, err := parseLogs(logsBody(
+		logRecord("1", str("event.name", "api_request"), str("request_id", "req")),
+		logRecord("1", str("event.name", "api_request"), str("session.id", "sess"))))
+	if err != nil || len(events) != 0 || ignored != 2 {
+		t.Errorf("events=%d ignored=%d err=%v, want 0 and 2", len(events), ignored, err)
+	}
+}
+
 func TestTheParentAgentIDIsReadAndNeverPartOfARow(t *testing.T) {
 	events, _, _, err := parseLogs(logsBody(logRecord("1",
 		str("event.name", "api_request"),

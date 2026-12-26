@@ -71,8 +71,9 @@ type Server struct {
 	labels *labels
 	// children stamps the rows of sessions started from another one.
 	children *children
-	// after is the timer a child settles on.
-	after afterFunc
+	// after calls f in its own goroutine once d has passed. It is the timer a
+	// child settles on, and runs on for a child settled before then.
+	after func(d time.Duration, f func())
 	// abandonAfter is how long Shutdown waits for settlements it cancelled.
 	abandonAfter time.Duration
 	// settleCtx is cancelled when a Shutdown's context ends, ending any send
@@ -99,18 +100,16 @@ type Server struct {
 // New returns a Server over opts. Call Serve to start it.
 func New(opts Options) *Server {
 	s := &Server{
-		sender:   opts.Sender,
-		store:    opts.Store.WithDestination(opts.Sender.Destination()),
-		resolve:  opts.Resolve,
-		now:      opts.Now,
-		version:  opts.AgtkVersion,
-		timeout:  opts.RequestTimeout,
-		dest:     opts.Sender.Destination(),
-		labels:   newLabels(),
-		children: newChildren(),
-		after: func(d time.Duration, f func()) func() bool {
-			return time.AfterFunc(d, f).Stop
-		},
+		sender:       opts.Sender,
+		store:        opts.Store.WithDestination(opts.Sender.Destination()),
+		resolve:      opts.Resolve,
+		now:          opts.Now,
+		version:      opts.AgtkVersion,
+		timeout:      opts.RequestTimeout,
+		dest:         opts.Sender.Destination(),
+		labels:       newLabels(),
+		children:     newChildren(),
+		after:        func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		abandonAfter: abandonAfter,
 		interval:     flushInterval,
 		kick:         make(chan struct{}, 1),

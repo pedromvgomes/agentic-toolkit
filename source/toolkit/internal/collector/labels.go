@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"cmp"
 	"sync"
 	"time"
 
@@ -34,10 +35,7 @@ type stamp struct {
 }
 
 func (s stamp) before(o stamp) bool {
-	if c := s.at.Compare(o.at); c != 0 {
-		return c < 0
-	}
-	return s.sequence < o.sequence
+	return cmp.Or(s.at.Compare(o.at), cmp.Compare(s.sequence, o.sequence)) < 0
 }
 
 // promptLabels is one prompt. It is open only once its user_prompt arrives;

@@ -63,6 +63,27 @@ func bothOrders(t *testing.T, obs []observation, check func(*testing.T, *labels)
 	}
 }
 
+func TestStampBefore(t *testing.T) {
+	s := stamp{sec(2), 2}
+	for _, tc := range []struct {
+		name string
+		o    stamp
+		want bool
+	}{
+		{"a later time", stamp{sec(3), 1}, true},
+		{"an earlier time", stamp{sec(1), 3}, false},
+		{"an equal time and a later sequence", stamp{sec(2), 3}, true},
+		{"an equal time and an earlier sequence", stamp{sec(2), 1}, false},
+		{"an equal stamp", s, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.before(tc.o); got != tc.want {
+				t.Errorf("before = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestOriginTakesThePromptsLatestSkill(t *testing.T) {
 	for _, tc := range []struct {
 		name string

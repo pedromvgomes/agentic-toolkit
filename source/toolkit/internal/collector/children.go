@@ -22,10 +22,6 @@ const (
 	abandonAfter = 5 * time.Second
 )
 
-// afterFunc calls f in its own goroutine once d has passed, unless stop is
-// called first. It has the shape of time.AfterFunc.
-type afterFunc func(d time.Duration, f func()) (stop func() bool)
-
 // children holds, by session id, the sessions registered with await_parent. It
 // is never written to disk. mu guards every field and every child, and is never
 // held over a write to the Store or a send. It is taken before labels.mu.
@@ -50,7 +46,6 @@ type child struct {
 	// start is when the registration was received.
 	start    time.Time
 	lastSeen time.Time
-	stop     func() bool
 	// waiting is true until the child settles. held is used only while it is,
 	// and parentPromptID and parentSkill are fixed when it ends.
 	waiting bool
@@ -100,7 +95,7 @@ func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Ti
 		ch.parentPromptID, ch.parentSkill = s.workAt(parentID, start)
 		return
 	}
-	ch.stop = s.after(settleAfter-now.Sub(start), func() { s.settle(ch) })
+	s.after(settleAfter-now.Sub(start), func() { s.settle(ch) })
 }
 
 // settle settles ch and forwards its rows, unless something else settled it.
@@ -123,7 +118,6 @@ func (s *Server) settle(ch *child) {
 func (s *Server) take(chs ...*child) *settlement {
 	b := &settlement{}
 	for _, ch := range chs {
-		ch.stop()
 		ch.waiting = false
 		ch.parentPromptID, ch.parentSkill = s.workAt(ch.parentID, ch.start)
 		for i := range ch.held {
@@ -188,24 +182,8 @@ func (s *Server) settleAll(ctx context.Context) error {
 	if ctx.Err() != nil {
 		s.stopSettling()
 	}
+	s.settleLast()
 	c := s.children
-	c.mu.Lock()
-	if !c.closed {
-		c.closed = true
-		var waiting []*child
-		for _, ch := range c.sessions {
-			if ch.waiting {
-				waiting = append(waiting, ch)
-			}
-		}
-		last := s.take(waiting...)
-		go func() {
-			defer close(c.done)
-			c.settling.Wait()
-			s.forwardSettled(last)
-		}()
-	}
-	c.mu.Unlock()
 	select {
 	case <-c.done:
 		return ctx.Err()
@@ -218,6 +196,31 @@ func (s *Server) settleAll(ctx context.Context) error {
 		s.abandon()
 	}
 	return ctx.Err()
+}
+
+// settleLast closes the children and settles every waiting one. Their rows are
+// forwarded in one call once the settlements under way have ended, without
+// settleLast waiting for it. Only the first call does anything.
+func (s *Server) settleLast() {
+	c := s.children
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.closed = true
+	var waiting []*child
+	for _, ch := range c.sessions {
+		if ch.waiting {
+			waiting = append(waiting, ch)
+		}
+	}
+	last := s.take(waiting...)
+	go func() {
+		defer close(c.done)
+		c.settling.Wait()
+		s.forwardSettled(last)
+	}()
 }
 
 // abandon counts the rows of every settlement still under way as lost. The

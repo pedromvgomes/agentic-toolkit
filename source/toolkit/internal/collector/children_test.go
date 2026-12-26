@@ -27,19 +27,18 @@ import (
 func second(n int) time.Time { return time.Date(2026, 12, 20, 9, 0, n, 0, time.UTC) }
 
 // manualTimers collects the timers a Server starts and runs them only when
-// told to. It ignores stop, as a timer whose function has already begun does.
+// told to.
 type manualTimers struct {
 	mu     sync.Mutex
 	fs     []func()
 	delays []time.Duration
 }
 
-func (m *manualTimers) after(d time.Duration, f func()) func() bool {
+func (m *manualTimers) after(d time.Duration, f func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.fs = append(m.fs, f)
 	m.delays = append(m.delays, d)
-	return func() bool { return false }
 }
 
 // fire runs every timer started so far, those already run included.
@@ -203,11 +202,8 @@ func TestAChildStartsWhenItsRegistrationIsReceived(t *testing.T) {
 	r.wantParents(t, map[string][2]string{"r1": {"p1", "review"}})
 }
 
-func TestTheDefaultChildTimerFiresUnlessStopped(t *testing.T) {
+func TestTheDefaultChildTimerFires(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{})
-	if !r.s.after(time.Hour, func() {})() {
-		t.Error("the timer could not be stopped")
-	}
 	fired := make(chan struct{})
 	r.s.after(0, func() { close(fired) })
 	select {
@@ -325,6 +321,54 @@ func TestSettledRowsThatAreNotForwardedAreCountedLostOnce(t *testing.T) {
 			r.wantLost(t, tc.lost)
 		})
 	}
+}
+
+func TestAFailedStageOfSettledRowsCountsEachRowOnce(t *testing.T) {
+	probe := newUnservedRig(t, rigOpts{bound: 1 << 20})
+	stage(t, probe, "old")
+	st, err := probe.store.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := st.PendingBytes
+
+	r := newUnservedRig(t, rigOpts{bound: 2*one + one/2})
+	stage(t, r, "old")
+	stage(t, r, "dup")
+	// A directory in the place of the next batch's file fails its write.
+	blocked := filepath.Join(r.dir, "outbox", "00000003.json")
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rows := testRows(t, "dup", "big", "new")
+	rows[1].Model = strings.Repeat("m", int(3*one))
+	r.s.forwardSettled(&settlement{rows: rows})
+	// dup is pending still, big was rejected as too large, and old, which was
+	// to make room for new, was not displaced.
+	if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1, LostRows: 1}) {
+		t.Errorf("counters %+v, want big an overflow drop and new lost", c)
+	}
+	if n := r.pending(t); n != 2 {
+		t.Errorf("%d rows pending, want old and dup", n)
+	}
+}
+
+// stage puts a batch of the row id alone in r's Outbox.
+func stage(t *testing.T, r *rig, id string) {
+	t.Helper()
+	if res, err := r.s.store.Stage(testRows(t, id)); err != nil || res.Staged != 1 {
+		t.Fatalf("Stage = %+v, %v", res, err)
+	}
+}
+
+func TestAbandonCountsNoSettlementThatHasEnded(t *testing.T) {
+	r := newChildRig(t, rigOpts{})
+	r.child(t, "c")
+	want(t, postLogs(t, r.base, api("r1", "c")), 200)
+	r.timers.fire()
+	r.wantParents(t, map[string][2]string{"r1": {}})
+	r.s.abandon()
+	r.wantLost(t, 0)
 }
 
 // direct has s's handler answer a POST without a listener.
@@ -659,6 +703,33 @@ func TestShutdownWhoseContextHasEndedLosesOnlyTheChildRowsTheOutboxDoesNotTake(t
 	}
 }
 
+// lateDone is an ended context whose Done answers only once ready is closed.
+type lateDone struct {
+	context.Context
+	ready <-chan struct{}
+}
+
+func (c lateDone) Done() <-chan struct{} {
+	<-c.ready
+	return c.Context.Done()
+}
+
+func TestSettlingUnderAContextThatHasEndedSendsNothing(t *testing.T) {
+	r := newChildRig(t, rigOpts{})
+	r.child(t, "c")
+	want(t, postLogs(t, r.base, api("r1", "c")), 200)
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	// The settlement ends before settleAll can see that Done is closed.
+	if err := r.s.settleAll(lateDone{ended, r.s.children.done}); !errors.Is(err, context.Canceled) {
+		t.Errorf("settleAll = %v, want %v", err, context.Canceled)
+	}
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Errorf("sent %q, want nothing", got)
+	}
+	r.wantLost(t, 1)
+}
+
 func TestAnAbandonedChildRowThatIsStagedAfterAllIsNotCountedLost(t *testing.T) {
 	r := newChildRig(t, rigOpts{bound: 1 << 20})
 	r.s.abandonAfter = 10 * time.Millisecond
@@ -745,4 +816,17 @@ func TestIdleChildrenAreSweptOnceSettled(t *testing.T) {
 	if m := r.s.children.sessions; len(m) != 2 || m["active"] == nil || m["waiting"] == nil {
 		t.Errorf("children kept %v, want active and waiting", m)
 	}
+}
+
+func TestIdleChildrenAreSweptOnATick(t *testing.T) {
+	r := newChildRig(t, rigOpts{interval: 5 * time.Millisecond})
+	r.child(t, "c")
+	r.timers.fire()
+	r.at(int(usagestate.SessionIdle / time.Second))
+	eventually(t, "the idle child to be dropped", func() bool {
+		c := r.s.children
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.sessions) == 0
+	})
 }

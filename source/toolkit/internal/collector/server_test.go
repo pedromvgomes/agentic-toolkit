@@ -321,6 +321,16 @@ func TestShutdownReturnsWhenItsContextEndsBeforeAFlushDoes(t *testing.T) {
 	}
 }
 
+func TestShutdownReturnsTheErrorOfSettlingAlone(t *testing.T) {
+	// Without Serve the listener part ends cleanly and no flush is waited for.
+	r := newUnservedRig(t, rigOpts{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.s.Shutdown(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Shutdown = %v, want %v", err, context.Canceled)
+	}
+}
+
 func TestStatsReportsTheOutboxAndTheCounters(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
 	var delta usagestate.Counters
