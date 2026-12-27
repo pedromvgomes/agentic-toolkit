@@ -23,6 +23,8 @@ var telemetry = map[string]string{
 	"OTEL_LOGS_EXPORT_INTERVAL":        "1000",
 	"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json",
 	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs",
+	"OTEL_EXPORTER_OTLP_LOGS_HEADERS":  "",
+	"OTEL_EXPORTER_OTLP_HEADERS":       "",
 }
 
 var request = agentic.Request{Prompt: "x", AllowedTools: []string{"Read"}, DisallowedTools: []string{"Bash"}}
@@ -47,8 +49,8 @@ func command(t *testing.T, name string, session provider.Session) agentic.Invoca
 // A run started inside another session inherits that session's id, so the
 // child's is set on the invocation and this process keeps its own. Whatever
 // OTLP settings the shell exports, a registered run of a shell with telemetry
-// off sets the ones named for logs, holds the metrics and traces exporters off
-// and sets no other.
+// off sets the ones named for logs, holds the metrics and traces exporters off,
+// blanks the generic headers and sets no other.
 func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 	t.Setenv("AGTK_SESSION_ID", "parent")
 	defer func() {
@@ -97,7 +99,8 @@ func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 }
 
 // The telemetry switch also starts metrics and traces, so a registered run holds
-// them off only where the shell has it off.
+// them off only where the shell has it off. The headers those exporters use are
+// blanked in the same case, and the ones named for logs always are.
 func TestAClaudeRunLeavesTheUsersMetricsAndTraces(t *testing.T) {
 	session := provider.Session{ID: sessionID, Registered: true, CollectorPort: 4318}
 	for value, on := range map[string]bool{"": false, "0": false, "1": true, "true": true, " YES ": true, "On": true} {
@@ -108,6 +111,12 @@ func TestAClaudeRunLeavesTheUsersMetricsAndTraces(t *testing.T) {
 			if set == on || (set && got != "none") {
 				t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: %s = %q, set %v", value, name, got, set)
 			}
+		}
+		if got, set := env["OTEL_EXPORTER_OTLP_HEADERS"]; set == on || got != "" {
+			t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: generic headers = %q, set %v", value, got, set)
+		}
+		if got, set := env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"]; !set || got != "" {
+			t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: logs headers = %q, set %v", value, got, set)
 		}
 	}
 }
