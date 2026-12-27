@@ -42,7 +42,6 @@ const (
 	OptionDirect  = reviewloop.AnswerDirect
 	OptionMore    = reviewloop.AnswerMore
 	OptionCleared = reviewloop.AnswerCleared
-	OptionKeep    = reviewloop.AnswerKeep
 	OptionStop    = reviewloop.AnswerStop
 )
 
@@ -155,9 +154,7 @@ var optionEffects = map[string]string{
 		"and you are asked again if it does not work.",
 	OptionMore:    "the count of refused reports starts again and the step is tried again.",
 	OptionCleared: "you have read the text and it is harmless. It is recorded as cleared by you.",
-	OptionKeep: "the loop takes no more passes and the change stays as it stands. Approval still needs " +
-		"a complete review of the head and this thread resolved.",
-	OptionStop: "the loop ends. The pull request stays open, and its backlog item, if it has one, is marked `agtk:failed`.",
+	OptionStop:    "the loop ends. The pull request stays open, and its backlog item, if it has one, is marked `agtk:failed`.",
 }
 
 // capMoreEffect is what OptionMore does on an AskCap.
@@ -239,6 +236,9 @@ func QuestionBody(q Question) string {
 			effect = capMoreEffect
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", reply, effect)
+	}
+	if q.About == AskCap {
+		b.WriteString("\nThe loop waits for no answer. To leave the change as it stands, resolve this thread. Approval still needs a complete review of the head.\n")
 	}
 	b.WriteString("\n<sub>A reply counts from any account that can push to this repository.</sub>\n")
 	return b.String()

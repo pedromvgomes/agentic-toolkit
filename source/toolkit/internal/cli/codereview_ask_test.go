@@ -453,28 +453,27 @@ func TestAskPostsACapReachedWithUnreviewedFixes(t *testing.T) {
 	p.fix(1, 1, bug(4, "one"))
 	n := newAskNet(p)
 	q, body := n.asks()
-	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "keep", "stop"}) {
+	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "stop"}) {
 		t.Errorf("the marker says %+v", q)
 	}
-	wantIn(t, body, "It took 1 pass(es)", "its last 1 commit(s)", "`agtk: more`: the loop gets two more passes", "`agtk: keep`", "`agtk: stop`")
+	wantIn(t, body, "It took 1 pass(es)", "its last 1 commit(s)", "`agtk: more`: the loop gets two more passes", "`agtk: stop`", "resolve this thread")
 	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
 		t.Errorf("the cap is asked about twice: %v\n%s", err, out)
 	}
 }
 
-// The answer about a bug gives the phase its passes, so asking about the cap beside
-// it would ask twice. Clearing a prompt-injection finding gives none.
-func TestAskAsksAboutTheCapOnlyWhenNoAnswerGivesPasses(t *testing.T) {
+// More passes are offered only once nothing else waits for the owner, so no pass is
+// spent on a loop they may still stop.
+func TestAskAsksAboutTheCapOnlyWhenItAsksNothingElse(t *testing.T) {
 	t.Parallel()
 	one, stuck := bug(4, "one"), bug(4, "stuck")
 	steers, left := injection()
 	for name, c := range map[string]struct {
 		other reviewrun.Finding
 		entry map[string]any
-		want  int
 	}{
-		"beside a bug":        {stuck, decided(stuck, nil), 1},
-		"beside an injection": {steers, left, 2},
+		"beside a bug":        {stuck, decided(stuck, nil)},
+		"beside an injection": {steers, left},
 	} {
 		p := newPRPhase(t)
 		p.begin(1)
@@ -484,8 +483,8 @@ func TestAskAsksAboutTheCapOnlyWhenNoAnswerGivesPasses(t *testing.T) {
 		}
 		n := newAskNet(p)
 		out, err := n.ask()
-		if err != nil || len(n.questions()) != c.want {
-			t.Errorf("%s: %d questions, want %d: %v\n%s", name, len(n.questions()), c.want, err, out)
+		if asked := n.questions(); err != nil || len(asked) != 1 || asked[0].Finding != c.other.Fingerprint() {
+			t.Errorf("%s: asked %+v: %v\n%s", name, asked, err, out)
 		}
 	}
 }

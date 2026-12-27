@@ -201,35 +201,20 @@ func TestMoreAtTheCapGivesTwoPassesUpToTen(t *testing.T) {
 	}
 }
 
-func TestKeepLeavesTheCapUnaskedUntilMorePasses(t *testing.T) {
+func TestTheCapIsOfferedAndNeverWaitedFor(t *testing.T) {
 	t.Parallel()
-	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
-		p.pass(1, nil)
-		p.commit(1)
-		return reviewrun.Finding{}
-	})
-	a.reply("owner", "agtk: keep", 1)
-	out := a.apply()
-	status, answers := a.phase()
-	if status["next"] != "capped" || ledgerdoc.AsInt(status["max"]) != 1 || len(answers) != 1 || answers[0].Option != "keep" {
-		t.Fatalf("after keep the phase is %v of %v with %+v\n%s", status["next"], status["max"], answers, out)
+	p := newPRPhase(t)
+	p.pass(1, nil)
+	p.commit(1)
+	n := newAskNet(p)
+	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
+		t.Fatalf("the cap is not asked about: %v\n%s", err, out)
 	}
-	if got := storedQuestions(t, a.p.work); len(got) != 1 || !got[0].Closed {
-		t.Errorf("after keep the question is %+v", got)
+	if slices.ContainsFunc(n.posts, func(p string) bool { return strings.Contains(p, "label") }) {
+		t.Errorf("an offer labelled the pull request: %v", n.posts)
 	}
-	if !slices.Equal(a.posts, []string{unlabelled}) {
-		t.Errorf("answers wrote %v, want the label's removal alone", a.posts)
-	}
-	if out, err := a.ask(); err != nil || !strings.Contains(out, "Nothing to ask") || len(a.questions()) != 1 {
-		t.Errorf("a kept cap is asked about again: %v\n%s", err, out)
-	}
-	if code, err := reviewloop.Raise(reviewloop.Options{Dir: a.p.work}, reviewloop.RaiseOptions{Phase: "pr", Max: 2}); code != 0 || err != nil {
-		t.Fatalf("raise: %d %v", code, err)
-	}
-	a.p.pass(2, nil)
-	a.p.commit(2)
-	if out, err := a.ask(); err != nil || len(a.questions()) != 2 {
-		t.Errorf("a later cap is not asked about: %v\n%s", err, out)
+	if got := storedQuestions(t, p.work); len(got) != 1 || got[0].Closed || got[0].Waits() {
+		t.Errorf("the offer is held as %+v, want one that stays open and is not waited for", got)
 	}
 }
 

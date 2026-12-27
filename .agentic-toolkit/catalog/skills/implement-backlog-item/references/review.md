@@ -40,7 +40,7 @@ comment on the pull request.
 | **carried** | `status` answered `carried`: a finding stands that a redesign did not close | go on to step 8 | — |
 | **asked** | `status` answered `asked`: a finding stands that a redesign on the pull request did not close, and the owner has been asked | — | go on to step 9, whose wait ends on the open question; the review is reported not clean |
 | **stalled** | a decided fix landed no commit, so the same finding stands with nothing changed | go on to step 8 | go on to step 9; the review is reported not clean, with the loop-report comment's link |
-| **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | go on to step 8 | go on to step 9, whose wait ends on the open question; the review is reported not clean, with the loop-report comment's link |
+| **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | go on to step 8 | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **no verdict** | the review could not look: a reviewer that did not answer, an engine that did not start | go on to step 8 | stop, `agtk:needs-human` |
 | **rejected** | `status` answered `rejected`: three reports of a step were refused as violations, or commits one covered left the history | go on to step 8 | stop; the owner has been asked, and the item stays `agtk:in-review` |
 | **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled`; with `--build-only` it is a stop before the pull request, as `stacked.md` says | go on to step 8 | stop, once the loop has posted its replies, the loop-report comment and its question; the item stays `agtk:in-review` |
@@ -73,7 +73,7 @@ and line (a prompt-injection finding by its location and its thread's link, neve
   request and what stands. An unchecked thread is linked and never quoted.
 - **On the pull request, stalled or capped:** go on to step 9 and step 10. The item stays
   `agtk:in-review`, and the closing report states the review outcome as not clean, with the
-  loop-report comment's link and, on capped, the link of the question that asks for more passes.
+  loop-report comment's link and, on capped, the link of the question that offers more passes when there is one.
 
 ## Threads are a person's to resolve
 

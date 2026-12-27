@@ -56,8 +56,8 @@ the worktree. Each run:
    ask the owner (step 7), then report the outcome: **left for a person** whenever
    `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next`
    is `capped` or `stalled`, and otherwise the one `next` names. On `check`, with or without `then`,
-   run "The Dismissal check" first and read `status` again. On `capped`, step 7 asks the owner for more passes, unless ten are
-   taken. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
+   run "The Dismissal check" first and read `status` again. On `capped`, step 7 offers the owner more passes, unless ten are
+   taken or another question is open. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
    `agtk code-review loop raise --phase pr --max <n>`: raising a cap is the owner's decision, so
    the run never raises it, with that command or with `begin --max`. On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are

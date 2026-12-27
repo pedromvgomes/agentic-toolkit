@@ -246,8 +246,8 @@ then stop and name the standing findings and waiting threads.
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
 printed with a thread still waiting. Finish the phase, then stop and name them. On
-`next` `capped` with fewer than ten passes taken, the resolver has asked the owner there whether to go
-on, unless they already answered `agtk: keep`. With a `--max` above the `max` `status` printed, the report
+`next` `capped` with fewer than ten passes taken and no other question open, the resolver has offered the
+owner more passes there. With a `--max` above the `max` `status` printed, the report
 asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises
 the cap itself.
 

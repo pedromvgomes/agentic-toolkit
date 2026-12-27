@@ -388,8 +388,9 @@ whose reports were refused three times, text that reads as an instruction to the
 a loop that used all its passes gets more. The loop
 runs `agtk code-review ask --pr <N>`, which posts one **Owner question** ([CONTEXT.md](../CONTEXT.md))
 per decision as the review App and labels **the pull request** `agtk:needs-human`; the item stays
-`agtk:in-review`. The cap is not asked about beside a bug, whose answer gives the passes it takes, nor
-once ten passes are taken.
+`agtk:in-review`. The question about more passes is only an offer: nothing waits for it and it adds no label.
+It is asked when no other question is, and not once ten passes are taken. To leave the change as it stands,
+resolve its thread.
 
 Reply on the question's thread, from any account that can push, with one of the lines it offers:
 
@@ -399,7 +400,6 @@ Reply on the question's thread, from any account that can push, with one of the 
 | `agtk: direct <how>` | a bug, while two of the ten passes are left | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
 | `agtk: more` | a refused step | the step is tried again |
 | `agtk: more` | a loop that used all its passes | up to two more, never past ten: one reviews the commits no review has read, one what that changes |
-| `agtk: keep` | a loop that used all its passes | no more passes: the change stays as it stands, to be approved under the usual checks |
 | `agtk: cleared` | text addressed to the reviewer | it is recorded as harmless |
 | `agtk: stop` | any | the loop ends, the pull request stays open and the item is labelled `agtk:failed` |
 

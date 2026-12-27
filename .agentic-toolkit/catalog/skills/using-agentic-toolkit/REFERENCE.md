@@ -440,8 +440,8 @@ such a thread can concern a finding carried from there.
 The owner replies on the thread, from an account that can push, with a line it offers: `agtk: defer` (to
 an issue), `agtk: direct <how>` (one attempt), `agtk: more` (try the refused step again, or two
 more passes once the cap is reached),
-`agtk: keep` (at the cap, leave the change as it stands),
-`agtk: cleared` (the text is harmless) or `agtk: stop`. Never answer for them. `agtk code-review answers
+`agtk: cleared` (the text is harmless) or `agtk: stop`. The loop waits for each answer but the cap's,
+which only offers more passes and labels nothing. Never answer for them. `agtk code-review answers
 --pr N --apply`, on the pull request's head branch, applies the answers and removes the label once
 no question waits; without `--apply` it only reports, and with no ledger it refuses. The label is only a
 signal: taking it off by hand changes nothing.

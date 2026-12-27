@@ -18,7 +18,7 @@ var questionID = regexp.MustCompile(`^[a-z2-7]{12}$`)
 var fingerprint = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // answerOptions is every option a question may offer.
-var answerOptions = []string{AnswerDefer, AnswerDirect, AnswerMore, AnswerCleared, AnswerKeep, AnswerStop}
+var answerOptions = []string{AnswerDefer, AnswerDirect, AnswerMore, AnswerCleared, AnswerStop}
 
 // requireCommits fails unless each of keys in container is a commit's full
 // object id. An optional one may also be absent or null, which is how a ledger

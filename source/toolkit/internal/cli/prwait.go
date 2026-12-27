@@ -292,7 +292,7 @@ func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githuba
 	asked, err := reviewloop.ParseQuestions(data, pr.HeadRef)
 	var out []prwait.Question
 	for _, q := range asked {
-		out = append(out, prwait.Question{Thread: q.Thread, Open: !q.Closed})
+		out = append(out, prwait.Question{Thread: q.Thread, Open: q.Waits()})
 	}
 	return out, err
 }

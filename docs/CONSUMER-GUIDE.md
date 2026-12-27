@@ -671,10 +671,11 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   `agtk:needs-human` with your token. The label has to exist: create it with
   `agtk backlog labels sync --repo owner/repo`.
 - Reply on the thread, from an account that can push, with a line the question
-  offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared`,
-  `agtk: keep` or `agtk: stop`. When the loop has used all its passes, `agtk: more`
-  gives it two more, so nobody needs a checkout to raise the cap, and `agtk: keep`
-  leaves the change as it stands, to be approved under the usual checks.
+  offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
+  `agtk: stop`. When the loop has used all its passes, `agtk: more` gives it two
+  more, so nobody needs a checkout to raise the cap. That question is an offer:
+  nothing waits for it and it adds no label. To leave the change as it stands,
+  resolve its thread.
 - `agtk code-review answers --pr N --apply`, run from a checkout of the pull
   request's head branch, applies the answers to the loop's ledger and removes the
   label once no question waits. Without `--apply` it only reports. When the loop

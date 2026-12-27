@@ -42,6 +42,10 @@ func (q Question) Subject() string {
 	return q.Step + strconv.FormatInt(q.Pass, 10)
 }
 
+// Waits reports whether the loop waits for the owner's answer. The question about
+// the cap only offers more passes: a capped phase is finished without them.
+func (q Question) Waits() bool { return !q.Closed && q.Step != StepCap }
+
 func (q Question) doc() obj {
 	out := obj{"id": q.ID, "pass": q.Pass, "options": ledgerdoc.StrsToAny(q.Options), "closed": q.Closed}
 	for key, v := range map[string]string{"finding": q.Finding, "step": q.Step, "bot": q.Bot} {
