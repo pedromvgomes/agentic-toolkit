@@ -165,44 +165,32 @@ func gitPublishedFiles(args []word, cwd string) (bool, []string) {
 		return false, nil
 	}
 	rest := args[i+1:]
-	switch {
-	case args[i].is("commit"):
-	case args[i].is("tag"):
-		if !tagCarriesMessage(rest) {
-			return false, nil
-		}
-	default:
+	if !args[i].is("commit") && (!args[i].is("tag", "merge") || !carriesMessage(rest)) {
 		return false, nil
 	}
-	var files []string
-	for j, a := range rest {
-		if p, ok := valueOf(rest, j, "--file"); ok {
-			files = append(files, p)
-		} else if a.is("-F") && j+1 < len(rest) && rest[j+1].known {
-			files = append(files, rest[j+1].val)
-		} else if p, ok := a.hasPrefix("-F"); ok && p != "" {
-			files = append(files, p)
-		}
-	}
-	return true, resolvePaths(files, dir)
+	return true, resolvePaths(messageFiles(rest, "--file"), dir)
 }
 
-// tagCarriesMessage separates an annotated tag, whose message is published
-// text, from a lightweight tag, which carries none.
-func tagCarriesMessage(args []word) bool {
-	for _, a := range args {
-		if !a.known {
-			continue
-		}
-		if strings.HasPrefix(a.val, "--") {
-			if a.is("--message", "--file") || strings.HasPrefix(a.val, "--message=") || strings.HasPrefix(a.val, "--file=") {
-				return true
-			}
-		} else if strings.HasPrefix(a.val, "-m") || strings.HasPrefix(a.val, "-F") {
-			return true
+// messageOption matches a word that gives git a message or its file.
+var messageOption = regexp.MustCompile(`^(?:-[^-]*[mF]|--(?:message|file)(?:=|$))`)
+
+// carriesMessage separates an annotated tag, or a merge given its message,
+// whose text is published, from a lightweight tag, which carries none, and a
+// merge that writes its own. A word whose value depends on expansion may be
+// the message, so it counts.
+func carriesMessage(args []word) bool {
+	return slices.ContainsFunc(args, func(a word) bool { return !a.known || messageOption.MatchString(a.val) })
+}
+
+// messageFiles is the files args names with -F or the long flag.
+func messageFiles(args []word, flag string) []string {
+	files := shortValues(args, "F")
+	for j := range args {
+		if p, ok := valueOf(args, j, flag); ok {
+			files = append(files, p)
 		}
 	}
-	return false
+	return files
 }
 
 // ghPublishedFiles reports whether a gh invocation publishes text and the
@@ -240,58 +228,36 @@ func ghPublishedFiles(args []word, cwd string) (bool, []string) {
 	}
 	var fileFlag string
 	switch {
-	case cmd.is("pr") && sub.is("create", "edit", "comment", "review"):
+	case cmd.is("pr") && sub.is("create", "new", "edit", "comment", "review", "merge", "close", "reopen", "revert"):
 		fileFlag = "--body-file"
-	case cmd.is("issue") && sub.is("create", "comment", "edit"):
+	case cmd.is("issue") && sub.is("create", "new", "comment", "edit", "close", "reopen"):
 		fileFlag = "--body-file"
-	case cmd.is("release") && sub.is("create", "edit"):
+	case cmd.is("release") && sub.is("create", "new", "edit"):
 		fileFlag = "--notes-file"
 	case cmd.is("api"):
 		return true, resolvePaths(ghAPIFiles(args[i+1:]), cwd)
 	default:
 		return false, nil
 	}
-	rest := args[s+1:]
-	var files []string
-	for j := range rest {
-		if p, ok := valueOf(rest, j, fileFlag); ok {
-			files = append(files, p)
-		} else if rest[j].is("-F") && j+1 < len(rest) && rest[j+1].known {
-			files = append(files, rest[j+1].val)
-		} else if p, ok := rest[j].hasPrefix("-F"); ok && p != "" {
-			files = append(files, p)
-		}
-	}
-	return true, resolvePaths(files, cwd)
+	return true, resolvePaths(messageFiles(args, fileFlag), cwd)
 }
 
 // ghAPIFiles picks the path out of each key=@path field and the request
 // body file an --input flag names; a plain key=value field reads no file.
 func ghAPIFiles(args []word) []string {
 	var files []string
-	for j, a := range args {
+	fields := shortValues(args, "fF")
+	for j := range args {
 		if p, ok := valueOf(args, j, "--input"); ok {
 			files = append(files, p)
-			continue
 		}
-		var field string
-		var ok bool
-		if a.is("-f", "-F") && j+1 < len(args) && args[j+1].known {
-			field, ok = args[j+1].val, true
-		} else if v, attached := a.hasPrefix("-F"); attached && v != "" {
-			field, ok = v, true
-		} else if v, attached := a.hasPrefix("-f"); attached && v != "" {
-			field, ok = v, true
-		} else {
-			for _, flag := range []string{"--field", "--raw-field"} {
-				if field, ok = valueOf(args, j, flag); ok {
-					break
-				}
+		for _, flag := range []string{"--field", "--raw-field"} {
+			if field, ok := valueOf(args, j, flag); ok {
+				fields = append(fields, field)
 			}
 		}
-		if !ok {
-			continue
-		}
+	}
+	for _, field := range fields {
 		if key, value, _ := strings.Cut(field, "="); key != "" && strings.HasPrefix(value, "@") {
 			files = append(files, strings.TrimPrefix(value, "@"))
 		}
@@ -309,6 +275,28 @@ func valueOf(args []word, j int, flag string) (string, bool) {
 		return args[j+1].val, true
 	}
 	return "", false
+}
+
+// shortValues reads, in each word of args, the value of the first short option
+// that letters names, given attached or as the next word, on its own or in a
+// cluster such as `-aF`. Which options before it take a value is not known, so
+// the rest of `-mFix` reads as a value of -F too: at worst that has a file read
+// needlessly.
+func shortValues(args []word, letters string) []string {
+	var values []string
+	for j, a := range args {
+		cluster, ok := a.hasPrefix("-")
+		at := strings.IndexAny(cluster, letters)
+		if !ok || strings.HasPrefix(cluster, "-") || at < 0 {
+			continue
+		}
+		if value := cluster[at+1:]; value != "" {
+			values = append(values, value)
+		} else if j+1 < len(args) && args[j+1].known {
+			values = append(values, args[j+1].val)
+		}
+	}
+	return values
 }
 
 func joinPath(dir, path string) string {
@@ -550,17 +538,26 @@ func splitWords(text string) ([]word, bool) {
 	return resolveWords(call.Args), true
 }
 
+// sources is where the text a command publishes comes from.
+type sources struct {
+	files []string
+	// texts are values of the command's own words. The command's text shows
+	// most of them too, but not at the start of a line, where the line-based
+	// patterns look.
+	texts []string
+}
+
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
 // shellPublishedFiles judges a shell started with `-c STRING` on the
 // script STRING holds. A shell running a script file is not followed.
-func shellPublishedFiles(args []word, cwd string) (bool, []string) {
+func shellPublishedFiles(args []word, cwd string) (bool, sources) {
 	command := false
 	i := 1
 	for ; i < len(args); i++ {
 		a := args[i]
 		if !a.known {
-			return false, nil
+			return false, sources{}
 		}
 		if a.is("--", "-") {
 			i++
@@ -584,14 +581,14 @@ func shellPublishedFiles(args []word, cwd string) (bool, []string) {
 		}
 	}
 	if !command || i >= len(args) || !args[i].known {
-		return false, nil
+		return false, sources{}
 	}
 	return scriptPublishedFiles(args[i].val, cwd)
 }
 
 // evalPublishedFiles judges an eval call on the script its arguments
 // join into.
-func evalPublishedFiles(args []word, cwd string) (bool, []string) {
+func evalPublishedFiles(args []word, cwd string) (bool, sources) {
 	rest := args[1:]
 	if len(rest) > 0 && rest[0].is("--") {
 		rest = rest[1:]
@@ -599,7 +596,7 @@ func evalPublishedFiles(args []word, cwd string) (bool, []string) {
 	parts := make([]string, len(rest))
 	for i, a := range rest {
 		if !a.known {
-			return false, nil
+			return false, sources{}
 		}
 		parts[i] = a.val
 	}
@@ -609,10 +606,10 @@ func evalPublishedFiles(args []word, cwd string) (bool, []string) {
 // scriptPublishedFiles judges a script handed to a shell as a string. A
 // script the parser rejects is judged the way an unparseable command is:
 // naming git or gh counts as publishing.
-func scriptPublishedFiles(script, cwd string) (bool, []string) {
+func scriptPublishedFiles(script, cwd string) (bool, sources) {
 	file, err := parseCommand(script)
 	if err != nil {
-		return gitOrGhWordRe.MatchString(script), nil
+		return gitOrGhWordRe.MatchString(script), sources{}
 	}
 	return publishedFiles(file, cwd)
 }
@@ -620,14 +617,16 @@ func scriptPublishedFiles(script, cwd string) (bool, []string) {
 // callPublishedFiles reports whether one call publishes text and the files
 // it reads that text from. Wrappers are looked through, nested to any
 // depth, to the command they run.
-func callPublishedFiles(args []word, cwd string) (bool, []string) {
+func callPublishedFiles(args []word, cwd string) (bool, sources) {
 	for len(args) > 0 && args[0].known {
 		name := filepath.Base(args[0].val)
 		switch {
 		case name == "git":
-			return gitPublishedFiles(args, cwd)
+			publishes, files := gitPublishedFiles(args, cwd)
+			return publishes, sources{files: files, texts: wordTexts(args)}
 		case name == "gh":
-			return ghPublishedFiles(args, cwd)
+			publishes, files := ghPublishedFiles(args, cwd)
+			return publishes, sources{files: files, texts: wordTexts(args)}
 		case shells[name]:
 			return shellPublishedFiles(args, cwd)
 		case name == "eval":
@@ -635,14 +634,32 @@ func callPublishedFiles(args []word, cwd string) (bool, []string) {
 		}
 		w, ok := wrappers[name]
 		if !ok {
-			return false, nil
+			return false, sources{}
 		}
 		var text string
 		if args, cwd, text, ok = unwrap(w, args, cwd); !ok {
-			return gitOrGhWordRe.MatchString(text), nil
+			return gitOrGhWordRe.MatchString(text), sources{}
 		}
 	}
-	return false, nil
+	return false, sources{}
+}
+
+// textOptions are the short options of git and gh whose value is text:
+// --message, --body, --notes and --comment.
+const textOptions = "mbnc"
+
+// wordTexts is the texts the words of a call hold: each word, what follows each
+// `=` of it, as in `--field=body=text`, and the value attached to a short
+// option.
+func wordTexts(args []word) []string {
+	texts := shortValues(args, textOptions)
+	for _, a := range args {
+		texts = append(texts, a.val)
+		for _, value, ok := strings.Cut(a.val, "="); ok; _, value, ok = strings.Cut(value, "=") {
+			texts = append(texts, value)
+		}
+	}
+	return texts
 }
 
 func resolveWords(ws []*syntax.Word) []word {
@@ -687,15 +704,17 @@ func cdTargets(file *syntax.File, cwd string) []string {
 }
 
 // publishedFiles walks a parsed command and reports whether any git or gh
-// call in it publishes text, along with every file those calls read text
-// from. A call counts wherever it sits: in a list, pipeline, subshell or
-// command substitution, behind a wrapper such as `sudo` or `env`, or in a
-// script handed to `bash -c` or `eval`.
+// call in it publishes text, along with where those calls take text from. A
+// call counts wherever it sits: in a list, pipeline, subshell or command
+// substitution, behind a wrapper such as `sudo` or `env`, or in a script handed
+// to `bash -c` or `eval`.
 //
 // The files also include every file the script reads through a literal
 // `cat FILE` or an input redirect `< FILE`, `$(< FILE)` among them: a
 // publishing call can take its text from one by way of a variable or
-// command substitution its own words do not show.
+// command substitution its own words do not show. For the same reason the texts
+// include what the script prints with `echo` or `printf`, assigns to a variable
+// or gives as a heredoc or here-string.
 //
 // Relative paths resolve against cwd and against every directory a `cd` or
 // `pushd` in the script names. This over-approximates: which calls a `cd`
@@ -703,40 +722,58 @@ func cdTargets(file *syntax.File, cwd string) []string {
 // same-named file in another of those directories is read as well. At
 // worst that denies a clean command, and tracking scope precisely is not
 // worth its cost in a guard.
-func publishedFiles(file *syntax.File, cwd string) (bool, []string) {
+func publishedFiles(file *syntax.File, cwd string) (bool, sources) {
 	dirs := append([]string{cwd}, cdTargets(file, cwd)...)
 	publishes := false
-	var files, reads []string
+	var from sources
+	var reads []string
 	syntax.Walk(file, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Redirect:
 			if w := resolveWord(n.Word); n.Op == syntax.RdrIn && w.known {
 				reads = append(reads, w.val)
+			} else if n.Op == syntax.WordHdoc {
+				from.texts = append(from.texts, w.val)
+			}
+			if n.Hdoc != nil {
+				from.texts = append(from.texts, fileTexts([]byte(n.Hdoc.Lit()))...)
+			}
+		case *syntax.Assign:
+			if n.Value != nil {
+				from.texts = append(from.texts, resolveWord(n.Value).val)
 			}
 		case *syntax.CallExpr:
 			if len(n.Args) == 0 {
 				return true
 			}
 			args := resolveWords(n.Args)
-			if args[0].known && filepath.Base(args[0].val) == "cat" {
+			switch filepath.Base(args[0].val) {
+			case "cat":
 				for _, a := range args[1:] {
 					if a.known && !strings.HasPrefix(a.val, "-") {
 						reads = append(reads, a.val)
 					}
 				}
+			case "echo", "printf":
+				for _, a := range args[1:] {
+					from.texts = append(from.texts, strings.ReplaceAll(a.val, `\n`, "\n"))
+				}
 			}
 			for _, dir := range dirs {
 				p, f := callPublishedFiles(args, dir)
-				publishes = publishes || p
-				files = append(files, f...)
+				if p {
+					publishes = true
+					from.files = append(from.files, f.files...)
+					from.texts = append(from.texts, f.texts...)
+				}
 			}
 		}
 		return true
 	})
 	for _, dir := range dirs {
-		files = append(files, resolvePaths(reads, dir)...)
+		from.files = append(from.files, resolvePaths(reads, dir)...)
 	}
-	return publishes, files
+	return publishes, from
 }
 
 func parseCommand(command string) (*syntax.File, error) {
@@ -808,11 +845,12 @@ func DecideFooters(payload []byte) Decision {
 			return Decision{}
 		}
 	} else {
-		publishes, files := publishedFiles(file, hook.CWD)
+		publishes, from := publishedFiles(file, hook.CWD)
 		if !publishes {
 			return Decision{}
 		}
-		for _, path := range files {
+		texts = append(texts, from.texts...)
+		for _, path := range from.files {
 			content, err := os.ReadFile(path) // #nosec G304 -- reads the file the command publishes, wherever it names it
 			if err != nil {
 				continue

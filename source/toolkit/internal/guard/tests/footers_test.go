@@ -707,3 +707,106 @@ func TestDecideFootersAllowsCallThatDoesNotPublish(t *testing.T) {
 		})
 	}
 }
+
+// Each command gives a footer line of its own to a publishing call, in a
+// place where no line of the command's text starts with it.
+func TestDecideFootersDeniesAFooterThatStartsNoLineOfTheCommand(t *testing.T) {
+	for _, command := range []func(footer string) string{
+		func(f string) string { return `git commit -m "feat: x" -m "` + f + `"` },
+		func(f string) string { return `git commit -m "feat: x" -m"` + f + `"` },
+		func(f string) string { return `git commit -am"` + f + `"` },
+		func(f string) string { return `git commit -m x --trailer "` + f + `"` },
+		func(f string) string { return `git commit -m x --trailer="` + f + `"` },
+		func(f string) string { return `git commit -m $'feat: x\n\n` + f + `'` },
+		func(f string) string { return `gh pr create --title t --body $'x\n\n` + f + `'` },
+		func(f string) string { return `gh pr create --title t -b"` + f + `"` },
+		func(f string) string { return `gh release create v1 -n"` + f + `"` },
+		func(f string) string { return `gh pr close 1 -c"` + f + `"` },
+		func(f string) string { return `gh api repos/o/r/issues -f body='` + f + `'` },
+		func(f string) string { return `gh api repos/o/r/issues -fbody='` + f + `'` },
+		func(f string) string { return `gh api repos/o/r/issues --raw-field=body='` + f + `'` },
+		func(f string) string { return `printf 'feat: x\n\n` + f + `\n' | git commit -F -` },
+		func(f string) string { return `echo -e "x\n\n` + f + `" | git commit -F -` },
+		func(f string) string { return `/bin/echo "` + f + `" | git commit -F -` },
+		func(f string) string { return `git commit -F - <<< $'x\n\n` + f + `'` },
+		func(f string) string { return `msg="` + f + `"; git commit -m "$msg"` },
+		func(f string) string { return `msg="` + f + `"; git tag -am "$msg" v1` },
+		func(f string) string { return `msg="` + f + `"; git tag --message "$msg" v1` },
+		func(f string) string { return `msg="` + f + `"; git merge -m"$msg" b` },
+		func(f string) string { return `msg="` + f + `"; git merge --message="$msg" b` },
+		func(f string) string { return `msg="` + f + `" bash -c 'git commit -m "$msg"'` },
+		func(f string) string { return `bash -c 'git commit -m x -m "` + f + `"'` },
+		func(f string) string { return `sudo git commit -m x -m "` + f + `"` },
+		func(f string) string {
+			return "gh api repos/o/r/issues --input - <<'EOF'\n{\"body\":\"x\\n\\n" + f + "\"}\nEOF"
+		},
+	} {
+		for _, footer := range []string{
+			"Co-Authored-By: Someone <s@example.com>",
+			"Claude-Session: abc",
+			"🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+		} {
+			cmd := command(footer)
+			if d := guard.DecideFooters(payload(t, "Bash", cmd, "/tmp")); !d.Deny {
+				t.Errorf("command %q: want deny, got allow", cmd)
+			}
+		}
+		cmd := command("no footer")
+		if d := guard.DecideFooters(payload(t, "Bash", cmd, "/tmp")); d.Deny {
+			t.Errorf("command %q: want allow, got deny on %s", cmd, d.Pattern)
+		}
+	}
+}
+
+// A command that only looks for a pattern is no part of the text another one
+// publishes.
+func TestDecideFootersAllowsAMentionBesideAPublishingCall(t *testing.T) {
+	for _, cmd := range []string{
+		`git commit -m "feat: x" && git log --grep "Co-Authored-By: x"`,
+		`rg "Claude-Session: " && git commit -m "feat: x"`,
+		`git commit -m "docs: name the Co-Authored-By: line"`,
+		`echo "$x" "Co-Authored-By: x"`,
+		`git merge "Co-Authored-By: x"`,
+		`git commit -m`,
+		`git commit -F`,
+	} {
+		if d := guard.DecideFooters(payload(t, "Bash", cmd, "/tmp")); d.Deny {
+			t.Errorf("command %q: want allow, got deny on %s", cmd, d.Pattern)
+		}
+	}
+}
+
+func TestDecideFootersReadsShortOptionsGivenInACluster(t *testing.T) {
+	assertFileCasesJudgeContent(t, []fileCase{
+		{`git commit -aF msg.txt`, "msg.txt"},
+		{`git commit -sF msg.txt`, "msg.txt"},
+		{`git commit -aFmsg.txt`, "msg.txt"},
+		{`git tag -aF msg.txt v1`, "msg.txt"},
+		{`git tag v1 -aF msg.txt`, "msg.txt"},
+		{`git merge --no-ff -F msg.txt b`, "msg.txt"},
+		{`git merge --file=msg.txt b`, "msg.txt"},
+		{`gh pr create -dF body.md -t x`, "body.md"},
+		{`gh release create v1 -dF notes.md`, "notes.md"},
+		{`gh api repos/o/r/issues -iF body=@body.md`, "body.md"},
+		{`gh pr merge 1 --squash --body-file body.md`, "body.md"},
+		{`gh pr revert 1 -F body.md`, "body.md"},
+	})
+}
+
+func TestDecideFootersSeesEverySubcommandThatPublishes(t *testing.T) {
+	for _, command := range []string{
+		`git tag -am "%" v1`, `git tag -sm "%" v1`, `git tag v1 -am "%"`,
+		`git merge --no-ff -m "%" b`, `git merge --message="%" b`,
+		`gh pr new --title t --body "%"`, `gh issue new --title t --body "%"`, `gh release new v1 --notes "%"`,
+		`gh pr merge 1 --squash --body "%"`, `gh pr revert 1 --body "%"`,
+		`gh pr close 1 --comment "%"`, `gh pr reopen 1 --comment "%"`,
+		`gh issue close 1 --comment "%"`, `gh issue reopen 1 --comment "%"`,
+	} {
+		for text, deny := range map[string]bool{"x" + coAuthoredFooter: true, "x": false} {
+			cmd := strings.Replace(command, "%", text, 1)
+			if d := guard.DecideFooters(payload(t, "Bash", cmd, "/tmp")); d.Deny != deny {
+				t.Errorf("command %q: want deny=%v, got deny=%v", cmd, deny, d.Deny)
+			}
+		}
+	}
+}
