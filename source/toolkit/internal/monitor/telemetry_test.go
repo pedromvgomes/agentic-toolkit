@@ -540,6 +540,10 @@ func TestTelemetryRefusesToAddToolDetailsToExportedTraces(t *testing.T) {
 			content: `{"env":{"BETA_TRACING_ENDPOINT":"` + remote + `"}}`,
 			env:     map[string]string{"ENABLE_BETA_TRACING_DETAILED": "on"}, named: beta, inFile: true,
 		},
+		"beta switch padded with spaces": {
+			content: `{}`,
+			env:     map[string]string{"ENABLE_BETA_TRACING_DETAILED": " 1 ", beta: remote}, named: beta,
+		},
 		"beta tracing with traces none": {
 			content: `{"env":{"OTEL_TRACES_EXPORTER":"none"}}`,
 			env:     betaEnv, named: beta,
@@ -598,7 +602,7 @@ func TestTelemetryAcceptsTracesThatGetNoNewToolDetails(t *testing.T) {
 }
 
 func TestTelemetryAcceptsEverySpellingOfOn(t *testing.T) {
-	for _, value := range []string{`"1"`, `"true"`, `"YES"`, `"On"`, `1`, `true`} {
+	for _, value := range []string{`"1"`, `"true"`, `"YES"`, `"On"`, `" on "`, `1`, `true`} {
 		dir, path := settingsDirWith(t, `{"env":{"OTEL_LOG_TOOL_DETAILS":`+value+`}}`)
 		if _, err := initIn(dir, nil); err != nil {
 			t.Fatalf("file %s: %v", value, err)

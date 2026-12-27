@@ -254,9 +254,10 @@ func tracesRefusal(effective func(name string) (any, string)) error {
 }
 
 // isOn reports whether a variable's value switches it on: 1, true, yes or on in
-// any case, or the JSON number 1 or true.
+// any case, or the JSON number 1 or true. Surrounding whitespace is ignored, as
+// Claude Code ignores it.
 func isOn(v any) bool {
-	return slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(fmt.Sprint(v)))
+	return slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(strings.TrimSpace(fmt.Sprint(v))))
 }
 
 // rendersEnv reports whether _meta.agtk.managed lists env: a render deletes
