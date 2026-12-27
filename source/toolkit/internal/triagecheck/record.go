@@ -41,7 +41,7 @@ type field struct {
 var (
 	findingFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"severity", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"category", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"end_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -963,7 +963,9 @@ func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 		if worthFixing(e) {
 			unfounded = c.worthFixingErrors(fp, e)
 		}
-		if decidedOtherwise(e) && len(unfounded) == 0 {
+		// A match the checker refuses is decided again as if nothing had been
+		// accepted, so it holds that decision to nothing.
+		if decidedOtherwise(e) && sameAs(e) == "" && len(unfounded) == 0 {
 			held := reviewloop.LockSet
 			if c.tooUnlikely(fp, e) {
 				held = reviewloop.LockUnlessNeeds
@@ -1451,8 +1453,8 @@ func sameAs(e obj) string { return strings.TrimSpace(ledgerdoc.AsString(e["same_
 // stands accepted, the owner has answered nothing about the finding since, the finding is
 // no more severe, it lies within the lines the owner accepted, and those lines are
 // unchanged and stand once in the file. That the two describe one risk is the
-// triager's judgement: nothing here reads their words. One that fails asks the
-// owner, as any acceptance they never recorded does.
+// triager's judgement, which the Dismissal check reads: nothing here reads their
+// words. A finding whose match fails is triaged again without the acceptance.
 func (c *checker) checkSameRisk(fp, same string, f obj, errs *[]string) {
 	accepted, ok := c.ledger.StandingAcceptance(same)
 	problem := ""
@@ -1464,11 +1466,11 @@ func (c *checker) checkSameRisk(fp, same string, f obj, errs *[]string) {
 	case severityRank(f) < severityRank(accepted.Entry):
 		problem = "which the owner accepted at a lower severity"
 	case !c.onAcceptedLines(f, accepted):
-		problem = "and it is not within the lines the owner accepted, or they have changed since or stand more than once"
+		problem = "and it is not shown to be within the lines the owner accepted, unchanged and standing once in the file"
 	}
 	if problem != "" {
 		c.unrecordedAcceptances = append(c.unrecordedAcceptances, fp)
-		c.form(errs, "%s: accepted as the same risk as %s, %s; ask the owner, and record this step again once they have accepted it",
+		c.form(errs, "%s: accepted as the same risk as %s, %s; triage it again as if nothing had been accepted, and record this step again",
 			fp, ledgerdoc.Repr(same), problem)
 		return
 	}
@@ -1498,11 +1500,14 @@ func severityRank(f obj) int {
 // text the accepted finding's lines held where its review read them. The lines may
 // have moved. Text that stands more than once in the file, then or now, does not
 // say which copy the owner accepted, so no finding lies on it. A finding with no
-// path or no line lies on none.
+// path or no line lies on none, and neither does one that leaves its end_line out:
+// null says it covers one line, and absent says nobody read how far it reaches.
 func (c *checker) onAcceptedLines(f obj, accepted reviewloop.StandingAcceptance) bool {
 	was, _ := accepted.Entry["finding"].(obj)
+	_, ended := f["end_line"]
+	_, wasEnded := was["end_line"]
 	file := ledgerdoc.AsString(f["path"])
-	if file == "" || ledgerdoc.AsString(was["path"]) != file {
+	if !ended || !wasEnded || file == "" || ledgerdoc.AsString(was["path"]) != file {
 		return false
 	}
 	text := c.linesAt(accepted.Head, file)
@@ -1867,7 +1872,8 @@ func byFingerprint(entries []obj, awaiting []int) pendingChecks {
 	return p
 }
 
-// matchVerdicts is the one verdict on each fingerprint awaiting the check. A
+// matchVerdicts is the one verdict on each fingerprint awaiting the check: a
+// dismissal, a deferral or a match to an acceptance. A
 // verdict on nothing awaiting it, a second verdict, one that is neither agree
 // nor overturn, and a fingerprint left without one are each an error.
 func matchVerdicts(verdicts []obj, pending pendingChecks, errs *[]string) orderedFindings {

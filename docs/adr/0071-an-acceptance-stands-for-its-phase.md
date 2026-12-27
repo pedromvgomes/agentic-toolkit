@@ -22,12 +22,18 @@ told nothing, so it cannot leave a finding out because a like one was accepted.
 **The checker holds the match to what git shows.** The owner accepted the named finding themselves, in
 an earlier pass, and it still stands accepted. They have answered nothing about the new finding since,
 and it is no more severe and lies within the lines they accepted, whose text is unchanged and stands
-once in the file. A match never rests on another match. Anything else asks the
-owner.
+once in the file. A match never rests on another match. A match the
+checker refuses is no question for the owner: the finding is triaged again as if nothing had been
+accepted.
 
-**The owner sees every match.** The entry says why the two are one risk, and repeats the risk and words the owner's acceptance was
-recorded with, and the loop report names the finding it was matched to. An accepted finding still
-blocks approval, matched or not.
+**The Dismissal check judges every match.** The owner's decision is no claim about the code, but that a
+finding they never saw is the risk they accepted is one. A second reader compares the two findings, and
+one it overturns is fixed.
+
+**The owner sees every match.** The entry says why the two are one risk, and repeats the risk and
+words the owner's acceptance was recorded with. The loop report prints the new finding's own place and
+scenario beside the risk it was matched to, with that reason and the check's verdict. An accepted finding
+still blocks approval, matched or not.
 
 ## Considered options
 
@@ -41,8 +47,9 @@ blocks approval, matched or not.
 
 ## Consequences
 
-- A triager that matches a wider risk by mistake accepts it for the owner. The report shows the match,
-  and approval still waits for a person.
-- A change to the accepted lines asks the owner again, even one that alters nothing about the risk.
+- A wider risk is accepted for the owner only when the triager and the check both misread it. The report
+  shows the match, and approval still waits for a person.
+- A finding on accepted lines that changed is triaged afresh, even when the change alters nothing about
+  the risk, and may come back to the owner.
 - A forged acceptance in the ledger holds for the whole phase, not one pass. ADR 0051 already calls the
   record trust-based.

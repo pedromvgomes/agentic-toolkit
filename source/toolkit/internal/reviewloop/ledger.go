@@ -231,8 +231,8 @@ func (l *Ledger) Entries() []obj {
 	return out
 }
 
-// AwaitingCheck is the index in Entries of every dismissal and deferral no
-// Dismissal check has judged, in the order they were recorded.
+// AwaitingCheck is the index in Entries of every dismissal, deferral and match to
+// an acceptance no Dismissal check has judged, in the order they were recorded.
 func (l *Ledger) AwaitingCheck() []int {
 	var out []int
 	for n, raw := range ledgerdoc.AsList(l.doc["entries"]) {
@@ -260,11 +260,17 @@ func NeedsOf(entry obj) []Need {
 	return out
 }
 
-// awaits reports whether entry is a dismissal or deferral no Dismissal check
-// has judged. A deferral the owner chose, which holds their owner_answer, awaits
-// none: the check may not overturn it.
+// matched reports whether entry was accepted as the risk of a finding the owner
+// accepted, and not by the owner itself.
+func matched(entry obj) bool {
+	return entry["outcome"] == "accepted" && ledgerdoc.AsString(entry["same_as"]) != ""
+}
+
+// awaits reports whether entry is a dismissal, a deferral or a match to an
+// acceptance that no Dismissal check has judged. A deferral the owner chose, which
+// holds their owner_answer, awaits none: the check may not overturn it.
 func awaits(entry obj) bool {
-	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil && entry["owner_answer"] == nil
+	return (matched(entry) || slices.Contains(checked, ledgerdoc.AsString(entry["outcome"]))) && entry["dismissal_check"] == nil && entry["owner_answer"] == nil
 }
 
 // Remark reports whether entry records a GREEN remark rather than a triaged

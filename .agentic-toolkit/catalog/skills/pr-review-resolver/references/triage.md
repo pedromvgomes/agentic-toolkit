@@ -262,7 +262,8 @@ recorded afterwards does not reopen it. The Fixer records `accept` in the report
 - `tracked`: an open issue in the repository under review that carries the fix, or `none`.
 
 The outcome is `accepted`. It is not `unfixed`, so it never stalls the phase. The Dismissal check
-does not judge it, because the owner's decision is not a claim about the code. Its thread gets a
+does not judge it, because the owner's decision is not a claim about the code, except where it rests on a
+`same_as`. Its thread gets a
 reply that starts `agtk: accepted by owner:` and then the risk and the tracked issue, and the
 thread stays open. The checker refuses an `accept` decision with no `same_as` whose fingerprint has no
 acceptance record in the ledger: the step is not recorded and stays open, so it can be recorded again
@@ -302,16 +303,21 @@ triager is handed every finding the owner accepted, as `status` lists them under
   credential or consequence is another risk, even on the same line.
 
 Two risks can share a line, so the line alone never settles it. When in doubt, the triager decides
-the finding as if nothing had been accepted, and the Fixer asks the owner as above.
+the finding as if nothing had been accepted.
 
 The Fixer records `accept` with that `same_as` and the triager's `reason`, and no `accepted_by`,
 `risk` or `tracked`: the entry repeats the ones the owner's acceptance was recorded with. The Fixer
 never adds a `same_as` the triager did not give. The checker refuses one unless the owner accepted
 that finding itself, through `agtk code-review accept` and not through another `same_as`, in an earlier
 pass, it still stands accepted, the owner has answered nothing about the new finding since, the lines and severity are as above, and the issue it
-is tracked by, if any, is still open; ask the owner then. The
-thread's reply is an accepted finding's, and names the accepted finding's thread. The report lists
-each match, so the owner can see and correct one.
+is tracked by, if any, is still open. The triager has no git to tell that the lines changed, so a
+refused match is not the owner's to settle: dispatch `review-triager` again for that finding alone, with no
+accepted finding handed to it, carry its decision out and `record` the same step again. The owner is
+asked only when that decision calls for it.
+
+A match is a claim about a finding the owner never saw, so it goes through the Dismissal check like a
+dismissal. Once the check agrees, the thread's reply is an accepted finding's, and names the accepted
+finding's thread. The report prints each match beside what was accepted, so the owner can correct one.
 
 ## Worth fixing
 
@@ -698,7 +704,8 @@ agtk code-review loop path --phase local
 ```
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
-`severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
+`severity`, `category`, `path`, `start_line`, `end_line` (the last line, or `null` for one line; a finding
+without the key matches no accepted one) and, optionally, `origin` (`introduced` or
 `preexisting`, read like a severity; absent is `introduced`, any other value is refused). The ledger keeps each entry whole. Pass
 1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
 prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
@@ -800,7 +807,8 @@ told apart by the first line of stderr:
   `open`, there is no step to record, so follow what it answers. For an acceptance the owner has
   not recorded, have the owner run `agtk code-review accept`, wait until `status` lists the
   fingerprint under `owner_acceptances` with `covers_open_step` true, and then run `record` again
-  on the same open step; a record from an earlier pass is listed too and holds only through `same_as`. For
+  on the same open step; a record from an earlier pass is listed too and holds only through `same_as`. For a
+  refused `same_as`, have that finding triaged again without the accepted findings. For
   any other refusal, correct the report so its fields agree and run `record` again. A refusal
   that is not a violation costs nothing, because a corrected report is judged against git exactly
   as the first was.
@@ -934,12 +942,14 @@ them again, and the next one adds what the `local` phase has left open since.
 
 ## The Dismissal check
 
-Before a phase ends clean, left, capped or stalled, every dismissal and every deferral goes
+Before a phase ends clean, left, capped or stalled, every dismissal, every deferral and every match
+to an accepted finding goes
 through one check, once. `status` asks for it by answering `check`, with `then` when the phase
 would otherwise end `capped` or `stalled`:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
-2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
+2. Dispatch `dismissal-verifier` with every dismissal, deferral (with its issue) and match (an `accepted`
+   entry with a `same_as`, with both findings and the `reason`) whose
    `dismissal_check` is `null` and that has no `owner_answer`, and the names of the files the change touches
    (`git diff --name-only <origin_base>..HEAD`, and from the rules base when there is one, as "Roles and
    what each is handed" says). It
@@ -993,8 +1003,9 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   thread is identified by `root`, its root comment's id, never by its fingerprint alone: the
   engine posts a finding again on a new thread when its only thread is outdated, and that thread
   is triaged on its own evidence even when the fingerprint was decided before. An entry takes
-  `fingerprint` from the marker, `category` from the heading, `path` and `start_line` from its
-  first thread, `severity` as the highest of its threads' and `origin` `introduced` when any of
+  `fingerprint` from the marker, `category` from the heading, `path`, `start_line` and `end_line` from its
+  first thread (the thread's first and last line, the same one when it has one; the lines a
+  `Covers lines <a>-<b>.` line in its comment names, when there is one; neither for a thread on a whole file), `severity` as the highest of its threads' and `origin` `introduced` when any of
   them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
   `roots`, the list of its threads' root ids. It also takes `issue` and `failure_scenario`, the
   claim and the `Fails when:` text of its first thread's comment as written: a question to the

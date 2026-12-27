@@ -247,7 +247,7 @@ It stands for the rest of the review phase: a later pass's finding of the same r
 unchanged lines and no more severe, is accepted with it, whatever fingerprint the review gave it. The owner records it by running `agtk code-review accept`, which is not
 pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
 own decision, and the checker refuses an acceptance that rests on no such record. It names the risk that
-remains and an open issue tracking the fix, or none. **Triage** only matches a later finding to it. It is not a
+remains and an open issue tracking the fix, or none. **Triage** only matches a later finding to it, and the **Dismissal check** judges that match. It is not a
 **Dismissal**, a **Deferral** or a **False positive**: its thread gets no false-positive marking,
 so one at or above the **Approval floor** keeps blocking **Approval**.
 _Avoid_: waiver, won't-fix, sign-off
@@ -591,8 +591,8 @@ ledger outside the reviewed tree. The **Dismissal check** reads them from there.
 _Avoid_: rejection, suppression
 
 **Dismissal check**:
-The one run, before a review phase ends, that re-reads only the **Dismissal**s against the
-code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
+The one run, before a review phase ends, that re-reads only the **Dismissal**s, and the findings matched
+to an earlier **Acceptance**, against the code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
 left unanswered because the passes ran out. Its verdict is final: a dismissal it overturns goes
 back to the **Fixer** as a fix, and the fix is covered by the next review of the fix commits but
 is not itself checked again; at the cap, that fix is a commit no review has read.

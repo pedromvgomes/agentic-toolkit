@@ -85,8 +85,9 @@ the worktree. Each run:
    **rejected**: push nothing further, post no reply for this pass, ask the owner (step 7), report the
    violations, and never re-run it. `refused:` records nothing and the step stays open: correct it and retry as `triage.md`'s
    `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
-   quotes the record as `accepted_by`, as `triage.md` says. A finding the triager answered `accept` for with
-   `same_as` needs no new one. Nobody is there to ask for an acceptance the owner
+   quotes the record as `accepted_by`, as `triage.md` says. A refused
+   `same_as` is triaged again without the accepted findings, as that bullet says, and stops nothing. For an
+   `accept` with no `same_as`, nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing further, post no reply, and report the fingerprint as waiting on the
    owner's `agtk code-review accept`.
 4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now, with or
@@ -112,7 +113,7 @@ Replies, posted after the last push, in the shapes `references/responding.md` gi
   account — the dismissal reply, whatever pass made it;
 - an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked
   issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval
-  at or above the floor;
+  at or above the floor; one with a `same_as` gets it only once its `dismissal_check` is `agree`;
 - a dismissal still unchecked — no reply yet: its thread stays waiting. That happens only while
   a check is still due or the phase ended `rejected`: a phase that ends `capped` or `stalled`
   has been through the check first, so every dismissal there has its verdict and its reply;

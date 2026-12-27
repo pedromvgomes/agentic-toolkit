@@ -170,6 +170,40 @@ type reportAcceptance struct {
 	// SameAs is the finding the owner accepted whose risk this one repeats, and
 	// is empty for one the owner accepted itself.
 	SameAs string `json:"same_as,omitempty"`
+	// Match is the finding that was matched, and is nil for one the owner
+	// accepted itself: Risk is what they said of the other.
+	Match *reportMatch `json:"match,omitempty"`
+}
+
+// reportMatch is what tells the owner whether a finding is the risk they accepted.
+type reportMatch struct {
+	reportFinding
+	Severity string `json:"severity"`
+	Category string `json:"category"`
+	// Scenario is the finding's failure scenario, or its issue when it has none.
+	Scenario string `json:"scenario"`
+	// Reason is why the triager judged the two one risk.
+	Reason string `json:"reason"`
+	// Check is as a dismissal's.
+	Check string `json:"check"`
+}
+
+func matchOf(e obj) *reportMatch {
+	f, _ := e["finding"].(obj)
+	m := reportMatch{reportFinding: findingOf(e), Severity: ledgerdoc.AsString(e["severity"]), Category: ledgerdoc.AsString(e["category"]),
+		Scenario: ledgerdoc.AsString(f["failure_scenario"]), Reason: ledgerdoc.AsString(e["reason"]), Check: verdictOf(e)}
+	if strings.TrimSpace(m.Scenario) == "" {
+		m.Scenario = ledgerdoc.AsString(f["issue"])
+	}
+	return &m
+}
+
+// verdictOf is the Dismissal check's verdict on e, or unchecked.
+func verdictOf(e obj) string {
+	if check := ledgerdoc.AsString(e["dismissal_check"]); check != "" {
+		return check
+	}
+	return "unchecked"
 }
 
 // Report prints an account of the phase's ledger: what the phase does next,
@@ -272,10 +306,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 			rep.Redesigns = append(rep.Redesigns, reportRedesign{reportFinding: findingOf(e),
 				Outcome: ledgerdoc.AsString(e["outcome"]), Commit: fixCommit(e), Replaces: EntryLanding(e).Commit})
 		}
-		check := ledgerdoc.AsString(e["dismissal_check"])
-		if check == "" {
-			check = "unchecked"
-		}
+		check := verdictOf(e)
 		// A dismissal or deferral the check overturned ends fixed or unfixed and
 		// keeps its decision, so it is still listed with the verdict that
 		// overturned it.
@@ -286,7 +317,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		switch {
 		case e["outcome"] == "deferred" || (overturned && e["decision"] == "defer"):
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
-		case e["outcome"] == "dismissed" || overturned:
+		case e["outcome"] == "dismissed" || (overturned && e["decision"] != "accept"):
 			ground, because := groundOf(e)
 			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because, Gap: ledgerdoc.AsString(e["gap_because"]), Needs: NeedsOf(e),
 				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
@@ -378,13 +409,17 @@ func reportAcceptances(ledger obj, entries []obj) []reportAcceptance {
 		a := raw.(obj)
 		fp := ledgerdoc.AsString(a["fingerprint"])
 		var risk string
+		var match *reportMatch
 		for _, e := range entries {
 			if !Remark(e) && e["fingerprint"] == fp && e["outcome"] == "accepted" {
-				risk = ledgerdoc.AsString(e["risk"])
+				risk, match = ledgerdoc.AsString(e["risk"]), nil
+				if matched(e) {
+					match = matchOf(e)
+				}
 			}
 		}
 		out = append(out, reportAcceptance{Fingerprint: fp, Risk: risk, Tracked: issueText(a["tracked"]),
-			SameAs: ledgerdoc.AsString(a["same_as"])})
+			SameAs: ledgerdoc.AsString(a["same_as"]), Match: match})
 	}
 	return out
 }
@@ -575,11 +610,12 @@ func (r report) markdown(rows int) string {
 	if len(r.Accepted) > 0 {
 		b.WriteString("\n### Accepted by the owner\n\n")
 		writeCapped(&b, r.Accepted, rows, func(a reportAcceptance) string {
-			line := fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
-			if a.SameAs != "" {
-				line += ", matched by the triage to " + code(a.SameAs)
+			if m := a.Match; m != nil {
+				return fmt.Sprintf("%s, %s %s: %s. Matched by the triage to %s, accepted with risk: %s, tracked: %s. Why: %s. Dismissal check: %s",
+					findingText(m.reportFinding), mdText(m.Severity), mdText(m.Category), mdText(m.Scenario),
+					code(a.SameAs), mdText(a.Risk), mdText(a.Tracked), mdText(m.Reason), mdText(m.Check))
 			}
-			return line
+			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
 		})
 	}
 	if len(r.Answers) > 0 {
@@ -636,7 +672,7 @@ func (r report) sentence() string {
 	case "clean":
 		return "The phase is clean: every finding is settled and every commit has been reviewed."
 	case "check":
-		s := "The phase is not clean: dismissals or deferrals await the Dismissal check"
+		s := "The phase is not clean: dismissals, deferrals or matches to an acceptance await the Dismissal check"
 		if r.Then != "" {
 			s += ", and once it is recorded the phase is " + r.Then
 		}

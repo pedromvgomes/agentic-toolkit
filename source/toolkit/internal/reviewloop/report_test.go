@@ -192,7 +192,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "fixed"), finding(1, "fp-amber", "AMBER", "dismiss", "dismissed")}, nil, nil)
 		}, []string{
 			"## Review loop (local): check, then capped\n\n" +
-				"The phase is not clean: dismissals or deferrals await the Dismissal check, and once it is recorded the phase is capped.\n",
+				"The phase is not clean: dismissals, deferrals or matches to an acceptance await the Dismissal check, and once it is recorded the phase is capped.\n",
 			"- `fp-amber` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
 			"### Unreviewed commits\n",
 			"`agtk code-review loop raise --phase local --max 2`",
@@ -247,12 +247,15 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			accepted["risk"], accepted["tracked"] = "it fails", "none"
 			matched := finding(1, "fp-again", "RED", "accept", "accepted")
 			matched["risk"], matched["tracked"], matched["same_as"] = "it fails", "none", "fp-accept"
+			matched["severity"], matched["category"], matched["reason"] = "AMBER", "security", "the same call"
+			matched["finding"] = obj{"failure_scenario": "a job reads the token"}
 			r.recordStep([]obj{deferred, accepted, matched}, nil, nil)
 		}, []string{
 			"## Review loop (local): check\n",
 			"### Deferrals\n\n- `fp-defer` at `a.go:3` (pass 1), issue: #12, Dismissal check: unchecked\n",
 			"### Accepted by the owner\n\n- `fp-accept`, risk: it fails, tracked: none\n" +
-				"- `fp-again`, risk: it fails, tracked: none, matched by the triage to `fp-accept`\n",
+				"- `fp-again` at `a.go:3` (pass 1), AMBER security: a job reads the token. Matched by the triage to `fp-accept`, " +
+				"accepted with risk: it fails, tracked: none. Why: the same call. Dismissal check: unchecked\n",
 		}},
 		{"at the ceiling", func(r *repo) {
 			r.begin(BeginOptions{Max: Cap})
