@@ -233,7 +233,7 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 // sets neither how the path is read nor whether the file counts as text: a file
 // compared as binary shows no changed line.
 func (r Repo) Unchanged(base, path string, start, end int64) bool {
-	out, err := r.Git("diff", "--unified=0", "--inter-hunk-context=0", "--no-ext-diff", "--no-textconv",
+	out, err := r.Git("diff", "--unified=0", "--inter-hunk-context=0", "--no-relative", "--no-ext-diff", "--no-textconv",
 		"--no-color", "--text", "--end-of-options", base+"^{commit}:"+path, "HEAD:"+path, "--")
 	if err != nil {
 		return false

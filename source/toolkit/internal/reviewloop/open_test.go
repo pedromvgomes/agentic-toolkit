@@ -61,6 +61,20 @@ func TestOnlyWhatTheLocalPhaseLeftUnsettledIsOpen(t *testing.T) {
 	}
 }
 
+// An overturned dismissal is left open for what the check said, not for the
+// argument the check refused.
+func TestAnOverturnedDismissalIsOpenForTheChecksReason(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	e := checkedBy(finding(1, "a", "RED", "dismiss", "unfixed"), "overturn")
+	e["reason"], e["check_reason"] = "one risk", "could not tell the two apart"
+	r.recordStep([]obj{e}, nil, nil)
+	found, _, err := OpenFindings(r.dir, "feat", r.head(), 7)
+	if err != nil || len(found) != 1 || found[0].Reason != "could not tell the two apart" {
+		t.Errorf("the finding is left open as %+v (%v), want the check's reason", found, err)
+	}
+}
+
 func (r *repo) handOver(pr int, fingerprints ...string) {
 	r.t.Helper()
 	if err := HandOver(r.dir, "feat", r.head(), pr, fingerprints); err != nil {

@@ -47,9 +47,9 @@ func TestAnAcceptanceSettlesTheSameRiskInEveryLaterPass(t *testing.T) {
 	if len(found) != 1 {
 		t.Fatalf("status hands the triager %v, not the accepted finding", found)
 	}
-	first := entry(t, r.ledger(), 1, "fp-1")
+	began := r.ledger()["steps"].([]any)[0].(map[string]any)["head_before"]
 	wantFields(t, "the accepted finding", found[0].(map[string]any), map[string]any{"fingerprint": "fp-1",
-		"failure_scenario": "a job runs another node", "accepted_head": first["acceptance"].(map[string]any)["head"]})
+		"failure_scenario": "a job runs another node", "accepted_head": began})
 
 	sha := r.commit("a.go", 3)
 	r.mustRecordPass([]any{at("fp-2", "AMBER", 4), at("fp-1", "AMBER", 4), finding("fp-3", "RED")},
@@ -72,7 +72,7 @@ func TestAnAcceptanceSettlesTheSameRiskInEveryLaterPass(t *testing.T) {
 // accepted. No refusal asks the owner, notes a claim against them or holds the
 // finding to another decision.
 func TestAnAcceptanceIsNotStretchedToAnotherRisk(t *testing.T) {
-	const changed = "and the evidence cites code that changed since the owner accepted it"
+	const changed = "and the evidence cites code that changed since the review of the finding the owner accepted"
 	const elsewhere = "and the two are not in one file that the evidence cites"
 	const notTheirs = "which the owner did not accept in an earlier pass, or which no longer stands accepted"
 	const region = "title\none\ntwo\nthree\nend\n"
@@ -101,6 +101,22 @@ func TestAnAcceptanceIsNotStretchedToAnotherRisk(t *testing.T) {
 			r.mustRecordPass([]any{c.finding}, []any{dismissal("fp-2")})
 		})
 	}
+}
+
+// The owner reads a finding as its review reported it and accepts once other fixes of
+// the pass have landed, so code those fixes changed is not code they accepted.
+func TestAFixLandedBeforeTheAcceptanceIsNotAccepted(t *testing.T) {
+	r := newRepo(t)
+	r.commitFile("doc.md", unpinned)
+	r.mustBegin("pass")
+	sha := r.commitFile("doc.md", "title\nnode is unpinned and reads the token\nend\n")
+	r.accept("fp-1")
+	r.mustRecordPass([]any{at("fp-1", "AMBER", 2), at("fp-0", "RED", 1)},
+		[]any{acceptance("fp-1", "none"), fixedBy("fp-0", sha)})
+	r.mustBegin("pass")
+	res := r.recordPass([]any{at("fp-2", "AMBER", 2)}, []any{sameRisk("fp-2", "fp-1", "doc.md:2")})
+	wantFailure(t, "a match to code a fix of the accepting pass changed", res, refusedReport(
+		"fp-2: dismissed as the same risk as 'fp-1', and the evidence cites code that changed since the review of the finding the owner accepted"+decideAgain))
 }
 
 // A match rests on what the owner accepted, never on another match, and on nothing

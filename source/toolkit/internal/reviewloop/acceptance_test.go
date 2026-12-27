@@ -87,3 +87,18 @@ func TestARemarkNeitherReplacesNorStandsAsAnAcceptance(t *testing.T) {
 		t.Error("Remark does not tell a GREEN entry with no decision from a triaged one")
 	}
 }
+
+// The head an acceptance is compared with is the one its own pass began at, and none
+// when the ledger holds no such pass.
+func TestAnAcceptanceIsComparedWithTheHeadItsPassBeganAt(t *testing.T) {
+	ledger := &Ledger{doc: obj{"steps": []any{
+		obj{"step": "pass", "pass": 1, "head_before": "one"},
+		obj{"step": "check", "pass": 2, "head_before": "check"},
+		obj{"step": "pass", "pass": 2, "head_before": "two"},
+	}}}
+	for pass, want := range map[int]string{1: "one", 2: "two", 3: ""} {
+		if got := ledger.AcceptedHead(obj{"pass": pass}); got != want {
+			t.Errorf("an acceptance of pass %d is compared with %q, want %q", pass, got, want)
+		}
+	}
+}

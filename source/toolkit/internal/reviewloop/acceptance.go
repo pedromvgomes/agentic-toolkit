@@ -139,10 +139,19 @@ func (l *Ledger) StandingAcceptance(fingerprint string) (obj, bool) {
 	return nil, false
 }
 
-// AcceptedHead is HEAD when the owner accepted the finding of an accepted entry.
-func AcceptedHead(accepted obj) string {
-	a, _ := accepted["acceptance"].(obj)
-	return ledgerdoc.AsString(a["head"])
+// AcceptedHead is the commit the pass that recorded accepted began at, which is the
+// code the finding the owner read describes, and "" when the ledger holds no such
+// pass. The owner accepts later, once fixes of the same pass may have landed, so HEAD
+// at that time would pass off what those fixes changed as accepted.
+func (l *Ledger) AcceptedHead(accepted obj) string { return acceptedHead(l.doc, accepted) }
+
+func acceptedHead(ledger, accepted obj) string {
+	for _, raw := range ledgerdoc.AsList(ledger["steps"]) {
+		if s := raw.(obj); s["step"] == "pass" && s["pass"] == accepted["pass"] {
+			return ledgerdoc.AsString(s["head_before"])
+		}
+	}
+	return ""
 }
 
 // acceptanceSummary adds to out what status prints of the owner's
@@ -158,7 +167,7 @@ func acceptanceSummary(ledger, out obj) {
 		accepted = append(accepted, obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]})
 		if f, ok := e["finding"].(obj); ok {
 			f = maps.Clone(f)
-			f["accepted_head"] = AcceptedHead(e)
+			f["accepted_head"] = acceptedHead(ledger, e)
 			findings = append(findings, f)
 		}
 	}

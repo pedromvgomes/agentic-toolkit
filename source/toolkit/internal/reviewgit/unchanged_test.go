@@ -15,6 +15,7 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 	gitIn(t, dir, "config", "user.email", "t@example.com")
 	gitIn(t, dir, "config", "user.name", "t")
 	gitIn(t, dir, "config", "diff.context", "9")
+	gitIn(t, dir, "config", "diff.relative", "true")
 	write := func(files map[string]string) string {
 		for name, body := range files {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {

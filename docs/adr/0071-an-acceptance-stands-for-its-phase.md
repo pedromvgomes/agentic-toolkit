@@ -34,7 +34,8 @@ accepted.
 **The code a match rests on is its evidence, and git says whether that changed.** The checker requires
 that the owner accepted the named finding in an earlier pass and it still stands, that the new one is no
 more severe and in the same file, and that the evidence cites that file and only lines unchanged since the
-commit the owner accepted at. It never reads where a review said either finding is: those lines are a
+commit the accepting pass began at. That is the code the finding describes, and fixes of the same pass
+can land before the owner accepts. It never reads where a review said either finding is: those lines are a
 model's, numbered at whatever head it read, and a posted comment does not always carry them all. A refused
 match is no question for the owner: the finding is triaged again as if nothing had been accepted.
 

@@ -173,6 +173,10 @@ func (l *Ledger) openFinding(outcome string, e obj, more ...obj) OpenFinding {
 	f.Finding, _ = e["finding"].(obj)
 	if outcome == OpenCarried || outcome == OpenUnfixed {
 		f.Reason = ledgerdoc.AsString(e["reason"])
+		// The reason of an overturned dismissal argues for what the check refused.
+		if e["dismissal_check"] == "overturn" {
+			f.Reason = ledgerdoc.AsString(e["check_reason"])
+		}
 	}
 	same := func(o obj) bool { return o["fingerprint"] == e["fingerprint"] && o["pass"] == e["pass"] }
 	for _, chain := range chains(l.doc, more...) {

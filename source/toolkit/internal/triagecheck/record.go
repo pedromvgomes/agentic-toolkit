@@ -1459,7 +1459,7 @@ func sameAs(e obj) string {
 // checkSameRisk holds a dismissal as the risk of the accepted finding same to what
 // the ledger and git show: the owner accepted same in an earlier pass and it still
 // stands accepted once this pass is recorded, f is no more severe and in the same file, and the evidence cites
-// that file and nothing that changed since the owner accepted. The evidence says
+// that file and nothing that changed since the review of same. The evidence says
 // which code the risk is in, since the lines a review gives are a model's, numbered
 // at whatever head it read. That the two are one risk, and that the evidence covers
 // it, is for the Dismissal check to judge, as with any dismissal. Each error is a
@@ -1480,8 +1480,8 @@ func (c *checker) checkSameRisk(fp, same string, e, f obj, errs *[]string) {
 		problem = "which the owner accepted at a lower severity"
 	case file != ledgerdoc.AsString(accepted["path"]) || !slices.Contains(citedFiles(e), file):
 		problem = "and the two are not in one file that the evidence cites"
-	case !c.unchangedSince(reviewloop.AcceptedHead(accepted), e):
-		problem = "and the evidence cites code that changed since the owner accepted it"
+	case !c.unchangedSince(c.ledger.AcceptedHead(accepted), e):
+		problem = "and the evidence cites code that changed since the review of the finding the owner accepted"
 	default:
 		return
 	}
