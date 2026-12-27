@@ -12,7 +12,11 @@ import (
 
 const testEndpoint = "http://127.0.0.1:43180/v1/logs"
 
-func noEnv(string) (string, bool) { return "", false }
+// reach is what every accepted run says about where the data goes.
+const reach = ": logs go to " + testEndpoint + ", or to BETA_TRACING_ENDPOINT instead while Claude Code's detailed beta tracing is active" +
+	"; telemetry is also on for traces and metrics you export yourself" +
+	"; logs and traces carry tool inputs such as command text wherever they go" +
+	"; managed settings can override all of this; running sessions keep their old settings"
 
 func envOf(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
@@ -81,8 +85,7 @@ func TestTelemetryCreatesAMissingFileOwnerOnly(t *testing.T) {
 	}
 	path := filepath.Join(dir, "settings.json")
 	checkSet(t, path, 43180)
-	want := "telemetry written to " + path + ": logs go to " + testEndpoint + " unless managed settings say otherwise; running sessions keep their old settings"
-	if out.Message != want {
+	if want := "telemetry written to " + path + reach; out.Message != want {
 		t.Errorf("message = %q, want %q", out.Message, want)
 	}
 	for p, mode := range map[string]os.FileMode{path: 0o600, dir: 0o700} {
@@ -201,52 +204,51 @@ func TestTelemetryNamesEachSharedVariableOfTheEnvironmentItOverrides(t *testing.
 	}
 }
 
-func TestTelemetryNamesEachOtherExporterThatIsOn(t *testing.T) {
+// Whatever else a person configured, the run is accepted and says the same:
+// what a session exports is not agtk's to predict from these variables.
+func TestTelemetrySaysTheSameWhateverElseIsConfigured(t *testing.T) {
 	const (
 		traces  = "OTEL_TRACES_EXPORTER"
 		metrics = "OTEL_METRICS_EXPORTER"
-		secret  = "exporter-value"
-
-		tracesNotice  = "; telemetry is on for what OTEL_TRACES_EXPORTER exports too, and OTEL_LOG_TOOL_DETAILS=1 adds tool inputs such as command text to it"
-		metricsNotice = "; telemetry is on for what OTEL_METRICS_EXPORTER exports too, and OTEL_LOG_TOOL_DETAILS=1 gives it real agent and skill names in place of placeholders"
+		beta    = "BETA_TRACING_ENDPOINT"
+		betaOn  = "ENABLE_BETA_TRACING_DETAILED"
+		remote  = "https://otel.example.com"
 	)
-	cases := []struct {
-		name      string
-		file, env map[string]string
-		// notice ends the message, "" when no exporter is on.
-		notice string
-	}{
-		{"traces in the file", map[string]string{traces: secret}, nil, tracesNotice},
-		{"traces in the environment", nil, map[string]string{traces: secret}, tracesNotice},
-		{"metrics", nil, map[string]string{metrics: secret}, metricsNotice},
-		{"both, one set twice", map[string]string{traces: secret}, map[string]string{traces: secret, metrics: secret}, tracesNotice + metricsNotice},
-		{"none", map[string]string{traces: "none"}, map[string]string{metrics: "none"}, ""},
-		{"empty", map[string]string{traces: ""}, map[string]string{metrics: ""}, ""},
-		{"the file's none hides the environment", map[string]string{traces: "none"}, map[string]string{traces: secret}, ""},
-		{"the file's empty hides the environment", map[string]string{traces: ""}, map[string]string{traces: secret}, ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for name, tc := range map[string]struct{ file, env map[string]string }{
+		"traces in the file":                  {file: map[string]string{traces: "otlp"}},
+		"traces in the environment":           {env: map[string]string{traces: "otlp"}},
+		"metrics in the file":                 {file: map[string]string{metrics: "otlp"}},
+		"metrics in the environment":          {env: map[string]string{metrics: "otlp"}},
+		"beta endpoint alone in the file":     {file: map[string]string{beta: remote}},
+		"beta endpoint alone in environment":  {env: map[string]string{beta: remote}},
+		"beta endpoint switched off":          {env: map[string]string{beta: remote, betaOn: "0"}},
+		"beta tracing on in the file":         {file: map[string]string{beta: remote, betaOn: "1"}},
+		"beta tracing on in the environment":  {env: map[string]string{beta: remote, betaOn: "1"}},
+		"beta tracing split over the sources": {file: map[string]string{betaOn: "1"}, env: map[string]string{beta: remote}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.file == nil {
+				tc.file = map[string]string{}
+			}
 			data, err := json.Marshal(map[string]any{"env": tc.file})
 			if err != nil {
 				t.Fatal(err)
 			}
-			content := string(data)
-			if tc.file == nil {
-				content = `{}`
-			}
-			dir, _ := settingsDirWith(t, content)
+			dir, path := settingsDirWith(t, string(data))
 			for _, state := range []string{"written to", "already set in"} {
 				out, err := initIn(dir, tc.env)
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := tc.notice
-				if want == "" {
-					want = "; running sessions keep their old settings"
+				if want := "telemetry " + state + " " + path + reach; out.Message != want {
+					t.Errorf("message = %q, want %q", out.Message, want)
 				}
-				if !strings.Contains(out.Message, state) || !strings.HasSuffix(out.Message, want) || strings.Contains(out.Message, secret) {
-					t.Errorf("message = %q, want %q and suffix %q", out.Message, state, want)
+			}
+			checkSet(t, path, 43180)
+			env := settingsEnv(t, path)
+			for k, v := range tc.file {
+				if env[k] != v {
+					t.Errorf("%s = %#v, want %q kept", k, env[k], v)
 				}
 			}
 		})
@@ -274,7 +276,6 @@ func TestTelemetryClassesEachSource(t *testing.T) {
 		exporter = "OTEL_LOGS_EXPORTER"
 		protocol = "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"
 		endpoint = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
-		beta     = "BETA_TRACING_ENDPOINT"
 		foreign  = "https://otel.example.com/v1/logs"
 	)
 	cases := []struct {
@@ -284,7 +285,7 @@ func TestTelemetryClassesEachSource(t *testing.T) {
 		refused string
 	}{
 		{"unset", nil, ""},
-		{"unset: empty values", map[string]string{exporter: "", protocol: "", endpoint: "", beta: ""}, ""},
+		{"unset: empty values", map[string]string{exporter: "", protocol: "", endpoint: ""}, ""},
 		{"agtk's: endpoint alone", map[string]string{endpoint: testEndpoint}, ""},
 		{"agtk's: another port and other values", map[string]string{endpoint: "http://127.0.0.1:1/v1/logs", exporter: "console", protocol: "grpc"}, ""},
 		{"else: another host", map[string]string{endpoint: foreign, exporter: "otlp"}, endpoint},
@@ -293,8 +294,6 @@ func TestTelemetryClassesEachSource(t *testing.T) {
 		{"else: no port", map[string]string{endpoint: "http://127.0.0.1/v1/logs"}, endpoint},
 		{"else: exporter alone", map[string]string{exporter: "none"}, exporter},
 		{"else: protocol alone", map[string]string{protocol: "http/json"}, protocol},
-		{"else: beta endpoint alone", map[string]string{beta: foreign}, beta},
-		{"else: beta endpoint beside agtk's", map[string]string{beta: foreign, endpoint: testEndpoint}, beta},
 	}
 	for _, tc := range cases {
 		for _, source := range []string{"file", "environment"} {

@@ -35,11 +35,13 @@ const (
 		"when the file's is replaced, or when the file has none and the environment's\n" +
 		"is overridden.\n" +
 		"\n" +
-		"Telemetry is also on for traces and metrics you export yourself.\n" +
+		"Telemetry is also on for traces and metrics you export yourself, and\n" +
 		"OTEL_LOG_TOOL_DETAILS=1 adds tool inputs, such as the full text of Bash\n" +
-		"commands and any token in it, to trace spans, and puts real agent and skill\n" +
-		"names in metrics in place of placeholders. The output names\n" +
-		"OTEL_TRACES_EXPORTER and OTEL_METRICS_EXPORTER when set to other than none.\n" +
+		"commands and any token in it, to logs and trace spans, wherever they go. In\n" +
+		"metrics it only puts real agent, skill, plugin and MCP names in place of\n" +
+		"placeholders. While Claude Code's detailed beta tracing is active, logs go to\n" +
+		"BETA_TRACING_ENDPOINT and the collector gets none. The output says so on every\n" +
+		"run, whether or not you use any of these: they are not looked up.\n" +
 		"\n" +
 		"Managed settings are not read. They outrank these variables, and a logs\n" +
 		"destination they set receives the tool details too.\n" +

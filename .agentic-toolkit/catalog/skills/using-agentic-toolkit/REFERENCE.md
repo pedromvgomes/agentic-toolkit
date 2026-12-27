@@ -346,16 +346,16 @@ with `env` removes these variables until it runs again. To turn telemetry off, d
 variables. It writes nothing and exits 1 when the file's `env` or its own environment sets
 `OTEL_LOGS_EXPORTER`, the logs endpoint or the logs protocol while that source's logs endpoint is
 not `http://127.0.0.1:<any port>/v1/logs`, naming the variable and never its value; an empty value
-counts as unset. It does the same for `BETA_TRACING_ENDPOINT`, whatever the logs endpoint, since
-Claude Code's detailed beta tracing sends logs there instead. Managed settings are not read: they
-outrank these variables, and a logs destination they set receives the tool details too. Another
-value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in
-the file is replaced and named with the value it had, as is an environment one the file overrides by
-setting a variable it did not have. These three also apply to traces and metrics exported elsewhere:
-trace spans then receive tool inputs, the full text of Bash commands and any inline token included,
-and metrics carry real agent and skill names in place of placeholders. The output names
-`OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`, never their values, when set to other than empty
-or `none` (the file's value wins). Exit 0: set. 1: refused or failed. 2: usage error.
+counts as unset. Managed settings are not read: they outrank these variables, and a logs destination
+they set receives the tool details too. Another value of `CLAUDE_CODE_ENABLE_TELEMETRY`,
+`OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in the file is replaced and named with the
+value it had, as is an environment one the file overrides by setting a variable it did not have.
+Telemetry is then also on for traces and metrics exported elsewhere: trace spans receive tool
+inputs, the full text of Bash commands and any inline token included, and metrics only get real
+agent, skill, plugin and MCP names in place of placeholders. While Claude Code's detailed beta
+tracing is active (`ENABLE_BETA_TRACING_DETAILED` on and `BETA_TRACING_ENDPOINT` set), logs go to
+that endpoint and the Collector gets none. The output states this on every run without checking
+whether it applies. Exit 0: set. 1: refused or failed. 2: usage error.
 
 `agtk session init <source> [id]` sets `AGTK_SESSION_ID` and registers the session. `<source>` is
 exactly `CLAUDE` (id from `session_id` of the session-start hook's stdin, written to

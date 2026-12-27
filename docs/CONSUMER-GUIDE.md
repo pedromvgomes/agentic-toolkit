@@ -1221,21 +1221,25 @@ lost.
 - **Logs that already go elsewhere** are left alone. When `OTEL_LOGS_EXPORTER`,
   `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` is set, in the file's
   `env` or in the command's environment, and the logs endpoint of that same source is not
-  `http://127.0.0.1:<any port>/v1/logs`, the command writes nothing and exits 1. It does the same
-  for `BETA_TRACING_ENDPOINT`, whatever the logs endpoint, since Claude Code's detailed beta tracing
-  sends logs there instead. It names the variable and where it is set, never its value. An empty
-  value counts as unset. Managed settings are not read. They outrank these variables, and a logs
-  destination they set receives the tool details too.
+  `http://127.0.0.1:<any port>/v1/logs`, the command writes nothing and exits 1. It names the
+  variable and where it is set, never its value. An empty value counts as unset. Managed settings are
+  not read. They outrank these variables, and a logs destination they set receives the tool details
+  too.
 - **Three variables are not specific to agtk**: `CLAUDE_CODE_ENABLE_TELEMETRY`,
   `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file is replaced,
   and the output names the variable with the value it had, so it can be put back. When the file has
   none and the environment holds another value, the file's overrides it and the output names that too.
 - **Traces and metrics you export yourself** keep their destination, but telemetry is on for them.
   `OTEL_LOG_TOOL_DETAILS=1` adds tool inputs to trace spans (the full text of Bash commands, any token
-  written inline included) and puts real agent and skill names in metrics in place of placeholders.
-  The output names `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`, never their values, when set to
-  anything but empty or `none`, in the file's `env` or, when the file does not set it, in the
-  command's environment.
+  written inline included). In metrics it only puts real agent, skill, plugin and MCP names in place
+  of placeholders.
+- **Detailed beta tracing** sends logs to `BETA_TRACING_ENDPOINT` instead, tool inputs included, so
+  the Collector gets none and no usage is collected while it is active. Claude Code activates it when
+  `ENABLE_BETA_TRACING_DETAILED` is on and that endpoint is set.
+
+The output says on every run that telemetry is on for your own traces and metrics, that logs and
+traces carry tool inputs, and that detailed beta tracing moves the logs. The command does not look up
+whether any of it applies to you, so check it against your own setup.
 
 Every other setting keeps its value, and nothing is written when the six already hold theirs. A write
 sorts the keys and indents the file anew, so the first one can show as a whole-file diff where the

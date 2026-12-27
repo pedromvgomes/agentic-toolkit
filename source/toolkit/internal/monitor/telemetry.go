@@ -24,9 +24,6 @@ const (
 	logsEndpointEnv    = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
 	logsIntervalEnv    = "OTEL_LOGS_EXPORT_INTERVAL"
 	logToolDetailsEnv  = "OTEL_LOG_TOOL_DETAILS"
-	tracesExporterEnv  = "OTEL_TRACES_EXPORTER"
-	metricsExporterEnv = "OTEL_METRICS_EXPORTER"
-	betaEndpointEnv    = "BETA_TRACING_ENDPOINT"
 )
 
 // ownEndpoint matches a logs endpoint that is the Collector's, on any port.
@@ -62,11 +59,14 @@ func SettingsDir() (string, error) {
 // hold theirs. It refuses, writing nothing, when the file or the environment
 // sends logs somewhere else. The Outcome is one line, which also names each
 // variable not specific to agtk whose value in the file is replaced or whose
-// value in the environment is overridden, with that value; names each traces or
-// metrics exporter that is on, never its value, with what OTEL_LOG_TOOL_DETAILS
-// adds to what it exports (tool inputs for traces, real agent and skill names
-// for metrics); and says when agtk's render owns env in this file and so removes
-// the variables.
+// value in the environment is overridden, with that value, and says when agtk's
+// render owns env in this file and so removes the variables.
+//
+// What else the variables reach depends on Claude Code's version, its other
+// variables and the account. The line states that in full on every run, as
+// conditions that hold for any configuration, and nothing here reads those
+// other variables: a guess at what a session will export makes the line false
+// or the refusal wrong.
 //
 // Managed settings are not read. They outrank these variables, and a logs
 // destination they set receives the tool details too.
@@ -159,25 +159,15 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		}
 		state = "written to"
 	}
-	msg := fmt.Sprintf("telemetry %s %s: logs go to %s unless managed settings say otherwise; running sessions keep their old settings", state, path, endpoint)
+	msg := fmt.Sprintf("telemetry %s %s: logs go to %s, or to BETA_TRACING_ENDPOINT instead while Claude Code's detailed beta tracing is active"+
+		"; telemetry is also on for traces and metrics you export yourself"+
+		"; logs and traces carry tool inputs such as command text wherever they go"+
+		"; managed settings can override all of this; running sessions keep their old settings", state, path, endpoint)
 	if len(replaced) > 0 {
 		msg += "; replaced " + strings.Join(replaced, ", ")
 	}
 	if len(overridden) > 0 {
 		msg += "; overrode " + strings.Join(overridden, ", ")
-	}
-	for _, exporter := range []struct{ name, details string }{
-		{tracesExporterEnv, "adds tool inputs such as command text to it"},
-		{metricsExporterEnv, "gives it real agent and skill names in place of placeholders"},
-	} {
-		v, ok := fileVar(exporter.name)
-		// A variable in the file, even an empty one, hides the environment's.
-		if _, inFile := env[exporter.name]; !inFile {
-			v, ok = envVar(exporter.name)
-		}
-		if ok && v != "none" {
-			msg += "; telemetry is on for what " + exporter.name + " exports too, and " + logToolDetailsEnv + "=1 " + exporter.details
-		}
 	}
 	if rendersEnv(settings) {
 		msg += "; agtk's render owns env in this file and the next `agtk render --scope user` removes these variables, so run `agtk monitor init` again after it"
@@ -196,16 +186,11 @@ func rendersEnv(settings map[string]any) bool {
 }
 
 // foreignLogs names the variable by which one source sends logs somewhere
-// other than the Collector, or is "" when the source sets no beta tracing
-// endpoint and either sets none of the logs variables or its logs endpoint is
-// the Collector's. Claude Code's detailed beta tracing exports logs to the beta
-// tracing endpoint instead of through the logs exporter, so that endpoint
-// counts whatever the logs variables hold. get reports whether a variable is
-// set; a value that is not a string is never the Collector's endpoint.
+// other than the Collector, or is "" when the source sets none of the logs
+// variables or its logs endpoint is the Collector's. get reports whether a
+// variable is set; a value that is not a string is never the Collector's
+// endpoint.
 func foreignLogs(get func(name string) (string, bool)) string {
-	if _, ok := get(betaEndpointEnv); ok {
-		return betaEndpointEnv
-	}
 	if endpoint, ok := get(logsEndpointEnv); ok {
 		if ownEndpoint.MatchString(endpoint) {
 			return ""
