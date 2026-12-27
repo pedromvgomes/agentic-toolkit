@@ -307,7 +307,8 @@ The Fixer records `accept` with that `same_as` and the triager's `reason`, and n
 `risk` or `tracked`: the entry repeats the ones the owner's acceptance was recorded with. The Fixer
 never adds a `same_as` the triager did not give. The checker refuses one unless the owner accepted
 that finding itself, through `agtk code-review accept` and not through another `same_as`, in an earlier
-pass, it still stands accepted, and the lines and severity are as above; ask the owner then. The
+pass, it still stands accepted, the lines and severity are as above, and the issue it
+is tracked by, if any, is still open; ask the owner then. The
 thread's reply is an accepted finding's, and names the accepted finding's thread. The report lists
 each match, so the owner can see and correct one.
 
