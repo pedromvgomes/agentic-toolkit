@@ -1,0 +1,17 @@
+{
+  "branch": "claude/fix-732",
+  "created": "2026-12-27T04:55:54Z",
+  "entries": [],
+  "max": 1,
+  "open": {
+    "head": "e547bc56b170019498f41b28ec60467d214b2eff",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T04:55:54Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
