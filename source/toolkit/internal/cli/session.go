@@ -54,7 +54,7 @@ func newSessionSpec() *spec.Command {
 	return &spec.Command{
 		Name:     "session",
 		Summary:  sessionSummary,
-		Commands: []*spec.Command{newSessionInitSpec()},
+		Commands: []*spec.Command{newSessionInitSpec(), newSessionPromptSpec()},
 	}
 }
 

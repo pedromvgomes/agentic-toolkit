@@ -1,0 +1,105 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+	"time"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
+)
+
+const (
+	sessionPromptSummary = "Report to the collector that finished background work woke the session"
+	sessionPromptLong    = "Run it as Claude Code's UserPromptSubmit hook, whose JSON it reads on stdin.\n" +
+		"A prompt that starts with <task-notification> and names a <tool-use-id> is\n" +
+		"one Claude Code wrote because work left in the background finished. Its\n" +
+		"session_id, prompt_id and that tool use id are sent to the collector on\n" +
+		"usage.collector_port, waiting at most one second. The prompt's text is not\n" +
+		"sent. Any other prompt or input sends nothing, and neither does a terminal on\n" +
+		"stdin, which is not read.\n" +
+		"\n" +
+		"It prints nothing, since a hook's output enters the session: a configuration\n" +
+		"that does not load, a collector that is not running and a failed send are\n" +
+		"all silent.\n" +
+		"\n" +
+		"Exit codes:\n" +
+		"  0  always, whether or not anything was sent\n" +
+		"  2  unknown flag or an argument"
+
+	// promptTimeout bounds the report, the probe of the port included: the
+	// session's prompt waits for its hook.
+	promptTimeout = time.Second
+	// maxPromptInput bounds what is read of the hook input. It holds the whole
+	// prompt, and a notification carries the finished work's result; input cut
+	// short does not parse.
+	maxPromptInput = 16 << 20
+
+	taskNotificationOpen = "<task-notification>"
+	toolUseIDOpen        = "<tool-use-id>"
+	toolUseIDClose       = "</tool-use-id>"
+)
+
+// newSessionPromptSpec is `session prompt` as a prompt-submit hook runs it. It
+// skips the update check and the configuration for the reasons `session init`
+// does.
+func newSessionPromptSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "prompt",
+		Summary:     sessionPromptSummary,
+		Description: synopsis("agtk session prompt", sessionPromptLong),
+		Args:        spec.NoArgs(),
+		Annotations: map[string]string{
+			spec.SkipConfig:      "",
+			spec.SkipUpdateCheck: "",
+		},
+		Run: runSessionPrompt,
+	}
+}
+
+// runSessionPrompt never fails and never prints: whatever a hook writes enters
+// the session.
+func runSessionPrompt(ctx context.Context, inv *spec.Invocation) error {
+	if inv.Env.IsTerminal(spec.Stdin) {
+		return nil
+	}
+	body, ok := wakeUpOf(inv.Env.Stdin)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, promptTimeout)
+	defer cancel()
+	if port, err := collectorPort(ctx, inv); err == nil {
+		_ = sessionreg.WakeUp(ctx, port, body)
+	}
+	return nil
+}
+
+// wakeUpOf reads a UserPromptSubmit hook's input. It reports false unless the
+// prompt is a task notification that names a tool use, under a session and a
+// prompt id. A notification quoted later in a prompt is the user's text.
+func wakeUpOf(stdin io.Reader) (sessionreg.PromptBody, bool) {
+	var input struct {
+		SessionID string `json:"session_id"`
+		PromptID  string `json:"prompt_id"`
+		Prompt    string `json:"prompt"`
+	}
+	data, err := io.ReadAll(io.LimitReader(stdin, maxPromptInput))
+	if err != nil || json.Unmarshal(data, &input) != nil {
+		return sessionreg.PromptBody{}, false
+	}
+	rest, ok := strings.CutPrefix(input.Prompt, taskNotificationOpen)
+	if !ok {
+		return sessionreg.PromptBody{}, false
+	}
+	_, rest, ok = strings.Cut(rest, toolUseIDOpen)
+	if !ok {
+		return sessionreg.PromptBody{}, false
+	}
+	id, _, ok := strings.Cut(rest, toolUseIDClose)
+	body := sessionreg.PromptBody{SessionID: input.SessionID, PromptID: input.PromptID, ToolUseID: id}
+	return body, ok && id != "" && body.SessionID != "" && body.PromptID != ""
+}
