@@ -37,7 +37,25 @@ var Names = []string{"claudecode", "codex"}
 // rather than a guess about which CLI it meant.
 var ErrUnnamed = errors.New("no provider configured")
 
+// Session is the session a run is given. The zero value is no session.
+//
+// Claude Code refuses an id that is already in use, so a provider built with a
+// session serves one run.
+type Session struct {
+	// ID is the child's session id, a UUID, or "" for no session.
+	ID string
+	// Registered says the collector has the session, which is what turns the
+	// run's telemetry on.
+	Registered bool
+	// CollectorPort is the loopback port the telemetry of a registered session
+	// is exported to.
+	CollectorPort int
+}
+
 // New resolves a name to a provider.
+//
+// A claudecode run is given session. A codex run is the same with or without
+// one.
 //
 // Both are taken from PATH rather than vendored: agtk runs on a developer's
 // machine against the CLI they are already authenticated with, not against a
@@ -45,12 +63,16 @@ var ErrUnnamed = errors.New("no provider configured")
 //
 // A name the driver has no provider for is a gap to fill in the driver, where
 // the dialect knowledge is tested, rather than an escape hatch here.
-func New(name string) (agentic.Provider, error) {
+func New(name string, session Session) (agentic.Provider, error) {
 	switch name {
 	case "":
 		return nil, ErrUnnamed
 	case "claudecode":
-		return claudecode.NewOnPath()
+		p, err := claudecode.NewOnPath()
+		if err != nil || session.ID == "" {
+			return p, err
+		}
+		return claudeProvider{p, session}, nil
 	case "codex":
 		p, err := codex.NewOnPath()
 		return codexProvider{p}, err
@@ -82,6 +104,34 @@ func (p codexProvider) StreamCommand(req agentic.Request) (agentic.Invocation, e
 	inv, err := p.PathProvider.StreamCommand(req)
 	inv.Args = append(inv.Args, codexCommandArgs...)
 	return inv, err
+}
+
+// claudeProvider embeds the concrete provider for the reason codexProvider
+// does.
+type claudeProvider struct {
+	*claudecode.PathProvider
+	session Session
+}
+
+// StreamCommand names the session in the flag and variables of one run. The
+// driver adds them to the environment it gives the child, where they override
+// an inherited value, and leaves this process's environment as it is.
+func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, error) {
+	inv, err := p.PathProvider.StreamCommand(req)
+	if err != nil {
+		return inv, err
+	}
+	inv.Args = append(inv.Args, "--session-id", p.session.ID)
+	inv.Env["AGTK_SESSION_ID"] = p.session.ID
+	if p.session.Registered {
+		inv.Env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
+		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
+		inv.Env["OTEL_METRICS_EXPORTER"] = "none"
+		inv.Env["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/json"
+		inv.Env["OTEL_EXPORTER_OTLP_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d", p.session.CollectorPort)
+		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
+	}
+	return inv, nil
 }
 
 // Bound is how one run is confined, in the vocabulary its provider has. The

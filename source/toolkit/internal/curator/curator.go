@@ -798,7 +798,7 @@ func newProvider(name string) (agentic.Provider, error) {
 	if name == "" {
 		return nil, ErrNoProvider
 	}
-	p, err := provider.New(name)
+	p, err := provider.New(name, provider.Session{})
 	if err != nil {
 		return nil, fmt.Errorf("memory.agent %v", err)
 	}

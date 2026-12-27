@@ -70,7 +70,7 @@ func missingProvider(err error) error {
 // provider name does not: that is a manifest naming something agtk cannot
 // run anywhere, which no other machine or provider fixes.
 func (d driverInvoker) build(r review.Runner, timeout time.Duration, workDir string) (*agentic.Driver, error) {
-	p, err := provider.New(r.Provider)
+	p, err := provider.New(r.Provider, provider.Session{})
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func readGrant(dir string) ([]string, error) {
 // were the same conversation, and agreement is the signal quorum exists to
 // produce.
 func request(r review.Runner, prompt string, schema json.RawMessage, root *Root, timeout time.Duration) (agentic.Request, error) {
-	p, err := provider.New(r.Provider)
+	p, err := provider.New(r.Provider, provider.Session{})
 	if err != nil {
 		return agentic.Request{}, err
 	}

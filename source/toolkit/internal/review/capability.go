@@ -76,7 +76,7 @@ func CheckCapabilities(filePath string, m *Manifest) error {
 
 // checkRunner resolves one runner's provider and asserts what that run needs.
 func checkRunner(filePath, field string, r Runner) error {
-	p, err := provider.New(r.Provider)
+	p, err := provider.New(r.Provider, provider.Session{})
 	if err != nil {
 		return wrapFieldErr(filePath, field+".provider", ErrUnknownName, err)
 	}
