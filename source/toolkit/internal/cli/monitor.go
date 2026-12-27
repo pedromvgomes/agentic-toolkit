@@ -36,6 +36,9 @@ const (
 		"http://127.0.0.1:<any port>/v1/logs. An empty value counts as unset. Beside\n" +
 		"that endpoint, the exporter and protocol are replaced or overridden without\n" +
 		"being named in the output. Detailed beta tracing is not a reason to refuse.\n" +
+		"It also refuses, writing nothing, when OTEL_LOG_TOOL_DETAILS, the file's or\n" +
+		"else the environment's, is set to something other than 1, true, yes or on\n" +
+		"(any case). Remove it or set it to 1 to proceed.\n" +
 		"CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
 		"OTEL_LOGS_EXPORT_INTERVAL and OTEL_LOG_TOOL_DETAILS are named in the output,\n" +
 		"with the value they had, when the file's is replaced, or when the file has\n" +
@@ -54,8 +57,8 @@ const (
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
-		"  1  refused over a logs variable, or the settings file could not be read or\n" +
-		"     written\n" +
+		"  1  refused over a logs variable or OTEL_LOG_TOOL_DETAILS, or the settings\n" +
+		"     file could not be read or written\n" +
 		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"

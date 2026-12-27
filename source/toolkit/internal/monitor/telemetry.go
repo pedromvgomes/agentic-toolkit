@@ -60,8 +60,13 @@ func SettingsDir() (string, error) {
 // OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set
 // non-empty in the file or the environment and the logs endpoint of that same
 // source is not http://127.0.0.1:<any port>/v1/logs. Detailed beta tracing,
-// which also moves the logs, is accepted and only stated in the Outcome. The
-// Outcome is one line, which also names each variable not specific to agtk whose
+// which also moves the logs, is accepted and only stated in the Outcome.
+//
+// It also refuses when OTEL_LOG_TOOL_DETAILS, the file's value or else the
+// environment's, is set and is not on: turning it on would send command text to
+// every destination of a person who switched it off.
+//
+// The Outcome is one line, which also names each variable not specific to agtk whose
 // value in the file is replaced or whose value in the environment is overridden,
 // with that value, and says when agtk's render owns env in this file and so
 // removes the variables.
@@ -106,6 +111,16 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	// what the environment configures.
 	if name := foreignLogs(envVar); name != "" {
 		return Outcome{}, fmt.Errorf("%s is set in the environment, whose logs endpoint is not the collector's; nothing was written", name)
+	}
+
+	details, where := any(nil), ""
+	if _, ok := fileVar(logToolDetailsEnv); ok {
+		details, where = env[logToolDetailsEnv], path
+	} else if v, ok := envVar(logToolDetailsEnv); ok {
+		details, where = v, "the environment"
+	}
+	if where != "" && !isOn(details) {
+		return Outcome{}, fmt.Errorf("%s is set in %s and is not on; nothing was written; remove it or set it to 1", logToolDetailsEnv, where)
 	}
 
 	endpoint := "http://127.0.0.1:" + strconv.Itoa(cfg.Port) + "/v1/logs"
@@ -177,6 +192,12 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		msg += "; agtk's render owns env in this file and the next `agtk render --scope user` removes these variables, so run `agtk monitor init` again after it"
 	}
 	return Outcome{Message: msg}, nil
+}
+
+// isOn reports whether a variable's value switches it on: 1, true, yes or on in
+// any case, or the JSON number 1 or true.
+func isOn(v any) bool {
+	return slices.Contains([]string{"1", "true", "yes", "on"}, strings.ToLower(fmt.Sprint(v)))
 }
 
 // rendersEnv reports whether _meta.agtk.managed lists env: a render deletes

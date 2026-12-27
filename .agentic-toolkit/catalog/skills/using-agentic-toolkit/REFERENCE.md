@@ -347,9 +347,12 @@ variables. It writes nothing and exits 1 when the file's `env` or its own enviro
 `OTEL_LOGS_EXPORTER`, the logs endpoint or the logs protocol while that source's logs endpoint is
 not `http://127.0.0.1:<any port>/v1/logs`, naming the variable and never its value; an empty value
 counts as unset. Managed settings are not read: they outrank these variables, and a logs destination
-they set receives the tool details too. Another value of `CLAUDE_CODE_ENABLE_TELEMETRY`,
-`OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in the file is replaced and named with the
-value it had, as is an environment one the file overrides by setting a variable it did not have.
+they set receives the tool details too. It also writes nothing and exits 1 when
+`OTEL_LOG_TOOL_DETAILS`, the file's value or else the environment's, is set to something other than
+`1`, `true`, `yes` or `on` (any case); removing it or setting it to `1` lets it proceed. Another
+value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in
+the file that is not refused is replaced and named with the value it had, as is an environment one
+the file overrides by setting a variable it did not have.
 Telemetry is then also on for traces and metrics exported elsewhere: trace spans receive tool
 inputs, the full text of Bash commands and any inline token included, and metrics only get real
 agent, skill, plugin and MCP names in place of placeholders. While Claude Code's detailed beta

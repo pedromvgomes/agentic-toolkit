@@ -352,6 +352,57 @@ func TestTelemetryRefusesTheEnvironmentEvenWhenTheFileIsSet(t *testing.T) {
 	}
 }
 
+func TestTelemetryRefusesToolDetailsThatAreOff(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		env     map[string]string
+		// inFile says the refusal names the file, else the environment.
+		inFile bool
+	}{
+		"file string":          {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":"0"}}`, inFile: true},
+		"file word":            {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":"False"}}`, inFile: true},
+		"file number":          {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":0}}`, inFile: true},
+		"file boolean":         {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":false}}`, inFile: true},
+		"file null":            {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":null}}`, inFile: true},
+		"file off, env on":     {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":"0"}}`, env: map[string]string{"OTEL_LOG_TOOL_DETAILS": "1"}, inFile: true},
+		"environment":          {content: `{}`, env: map[string]string{"OTEL_LOG_TOOL_DETAILS": "0"}},
+		"environment, file ''": {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":""}}`, env: map[string]string{"OTEL_LOG_TOOL_DETAILS": "no"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, path := settingsDirWith(t, tc.content)
+			where := "the environment"
+			if tc.inFile {
+				where = path
+			}
+			// The whole message, so that it carries no value.
+			want := "OTEL_LOG_TOOL_DETAILS is set in " + where + " and is not on; nothing was written; remove it or set it to 1"
+			if _, err := initIn(dir, tc.env); err == nil || err.Error() != want {
+				t.Fatalf("err = %v, want %q", err, want)
+			}
+			if got := readFile(t, path); got != tc.content {
+				t.Errorf("a refused run changed the file: %s", got)
+			}
+		})
+	}
+}
+
+func TestTelemetryAcceptsEverySpellingOfOn(t *testing.T) {
+	for _, value := range []string{`"1"`, `"true"`, `"YES"`, `"On"`, `1`, `true`} {
+		dir, path := settingsDirWith(t, `{"env":{"OTEL_LOG_TOOL_DETAILS":`+value+`}}`)
+		if _, err := initIn(dir, nil); err != nil {
+			t.Fatalf("file %s: %v", value, err)
+		}
+		checkSet(t, path, 43180)
+	}
+	for _, value := range []string{"1", "TRUE", "yes", "on"} {
+		dir, path := settingsDirWith(t, `{}`)
+		if _, err := initIn(dir, map[string]string{"OTEL_LOG_TOOL_DETAILS": value}); err != nil {
+			t.Fatalf("environment %s: %v", value, err)
+		}
+		checkSet(t, path, 43180)
+	}
+}
+
 func TestTelemetryRefusesWhatItCannotRead(t *testing.T) {
 	for _, content := range []string{
 		"{\n  // mine\n  \"model\": \"opus\"\n}",

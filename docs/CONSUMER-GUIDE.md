@@ -1225,10 +1225,15 @@ lost.
   variable and where it is set, never its value. An empty value counts as unset. Managed settings are
   not read. They outrank these variables, and a logs destination they set receives the tool details
   too.
+- **Tool details switched off** stay off. When `OTEL_LOG_TOOL_DETAILS`, the file's value or else the
+  environment's, is set to something other than `1`, `true`, `yes` or `on` (any case), the command
+  writes nothing and exits 1. It names the variable and where it is set, never its value. An empty
+  value counts as unset. Remove the variable or set it to `1` to proceed.
 - **Three variables are not specific to agtk**: `CLAUDE_CODE_ENABLE_TELEMETRY`,
-  `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file is replaced,
-  and the output names the variable with the value it had, so it can be put back. When the file has
-  none and the environment holds another value, the file's overrides it and the output names that too.
+  `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file that is not
+  refused is replaced, and the output names the variable with the value it had, so it can be put
+  back. When the file has none and the environment holds another value, the file's overrides it and
+  the output names that too.
 - **Traces and metrics you export yourself** keep their destination, but telemetry is on for them.
   `OTEL_LOG_TOOL_DETAILS=1` adds tool inputs to trace spans (the full text of Bash commands, any token
   written inline included). In metrics it only puts real agent, skill, plugin and MCP names in place

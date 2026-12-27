@@ -5,8 +5,8 @@ saw:
   - source/toolkit/internal/monitor/telemetry_test.go
 ---
 
-`InitTelemetry` (source/toolkit/internal/monitor/telemetry.go) refuses only over the three OTEL logs
-variables. It does not read `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `BETA_TRACING_ENDPOINT`
+`InitTelemetry` (source/toolkit/internal/monitor/telemetry.go) refuses over the three OTEL logs
+variables and over an `OTEL_LOG_TOOL_DETAILS` that is set and not on. It does not read `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `BETA_TRACING_ENDPOINT`
 or `ENABLE_BETA_TRACING_DETAILED`; its one output line states, on every run, the conditions under
 which data goes elsewhere.
 
