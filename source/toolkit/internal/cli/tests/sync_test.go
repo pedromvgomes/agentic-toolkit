@@ -132,9 +132,13 @@ func syncLocalStack(t *testing.T) (r bumpRemote, work, cache string) {
 	return r, work, cache
 }
 
-func writeLocalStack(t *testing.T, work string, r bumpRemote, ref string) {
+func writeLocalStack(t *testing.T, work string, r bumpRemote, refs ...string) {
 	t.Helper()
-	writeFile(t, filepath.Join(work, "stacks", "local.yaml"), "extends:\n  - "+r.stackRef(ref)+"\n")
+	body := "extends:\n"
+	for _, ref := range refs {
+		body += "  - " + strings.TrimSuffix(r.stackRef(ref), "@") + "\n"
+	}
+	writeFile(t, filepath.Join(work, "stacks", "local.yaml"), body)
 }
 
 func TestSync_ChangedRefInLocalStack_Relocks(t *testing.T) {
@@ -240,18 +244,71 @@ func TestSync_UnchangedLocalStack_SyncsOffline(t *testing.T) {
 	}
 }
 
-// Only a missing pin makes a matching lockfile stale: any other resolve failure
-// is reported as it is, without locking.
-func TestSync_BrokenLocalStack_DoesNotRelock(t *testing.T) {
+// An edit to a local stack can leave every reference answered by a pin of the
+// old lockfile, or ask for one no lookup can answer; either way the lockfile
+// describes the stack as it was.
+func TestSync_EditedLocalStack_LocksWhatItNames(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, after []string
+		want          string
+	}{
+		"its ref dropped":                   {[]string{"v1.0.0"}, []string{""}, "head"},
+		"a ref-less entry beside two refs":  {[]string{"v1.0.0", "v1.1.0"}, []string{"v1.0.0", "v1.1.0", ""}, "head"},
+		"one of two refs dropped, the last": {[]string{"v1.0.0", "v1.1.0"}, []string{"v1.0.0"}, "one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, work, cache := syncLocalStack(t)
+			r.repo.Commit(bumpAgo(5), "head", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "head")})
+			writeLocalStack(t, work, r, tc.before...)
+			if _, _, err := runCLI(t, work, "sync", "--cache", cache); err != nil {
+				t.Fatalf("sync: %v", err)
+			}
+			writeLocalStack(t, work, r, tc.after...)
+
+			if _, _, err := runCLI(t, work, "sync", "--cache", cache); err != nil {
+				t.Fatalf("sync after the edit: %v", err)
+			}
+			if skill := readFile(t, filepath.Join(work, ".claude/skills/foo/SKILL.md")); !strings.Contains(skill, tc.want) {
+				t.Errorf("rendered %q, want the %q version", skill, tc.want)
+			}
+			if stdout, _, err := runCLI(t, work, "lock", "--frozen", "--cache", cache); err != nil {
+				t.Errorf("sync left a lockfile `agtk lock` would change: %v\n%s", err, stdout)
+			}
+		})
+	}
+}
+
+func TestSync_LocalStackLeavesAPinNobodyServes(t *testing.T) {
+	r, work, _ := syncLocalStack(t)
+	lockPath := filepath.Join(work, ".agentic-toolkit", "lock.yaml")
+	lock := readFile(t, lockPath)
+	gone := strings.Replace(lock, r.locked, strings.Repeat("a", 40), 1)
+	if gone == lock {
+		t.Fatalf("the lockfile does not pin %s:\n%s", r.locked, lock)
+	}
+	writeFile(t, lockPath, gone)
+	writeLocalStack(t, work, r, "v1.1.0")
+
+	if _, _, err := runCLI(t, work, "sync", "--cache", t.TempDir()); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if skill := readFile(t, filepath.Join(work, ".claude/skills/foo/SKILL.md")); !strings.Contains(skill, "two") {
+		t.Errorf("the new ref is not rendered:\n%s", skill)
+	}
+}
+
+func TestSync_BrokenLocalStack_KeepsTheLockfile(t *testing.T) {
 	_, work, cache := syncLocalStack(t)
+	lockPath := filepath.Join(work, ".agentic-toolkit", "lock.yaml")
+	lock := readFile(t, lockPath)
 	writeFile(t, filepath.Join(work, "stacks", "local.yaml"), "nonsense: true\n")
 
-	stdout, _, err := runCLI(t, work, "sync", "--cache", cache)
-	if err == nil || !strings.HasPrefix(err.Error(), "resolve: ") {
-		t.Fatalf("error = %v, want the resolve failure", err)
+	_, _, err := runCLI(t, work, "sync", "--cache", cache)
+	if err == nil || !strings.Contains(err.Error(), "local.yaml") {
+		t.Fatalf("error = %v, want one naming the broken stack", err)
 	}
-	if strings.Contains(stdout, "locking against the network") {
-		t.Errorf("a broken stack re-locked:\n%s", stdout)
+	if readFile(t, lockPath) != lock {
+		t.Error("a sync that failed rewrote the lockfile")
 	}
 }
 

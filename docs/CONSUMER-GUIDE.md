@@ -301,8 +301,8 @@ Other commands:
 
 Re-run `agtk lock` (or `agtk sync`) whenever you change the entry manifest,
 want to bump pinned refs to current heads, or pin a new ref.
-`agtk sync` re-locks when the entry manifest differs from what was locked, or when a local stack it
-composes names a ref the lockfile does not pin. With `--dry-run` it previews that lockfile write
+`agtk sync` re-locks when the entry manifest, or a local stack it composes, has
+changed since it was locked. With `--dry-run` it previews that lockfile write
 and leaves the file alone, though it still resolves refs and fills the cache.
 
 ### Refs and pins

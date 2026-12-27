@@ -73,10 +73,12 @@ func TestATagNamedLikeTheDefaultBranchIsNotMistakenForIt(t *testing.T) {
 	tee := r.URL() + "/.agentic-toolkit/catalog/stacks/t.yaml"
 	for _, stacks := range [][]string{{s, tee + "@main"}, {tee + "@main", s}} {
 		dir := bumpConsumer(t, stacks, "", map[string]string{})
-		_, stderr, err := runCLI(t, dir, "lock", "--cache", t.TempDir())
-		if err == nil || !strings.Contains(err.Error()+stderr, "resolved to two commits") ||
-			!strings.Contains(err.Error()+stderr, older) || !strings.Contains(err.Error()+stderr, newer) {
-			t.Errorf("lock of %q = %v\n%s; want both commits named", stacks, err, stderr)
+		for _, command := range []string{"lock", "sync"} {
+			_, stderr, err := runCLI(t, dir, command, "--cache", t.TempDir())
+			if err == nil || !strings.Contains(err.Error()+stderr, "resolved to two commits") ||
+				!strings.Contains(err.Error()+stderr, older) || !strings.Contains(err.Error()+stderr, newer) {
+				t.Errorf("%s of %q = %v\n%s; want both commits named", command, stacks, err, stderr)
+			}
 		}
 	}
 

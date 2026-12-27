@@ -26,17 +26,17 @@ type Lockfile struct {
 	Version int              `yaml:"version" agtkdoc:"required;Lockfile schema version. Currently must be 2."`
 	Sources []ResolvedSource `yaml:"sources" agtkdoc:"required;Every source the resolver touched, in deterministic order."`
 	// ConfigDigest is what makes staleness a question about content. It is
-	// the only record of which manifest produced these pins, and without it
-	// the alternative is comparing mtimes — which calls an untouched manifest
-	// stale whenever a checkout writes it last, and calls an edited one fresh
-	// whenever the edit preserves timestamps.
+	// the only record of which manifest and local stacks produced these pins,
+	// and without it the alternative is comparing mtimes — which calls an
+	// untouched manifest stale whenever a checkout writes it last, and calls an
+	// edited one fresh whenever the edit preserves timestamps.
 	//
 	// Optional so a lockfile predating it still parses. One is treated as
 	// stale, which costs a single re-lock and then converges.
-	ConfigDigest string `yaml:"config_digest,omitempty" agtkdoc:"Digest of the entry manifest these pins were resolved from."`
+	ConfigDigest string `yaml:"config_digest,omitempty" agtkdoc:"Digest of the entry manifest these pins were resolved from, and of the local stacks it composes."`
 }
 
-// Digest renders the canonical digest of an entry manifest's bytes.
+// Digest renders the canonical digest of a manifest's or stack's bytes.
 //
 // Over the raw bytes rather than the parsed stack: a digest of the parse
 // would call two manifests identical whenever the parser ignores what

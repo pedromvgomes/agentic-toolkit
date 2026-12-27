@@ -10,16 +10,15 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
-	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
 
 const syncLong = "Convenience wrapper around `agtk lock`, `agtk fetch`, and\n" +
-	"`agtk render`. If " + LockFileName + " is missing, was locked from\n" +
-	"a different " + ConfigFileName + ", or lacks a pin a local stack asks\n" +
-	"for, agtk re-locks against the network. Then it hydrates the cache\n" +
-	"from the lockfile and renders the resolved plan to disk under the\n" +
-	"chosen scope. --dry-run writes neither the lockfile nor the\n" +
+	"`agtk render`. If " + LockFileName + " is missing, or " + ConfigFileName + "\n" +
+	"or a local stack it composes has changed since it was locked, agtk\n" +
+	"re-locks against the network. Then it hydrates the cache from the\n" +
+	"lockfile and renders the resolved plan to disk under the chosen\n" +
+	"scope. --dry-run writes neither the lockfile nor the\n" +
 	"render; it still resolves refs and fills the cache.\n" +
 	"\n" +
 	"In a git repository, a local definition, context file or stack is read only\n" +
@@ -65,26 +64,24 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 		return err
 	}
 
-	lock, err := freshLock(configFilePath(env), lockfilePath(env))
+	digest := target.digest()
+	lock, err := freshLock(digest, lockfilePath(env))
 	if err != nil {
 		return err
 	}
-	var plan *resolver.Plan
-	if lock != nil {
-		// The manifest's digest says nothing about the local stack files it
-		// composes, so a ref one of them gained shows only as a missing pin.
-		plan, err = resolveFrozen(target, cache, lock)
-		if err != nil && !errors.Is(err, sourcestore.ErrPinNotFound) {
+	if lock == nil {
+		if lock, err = relock(env, target, cache, digest, dryRun); err != nil {
 			return err
 		}
 	}
-	if plan == nil {
-		if lock, err = relock(env, target, cache, dryRun); err != nil {
-			return err
-		}
-		if plan, err = resolveFrozen(target, cache, lock); err != nil {
-			return err
-		}
+
+	provider := sourcestore.NewFrozenProvider(cache, lock)
+	if err := provider.Hydrate(); err != nil {
+		return fmt.Errorf("fetch: %w", err)
+	}
+	plan, err := target.resolve(provider)
+	if err != nil {
+		return fmt.Errorf("resolve: %w", err)
 	}
 
 	return renderPlatforms(plan, env, scope, dryRun, force)
@@ -92,7 +89,7 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 
 // relock resolves every ref against the network and returns the lockfile that
 // pins them, writing it unless dryRun.
-func relock(env *Env, target *resolveInput, cache *sourcestore.Cache, dryRun bool) (*lockfile.Lockfile, error) {
+func relock(env *Env, target *resolveInput, cache *sourcestore.Cache, digest string, dryRun bool) (*lockfile.Lockfile, error) {
 	fmt.Fprintln(env.Stdout, "sync: locking against the network")
 	plan, err := target.resolve(sourcestore.NewLiveProvider(cache))
 	if err != nil {
@@ -105,7 +102,7 @@ func relock(env *Env, target *resolveInput, cache *sourcestore.Cache, dryRun boo
 	if err != nil {
 		return nil, err
 	}
-	data, err := marshalLock(lock, configFilePath(env))
+	data, err := marshalLock(lock, digest)
 	if err != nil {
 		return nil, err
 	}
@@ -117,23 +114,9 @@ func relock(env *Env, target *resolveInput, cache *sourcestore.Cache, dryRun boo
 	return lock, writeProjectFile(path, data)
 }
 
-// resolveFrozen fetches what lock pins and resolves target against those pins
-// alone.
-func resolveFrozen(target *resolveInput, cache *sourcestore.Cache, lock *lockfile.Lockfile) (*resolver.Plan, error) {
-	provider := sourcestore.NewFrozenProvider(cache, lock)
-	if err := provider.Hydrate(); err != nil {
-		return nil, fmt.Errorf("fetch: %w", err)
-	}
-	plan, err := target.resolve(provider)
-	if err != nil {
-		return nil, fmt.Errorf("resolve: %w", err)
-	}
-	return plan, nil
-}
-
-// freshLock returns the lockfile when it describes the manifest on disk, and
-// nil when it is stale and has to be locked again against the network: it is
-// missing, records no manifest digest, or records one that does not match.
+// freshLock returns the lockfile when it records digest, that of the manifest
+// and local stacks on disk, and nil when it is stale and has to be locked again
+// against the network: it is missing, records no digest, or records another.
 // Errors that aren't fs.ErrNotExist propagate.
 //
 // The comparison is over content, because the alternative — which of the two
@@ -144,11 +127,7 @@ func resolveFrozen(target *resolveInput, cache *sourcestore.Cache, lock *lockfil
 // usable. An edit that preserves timestamps makes a mismatched pair look
 // fresh, and sync then renders from pins that no longer describe the manifest
 // without printing anything about it.
-func freshLock(configPath, lockPath string) (*lockfile.Lockfile, error) {
-	cfg, err := os.ReadFile(configPath) // #nosec G304 -- reads the entry manifest at the path the invoker named
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", configPath, err)
-	}
+func freshLock(digest, lockPath string) (*lockfile.Lockfile, error) {
 	lock, err := lockfile.ParseFile(lockPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, os.ErrNotExist) ||
@@ -160,12 +139,8 @@ func freshLock(configPath, lockPath string) (*lockfile.Lockfile, error) {
 	// A lockfile recording no digest predates the field. Calling it fresh
 	// would carry the mtime era's ambiguity forward for as long as nobody
 	// re-locks; calling it stale costs one re-lock and then converges.
-	if lock.ConfigDigest != lockfileConfigDigest(cfg) {
+	if lock.ConfigDigest != digest {
 		return nil, nil
 	}
 	return lock, nil
 }
-
-// lockfileConfigDigest is the digest recorded in a lockfile for the entry
-// manifest that produced it.
-func lockfileConfigDigest(config []byte) string { return lockfile.Digest(config) }

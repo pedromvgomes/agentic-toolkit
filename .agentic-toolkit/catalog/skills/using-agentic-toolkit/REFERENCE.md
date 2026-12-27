@@ -90,9 +90,9 @@ stacks:
 ```
 
 Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins. `agtk sync`
-re-locks when the entry manifest differs from what was locked, or when a local stack it composes
-names a ref the lockfile does not pin. With `--dry-run` it previews that lockfile write and leaves
-the file alone, though it still resolves refs and fills the cache.
+re-locks when the entry manifest, or a local stack it composes, has changed since it was locked.
+With `--dry-run` it previews that lockfile write and leaves the file alone, though it still
+resolves refs and fills the cache.
 
 URL entries must contain `.git/` as the boundary between the repo URL and the in-repo path, and
 the in-repo path points at the *file* for a file-shaped category and at the *bundle directory*

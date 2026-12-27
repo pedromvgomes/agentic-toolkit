@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/goccy/go-yaml"
 	"go.vipengele.org/cli/spec"
@@ -73,7 +75,7 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	data, err := marshalLock(resolved, configFilePath(env))
+	data, err := marshalLock(resolved, target.digest())
 	if err != nil {
 		return err
 	}
@@ -147,6 +149,7 @@ func runLockFrozen(env *Env, path string, resolved []byte, lock *lockfile.Lockfi
 type resolveInput struct {
 	fsys     fs.FS
 	name     string // entry path within fsys
+	raw      []byte // the entry file's content
 	manifest *stack.EntryManifest
 	single   *stack.Stack
 	refs     []stack.ExtendsRef // manifest.Stacks, or the named stack's own external sources — for status's diff
@@ -158,9 +161,8 @@ type resolveInput struct {
 // manifest names resolves from there, and a stack file's own refs resolve
 // from the stack file — see stackDir/entryRelPath.
 //
-// stack.ParseEntryManifestFile already returns a *ParseError whose Error()
-// includes the path; we propagate it as-is to avoid duplicating the path in
-// the rendered message.
+// A *stack.ParseError's Error() includes the path; it is propagated as-is to
+// avoid duplicating the path in the rendered message.
 func loadResolveInput(env *Env) (*resolveInput, error) {
 	// The tree is whatever branch is checked out, so what it may have read
 	// is limited to the project's own files.
@@ -169,18 +171,23 @@ func loadResolveInput(env *Env) (*resolveInput, error) {
 		return nil, err
 	}
 	name := entryRelPath(env)
+	configPath := configFilePath(env)
+	raw, err := os.ReadFile(configPath) // #nosec G304 -- reads the entry manifest at the path the invoker named
+	if err != nil {
+		return nil, &stack.ParseError{Path: configPath, Kind: stack.ErrIO, Message: err.Error(), Wrapped: err}
+	}
 	if env.StackName != "" {
 		st, err := stack.ParseInFS(fsys, name)
 		if err != nil {
 			return nil, err
 		}
-		return &resolveInput{fsys: fsys, name: name, single: st, refs: externalRefsOf(st)}, nil
+		return &resolveInput{fsys: fsys, name: name, raw: raw, single: st, refs: externalRefsOf(st)}, nil
 	}
-	m, err := stack.ParseEntryManifestFile(configFilePath(env))
+	m, err := stack.ParseEntryManifestBytes(configPath, raw)
 	if err != nil {
 		return nil, err
 	}
-	return &resolveInput{fsys: fsys, name: name, manifest: m, refs: m.Stacks}, nil
+	return &resolveInput{fsys: fsys, name: name, raw: raw, manifest: m, refs: m.Stacks}, nil
 }
 
 // externalRefsOf flattens the external sources a stack composes: its
@@ -233,22 +240,36 @@ func buildCache(override string) (*sourcestore.Cache, error) {
 	return sourcestore.DefaultCache()
 }
 
-// marshalLock stamps the entry manifest's digest onto lock and renders it.
+// digest is what a lockfile records of the files its pins were resolved from:
+// the entry manifest and the local stacks it composes, the only files here
+// that can name a remote ref. With no local stack it is the digest of the
+// manifest alone.
+//
+// It is taken here rather than in the resolver because it is over the
+// manifest's bytes on disk, and the resolver is handed a parsed manifest.
+func (t *resolveInput) digest() string {
+	var stacks map[string][]byte
+	if t.manifest != nil {
+		stacks = resolver.LocalStacks(t.manifest.Stacks, "", t.fsys)
+	} else {
+		stacks = resolver.LocalStacks(t.single.Extends, t.name, t.fsys)
+	}
+	raw := slices.Clip(t.raw)
+	for _, name := range slices.Sorted(maps.Keys(stacks)) {
+		raw = fmt.Appendf(raw, "\n%q %s", name, lockfile.Digest(stacks[name]))
+	}
+	return lockfile.Digest(raw)
+}
+
+// marshalLock stamps digest onto lock and renders it.
 //
 // Every writer goes through here. A lockfile written without the digest is
 // indistinguishable from one predating the field, so the next run re-locks
 // against the network, writes another digest-less lockfile, and the run after
 // that does it again — an unbounded loop that looks exactly like the mtime
 // behaviour this replaces.
-//
-// The digest is taken here rather than in the resolver because it is over the
-// manifest's bytes on disk, and the resolver is handed a parsed manifest.
-func marshalLock(lock *lockfile.Lockfile, configPath string) ([]byte, error) {
-	raw, err := os.ReadFile(configPath) // #nosec G304 -- reads the entry manifest at the path the invoker named
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", configPath, err)
-	}
-	lock.ConfigDigest = lockfile.Digest(raw)
+func marshalLock(lock *lockfile.Lockfile, digest string) ([]byte, error) {
+	lock.ConfigDigest = digest
 	data, err := yaml.Marshal(lock)
 	if err != nil {
 		return nil, fmt.Errorf("marshal lockfile: %w", err)

@@ -330,7 +330,7 @@ The resolver writes the lockfile after a successful sync. It pins every source t
 |-------|------|----------|-------------|
 | `version` | `int` | **yes** | Lockfile schema version. Currently must be 2. |
 | `sources` | `[]ResolvedSource` | **yes** | Every source the resolver touched, in deterministic order. |
-| `config_digest` | `string` | no | Digest of the entry manifest these pins were resolved from. |
+| `config_digest` | `string` | no | Digest of the entry manifest these pins were resolved from, and of the local stacks it composes. |
 
 ### `sources` entry (`ResolvedSource`)
 
