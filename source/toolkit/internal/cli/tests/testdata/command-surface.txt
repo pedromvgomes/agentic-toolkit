@@ -63,6 +63,7 @@ memory search: --files --json --limit
 memory show: --json --no-hit
 memory stats: --json
 monitor:
+monitor init:
 monitor start:
 monitor stop:
 plan: --cache --json --quiet

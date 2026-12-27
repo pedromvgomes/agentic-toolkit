@@ -16,11 +16,29 @@ import (
 )
 
 const (
-	monitorSummary = "Run the token-usage collector in the background"
+	monitorSummary = "Run the token-usage collector and turn on the telemetry it reads"
 	monitorLong    = "The collector listens on the loopback port usage.collector_port (43180 by\n" +
 		"default) and forwards token-usage rows to the ingest endpoint of the stored\n" +
 		"ingest token. Its files are in the usage state directory: collector.pid,\n" +
 		"collector.log, collector.lock and monitor.lock."
+
+	monitorInitSummary = "Turn on Claude Code's telemetry for the collector"
+	monitorInitLong    = "Sets six variables under env in Claude Code's user settings file\n" +
+		"(settings.json in the directory CLAUDE_CONFIG_DIR names, else in ~/.claude),\n" +
+		"so that every session started afterwards exports its log events to the\n" +
+		"collector on usage.collector_port. Every other setting keeps its value, and\n" +
+		"nothing is written when the six already hold theirs. Running sessions keep\n" +
+		"their old settings. It needs no ingest token and starts no collector.\n" +
+		"It refuses, writing nothing, when the file or the environment already sends\n" +
+		"logs somewhere else. A replaced CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
+		"OTEL_LOGS_EXPORT_INTERVAL or OTEL_LOG_TOOL_DETAILS is named in the output\n" +
+		"with the value it had.\n" +
+		"\n" +
+		"Exit codes:\n" +
+		"  0  the variables are set\n" +
+		"  1  refused because logs go elsewhere, or the settings file could not be\n" +
+		"     read or written\n" +
+		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"
 	monitorStartLong    = "Starts a detached collector on usage.collector_port and waits until it\n" +
@@ -64,24 +82,29 @@ const (
 		"     program, or another start or stop holds the lock"
 )
 
-// newMonitorSpec is the monitor group with start, stop and the hidden run
+// newMonitorSpec is the monitor group with init, start, stop and the hidden run
 // that start spawns.
 func newMonitorSpec() *spec.Command {
 	return &spec.Command{
 		Name:        "monitor",
 		Summary:     monitorSummary,
-		Description: synopsis("agtk monitor start|stop", monitorLong),
-		Commands:    []*spec.Command{newMonitorStartSpec(), newMonitorStopSpec(), newMonitorRunSpec()},
+		Description: synopsis("agtk monitor init|start|stop", monitorLong),
+		Commands:    []*spec.Command{newMonitorInitSpec(), newMonitorStartSpec(), newMonitorStopSpec(), newMonitorRunSpec()},
 	}
+}
+
+// usageConfig is the usage configuration of this execution.
+func usageConfig(ctx context.Context) config.Usage {
+	if res, ok := vcli.ConfigFrom[config.Config](ctx); ok {
+		return res.Value().Usage
+	}
+	return config.Default().Usage
 }
 
 // monitorSettings is the usage configuration of this execution and the usage
 // state directory, created owner-only when absent.
 func monitorSettings(ctx context.Context) (config.Usage, string, error) {
-	usage := config.Default().Usage
-	if res, ok := vcli.ConfigFrom[config.Config](ctx); ok {
-		usage = res.Value().Usage
-	}
+	usage := usageConfig(ctx)
 	dir, err := usagestate.Dir()
 	if err != nil {
 		return usage, "", err
@@ -90,6 +113,27 @@ func monitorSettings(ctx context.Context) (config.Usage, string, error) {
 		return usage, "", err
 	}
 	return usage, dir, nil
+}
+
+func newMonitorInitSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "init",
+		Summary:     monitorInitSummary,
+		Description: synopsis("agtk monitor init", monitorInitLong),
+		Annotations: map[string]string{spec.SkipUpdateCheck: ""},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			dir, err := monitor.SettingsDir()
+			if err != nil {
+				return err
+			}
+			out, err := monitor.InitTelemetry(monitor.TelemetryConfig{Dir: dir, Port: usageConfig(ctx).CollectorPort})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(inv.Env.Stdout, out.Message)
+			return nil
+		},
+	}
 }
 
 func newMonitorStartSpec() *spec.Command {

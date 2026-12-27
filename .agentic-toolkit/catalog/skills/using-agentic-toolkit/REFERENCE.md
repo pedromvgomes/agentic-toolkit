@@ -334,6 +334,22 @@ request counts as what started it; without its `subagent_completed` event, a con
 stays on the prompt and skill of the run before; a session started by a subagent is stamped as if the main agent
 had started it at that time; of two skills asked for in one prompt, the second counts as nested in the first.
 
+`agtk monitor init` turns on Claude Code's telemetry for every session started afterwards on the
+machine. Run it after `agtk sync` and before Claude starts (`agtk sync && agtk monitor init`); a
+running session keeps its old settings. It needs no ingest token and no Collector. Under `env` in
+`settings.json` of `CLAUDE_CONFIG_DIR`, else `~/.claude`, it sets `CLAUDE_CODE_ENABLE_TELEMETRY=1`,
+`OTEL_LOGS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json`,
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:<usage.collector_port>/v1/logs`,
+`OTEL_LOGS_EXPORT_INTERVAL=1000` and `OTEL_LOG_TOOL_DETAILS=1`, keeps every other setting and writes
+nothing when they are already right. A new port needs it again. A user-scope render of a setting with
+`env` removes these variables until it runs again. To turn telemetry off, delete the six variables.
+It writes nothing and exits 1 when the file's `env` or its own environment sets
+`OTEL_LOGS_EXPORTER`, the logs endpoint or the logs protocol while that source's logs endpoint is not
+`http://127.0.0.1:<any port>/v1/logs`, naming the variable and never its value; an empty value counts
+as unset. Another value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or
+`OTEL_LOG_TOOL_DETAILS` in the file is replaced and named with the value it had; these three also
+apply to metrics or traces exported elsewhere. Exit 0: set. 1: refused or failed. 2: usage error.
+
 `agtk session init <source> [id]` sets `AGTK_SESSION_ID` and registers the session. `<source>` is
 exactly `CLAUDE` (id from `session_id` of the session-start hook's stdin, written to
 `CLAUDE_ENV_FILE`), `GHA` (id `GITHUB_RUN_ID`, written to `GITHUB_ENV`) or `SHELL` (new random id,

@@ -1190,6 +1190,51 @@ on the machine can post to it.
   nothing, and each export is forwarded before the Collector replies, except the held rows of a
   session waiting for its parent.
 
+#### Turning telemetry on
+
+`agtk monitor init` makes every Claude Code session started afterwards on the machine or container
+send its log events to the Collector. Run it after `agtk sync` and before Claude starts, as
+`agtk sync && agtk monitor init` in a shell, a cloud setup script or a CI job. A session already
+running keeps its old settings. The command needs no ingest token and no Collector, and starts
+neither.
+
+It sets six variables under `env` in Claude Code's user settings file, `settings.json` in the
+directory `CLAUDE_CONFIG_DIR` names, else in `~/.claude`:
+
+| Variable | Value |
+|---|---|
+| `CLAUDE_CODE_ENABLE_TELEMETRY` | `1` |
+| `OTEL_LOGS_EXPORTER` | `otlp` |
+| `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` | `http/json` |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://127.0.0.1:<usage.collector_port>/v1/logs` |
+| `OTEL_LOGS_EXPORT_INTERVAL` | `1000` |
+| `OTEL_LOG_TOOL_DETAILS` | `1` |
+
+The settings are the user's, so telemetry is on for every repository; the Collector still forwards
+only registered sessions. With no Collector listening, sessions work as usual and their events are
+lost.
+
+- **After a port change**, run it again: the endpoint holds the port.
+- **A user-scope render** of a setting with `env` removes these variables until `agtk monitor init`
+  runs again.
+- **To turn telemetry off**, delete the six variables from the file's `env`.
+- **Logs that already go elsewhere** are left alone. When `OTEL_LOGS_EXPORTER`,
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` is set, in the file's
+  `env` or in the command's environment, and the logs endpoint of that same source is not
+  `http://127.0.0.1:<any port>/v1/logs`, the command writes nothing and exits 1. It names the
+  variable and where it is set, never its value. An empty value counts as unset.
+- **Three variables are not specific to agtk**: `CLAUDE_CODE_ENABLE_TELEMETRY`,
+  `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file is replaced,
+  and the output names the variable with the value it had, so it can be put back. They also apply to
+  metrics or traces you export yourself, whose destination is left as it is.
+
+Every other setting keeps its value, and nothing is written when the six already hold theirs. A write
+sorts the keys and indents the file anew, so the first one can show as a whole-file diff where the
+file is under version control. A symlink stays one and an existing file keeps its mode; a new file is
+`0600`. The command prints one line on stdout and exits 0 when the variables are set, 1 when it
+refuses or fails (a file that is not a JSON object, an `env` that is not one, a symlink that points at
+nothing, a failed write) and 2 on a usage error.
+
 #### How a row gets its skill
 
 A row's `prompt_id` is the prompt its work belongs to, which can differ from the transcript's. A
