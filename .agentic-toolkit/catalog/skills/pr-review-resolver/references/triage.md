@@ -938,7 +938,8 @@ resumes it too.
   to 10. Raising an existing phase's cap is the owner's decision, made with
   `agtk code-review loop raise --phase <phase> --max <n>`, outside the pre-approved triage group:
   `begin` refuses a `--max` above the stored cap, and a capped phase reads `review` again once the
-  owner raises it. Capped with a finding standing or
+  owner raises it. On a pull request the owner raises it by answering the question the loop asks
+  ("Asking the owner"), which needs no terminal. Capped with a finding standing or
   a fix unreviewed is **not clean**.
 - Stalled, capped and rejected are failures to converge: the change is not ready.
 - **The cap, a stall and left for a person end the reviews, never the work.** No further pass is
@@ -1087,8 +1088,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   marker `<!-- agtk:loop-report pr -->`, carries the outcome, a per-pass table of the RED, AMBER and
   GREEN findings that have a thread and how each ended, the unreviewed commits, the dismissals and deferrals with the
   check's verdicts, the accepted and standing findings, and the command the owner runs next, such
-  as `agtk code-review loop raise --phase pr --max <n>`. It is what the owner reads to decide
-  whether to merge as it stands, to raise the cap, or to act on what stands. There is one per pull
+  as answering the loop's question or `agtk code-review loop raise --phase pr --max <n>`. It is what the
+  owner reads to decide whether to merge as it stands, to give the loop more passes, or to act on what stands. There is one per pull
   request, updated in place:
 
   ```bash
@@ -1131,11 +1132,13 @@ It reads the ledger and posts, as the review App, one comment thread for each of
 | on `stalled`, each finding left `unfixed` | the same |
 | on `rejected`, the open step | `agtk: more`, `agtk: stop` |
 | a prompt-injection finding, `left` | `agtk: cleared`, `agtk: stop` |
+| on `capped`, commits no review has read, when no row above is asked | `agtk: more`, `agtk: stop` |
 
-`agtk: direct` is offered only while two of the ten passes are left, one for the fix and one to review it. Reaching the cap alone asks nothing, and
-neither does a review with no verdict. The command decides what is due, prints `Nothing to ask` when
+`agtk: direct` is offered only while two of the ten passes are left, one for the fix and one to review it. The question about the cap
+only offers more passes: nothing waits for its answer, `agtk pr wait` does not count it, it labels nothing,
+and once ten passes are taken it is not asked. A review with no verdict asks nothing. The command decides what is due, prints `Nothing to ask` when
 nothing is, and posts no question twice, so it is run on every ending but `clean`, and again after any
-failure: the ledger holds each question before it is posted. It then labels the pull request `agtk:needs-human`; the backlog item stays
+failure: the ledger holds each question before it is posted. For any question but the cap's it then labels the pull request `agtk:needs-human`; the backlog item stays
 `agtk:in-review`. When it exits 1 because the repository has no such label, the question is posted all
 the same: run the `agtk backlog labels sync` command it prints, then `ask` again, which only labels.
 When it exits 1 because a question got no thread, or a relay run has not ended, run `ask` again: it looks
@@ -1184,11 +1187,12 @@ is on no thread: run `ask`. Applying twice changes nothing.
 |---|---|---|
 | `agtk: defer` | gives the phase the one pass it takes, never past ten | records it `deferred`, with its issue, and reverts nothing, as "Deferral" says |
 | `agtk: direct <how>` | gives the phase the two passes it takes, never past ten | makes one attempt as directed, with no `redesign`; the pass after it reviews that attempt, and a finding it does not close ends `unfixed` or `asked` and is asked about again |
-| `agtk: more` | starts the count of the open step's refused reports again; what they settled stays settled | the step takes a report: `status` answers `open` |
+| `agtk: more` on `capped` | gives the phase two passes, never past ten | reviews the commits no review has read; the pass after it reviews what that one changes |
+| `agtk: more` on `rejected` | starts the count of the open step's refused reports again; what they settled stays settled | the step takes a report: `status` answers `open` |
 | `agtk: cleared` | the prompt-injection finding no longer stands, in this pass or a later one | nothing: record the finding `left`, as before |
 | `agtk: stop` | `status` answers `stopped` | there is none: update the loop-report comment and stop. The pull request stays open, and its backlog item is labelled `agtk:failed` |
 
-**The phase waits until every question it ended on is answered**, then `status` answers `review` and
+**The phase waits until every question it ended on is answered**, the offer at the cap aside, then `status` answers `review` and
 lists under `answered` what the pass carries out. That pass's review file holds each answered finding
 as its thread gives it, beside the review's own, though the review did not raise it again: `record`
 refuses a pass that leaves one out or ends it another way. They are not handed to the triager again:

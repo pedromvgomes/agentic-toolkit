@@ -424,20 +424,67 @@ func TestAskPostsAStandingPromptInjectionFinding(t *testing.T) {
 	}
 }
 
-// Fixes no review has read end the loop and leave the owner nothing to decide,
-// and so does a review with no verdict, which leaves its pass open.
+// A phase capped at the most passes there are has none to give, and a review with no
+// verdict leaves its pass open.
 func TestAskPostsNothingWhenNoDecisionIsTheOwners(t *testing.T) {
 	t.Parallel()
 	for name, drive := range map[string]func(prPhase){
-		"capped alone": func(p prPhase) { p.fix(1, 1, bug(4, "one")) },
-		"no verdict":   func(p prPhase) { p.begin(5) },
-		"clean":        func(p prPhase) { p.pass(5, nil) },
+		"capped at ten": func(p prPhase) {
+			for n := range reviewloop.RaiseCeiling {
+				p.pass(10, nil)
+				p.commit(n + 1)
+			}
+		},
+		"no verdict": func(p prPhase) { p.begin(5) },
+		"clean":      func(p prPhase) { p.pass(5, nil) },
 	} {
 		p := newPRPhase(t)
 		drive(p)
 		n := newAskNet(p)
 		if out, err := n.ask(); err != nil || len(n.posts) != 0 || !strings.Contains(out, "Nothing to ask") {
 			t.Errorf("%s wrote %v: %v\n%s", name, n.posts, err, out)
+		}
+	}
+}
+
+func TestAskPostsACapReachedWithUnreviewedFixes(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.fix(1, 1, bug(4, "one"))
+	n := newAskNet(p)
+	q, body := n.asks()
+	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "stop"}) {
+		t.Errorf("the marker says %+v", q)
+	}
+	wantIn(t, body, "It took 1 pass(es)", "its last 1 commit(s)", "`agtk: more`: the loop gets two more passes", "`agtk: stop`", "resolve this thread")
+	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
+		t.Errorf("the cap is asked about twice: %v\n%s", err, out)
+	}
+}
+
+// More passes are offered only once nothing else waits for the owner, so no pass is
+// spent on a loop they may still stop.
+func TestAskAsksAboutTheCapOnlyWhenItAsksNothingElse(t *testing.T) {
+	t.Parallel()
+	one, stuck := bug(4, "one"), bug(4, "stuck")
+	steers, left := injection()
+	for name, c := range map[string]struct {
+		other reviewrun.Finding
+		entry map[string]any
+	}{
+		"beside a bug":        {stuck, decided(stuck, nil)},
+		"beside an injection": {steers, left},
+	} {
+		p := newPRPhase(t)
+		p.begin(1)
+		fixed := decided(one, map[string]any{"outcome": "fixed", "commit": p.commit(1)})
+		if code := p.record([]reviewrun.Finding{one, c.other}, fixed, c.entry); code != 0 {
+			t.Fatalf("%s: the pass was not recorded: %d", name, code)
+		}
+		n := newAskNet(p)
+		out, err := n.ask()
+		if asked := n.questions(); err != nil || len(asked) != 1 || asked[0].Finding != c.other.Fingerprint() {
+			t.Errorf("%s: asked %+v: %v\n%s", name, asked, err, out)
 		}
 	}
 }
@@ -709,6 +756,8 @@ type relayPosts struct {
 	silent     bool
 	dispatches int
 	handed     *relayedReview
+	// after runs once the relay took a dispatch.
+	after func()
 }
 
 func (r *relayPosts) Do(req *http.Request) (*http.Response, error) {
@@ -716,11 +765,17 @@ func (r *relayPosts) Do(req *http.Request) (*http.Response, error) {
 	case strings.HasSuffix(req.URL.Path, "/dispatches"):
 		r.dispatches++
 		res, err := r.relayNet.Do(req)
+		if size := len(relayInputs(r.n.t, r.relayNet)["payload"]); size > 65000 {
+			r.n.t.Errorf("a dispatch carries %d characters, more than GitHub takes", size)
+		}
 		in, bad := readRelayedReview(strings.NewReader(relayInputs(r.n.t, r.relayNet)["payload"]))
 		if bad != nil {
 			r.n.t.Errorf("`code-review post` refuses the payload: %v", bad)
 		}
 		r.handed = &in
+		if r.after != nil {
+			r.after()
+		}
 		return res, err
 	case strings.Contains(req.URL.Path, "/actions/runs/") && r.status != 0:
 		return &http.Response{StatusCode: r.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
@@ -763,6 +818,27 @@ func TestAskGoesThroughTheRelayOnAnUnregisteredMachine(t *testing.T) {
 	n.refused = []string{"GET /pulls/7/comments"}
 	if out, err := relays.ask(); err == nil || !strings.Contains(err.Error(), "read what is already asked on acme/widgets#7") {
 		t.Errorf("threads nobody can read gave %v\n%s", err, out)
+	}
+}
+
+// GitHub refuses a dispatch whose inputs are too large, and would again however often
+// the questions are asked, so they are handed over in several.
+func TestAskHandsTheRelayNoMoreThanADispatchTakes(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	var bugs []reviewrun.Finding
+	for n := range 14 {
+		bugs = append(bugs, bug(4, fmt.Sprintf("bug %d %s", n, strings.Repeat("why ", 200))))
+	}
+	p.failedRedesign(bugs...)
+	n := newAskNet(p)
+	relays := relaysTo(n)
+	out, err := relays.ask()
+	if err != nil || len(n.questions()) != len(bugs) {
+		t.Fatalf("%d of %d questions were posted: %v\n%s", len(n.questions()), len(bugs), err, out)
+	}
+	if relays.dispatches < 2 || relays.dispatches >= len(bugs) {
+		t.Errorf("%d questions took %d dispatches", len(bugs), relays.dispatches)
 	}
 }
 
@@ -848,6 +924,28 @@ func TestAskAndAnswersStopWhenAnotherMachineMovedTheLoop(t *testing.T) {
 	}
 	a.wantUntouched("a loop that moved on", out)
 	a.apply()
+}
+
+// The run a dispatch started is saved before it is waited for, and a loop that moved
+// on meanwhile takes no save, so nothing more is handed over.
+func TestAskHandsTheRelayNothingMoreOnceTheLoopMovedOn(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	relays := relaysTo(newAskNet(p))
+	other := loopstate.Open(reviewgit.Repo{Dir: p.otherMachine()})
+	relays.after = func() {
+		data, _, err := other.Read("feature/x")
+		if err == nil {
+			err = other.Write("feature/x", append(data, '\n'))
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if out, err := relays.ask(); err == nil || !strings.Contains(err.Error(), "another machine moved this review loop on") || relays.dispatches != 1 {
+		t.Errorf("a loop that moved on gave %v after %d dispatches\n%s", err, relays.dispatches, out)
+	}
 }
 
 func TestAskAndAnswersRefuseWithNoLedger(t *testing.T) {
