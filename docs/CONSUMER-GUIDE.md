@@ -373,6 +373,14 @@ holds it: a name the render has no definition of fails it, and a server Codex
 cannot take is left out and reported. `extensions.codex.skills_config` is a
 list, written as `[[skills.config]]`.
 
+Some of what Claude renders has no Codex form. An agent's `tools:` does
+not restrict the Codex subagent, and the files beside its `AGENT.md` are
+not written; the render reports each on its own line, the first only while
+`extensions.codex.sandbox_mode` is unset. A skill with
+`extensions.claude.disable_model_invocation` opens its Codex body with a
+line telling the model to run it only when asked, as a converted command
+does: Codex does not enforce it.
+
 Codex expands no `${VAR}` in an MCP server. The adapter translates these
 forms, and no other:
 

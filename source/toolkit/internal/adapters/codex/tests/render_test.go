@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -215,6 +216,80 @@ func TestRender_AgentMCPServerSkipped(t *testing.T) {
 	want := map[string]any{"git": map[string]any{"command": "git-mcp"}}
 	if !reflect.DeepEqual(got["mcp_servers"], want) {
 		t.Errorf("mcp_servers = %#v, want %#v", got["mcp_servers"], want)
+	}
+}
+
+// TestRender_AgentLossNotes: a tool list with no sandbox mode, and the files
+// beside AGENT.md, have no Codex rendering, and each is reported on one line.
+func TestRender_AgentLossNotes(t *testing.T) {
+	const toolsNote = "codex: agent \"reviewer\": tools not rendered: the subagent is not restricted to them (extensions.codex.sandbox_mode limits what it may write)\n"
+	const filesNote = "codex: agent \"reviewer\": companion files not rendered: notes.md, ref/a.txt\n"
+	bundle := makeFS(map[string]string{"AGENT.md": "a", "notes.md": "n", "ref/a.txt": "a"})
+	for _, c := range []struct {
+		name  string
+		tools []string
+		ext   *definitions.CodexAgentExt
+		files fs.FS
+		want  string
+	}{
+		{name: "tools", tools: []string{"Read"}, want: toolsNote},
+		{name: "tools, extension without sandbox", tools: []string{"Read"}, ext: &definitions.CodexAgentExt{ModelReasoningEffort: "low"}, want: toolsNote},
+		{name: "tools with sandbox", tools: []string{"Read"}, ext: &definitions.CodexAgentExt{SandboxMode: "read-only"}},
+		{name: "companions", files: bundle, want: filesNote},
+		{name: "entry only", files: makeFS(map[string]string{"AGENT.md": "a"})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := pdAgent("reviewer", "d", "b\n", "", "default", c.ext)
+			d.Definition.(*definitions.Agent).Tools = c.tools
+			d.EntryPath, d.SourceFS = "AGENT.md", c.files
+			var out bytes.Buffer
+			err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: t.TempDir(), DryRun: true, Stdout: &out})
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			var notes strings.Builder
+			for _, line := range strings.SplitAfter(out.String(), "\n") {
+				if strings.HasPrefix(line, "codex: ") {
+					notes.WriteString(line)
+				}
+			}
+			if notes.String() != c.want {
+				t.Errorf("notes = %q, want %q", notes.String(), c.want)
+			}
+		})
+	}
+}
+
+// TestRender_SkillInvocationNotice: a skill the model may not invoke says so
+// at the top of its Codex body; any other skill's body is its own.
+func TestRender_SkillInvocationNotice(t *testing.T) {
+	const notice = "> Run this only when the user explicitly asks for it — do not invoke it on your own."
+	const head = "---\nname: foo\ndescription: d\n---\n\n"
+	for _, c := range []struct {
+		name, body, want string
+		ext              *definitions.ClaudeSkillExt
+	}{
+		{name: "disabled", body: "\nbody\n", ext: &definitions.ClaudeSkillExt{DisableModelInvocation: true}, want: head + notice + "\n\nbody\n"},
+		{name: "disabled, empty body", ext: &definitions.ClaudeSkillExt{DisableModelInvocation: true}, want: head + notice + "\n"},
+		{name: "allowed", body: "body\n", ext: &definitions.ClaudeSkillExt{}, want: head + "body\n"},
+		{name: "no extension", body: "body\n", want: head + "body\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			d := pdSkill("foo", "d", c.body, ".", "default", makeFS(map[string]string{"SKILL.md": "s"}))
+			d.EntryPath = "SKILL.md"
+			d.Definition.(*definitions.Skill).Extensions.Claude = c.ext
+			if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp}); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(tmp, ".agents/skills/foo/SKILL.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.want {
+				t.Errorf("SKILL.md = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

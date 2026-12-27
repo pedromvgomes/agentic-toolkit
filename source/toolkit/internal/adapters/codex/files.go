@@ -3,6 +3,8 @@ package codex
 import (
 	"fmt"
 	"io"
+	"io/fs"
+	"path"
 	"sort"
 	"strings"
 
@@ -137,19 +139,54 @@ func planAgent(d resolver.PlannedDefinition, rts roots, declared map[string]bool
 	if note := modelNote(a); note != "" {
 		notes = append(notes, note)
 	}
+	if len(a.Tools) > 0 && (a.Extensions.Codex == nil || a.Extensions.Codex.SandboxMode == "") {
+		notes = append(notes, fmt.Sprintf("codex: agent %q: tools not rendered: the subagent is not restricted to them (extensions.codex.sandbox_mode limits what it may write)", a.Name))
+	}
+	companions, err := companionFiles(d)
+	if err != nil {
+		return fsops.WholeOp{}, nil, fmt.Errorf("codex: agent %q: list companion files: %w", a.Name, err)
+	}
+	if len(companions) > 0 {
+		notes = append(notes, fmt.Sprintf("codex: agent %q: companion files not rendered: %s", a.Name, strings.Join(companions, ", ")))
+	}
 	return fsops.SingleFileOp(rts.ProjectRoot, ".codex/agents", d.Name+".toml", content), notes, nil
+}
+
+// companionFiles names the files a subagent's bundle holds beside its
+// AGENT.md, relative to the bundle.
+func companionFiles(d resolver.PlannedDefinition) ([]string, error) {
+	if d.SourceFS == nil {
+		return nil, nil
+	}
+	dir := path.Dir(d.EntryPath)
+	var names []string
+	err := fs.WalkDir(d.SourceFS, dir, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && p != d.EntryPath {
+			names = append(names, strings.TrimPrefix(p, dir+"/"))
+		}
+		return nil
+	})
+	return names, err
 }
 
 // renderSkill renders a skill's SKILL.md. Codex's documented frontmatter
 // shape is just name and description — no allowed-tools or argument-hint
-// vocabulary the way Claude's skills have.
+// vocabulary the way Claude's skills have. A skill Claude's model may not
+// invoke says so at the top of its body.
 func renderSkill(def definitions.Definition) ([]byte, error) {
 	s := def.(*definitions.Skill)
 	type fm struct {
 		Name        string `yaml:"name"`
 		Description string `yaml:"description"`
 	}
-	return frontmatterPlusBody(fm{Name: s.Name, Description: s.Description}, s.Body)
+	body := s.Body
+	if ext := s.Extensions.Claude; ext != nil && ext.DisableModelInvocation {
+		body = strings.TrimSpace(commandInvocationNotice + "\n\n" + strings.TrimSpace(body))
+	}
+	return frontmatterPlusBody(fm{Name: s.Name, Description: s.Description}, body)
 }
 
 // renderRule renders a rule's whole-owned file under .agents/rules/.
