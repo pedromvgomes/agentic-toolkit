@@ -3170,54 +3170,315 @@
       "path": "source/toolkit/internal/reviewrun/invoke.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "bfcef3d75e0c4ed9604f7ac05c858c2b02854157",
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:143",
+        "source/toolkit/internal/provider/provider.go:72",
+        "source/toolkit/internal/sessionreg/probe.go:17-20",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:80-82"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 143,
+        "failure_scenario": "A user works behind a corporate proxy with HTTP_PROXY/HTTPS_PROXY set and no NO_PROXY entry covering 127.0.0.1. They also export OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer <backend token>' for their own backend. They run `agtk code-review run` inside a session with AGTK_SESSION_ID set and the collector up. Registration succeeds because loopbackClient ignores proxies, so Registered is true. StreamCommand sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:<port>/v1/logs and leaves the proxy variables alone. The Claude child then sends each logs export through the proxy. The proxy receives the Authorization header and the user's email over plain http, and the collector receives nothing.",
+        "fingerprint": "49b84f4f66ea",
+        "issue": "A registered run is told to export its logs to a plain-http loopback URL, but nothing keeps that export off an inherited HTTP(S) proxy. The child inherits HTTP_PROXY/HTTPS_PROXY. When they apply to the exporter, the log records (account email, account and organisation ids, session ids) go to the proxy in cleartext, along with any headers from OTEL_EXPORTER_OTLP_HEADERS. Those headers are typically the bearer token of the user's own telemetry backend. The proxy operator, or anyone on the path to it, gains a credential and personal data they did not have. The repository already treats this as a leak for its own clients: sessionreg sets `Proxy: nil`, and usageingest/send.go lines 58-62 refuses to send plain http through HTTP_PROXY. The threat model text in this change claims 'uses no proxy' only for the two sessionreg posts and says nothing about this export. The reading I could not confirm by running it is that Claude Code's OTLP HTTP exporter applies the proxy variables to a loopback logs endpoint. The usage rows are also lost silently in this case.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064883640
+        ],
+        "severity": "RED",
+        "start_line": 143,
+        "suggestion": "Measure a registered run with HTTP_PROXY and HTTPS_PROXY pointed at a local listener, with and without NO_PROXY. If the export reaches the listener, append 127.0.0.1 to the child's inherited NO_PROXY and no_proxy in the same block, keeping the user's entries. Confirm the exporter honours it for the logs-specific endpoint. If it does not, leave telemetry off for a run whose environment names a proxy."
+      },
+      "fingerprint": "49b84f4f66ea",
+      "fix_files": [
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 143,
+      "loses": "A user behind a proxy with Claude Code older than 2.1.191: the headers they export for their own backend and the log events reach the proxy, and the run goes unmeasured.",
+      "needs": [
+        {
+          "condition": "Claude Code older than 2.1.191",
+          "line": "source/toolkit/internal/provider/provider.go:72"
+        },
+        {
+          "condition": "The shell sets a proxy",
+          "line": "source/toolkit/internal/provider/provider.go:143"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/provider/provider.go:143",
+      "reason": "Reproduced by running the CLI with the variables a registered run gets, a proxy set and a dummy header: from 2.1.100 to 2.1.190 the proxy received POST /v1/logs with the header, and from 2.1.191 to 2.1.358 the logs went straight to the loopback port. The owner chose to name 2.1.191 as the oldest supported version behind a proxy, with no version check.",
+      "risk": null,
+      "severity": "RED",
+      "test": "none: a stated requirement",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:127-143",
+        "source/toolkit/internal/sessionreg/post.go:48-52",
+        "source/toolkit/internal/collector/server.go:163",
+        "source/toolkit/internal/collector/server.go:234-264",
+        "source/toolkit/internal/collector/server.go:276-281"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 37,
+        "failure_scenario": "A user exports OTEL_EXPORTER_OTLP_HEADERS with a bearer token for their own backend and runs `agtk code-review run` in a session with AGTK_SESSION_ID set. provider.go:139-143 turns log export on and points it at the collector's port, and the token is attached to every export to a listener it was not issued for. A later reviewer who files this, or a variant where the header travels further than the collector, finds it declared 'no exposure' and out of scope, and dismisses it.",
+        "fingerprint": "c5a850f2574a",
+        "issue": "The change adds a trusted party and an out-of-scope entry to the threat model that cover its own new behaviour, so the owner has to confirm both. The collector becomes trusted 'with the user's own data', and OpenTelemetry headers reaching it are declared 'no exposure'. A new 'Out of scope' entry (lines 139-141) also puts telemetry settings the user changes out of scope, 'credentials in its headers included'. At the base, the collector is described only as an unauthenticated loopback endpoint, and nothing accepts sending the user's own backend credentials to it. The base also accepts hostile project settings redirecting usage rows only as long as 'no token of the user's goes with them'. The new wording can be read as waiving that condition. The user running agtk already holds these headers, so the collector itself gives nobody new access; what needs confirming is the loosened rule. The question is whether the headers should be kept from the run's logs export where it starts.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5064883645
+        ],
+        "severity": "AMBER",
+        "start_line": 35,
+        "suggestion": "Have the owner confirm both entries. If accepted, record this as one row under 'Accepted risks' with a 'Holds as long as' condition: the headers reach only the loopback collector, which neither stores nor logs them. State that the 'no token of the user's goes with them' condition on hostile project settings still stands."
+      },
+      "fingerprint": "c5a850f2574a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+        "fingerprints": [
+          "2c7a0920ab48",
+          "7b174d3b391e",
+          "9f77a454b904",
+          "feda949ea62d",
+          "50cf1e86189e"
+        ]
+      },
+      "line": 35,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything. The header goes from the user's own child process to the user's own agtk daemon on the same machine, which discards it. I searched every non-test file of internal/collector for uses of request headers and found only Content-Type and Content-Encoding (server.go:235 and 240), and every caller of Monitor.Session (reviewrun/invoke.go:109, curator/curator.go:550), which all go through the identity check.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "Nobody loses anything by the header reaching the collector, and the wording does not loosen the condition the finding names. The logs endpoint is always 127.0.0.1 on the collector's port (provider.go:143). It is set only when registration succeeded (provider.go:127, monitor.go:79), which needs the listener to identify itself as the collector (post.go:48-52). The collector binds loopback only (server.go:163). Of a logs request it reads the body, Content-Type and Content-Encoding (server.go:235-240, 276-281). No non-test code in the package reads, stores or logs Authorization. The accepted risk about hostile project settings keeps its condition 'no token of the user's goes with them', and the new out-of-scope entry covers only settings the user changes, so it does not waive that. The threat model is not cited as evidence, because this change edits it. This dismissal does not replace the owner's confirmation of the new wording: the change adds a trusted party and an out-of-scope entry, which count only once a person merges them, so both should be named to the owner. Whether the header can travel past the collector through a proxy is finding 49b84f4f66ea, escalated separately and not settled here.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:127-143",
+        "source/toolkit/internal/sessionreg/post.go:48-52",
+        "source/toolkit/internal/sessionreg/probe.go:82-84",
+        "source/toolkit/internal/collector/server.go:163",
+        "source/toolkit/internal/collector/server.go:234-264"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 141,
+        "failure_scenario": "A user exports OTEL_EXPORTER_OTLP_HEADERS=\"authorization=Bearer <backend token>\" for their own backend and runs `agtk code-review run` inside a session with AGTK_SESSION_ID. provider.go:139-143 turns telemetry on and points the logs at 127.0.0.1:<port>, so the child sends that bearer token to whatever serves the port. The base threat model lists neither the collector as trusted with such credentials nor this as out of scope. After this edit, any later review must treat a leak along this path as settled.",
+        "fingerprint": "8a63ba86f21b",
+        "issue": "The change edits the threat model it is judged against. It adds the collector as a trusted party, says the user's OTLP headers reaching it \"are no exposure\", and puts telemetry settings, with \"credentials in its headers included\", out of scope. review-notes/threat-model.md says a newly trusted party or newly accepted risk is a finding, so that the owner confirms it. What is loosened is the treatment of the backend credentials a user keeps in OTEL_EXPORTER_OTLP_HEADERS: this same change makes agtk redirect the log export that carries them. The person who sets those headers already holds the credential, so this is a confirmation request and not an exploit.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5064883651
+        ],
+        "severity": "AMBER",
+        "start_line": 139,
+        "suggestion": "Have the repository owner explicitly confirm both additions (the trusted collector entry and the out-of-scope entry). If they do not, set OTEL_EXPORTER_OTLP_HEADERS aside for registered runs, or keep the concern in scope."
+      },
+      "fingerprint": "8a63ba86f21b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+        "fingerprints": [
+          "2c7a0920ab48",
+          "7b174d3b391e",
+          "9f77a454b904",
+          "feda949ea62d",
+          "50cf1e86189e"
+        ]
+      },
+      "line": 139,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything. The user's header reaches only the user's own collector over loopback, after it has identified itself, and is neither stored, logged nor forwarded. I searched the non-test files of internal/collector for header reads and found only Content-Type and Content-Encoding, and I found no path in provider.go that sets the endpoint without a successful registration.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The scenario says the bearer token goes to 'whatever serves the port', and the code does not do that at launch. Telemetry is pointed at the port only for a registered session (provider.go:127), and registration requires GET /v1/identity to answer as the collector before anything is posted (post.go:48-52, probe.go:82). The listener is agtk's own daemon, bound to 127.0.0.1 (server.go:163), and it reads only Content-Type and Content-Encoding from the headers (server.go:235-240). A program that takes the port over after registration would need to run on the user's machine already. The finding itself says it is a confirmation request and not an exploit. The new text covers headers reaching the loopback collector and settings the user changes, so it does not settle a leak that goes elsewhere: 49b84f4f66ea is escalated in this same pass. The threat model is not cited as evidence, because this change edits it. The owner still has to confirm both additions by merging, and the report should name them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "bfcef3d75e0c4ed9604f7ac05c858c2b02854157",
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:143",
+        "source/toolkit/internal/provider/provider.go:72",
+        "source/toolkit/internal/sessionreg/probe.go:17-20",
+        "source/toolkit/internal/provider/monitor.go:70-79",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:80-82"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 143,
+        "failure_scenario": "A cloud container or corporate machine has HTTPS_PROXY/HTTP_PROXY set, with no NO_PROXY entry that the exporter honours for 127.0.0.1. `agtk code-review run` is started in a session with AGTK_SESSION_ID while the collector runs. sessionreg posts directly and gets 204, so Registered is true. The child claude process inherits the proxy variables and posts http://127.0.0.1:43180/v1/logs through the proxy, which cannot reach the container's loopback. Every usage row of the panel is missing and nothing reports it. ADR 0058 lists cloud sessions as \"Not established\".",
+        "fingerprint": "95f252bb1e7f",
+        "issue": "A registered run's logs are pointed at a loopback URL, but nothing keeps the child from sending that request through the user's HTTP(S) proxy. agtk's own probe and registration bypass proxies (`Proxy: nil` in sessionreg/probe.go), so registration succeeds and telemetry is switched on even where the child's exporter cannot reach the collector. The run's usage is then lost silently, and its log events, which carry the user's email and account ids, go to the proxy. The user's own logs backend also gets nothing, because its endpoint was overridden. The unconfirmed step is whether Claude Code's OTLP exporter applies the proxy variables to a loopback logs endpoint; the driver and CLI sources were not readable here.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064883655
+        ],
+        "severity": "AMBER",
+        "start_line": 143,
+        "suggestion": "Measure a registered run with HTTPS_PROXY and HTTP_PROXY set. If the exporter uses the proxy, append 127.0.0.1 to the child's NO_PROXY/no_proxy, keeping the inherited value, or document the limit."
+      },
+      "fingerprint": "95f252bb1e7f",
+      "fix_files": [
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 143,
+      "loses": "A user behind a proxy with Claude Code older than 2.1.191: the headers they export for their own backend and the log events reach the proxy, and the run goes unmeasured.",
+      "needs": [
+        {
+          "condition": "Claude Code older than 2.1.191",
+          "line": "source/toolkit/internal/provider/provider.go:72"
+        },
+        {
+          "condition": "The shell sets a proxy",
+          "line": "source/toolkit/internal/provider/provider.go:143"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/provider/provider.go:143",
+      "reason": "Reproduced by running the CLI with the variables a registered run gets, a proxy set and a dummy header: from 2.1.100 to 2.1.190 the proxy received POST /v1/logs with the header, and from 2.1.191 to 2.1.358 the logs went straight to the loopback port. The owner chose to name 2.1.191 as the oldest supported version behind a proxy, with no version check.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: a stated requirement",
+      "tracked": null
+    },
+    {
+      "category": "conventions:domain-vocabulary",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "77b94d75911d",
+      "fix_files": [],
+      "line": 95,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "1ba0d8cce8d1",
+      "fix_files": [],
+      "line": 108,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "performance",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "9c0fcd042b6b",
+      "fix_files": [],
+      "line": 109,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewrun/invoke.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "04403fee080672efd24bc6492f6b065f5a69cdef",
-    "opened_by": "run",
-    "pass": 5,
-    "review_base": "a7494f0218fb4ec84324418f26c0e1d38e09fad6",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T06:28:54Z",
-      "available": true,
-      "cost_usd": 3.7621431999999997,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "49b84f4f66ea",
-        "8a63ba86f21b",
-        "95f252bb1e7f",
-        "c5a850f2574a"
-      ],
-      "head": "04403fee080672efd24bc6492f6b065f5a69cdef",
-      "lands_on": {
-        "8a63ba86f21b": {
-          "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
-          "fingerprints": [
-            "2c7a0920ab48",
-            "7b174d3b391e",
-            "9f77a454b904",
-            "feda949ea62d",
-            "50cf1e86189e"
-          ]
-        },
-        "c5a850f2574a": {
-          "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
-          "fingerprints": [
-            "2c7a0920ab48",
-            "7b174d3b391e",
-            "9f77a454b904",
-            "feda949ea62d",
-            "50cf1e86189e"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T06:25:48Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -3438,6 +3699,61 @@
         "head": "a7494f0218fb4ec84324418f26c0e1d38e09fad6",
         "lands_on": {
           "0a032f0ab83a": {
+            "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+            "fingerprints": [
+              "2c7a0920ab48",
+              "7b174d3b391e",
+              "9f77a454b904",
+              "feda949ea62d",
+              "50cf1e86189e"
+            ]
+          },
+          "c5a850f2574a": {
+            "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+            "fingerprints": [
+              "2c7a0920ab48",
+              "7b174d3b391e",
+              "9f77a454b904",
+              "feda949ea62d",
+              "50cf1e86189e"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "bfcef3d75e0c4ed9604f7ac05c858c2b02854157"
+      ],
+      "fingerprints": [
+        "49b84f4f66ea",
+        "8a63ba86f21b",
+        "95f252bb1e7f",
+        "c5a850f2574a"
+      ],
+      "head_after": "bfcef3d75e0c4ed9604f7ac05c858c2b02854157",
+      "head_before": "04403fee080672efd24bc6492f6b065f5a69cdef",
+      "pass": 5,
+      "recorded": "2026-12-27T07:07:07Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T06:28:54Z",
+        "available": true,
+        "cost_usd": 3.7621431999999997,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "49b84f4f66ea",
+          "8a63ba86f21b",
+          "95f252bb1e7f",
+          "c5a850f2574a"
+        ],
+        "head": "04403fee080672efd24bc6492f6b065f5a69cdef",
+        "lands_on": {
+          "8a63ba86f21b": {
             "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
             "fingerprints": [
               "2c7a0920ab48",
