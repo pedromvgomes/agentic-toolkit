@@ -1,5 +1,31 @@
 {
   "branch": "claude/fix-732",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "security:secret-exposure",
+        "confidence": "medium",
+        "corroboration": 1,
+        "end_line": 172,
+        "evidence": "\tfsys := sourcestore.GuardLinks(os.DirFS(stackDir(env)))",
+        "failure_scenario": "A pull request adds the link `.agentic-toolkit/repo.md -> ../.env`, or a rule or skill companion linked the same way. A maintainer whose checkout holds an ignored .env checks out the branch and runs `agtk sync`. readContext (resolver/entryscan.go:197) calls fs.ReadFile on the guard; linkfs.Resolve finds a relative link ending at a regular file inside the root and outside .git and returns it. The context file is read raw with no frontmatter check, so the whole .env becomes the first instruction in CLAUDE.md or AGENTS.md. It is sent to the model in the next session and published if that file is committed. Unconfirmed step: whether a given repository commits its rendered file.",
+        "fingerprint": "b2ab320b39ef",
+        "id": "f8",
+        "issue": "The guard now protecting project reads accepts any regular file inside the project directory. In a fetched worktree every such file is committed content. In a user's own project the directory also holds uncommitted, git-ignored files such as .env, local credentials and key files. A branch author can commit a relative link to one of them and have its contents rendered into CLAUDE.md or AGENTS.md, which are loaded into model sessions and may be committed. The guard's own rationale for refusing .git, that its contents are \"not content the source committed\", applies equally to ignored files. The new documentation declares such links allowed, and the change removes the threat model's gap entry for this read path (#732) with this part still open. The branch author cannot read the user's .env, so they gain exposure of a secret.",
+        "origin": "preexisting",
+        "path": "source/toolkit/internal/cli/lock.go",
+        "reviewer": "security",
+        "severity": "AMBER",
+        "start_line": 172,
+        "suggestion": "For the project tree, also refuse a link whose resolved target git does not track (or ignores), reusing the link guard as the place for the rule. If the owner prefers to live with it, list it under \"Gaps not accepted\" in docs/THREAT_MODEL.md beside #502 rather than dropping the entry as fully closed.",
+        "unverified": false
+      },
+      "fingerprint": "b2ab320b39ef",
+      "outcome": "unfixed",
+      "reason": "Following links is not what exposes the file: context: .env in the manifest renders it without one, so the fix is a rule on what a definition source may be, not on links.",
+      "tried": []
+    }
+  ],
   "created": "2026-12-27T04:55:54Z",
   "entries": [],
   "max": 1,
