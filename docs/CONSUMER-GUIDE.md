@@ -394,6 +394,9 @@ a server a form Codex takes, which is how the catalog's two do it:
   MCP key, so add it to `~/.codex/config.toml` under another server name,
   where it is not committed.
 
+Codex takes `extensions.codex.bearer_token_env_var` on a streamable http
+server only; on a stdio server the render leaves it out and says so.
+
 Three things to know before opting into `codex`:
 
 - **`AGENTS.md` becomes agtk's file.** It is rewritten from your

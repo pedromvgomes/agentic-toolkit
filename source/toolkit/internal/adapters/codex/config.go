@@ -331,6 +331,9 @@ func collectMCPServers(plan *resolver.Plan) (map[string]any, []string) {
 			notes = append(notes, fmt.Sprintf("codex: mcp %q not rendered: %s", m.Name, skipped))
 			continue
 		}
+		if m.Transport == definitions.TransportStdio && ext.BearerTokenEnvVar != "" {
+			notes = append(notes, fmt.Sprintf("codex: mcp %q: extensions.codex.bearer_token_env_var not rendered: Codex rejects it on a stdio server", m.Name))
+		}
 		setServerOptions(entry, ext)
 		out[m.Name] = entry
 	}
@@ -359,9 +362,6 @@ func setServerOptions(entry map[string]any, ext definitions.CodexMCPExt) {
 	}
 	if ext.Required {
 		entry["required"] = true
-	}
-	if ext.BearerTokenEnvVar != "" {
-		entry["bearer_token_env_var"] = ext.BearerTokenEnvVar
 	}
 }
 

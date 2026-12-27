@@ -161,6 +161,34 @@ func TestRender_AgentMCPServerUnknown(t *testing.T) {
 	}
 }
 
+// TestRender_BearerTokenByTransport: the bearer token variable reaches a
+// streamable-http server only; Codex rejects the whole file for it on stdio.
+func TestRender_BearerTokenByTransport(t *testing.T) {
+	tmp := t.TempDir()
+	ext := &definitions.CodexMCPExt{BearerTokenEnvVar: "TOKEN"}
+	plan := makePlan([]resolver.PlannedDefinition{
+		pdMCP("local", definitions.TransportStdio, &definitions.MCPServer{Command: "run"}, ext, "default"),
+		pdMCP("remote", definitions.TransportHTTP, &definitions.MCPServer{URL: "https://x.test"}, ext, "default"),
+	}, "default")
+
+	var out bytes.Buffer
+	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	got := mustReadTOML(t, filepath.Join(tmp, ".codex/config.toml"))["mcp_servers"]
+	want := map[string]any{
+		"local":  map[string]any{"command": "run"},
+		"remote": map[string]any{"url": "https://x.test", "bearer_token_env_var": "TOKEN"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mcp_servers = %#v, want %#v", got, want)
+	}
+	const note = "codex: mcp \"local\": extensions.codex.bearer_token_env_var not rendered: Codex rejects it on a stdio server\n"
+	if strings.Count(out.String(), "bearer_token_env_var not rendered") != 1 || !strings.Contains(out.String(), note) {
+		t.Errorf("output = %q, want exactly the note %q", out.String(), note)
+	}
+}
+
 // TestRender_AgentMCPServerSkipped: a server Codex cannot express is left out
 // of the subagent that names it, and both places report it.
 func TestRender_AgentMCPServerSkipped(t *testing.T) {

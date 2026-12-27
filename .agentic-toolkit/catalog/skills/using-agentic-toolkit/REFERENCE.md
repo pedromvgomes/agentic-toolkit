@@ -488,6 +488,8 @@ a server Codex cannot take is left out and reported), and `skills_config` is a l
 with a reference anywhere else is left out and named by the render; give it a form Codex takes with
 `extensions.codex` `args`, `url` or `env_vars`. Context7 reads `CONTEXT7_KEY` on Claude and
 `CONTEXT7_API_KEY` on Codex.
+`extensions.codex.bearer_token_env_var` is written for a streamable http server only; on stdio the
+render leaves it out and says so.
 
 **On the `codex` platform only, a skill and a command sharing a name collide.** Both resolve to
 `.agents/skills/<name>/SKILL.md`; the skill wins and the command is dropped from the Codex

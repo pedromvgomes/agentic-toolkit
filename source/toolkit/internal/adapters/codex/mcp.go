@@ -103,5 +103,9 @@ func httpEntry(m *definitions.MCPServer, ext definitions.CodexMCPExt) (map[strin
 	if len(fromEnv) > 0 {
 		entry["env_http_headers"] = fromEnv
 	}
+	// Codex rejects the whole file for this key on a stdio server.
+	if ext.BearerTokenEnvVar != "" {
+		entry["bearer_token_env_var"] = ext.BearerTokenEnvVar
+	}
 	return entry, ""
 }

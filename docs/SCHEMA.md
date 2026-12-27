@@ -379,7 +379,7 @@ An MCP server definition declares one Model Context Protocol server. Canonical t
 | `approval_mode` | `string` | no | Default tool-approval behaviour for this server, rendered as Codex's default_tools_approval_mode (Codex-specific). |
 | `startup_timeout_sec` | `int` | no | Seconds to wait for the server to start (Codex-specific). |
 | `required` | `bool` | no | If true, Codex refuses to start without this server (Codex-specific). |
-| `bearer_token_env_var` | `string` | no | Env var holding a bearer token for this server (Codex-specific). |
+| `bearer_token_env_var` | `string` | no | Env var holding a bearer token for this server (Codex-specific). Streamable http only. |
 
 ### `extensions.opencode` (OpenCodeMCPExt)
 

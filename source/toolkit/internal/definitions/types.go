@@ -445,7 +445,7 @@ type CodexMCPExt struct {
 	ApprovalMode      string   `yaml:"approval_mode,omitempty"        agtkdoc:"Default tool-approval behaviour for this server, rendered as Codex's default_tools_approval_mode (Codex-specific)."`
 	StartupTimeoutSec int      `yaml:"startup_timeout_sec,omitempty"  agtkdoc:"Seconds to wait for the server to start (Codex-specific)."`
 	Required          bool     `yaml:"required,omitempty"             agtkdoc:"If true, Codex refuses to start without this server (Codex-specific)."`
-	BearerTokenEnvVar string   `yaml:"bearer_token_env_var,omitempty" agtkdoc:"Env var holding a bearer token for this server (Codex-specific)."`
+	BearerTokenEnvVar string   `yaml:"bearer_token_env_var,omitempty" agtkdoc:"Env var holding a bearer token for this server (Codex-specific). Streamable http only."`
 }
 
 func (m *MCPServer) GetCommon() *Common { return &m.Common }
