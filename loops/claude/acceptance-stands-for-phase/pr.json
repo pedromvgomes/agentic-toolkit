@@ -1747,43 +1747,195 @@
       "severity": "AMBER",
       "test": "TestAMatchOutlivesALaterDecisionOnTheAcceptedFinding",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:approval-gate",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_loop_run.go:343-344",
+        "source/toolkit/internal/reviewloop/home.go:147-151",
+        "source/toolkit/internal/reviewapprove/gate.go:277",
+        "docs/adr/0018-a-pr-re-review-reads-what-changed-since-its-last-verdict.md:43-56",
+        "docs/adr/0051-an-owner-may-accept-a-finding.md:63-67"
+      ],
+      "finding": {
+        "category": "security:approval-gate",
+        "end_line": 77,
+        "failure_scenario": "1. In the `pr` phase, pass 1 records the owner's acceptance of AMBER finding fp-1. 2. Pass 2's review reports the same line as fp-2. The triager answers `dismiss` with `same_as: fp-1`, and the Dismissal check agrees. 3. Following this section, the session replies on fp-2's thread with `agtk: same risk as an accepted finding: ...` from an account with write access. 4. A later commit is pushed and `agtk code-review run --pr` reads only the delta, so the head's review marker does not name fp-2, and fp-2 is judged by `carried()`. 5. The pull request's author, who needs no write access to resolve threads on their own pull request, resolves the threads. 6. `agtk code-review approve`, typed by a person or run by the Factory's Finishing step, finds no false-positive marking and no owner answer, then reaches gate.go:277. The thread is resolved and a writer replied, so it continues with no refusal, and fp-2 no longer blocks approval.",
+        "fingerprint": "40b6eed33571",
+        "issue": "The new unmarked `same_as` reply is documented as leaving the thread blocking approval, but the approval gate treats it as the clearing answer. For a finding carried from an earlier review in a delta chain, `carried()` in source/toolkit/internal/reviewapprove/gate.go:277 clears it when `thread.Resolved && answeredByWriter(thread)`. `answeredByWriter` (gate.go:292) accepts any reply from an account that can push and never reads its text. The loop posts this reply from the user's own push-capable account, so half of the clearing condition is met automatically, on a finding whose owner never saw it. The other half is a click on Resolve, which triage.md:1056 says the pull request's author can make on their own change. The harm is to the meaning of an approval (THREAT_MODEL.md, 'What we protect' 5): a RED or AMBER finding that ADR 0071 says still waits for a person stops blocking without one. The accepted-by-owner reply meets the same gate, but there the owner did decide on that finding. Overlaps the correctness axis.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/responding.md",
+        "roots": [
+          5065848770
+        ],
+        "severity": "AMBER",
+        "start_line": 77,
+        "suggestion": "Make the gate enforce the documented rule. In reviewapprove, next to `Marking`, recognise the loop's own non-clearing replies (`agtk: same risk as an accepted finding:`, and `agtk: accepted by owner:` for the same reason) and have `answeredByWriter` skip them, so a carried finding needs a different reply from a writer. Add a gate test with a resolved carried thread whose only reply is this one. If clearing on resolve is intended, correct the claim here, in triage.md, CONTEXT.md, FEATURE-FLOW.md and ADR 0071."
+      },
+      "fingerprint": "40b6eed33571",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 77,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Searched the review loop, the ledger's home, the approval gate and the skills for a path on which this reply is posted on a pull request whose author cannot push, and found none: forks are refused and the branch must be on origin. What remains is a person with write access resolving the thread, which is the documented way to clear a carried finding.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 6,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/responding.md",
+      "reachable_by": null,
+      "reason": "The reply alone clears nothing: a carried finding clears only once a person also resolves its thread, and the loop never does. The loop runs only on a branch in this repository, which takes write access to push.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1036,
+        "failure_scenario": "An unattended pr-phase run (`--unattended --checked-authors`) reads each thread comment with checked-authors.md:119, `gh api \"repos/$repo/pulls/comments/<id>\" --jq '{login: .user.login, body}'`. It builds pr-pass1-review.json with no original_commit_id available, so reviewed_head is absent. The owner accepts fp-1 and the pass is recorded. In pass 2 the whole-change review reports the same risk as fp-2. `loop status` computes AcceptedHead as \"\" (acceptance.go:163), so ChangedSince fails and accepted_findings has no changed_files. The triager may match nothing, and a same_as is refused because Unchanged(\"\") is false. The owner is asked to accept the same risk again.",
+        "fingerprint": "c300c2cb32da",
+        "issue": "On the pr phase an acceptance can only be matched when the review file carries `reviewed_head`, taken from the root comment's `original_commit_id`. No documented read returns that field. SKILL.md Phase 1 projects comments to `{id, login, body, url}`, checked-authors.md projects to `{login, body}`, and `agtk pr threads` is documented as giving only path, line, resolved, outdated and each comment's id, author and url. The producer and consumer of the value do not line up. An agent following the commands as written records the finding without it, AcceptedHead returns \"\", and every later same_as is refused. The owner is then asked again on each pass, which is what the change sets out to stop, and nothing says why.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        "roots": [
+          5065848773
+        ],
+        "severity": "AMBER",
+        "start_line": 1034,
+        "suggestion": "Add `original_commit_id` to the jq projections in pr-review-resolver/SKILL.md Phase 1 (line 148) and references/checked-authors.md (line 119), or print it from `agtk pr threads --json`. Extend the stack-render test to require it in those commands."
+      },
+      "fingerprint": "c300c2cb32da",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+        "fingerprints": [
+          "39f3843d3761",
+          "7fb76cd6ba6d",
+          "9ca2d4cdc851",
+          "f5907983109d",
+          "20b9b572f576"
+        ]
+      },
+      "line": 1034,
+      "loses": "The pull request's owner, who is asked again on later passes about a risk they already accepted",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 6,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/checked-authors.md:119",
+      "reason": "It lands on code already redesigned once. Neither documented read of a thread comment returns original_commit_id, so reviewed_head stays empty and no later finding can be matched on a pull request.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/triagecheck/record.go:968",
+        "source/toolkit/internal/triagecheck/triagecheck.go:236"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "A pass report has fp-2 with `decision: dismiss, same_as: fp-1, harm: security`, whose evidence cites a line changed since the accepted review, so checkSameRisk gives a form error. It also has fp-3 dismissed on evidence `a.go:999`, a line that does not exist, which is a violation. allForm is false, so reject() stores the locks, including fp-2's harm=security. The Fixer follows the printed instruction 'decide it as if nothing had been accepted' and dispatches review-triager again for fp-2. The fresh run returns harm `silent` or `none`. The corrected report then fails in checkPassLocks with `fp-2: harm is 'silent', and a rejected report gave 'security'; it stays as first given`, a second violation caused only by following the contract.",
+        "fingerprint": "deebc6b8017c",
+        "issue": "passLocks locks the `harm` of a dismissal whose same_as the checker refused. The contract says a refused match is no violation and that the finding is triaged afresh with no accepted finding handed over. When the same report also holds a real violation, the whole report is rejected and the refused match's harm is locked. The fresh triage the refusal asks for is then held to the harm of the judgement it replaces, and a different harm counts as another violation. Three violations reject the phase.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5065848825
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Do not lock the harm of an entry whose same_as was refused, in the way an entry with unfounded worth-fixing errors is not locked as not-dismissed. Add a test that pairs a refused match with a violation and then records a fresh decision with another harm."
+      },
+      "fingerprint": "deebc6b8017c",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "the triager gives a same_as the checker refuses, although it is handed what decides it",
+          "line": "source/toolkit/internal/triagecheck/record.go:1491"
+        },
+        {
+          "condition": "the same report also contradicts git or the contract on something else, since form errors alone lock nothing",
+          "line": "source/toolkit/internal/triagecheck/triagecheck.go:236"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 6,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": null,
+      "reason": "It needs both in one report, and then a fresh triage that judges another harm. The refusal names the value to restore, the step stays open and nothing false is recorded.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "9dd4b987ecc4",
+      "fix_files": [],
+      "line": 51,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 6,
+      "path": "docs/adr/0071-an-acceptance-stands-for-its-phase.md",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 6,
-  "open": {
-    "head": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-    "opened_by": "run",
-    "pass": 6,
-    "review_base": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T10:48:21Z",
-      "available": true,
-      "cost_usd": 4.795147400000001,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "40b6eed33571",
-        "c300c2cb32da",
-        "deebc6b8017c"
-      ],
-      "head": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-      "lands_on": {
-        "c300c2cb32da": {
-          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
-          "fingerprints": [
-            "39f3843d3761",
-            "7fb76cd6ba6d",
-            "9ca2d4cdc851",
-            "f5907983109d",
-            "20b9b572f576"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T10:44:32Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -2140,6 +2292,47 @@
       ],
       "pass": 5,
       "recorded": "2026-12-27T10:44:25Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "40b6eed33571",
+        "c300c2cb32da",
+        "deebc6b8017c"
+      ],
+      "head_after": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "head_before": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "pass": 6,
+      "recorded": "2026-12-27T10:50:13Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T10:48:21Z",
+        "available": true,
+        "cost_usd": 4.795147400000001,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "40b6eed33571",
+          "c300c2cb32da",
+          "deebc6b8017c"
+        ],
+        "head": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+        "lands_on": {
+          "c300c2cb32da": {
+            "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+            "fingerprints": [
+              "39f3843d3761",
+              "7fb76cd6ba6d",
+              "9ca2d4cdc851",
+              "f5907983109d",
+              "20b9b572f576"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
       "step": "pass",
       "unfixed": [],
       "warnings": []
