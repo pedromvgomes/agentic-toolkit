@@ -1221,10 +1221,11 @@ lost.
 - **Logs that already go elsewhere** are left alone. When `OTEL_LOGS_EXPORTER`,
   `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` is set, in the file's
   `env` or in the command's environment, and the logs endpoint of that same source is not
-  `http://127.0.0.1:<any port>/v1/logs`, the command writes nothing and exits 1. It names the
-  variable and where it is set, never its value. An empty value counts as unset. Managed settings
-  are not read. They outrank these variables, and a logs destination they set receives the tool
-  details too.
+  `http://127.0.0.1:<any port>/v1/logs`, the command writes nothing and exits 1. It does the same
+  for `BETA_TRACING_ENDPOINT`, whatever the logs endpoint, since Claude Code's detailed beta tracing
+  sends logs there instead. It names the variable and where it is set, never its value. An empty
+  value counts as unset. Managed settings are not read. They outrank these variables, and a logs
+  destination they set receives the tool details too.
 - **Three variables are not specific to agtk**: `CLAUDE_CODE_ENABLE_TELEMETRY`,
   `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file is replaced,
   and the output names the variable with the value it had, so it can be put back. When the file has

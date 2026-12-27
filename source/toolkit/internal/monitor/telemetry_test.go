@@ -274,6 +274,7 @@ func TestTelemetryClassesEachSource(t *testing.T) {
 		exporter = "OTEL_LOGS_EXPORTER"
 		protocol = "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"
 		endpoint = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
+		beta     = "BETA_TRACING_ENDPOINT"
 		foreign  = "https://otel.example.com/v1/logs"
 	)
 	cases := []struct {
@@ -283,7 +284,7 @@ func TestTelemetryClassesEachSource(t *testing.T) {
 		refused string
 	}{
 		{"unset", nil, ""},
-		{"unset: empty values", map[string]string{exporter: "", protocol: "", endpoint: ""}, ""},
+		{"unset: empty values", map[string]string{exporter: "", protocol: "", endpoint: "", beta: ""}, ""},
 		{"agtk's: endpoint alone", map[string]string{endpoint: testEndpoint}, ""},
 		{"agtk's: another port and other values", map[string]string{endpoint: "http://127.0.0.1:1/v1/logs", exporter: "console", protocol: "grpc"}, ""},
 		{"else: another host", map[string]string{endpoint: foreign, exporter: "otlp"}, endpoint},
@@ -292,6 +293,8 @@ func TestTelemetryClassesEachSource(t *testing.T) {
 		{"else: no port", map[string]string{endpoint: "http://127.0.0.1/v1/logs"}, endpoint},
 		{"else: exporter alone", map[string]string{exporter: "none"}, exporter},
 		{"else: protocol alone", map[string]string{protocol: "http/json"}, protocol},
+		{"else: beta endpoint alone", map[string]string{beta: foreign}, beta},
+		{"else: beta endpoint beside agtk's", map[string]string{beta: foreign, endpoint: testEndpoint}, beta},
 	}
 	for _, tc := range cases {
 		for _, source := range []string{"file", "environment"} {

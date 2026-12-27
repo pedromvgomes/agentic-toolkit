@@ -346,7 +346,8 @@ nothing when they are already right. A new port needs it again. A user-scope ren
 It writes nothing and exits 1 when the file's `env` or its own environment sets
 `OTEL_LOGS_EXPORTER`, the logs endpoint or the logs protocol while that source's logs endpoint is not
 `http://127.0.0.1:<any port>/v1/logs`, naming the variable and never its value; an empty value counts
-as unset. Managed settings are not read: they outrank these variables, and a logs destination they
+as unset. It does the same for `BETA_TRACING_ENDPOINT`, whatever the logs endpoint, since Claude
+Code's detailed beta tracing sends logs there instead. Managed settings are not read: they outrank these variables, and a logs destination they
 set receives the tool details too. Another value of `CLAUDE_CODE_ENABLE_TELEMETRY`,
 `OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in the file is replaced and named with the
 value it had, as is an environment one the file overrides by setting a variable it did not have.

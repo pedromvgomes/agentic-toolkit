@@ -26,6 +26,7 @@ const (
 	logToolDetailsEnv  = "OTEL_LOG_TOOL_DETAILS"
 	tracesExporterEnv  = "OTEL_TRACES_EXPORTER"
 	metricsExporterEnv = "OTEL_METRICS_EXPORTER"
+	betaEndpointEnv    = "BETA_TRACING_ENDPOINT"
 )
 
 // ownEndpoint matches a logs endpoint that is the Collector's, on any port.
@@ -195,10 +196,16 @@ func rendersEnv(settings map[string]any) bool {
 }
 
 // foreignLogs names the variable by which one source sends logs somewhere
-// other than the Collector, or is "" when the source sets none of the logs
-// variables or its endpoint is the Collector's. get reports whether a variable
-// is set; a value that is not a string is never the Collector's endpoint.
+// other than the Collector, or is "" when the source sets no beta tracing
+// endpoint and either sets none of the logs variables or its logs endpoint is
+// the Collector's. Claude Code's detailed beta tracing exports logs to the beta
+// tracing endpoint instead of through the logs exporter, so that endpoint
+// counts whatever the logs variables hold. get reports whether a variable is
+// set; a value that is not a string is never the Collector's endpoint.
 func foreignLogs(get func(name string) (string, bool)) string {
+	if _, ok := get(betaEndpointEnv); ok {
+		return betaEndpointEnv
+	}
 	if endpoint, ok := get(logsEndpointEnv); ok {
 		if ownEndpoint.MatchString(endpoint) {
 			return ""
