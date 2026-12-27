@@ -666,92 +666,499 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1008,
+        "failure_scenario": "A review of head H1 posts a finding on lines 9-11, where only line 11 is on the diff. comment() in payload.go anchors it at line 11 and writes 'Covers lines 9-11.'. The author pushes H2, which inserts 5 lines above. The resolver then runs `loop begin --phase pr` at H2 and builds the review file with start_line 9 and end_line 11 from the comment text. The code now stands at 14-16. The owner accepts the finding, and the ledger holds lines 9-11 at H2, which is unrelated code. In a later pass the same risk, reported at 14-16, is refused as not on the accepted lines, so the owner is asked again. A finding on the unrelated lines 9-11 passes the checker's line test against an acceptance that never covered them.",
+        "fingerprint": "0ca8e437bce8",
+        "issue": "The review file takes its line range from the static `Covers lines a-b.` text in the comment. Those numbers belong to the commit the review was posted at. The checker reads them at the head the pass began at: linesAt(accepted.Head) for the accepted finding and c.open.Head for the new one. When HEAD has moved between the review and `begin`, the numbers name other lines. The text recorded as what the owner accepted is then not the text the finding was about. The live line GitHub reports for the thread would have moved with the code.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        "roots": [
+          5064858051
+        ],
+        "severity": "AMBER",
+        "start_line": 1008,
+        "suggestion": "Use the `Covers lines` text only for the length of the region, and anchor it to the thread's current last line: end = the thread's line, start = end - (b - a). Alternatively, leave end_line out when the comment's commit is not the head the pass began at, so nothing matches it."
+      },
+      "fingerprint": "0ca8e437bce8",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        "source/toolkit/internal/triagecheck/record.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+        "fingerprints": [
+          "5aeff89173eb",
+          "ff11e368660a",
+          "bab86fc3f071",
+          "7b90185654d1"
+        ]
+      },
+      "line": 1008,
+      "loses": "The owner is asked again about a risk they accepted, or their acceptance is recorded against other lines",
+      "needs": [
+        {
+          "condition": "a commit that shifts the finding's lines is pushed after the review posted its threads and before the pass begins",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:72"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:67",
+      "reason": "The checker never reads a finding's line numbers.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAcceptanceSettlesTheSameRiskInEveryLaterPass",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 273,
+        "failure_scenario": "Pass 1: the owner accepts fp-1. Pass 2: fp-2 is recorded as accept with same_as fp-1, and another finding's fix lands, so status answers `review` and not `check` (state.go:263). The pass 2 entry keeps dismissal_check null. Pass 3: the review reports fp-2 again, and the match is refused because the accepted lines changed or the severity rose. The owner runs `agtk code-review accept` for fp-2 and it is recorded accepted. The phase then answers `check`, because the pass 2 entry still satisfies awaits(). The verifier is handed fp-2 and overturns the old match. record now refuses the check unless a fix, unfixed or carried outcome is reported for fp-2. The Fixer changes code the owner chose to leave, or the phase stalls on it.",
+        "fingerprint": "6ca2255e3ee2",
+        "issue": "A match stays awaiting the Dismissal check even after the owner has accepted that same fingerprint themselves in a later pass. supersede (triagecheck.go:295) marks an awaiting entry superseded only when a later entry of the fingerprint ends `fixed`, never when the owner's own acceptance replaces it. The check then judges a finding the owner decided to live with. If it overturns, matchCheckFixes demands a fix for it. That contradicts the stated rule that a finding the owner accepted is not judged.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/ledger.go",
+        "roots": [
+          5064858057
+        ],
+        "severity": "AMBER",
+        "start_line": 273,
+        "suggestion": "In supersede, also mark an awaiting match superseded when a later triaged entry of the same fingerprint is accepted by the owner itself (outcome accepted with no same_as). Add a test for match, then owner acceptance, then check."
+      },
+      "fingerprint": "6ca2255e3ee2",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/triagecheck.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+        "fingerprints": [
+          "5aeff89173eb",
+          "ff11e368660a",
+          "bab86fc3f071",
+          "7b90185654d1"
+        ]
+      },
+      "line": 273,
+      "loses": "The owner: code they decided to leave is changed, or the phase stalls on a finding they accepted",
+      "needs": [
+        {
+          "condition": "a match not yet checked is refused, or not given, when a later pass reports the same fingerprint, so the owner accepts it themselves",
+          "line": "source/toolkit/internal/triagecheck/record.go:1466"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewloop/ledger.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/state.go:263",
+      "reason": "The owner's acceptance supersedes an unchecked dismissal.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestADismissalTheOwnerLaterAcceptedIsSuperseded",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 320,
+        "failure_scenario": "Pass 2 records fp-2 as accept with same_as fp-1. The Dismissal check overturns it and a fix is recorded, so the entry becomes decision accept, outcome fixed, dismissal_check overturn. `agtk code-review loop report --phase pr` then evaluates `overturned && e[\"decision\"] != \"accept\"` as false and adds no dismissal. standingAcceptances drops fp-2 because its outcome is fixed. The published comment only counts one `fixed` in the pass table. Neither the wrong match, its reason nor the overturn is shown, whereas an overturned dismissal or deferral is.",
+        "fingerprint": "e77508f0b1ed",
+        "issue": "A match the Dismissal check overturned appears in no list of the loop report. This line excludes it from Dismissals. reportAcceptances lists only fingerprints whose latest entry still ends accepted, so it is absent there too. ADR 0071 promises that the owner sees every match with its reason and the check's verdict, and the comment a few lines above says overturned decisions stay listed with the verdict that overturned them. The owner loses the account of exactly the matches that were judged wrong.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/report.go",
+        "roots": [
+          5064858061
+        ],
+        "severity": "AMBER",
+        "start_line": 320,
+        "suggestion": "List overturned matches as well, for example by adding entries with decision accept, a same_as and dismissal_check overturn to the matched rows with their verdict. Cover it in report_test.go."
+      },
+      "fingerprint": "e77508f0b1ed",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/report.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+        "fingerprints": [
+          "5aeff89173eb",
+          "ff11e368660a",
+          "bab86fc3f071",
+          "7b90185654d1"
+        ]
+      },
+      "line": 320,
+      "loses": "The owner is never told a finding was wrongly matched and overturned",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewloop/report.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/report.go:289",
+      "reason": "A match is a dismissal, so an overturned one stays listed.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheReportListsEachMatchToAnAcceptedFinding",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:untrusted-text",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:untrusted-text",
+        "end_line": 222,
+        "failure_scenario": "A pull request author, whose content is untrusted, puts `Covers lines 40-40.` in the changed code or text so that the reviewer reproduces it on its own line in the finding's issue. The real finding spans lines 40-60, and the owner earlier accepted a risk on line 40 only. The thread is multi-line, so agtk writes no region line of its own. The Fixer follows triage.md:1007-1008 and takes 40-40 from the comment instead of the thread's 40-60. onAcceptedLines then sees a finding inside the accepted line and allows `same_as`, where the true range would be refused. When agtk does write its own line, the comment holds two and nothing says which one counts.",
+        "fingerprint": "406c6a39c697",
+        "issue": "`Covers lines a-b.` is a new machine-read field in a posted comment. triage.md tells the Fixer to take a finding's start_line and end_line from it, in preference to the thread's own lines. It is written as plain text directly below the model-written issue, and `prose` neutralises only `&lt;!--`. An issue that contains such a line is therefore indistinguishable from the one agtk wrote. The range decides whether a finding lies within the lines an owner accepted, so text derived from the change under review can influence that check. The threat model treats both the change's content and model-written text as untrusted. The gap in the mechanism is that the reader is a model following triage.md, and the triager and the Dismissal check must still agree to the match.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewpost/payload.go",
+        "roots": [
+          5064858064
+        ],
+        "severity": "AMBER",
+        "start_line": 222,
+        "suggestion": "Carry the range in an HTML comment marker written by agtk, as the fingerprint marker is. `prose` already stops model text from opening one. Have triage.md read the range only from that marker and otherwise from the thread's own lines."
+      },
+      "fingerprint": "406c6a39c697",
+      "fix_files": [
+        "source/toolkit/internal/reviewpost/payload.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+        "fingerprints": [
+          "5aeff89173eb",
+          "ff11e368660a",
+          "bab86fc3f071",
+          "7b90185654d1"
+        ]
+      },
+      "line": 222,
+      "loses": "The owner: text from the change under review can narrow a finding's range, so an acceptance covers it",
+      "needs": [
+        {
+          "condition": "the reviewer reproduces the change's `Covers lines` text on a line of its own in the issue",
+          "line": "source/toolkit/internal/reviewpost/payload.go:210"
+        },
+        {
+          "condition": "the triager, and then the Dismissal check, wrongly judge the finding to be the accepted risk",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:311"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewpost/payload.go",
+      "reachable_by": "source/toolkit/internal/reviewpost/payload.go:210",
+      "reason": "The Covers lines field and its reader are gone.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 968,
+        "failure_scenario": "The triager's answer schema (review-triager/AGENT.md:131) shows same_as beside every decision, and decisionFields accepts it on any entry. In pass 2 the report holds fp-2 as {decision: fix, outcome: unfixed, same_as: 'fp-1', valid reachable_by/loses/needs}. It also holds a dismissal of fp-3 that cites a line that does not exist. Nothing rejects a same_as on a fix. The fp-3 violation rejects the report, and passLocks sets no LockNotDismissed for fp-2 because sameAs(e) is not empty. The next report dismisses fp-2 and checkPassLocks accepts it. Without the stray field, the same sequence fails with 'dismissed, and a rejected report decided it otherwise'.",
+        "fingerprint": "d6cda4c9fc55",
+        "issue": "passLocks skips the not-dismissed lock whenever the entry carries any same_as, whatever its decision and whether or not the match was refused. A `fix`, `defer` or `escalate/reproduced` entry with a stray same_as is therefore never locked. After an unrelated violation the same finding can be turned into a dismissal. The contract forbids this: triage.md says a decision that was not a dismissal never becomes one. The comment above the line describes only a match the checker refuses, but the code exempts far more. The writer is the Fixer session, which already controls the report. The harm is that a control on that session fails silently and a finding held worth fixing is dropped.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064858069
+        ],
+        "severity": "AMBER",
+        "start_line": 968,
+        "suggestion": "Exempt only an accept decision whose match the checker refuses, e.g. `!(e[\"decision\"] == \"accept\" && sameAs(e) != \"\")` at minimum. Also refuse, as a form error, a same_as on any decision other than accept. Add a test with a fix entry that carries same_as."
+      },
+      "fingerprint": "d6cda4c9fc55",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+        "fingerprints": [
+          "5aeff89173eb",
+          "ff11e368660a",
+          "bab86fc3f071",
+          "7b90185654d1"
+        ]
+      },
+      "line": 968,
+      "loses": "The change's owner: a finding held worth fixing can be dropped as a dismissal",
+      "needs": [
+        {
+          "condition": "the same report is rejected for another violation",
+          "line": "source/toolkit/internal/triagecheck/record.go:684"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".agentic-toolkit/catalog/agents/review-triager/AGENT.md:133",
+      "reason": "The lock exemption is gone.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestASameAsBesideAnotherDecisionChangesNothing",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:guard-bypass",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:guard-bypass",
+        "end_line": 968,
+        "failure_scenario": "The triager's answer template in review-triager/AGENT.md:131 shows `same_as` on every decision. (1) A session records a pass where RED fp-1 is `{decision: fix, outcome: fixed, same_as: \"fp-0\", reachable_by, loses, needs: []}` and another entry has a non-form error, such as a dismissal citing a.go:999. The report is rejected and passLocks runs. (2) decidedOtherwise(e) is true and worthFixingErrors is empty, but sameAs(e) is \"fp-0\", so LockNotDismissed is not set for fp-1. (3) The session records the same step again with fp-1 as `dismiss`. checkPassLocks finds no not_dismissed lock and accepts it. Without the `same_as` field the same sequence is refused with \"a decision may move to fix or defer, never to a new dismissal\".",
+        "fingerprint": "6989ed8d8877",
+        "issue": "The exemption meant for a refused match is keyed on `same_as` being non-empty, not on the decision being `accept`. `same_as` is allowed on every decision (decisionFields, line 56) and judgeDecision never refuses it on `fix`, `defer` or `escalate`. A finding decided `fix` that also carries any `same_as` string therefore no longer sets LockNotDismissed when its report is rejected. The lock that stops a rejected step from turning a real defect into a dismissal is silently lost. The report is written by the session that fixes findings, which can already edit the ledger (docs/THREAT_MODEL.md accepts that), so this gives it no new access. But the check fails silently, so the question is whether to close the gap where it starts.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064858074
+        ],
+        "severity": "AMBER",
+        "start_line": 968,
+        "suggestion": "Exempt only an actual match: `match := e[\"decision\"] == \"accept\" && sameAs(e) != \"\"`, and lock when `decidedOtherwise(e) && !match && len(unfounded) == 0`. Also refuse, as a form error in judgeDecision, a `same_as` on any decision other than `accept`."
+      },
+      "fingerprint": "6989ed8d8877",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+        "fingerprints": [
+          "5aeff89173eb",
+          "ff11e368660a",
+          "bab86fc3f071",
+          "7b90185654d1"
+        ]
+      },
+      "line": 968,
+      "loses": "The change's owner: a real defect decided fix can be turned into a dismissal",
+      "needs": [
+        {
+          "condition": "the same report is rejected for another violation",
+          "line": "source/toolkit/internal/triagecheck/record.go:684"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".agentic-toolkit/catalog/agents/review-triager/AGENT.md:133",
+      "reason": "The lock exemption is gone.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestASameAsBesideAnotherDecisionChangesNothing",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "conventions:stale-documentation",
+      "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "conventions:stale-documentation",
+        "end_line": 1,
+        "failure_scenario": "A Fixer session follows triage.md's `next` table and gets `check` from a phase whose only awaiting entry is a match. The table says dismissals or deferrals are waiting, and it finds none in the ledger. A maintainer who relies on the state() comment that an accepted finding is never judged changes awaits() or the ending logic on that premise and lets matches through unchecked. Someone reading 'A finding fixed, accepted ... is not added' does not expect the unchecked match that a rejected or interrupted local phase posts on the pull request.",
+        "fingerprint": "1eab9cecf7b7",
+        "issue": "The doc comment on state() still says the Dismissal check does not judge an accepted finding, and that only dismissals or deferrals make a capped or stalled phase answer check first (line 216). awaits() now selects matched accepted entries, so both statements are untrue. The package doc in triagecheck.go:51-52 has the same stale sentence ('the Dismissal check does not judge it'). So does triage.md: line 878 describes `check` as 'dismissals or deferrals await the check', and line 935 says an accepted finding is not added to the pull request. An unchecked match is in fact added as undecided by openFindings.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/state.go",
+        "roots": [
+          5064858193
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Update the state() comment, the triagecheck package comment and triage.md's `check` row, the 'stalled and capped' paragraph and 'What the local phase leaves open'. Each should say that a match to an acceptance is judged by the check, and is carried to the pull request while unchecked."
+      },
+      "fingerprint": "1eab9cecf7b7",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/state.go",
+        "source/toolkit/internal/reviewloop/ledger.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "A Fixer that gets check for a phase whose only unchecked entry is a match looks for dismissals that do not exist",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewloop/state.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:884",
+      "reason": "No accepted finding is ever checked, so every statement named is true: a match is a dismissal.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:fail-open",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/triagecheck/record.go:206",
+        "source/toolkit/internal/triagecheck/record.go:208",
+        "source/toolkit/internal/triagecheck/record.go:210"
+      ],
+      "finding": {
+        "category": "security:fail-open",
+        "end_line": 1540,
+        "failure_scenario": "In the local phase a change deletes `auth/guard.go`. The review files a finding on that deleted path with start_line 1 and end_line null, and the owner accepts it through `agtk code-review accept`. In a later pass the review files a different finding on the same deleted path, also at line 1, and the triager answers `accept` with `same_as`. FileAt returns (nil, false) at accepted.Head and at open.Head, so text is [\"\"], block is [\"\"], both occurrence counts are 1, and from=to=1 is within the block. onAcceptedLines returns true although no accepted line exists to compare. checkCitation, by contrast, refuses a path that is absent at the commit. I found no code that stops a review document from naming a deleted path at line 1.",
+        "fingerprint": "847f7110c532",
+        "issue": "linesAt discards FileAt's `ok`, so a file that is absent, or that git could not read, becomes `[]string{\"\"}`: one empty line. onAcceptedLines then finds that empty line exactly once at both commits and reports a finding on line 1 as lying on unchanged accepted lines. The check that is meant to hold a match to what git shows passes when git shows nothing. The new finding is then recorded under the owner's acceptance instead of being triaged or put to the owner. Only the triager's and verifier's model judgement remains.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064858078
+        ],
+        "severity": "AMBER",
+        "start_line": 1539,
+        "suggestion": "Return FileAt's boolean from linesAt and have onAcceptedLines return false when the file is absent at either commit, as citationProblem does. Bound the range with countLines so the empty string after a final newline is not counted as a line."
+      },
+      "fingerprint": "847f7110c532",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1539,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": null,
+      "reason": "A match rests on its cited evidence and not on the lines of the finding, and a citation of a file absent at HEAD, or of a line past its end, is refused before the match is judged.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "594b89670d584c07536da6b5da944607d3664f9d",
-    "opened_by": "run",
-    "pass": 3,
-    "review_base": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T06:21:00Z",
-      "available": true,
-      "cost_usd": 4.1730058,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "0ca8e437bce8",
-        "1eab9cecf7b7",
-        "406c6a39c697",
-        "6989ed8d8877",
-        "6ca2255e3ee2",
-        "847f7110c532",
-        "d6cda4c9fc55",
-        "e77508f0b1ed"
-      ],
-      "head": "594b89670d584c07536da6b5da944607d3664f9d",
-      "lands_on": {
-        "0ca8e437bce8": {
-          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
-          "fingerprints": [
-            "5aeff89173eb",
-            "ff11e368660a",
-            "bab86fc3f071",
-            "7b90185654d1"
-          ]
-        },
-        "406c6a39c697": {
-          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
-          "fingerprints": [
-            "5aeff89173eb",
-            "ff11e368660a",
-            "bab86fc3f071",
-            "7b90185654d1"
-          ]
-        },
-        "6989ed8d8877": {
-          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
-          "fingerprints": [
-            "5aeff89173eb",
-            "ff11e368660a",
-            "bab86fc3f071",
-            "7b90185654d1"
-          ]
-        },
-        "6ca2255e3ee2": {
-          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
-          "fingerprints": [
-            "5aeff89173eb",
-            "ff11e368660a",
-            "bab86fc3f071",
-            "7b90185654d1"
-          ]
-        },
-        "d6cda4c9fc55": {
-          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
-          "fingerprints": [
-            "5aeff89173eb",
-            "ff11e368660a",
-            "bab86fc3f071",
-            "7b90185654d1"
-          ]
-        },
-        "e77508f0b1ed": {
-          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
-          "fingerprints": [
-            "5aeff89173eb",
-            "ff11e368660a",
-            "bab86fc3f071",
-            "7b90185654d1"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T06:17:34Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -833,6 +1240,103 @@
               "71292bdff620",
               "fae4b444df9d",
               "54140d4da673"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "558226c3e031fc4dc676e2a137c55dbd3e1a2686"
+      ],
+      "fingerprints": [
+        "0ca8e437bce8",
+        "1eab9cecf7b7",
+        "406c6a39c697",
+        "6989ed8d8877",
+        "6ca2255e3ee2",
+        "847f7110c532",
+        "d6cda4c9fc55",
+        "e77508f0b1ed"
+      ],
+      "head_after": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "head_before": "594b89670d584c07536da6b5da944607d3664f9d",
+      "pass": 3,
+      "recorded": "2026-12-27T06:36:25Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T06:21:00Z",
+        "available": true,
+        "cost_usd": 4.1730058,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "0ca8e437bce8",
+          "1eab9cecf7b7",
+          "406c6a39c697",
+          "6989ed8d8877",
+          "6ca2255e3ee2",
+          "847f7110c532",
+          "d6cda4c9fc55",
+          "e77508f0b1ed"
+        ],
+        "head": "594b89670d584c07536da6b5da944607d3664f9d",
+        "lands_on": {
+          "0ca8e437bce8": {
+            "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+            "fingerprints": [
+              "5aeff89173eb",
+              "ff11e368660a",
+              "bab86fc3f071",
+              "7b90185654d1"
+            ]
+          },
+          "406c6a39c697": {
+            "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+            "fingerprints": [
+              "5aeff89173eb",
+              "ff11e368660a",
+              "bab86fc3f071",
+              "7b90185654d1"
+            ]
+          },
+          "6989ed8d8877": {
+            "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+            "fingerprints": [
+              "5aeff89173eb",
+              "ff11e368660a",
+              "bab86fc3f071",
+              "7b90185654d1"
+            ]
+          },
+          "6ca2255e3ee2": {
+            "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+            "fingerprints": [
+              "5aeff89173eb",
+              "ff11e368660a",
+              "bab86fc3f071",
+              "7b90185654d1"
+            ]
+          },
+          "d6cda4c9fc55": {
+            "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+            "fingerprints": [
+              "5aeff89173eb",
+              "ff11e368660a",
+              "bab86fc3f071",
+              "7b90185654d1"
+            ]
+          },
+          "e77508f0b1ed": {
+            "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+            "fingerprints": [
+              "5aeff89173eb",
+              "ff11e368660a",
+              "bab86fc3f071",
+              "7b90185654d1"
             ]
           }
         },
