@@ -129,6 +129,11 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		inv.Env["OTEL_METRICS_EXPORTER"] = "none"
 		inv.Env["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/json"
 		inv.Env["OTEL_EXPORTER_OTLP_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d", p.session.CollectorPort)
+		// The logs variables win over the generic ones, so an inherited pair
+		// would send the run's events elsewhere. An endpoint named for one
+		// signal is used as given, path included.
+		inv.Env["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"] = "http/json"
+		inv.Env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d/v1/logs", p.session.CollectorPort)
 		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
 	}
 	return inv, nil

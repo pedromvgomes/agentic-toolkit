@@ -16,12 +16,14 @@ import (
 const sessionID = "0b6f9a52-3c1e-4d7a-9f10-5a2b8c4d6e7f"
 
 var telemetry = map[string]string{
-	"CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-	"OTEL_LOGS_EXPORTER":           "otlp",
-	"OTEL_METRICS_EXPORTER":        "none",
-	"OTEL_EXPORTER_OTLP_PROTOCOL":  "http/json",
-	"OTEL_EXPORTER_OTLP_ENDPOINT":  "http://127.0.0.1:4318",
-	"OTEL_LOGS_EXPORT_INTERVAL":    "1000",
+	"CLAUDE_CODE_ENABLE_TELEMETRY":     "1",
+	"OTEL_LOGS_EXPORTER":               "otlp",
+	"OTEL_METRICS_EXPORTER":            "none",
+	"OTEL_EXPORTER_OTLP_PROTOCOL":      "http/json",
+	"OTEL_EXPORTER_OTLP_ENDPOINT":      "http://127.0.0.1:4318",
+	"OTEL_LOGS_EXPORT_INTERVAL":        "1000",
+	"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json",
+	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs",
 }
 
 var request = agentic.Request{Prompt: "x", AllowedTools: []string{"Read"}, DisallowedTools: []string{"Bash"}}
