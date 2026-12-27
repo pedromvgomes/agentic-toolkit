@@ -28,6 +28,9 @@ type Paths struct {
 	Manifest ManifestState
 }
 
+// ErrOutsideProject marks a path Preflight refuses for where it leads.
+var ErrOutsideProject = errors.New("leads outside the project or into a .git directory")
+
 // Preflight refuses the paths unless each one, with its links resolved, lies
 // inside the project and in no .git directory: a committed link would
 // otherwise carry a read, a write or a removal to files no branch can commit,
@@ -42,7 +45,7 @@ func (o Ops) Preflight(p Paths) error {
 	var errs []error
 	check := func(name, resolved string) {
 		if !inProject(project, resolved) {
-			errs = append(errs, fmt.Errorf("%s: %s leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path", o.Prefix, name))
+			errs = append(errs, fmt.Errorf("%s: %s %w; remove the symbolic link on that path, or the .git folder from the definition that has it", o.Prefix, name, ErrOutsideProject))
 		}
 	}
 	for _, name := range p.Followed {
@@ -53,8 +56,10 @@ func (o Ops) Preflight(p Paths) error {
 		names = append(names, op.AbsPath)
 	}
 	for _, key := range slices.Sorted(maps.Keys(p.Manifest.Files)) {
-		if !localKey(key) {
-			errs = append(errs, fmt.Errorf("%s: %s: entry %q leaves %s; delete the entry", o.Prefix, filepath.Join(p.Root, ManifestFileName), key, p.Root))
+		// An entry spelled into .git is the sidecar's fault: blaming the
+		// path would point at the repository's own .git.
+		if !localKey(key) || linkfs.InGitDir(path.Clean(key)) {
+			errs = append(errs, fmt.Errorf("%s: %s: entry %q leaves %s or names a .git directory; delete the entry", o.Prefix, filepath.Join(p.Root, ManifestFileName), key, p.Root))
 			continue
 		}
 		names = append(names, filepath.Join(p.Root, filepath.FromSlash(key)))
@@ -85,7 +90,7 @@ func follow(name string) string {
 			continue
 		}
 		if links++; links > maxLinks {
-			return ""
+			return "" // [lydite:exclude_from_mutation][any relative answer is refused as outside the project]
 		}
 		if filepath.IsAbs(target) {
 			done = string(filepath.Separator)

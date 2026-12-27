@@ -1027,3 +1027,20 @@ func TestStatusReportsAnUnreadableSidecarOfADroppedPlatform(t *testing.T) {
 		})
 	}
 }
+
+// A codex-only project never touches .claude, so a link there that leads out of
+// the project, to the user's dotfiles say, is no drift.
+func TestStatusIgnoresADroppedPlatformsDirectoryOutsideTheProject(t *testing.T) {
+	work, cache, url, _ := withWorkdir(t)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
+		"stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nplatforms:\n  - codex\n")
+	if err := os.Symlink(t.TempDir(), filepath.Join(work, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Errorf("status: %v\n%s", err, stdout)
+	}
+}

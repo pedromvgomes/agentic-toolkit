@@ -371,16 +371,13 @@ func (o Ops) ApplyWholeOp(op WholeOp, oldManifest, newManifest ManifestState, st
 	newManifest.Files[op.RelPath] = ContentHash(op.Content)
 	verb := "unchanged"
 	if op.NeedsWrite(oldManifest) {
-		if err := os.MkdirAll(filepath.Dir(op.AbsPath), 0o755); err != nil { // #nosec G301 -- 0755: a directory of agent assets in the user's repo, meant to be committed
-			return fmt.Errorf("%s: mkdir %s: %w", o.Prefix, filepath.Dir(op.AbsPath), err)
-		}
-		if err := replaceFile(op.AbsPath, op.Content, op.mode()); err != nil {
+		if err := o.write(op); err != nil {
 			// The record keeps describing the file still on disk, so the
 			// next render tries again.
 			if oldManifest.Executables[op.RelPath] {
 				newManifest.Executables[op.RelPath] = true
 			}
-			return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, err)
+			return err
 		}
 		verb = "wrote"
 	}
@@ -389,6 +386,18 @@ func (o Ops) ApplyWholeOp(op WholeOp, oldManifest, newManifest ManifestState, st
 	}
 	if stdout != nil {
 		fmt.Fprintf(stdout, "%s %s\n", verb, op.AbsPath)
+	}
+	return nil
+}
+
+// write puts op's content at its path, making the directory it belongs in.
+func (o Ops) write(op WholeOp) error {
+	dir := filepath.Dir(op.AbsPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- 0755: a directory of agent assets in the user's repo, meant to be committed
+		return fmt.Errorf("%s: mkdir %s: %w", o.Prefix, dir, err)
+	}
+	if err := replaceFile(op.AbsPath, op.Content, op.mode()); err != nil {
+		return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, err)
 	}
 	return nil
 }

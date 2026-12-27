@@ -232,7 +232,7 @@ func TestDetectCollisions_AnUntrackedLinkIsACollision(t *testing.T) {
 }
 
 func TestPreflight(t *testing.T) {
-	const refused = "test: %s leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path"
+	const refused = "test: %s leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it"
 	cases := map[string]struct {
 		links    map[string]string // under the tmp directory, name to target
 		followed string
@@ -333,9 +333,10 @@ func TestPreflightNamesEveryEntryThatLeavesTheRootAndEachPathOnce(t *testing.T) 
 	err := fsops.New("test").Preflight(fsops.Paths{Project: project, Root: root, Ops: []fsops.WholeOp{op, {AbsPath: filepath.Join(root, "z")}}, Manifest: m})
 
 	sidecar := filepath.Join(root, fsops.ManifestFileName)
-	want := fmt.Sprintf("test: %s: entry %q leaves %s; delete the entry\n", sidecar, ".", root) +
-		fmt.Sprintf("test: %s: entry %q leaves %s; delete the entry\n", sidecar, "../x", root) +
-		fmt.Sprintf("test: %s leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path", op.AbsPath)
+	want := fmt.Sprintf("test: %s: entry %q leaves %s or names a .git directory; delete the entry\n", sidecar, ".", root) +
+		fmt.Sprintf("test: %s: entry %q leaves %s or names a .git directory; delete the entry\n", sidecar, "../x", root) +
+		fmt.Sprintf("test: %s: entry %q leaves %s or names a .git directory; delete the entry\n", sidecar, ".git/config", root) +
+		fmt.Sprintf("test: %s leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it", op.AbsPath)
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
@@ -429,7 +430,12 @@ func TestApplyWholeOp_NamesADirectoryItCannotMake(t *testing.T) {
 	}
 	dest := filepath.Join(root, "a", "f")
 	op := fsops.WholeOp{RelPath: "a/f", AbsPath: dest, Content: []byte("body")}
-	err := fsops.New("test").ApplyWholeOp(op, fsops.NewManifestState(), fsops.NewManifestState(), nil)
+	oldManifest, newManifest := fsops.NewManifestState(), fsops.NewManifestState()
+	oldManifest.Files["a/f"], oldManifest.Executables["a/f"] = "h", true
+	err := fsops.New("test").ApplyWholeOp(op, oldManifest, newManifest, nil)
+	if !newManifest.Executables["a/f"] {
+		t.Error("the record of the executable file still on disk is lost")
+	}
 	if err == nil || !strings.HasPrefix(err.Error(), "test: mkdir "+filepath.Dir(dest)+": ") {
 		t.Errorf("err = %v", err)
 	}

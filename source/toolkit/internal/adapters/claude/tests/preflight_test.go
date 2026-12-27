@@ -85,7 +85,7 @@ func (p place) snapshot() string {
 }
 
 func refusal(prefix, path string) string {
-	return prefix + ": " + path + " leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path"
+	return prefix + ": " + path + " leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it"
 }
 
 // refused asserts that render, dry run, Diff and Ephemeral all fail naming
@@ -178,7 +178,7 @@ func TestASidecarEntryThatLeavesItsRootFailsUntilItIsDeleted(t *testing.T) {
 	p.write("project/keep.md", "keep")
 	p.write("project/.claude/.agtk-manifest.json", `{"version":1,"files":{"../keep.md":"x"}}`)
 	sidecar := filepath.Join(p.project, ".claude", ".agtk-manifest.json")
-	p.refused(everything(), fmt.Sprintf("claude: %s: entry %q leaves %s; delete the entry", sidecar, "../keep.md", p.opts.ScopeRoot), false)
+	p.refused(everything(), fmt.Sprintf("claude: %s: entry %q leaves %s or names a .git directory; delete the entry", sidecar, "../keep.md", p.opts.ScopeRoot), false)
 }
 
 func TestLinksThatStayInTheProjectKeepWorking(t *testing.T) {

@@ -58,7 +58,7 @@ func TestAProjectRenderRefusesALinkThatLeavesTheProject(t *testing.T) {
 			} else if err != nil {
 				t.Errorf("ephemeral: %v", err)
 			}
-			want := "codex: " + filepath.Join(project, tc.refused) + " leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path"
+			want := "codex: " + filepath.Join(project, tc.refused) + " leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it"
 			for _, err := range errs {
 				if err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), want) {
 					t.Errorf("err = %v, want %q", err, want)

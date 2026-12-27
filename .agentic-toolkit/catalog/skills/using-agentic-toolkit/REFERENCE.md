@@ -462,7 +462,8 @@ platform's render writes nothing and `agtk status` reports the refusal (for Code
 only the sidecar, so it reports only that path). Links that stay inside the project work, such as
 `CLAUDE.md -> AGENTS.md`. For an existing link that leaves it, `.claude/skills` into a dotfiles
 repository say, remove the link and render again. A sidecar entry that climbs out of its root with
-`..` fails the same way until it is deleted. `--scope user` is exempt: it follows your own links.
+`..` fails the same way until it is deleted. `--scope user` is exempt: it follows a
+directory you link elsewhere, and still replaces a link at a rendered file's own name.
 
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers

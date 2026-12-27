@@ -430,7 +430,9 @@ existing link that leads outside, such as `.claude/skills` into a dotfiles repos
 link and render again. A bundle that carries a `.git` directory is refused; remove the folder from
 the definition. A sidecar entry that climbs out of its root with `..` fails until it is deleted.
 
-`--scope user` is exempt: only you can place a link in your home directory, so yours are followed.
+`--scope user` is exempt from the check: only you can place a link in your home directory, so a
+directory you link elsewhere is followed. A link at a rendered file's own name is still replaced by a
+regular file, so link the directory rather than the file.
 
 ## A custom review manifest
 

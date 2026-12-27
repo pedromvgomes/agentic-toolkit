@@ -15,6 +15,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/codex"
+	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -309,6 +310,10 @@ func ephemeralOnDroppedPlatforms(plan *resolver.Plan, workDir string, scope clau
 			recorded, err = claude.Ephemeral(claude.Options{Scope: scope, ScopeRoot: scopeRoot, ProjectRoot: projectRoot})
 		} else {
 			recorded, err = codexEphemeral(workDir, scope)
+		}
+		// No render of this project wrote a sidecar that lies outside it.
+		if errors.Is(err, fsops.ErrOutsideProject) {
+			continue
 		}
 		if err != nil {
 			return nil, err
