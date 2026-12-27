@@ -56,11 +56,14 @@ func SettingsDir() (string, error) {
 // InitTelemetry sets the variables under env in Claude Code's user settings
 // file that make a session export its log events to the Collector. Every other
 // setting keeps its value, and nothing is written when the variables already
-// hold theirs. It refuses, writing nothing, when the file or the environment
-// sends logs somewhere else. The Outcome is one line, which also names each
-// variable not specific to agtk whose value in the file is replaced or whose
-// value in the environment is overridden, with that value, and says when agtk's
-// render owns env in this file and so removes the variables.
+// hold theirs. It refuses, writing nothing, when OTEL_LOGS_EXPORTER,
+// OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL in the
+// file or the environment sends logs somewhere else. Detailed beta tracing,
+// which also moves the logs, is accepted and only stated in the Outcome. The
+// Outcome is one line, which also names each variable not specific to agtk whose
+// value in the file is replaced or whose value in the environment is overridden,
+// with that value, and says when agtk's render owns env in this file and so
+// removes the variables.
 //
 // What else the variables reach depends on Claude Code's version, its other
 // variables and the account. The line states that in full on every run, as

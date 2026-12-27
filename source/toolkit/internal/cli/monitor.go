@@ -29,11 +29,13 @@ const (
 		"collector on usage.collector_port. Every other setting keeps its value, and\n" +
 		"nothing is written when the six already hold theirs. Running sessions keep\n" +
 		"their old settings. It needs no ingest token and starts no collector.\n" +
-		"It refuses, writing nothing, when the file or the environment already sends\n" +
-		"logs somewhere else. CLAUDE_CODE_ENABLE_TELEMETRY, OTEL_LOGS_EXPORT_INTERVAL\n" +
-		"and OTEL_LOG_TOOL_DETAILS are named in the output, with the value they had,\n" +
-		"when the file's is replaced, or when the file has none and the environment's\n" +
-		"is overridden.\n" +
+		"It refuses, writing nothing, when OTEL_LOGS_EXPORTER,\n" +
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL in the\n" +
+		"file or the environment sends logs somewhere else; detailed beta tracing is\n" +
+		"not a reason to refuse. CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
+		"OTEL_LOGS_EXPORT_INTERVAL and OTEL_LOG_TOOL_DETAILS are named in the output,\n" +
+		"with the value they had, when the file's is replaced, or when the file has\n" +
+		"none and the environment's is overridden.\n" +
 		"\n" +
 		"Telemetry is also on for traces and metrics you export yourself, and\n" +
 		"OTEL_LOG_TOOL_DETAILS=1 adds tool inputs, such as the full text of Bash\n" +
@@ -48,8 +50,8 @@ const (
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
-		"  1  refused because logs go elsewhere, or the settings file could not be\n" +
-		"     read or written\n" +
+		"  1  refused because a logs variable sends logs elsewhere, or the settings\n" +
+		"     file could not be read or written\n" +
 		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"
