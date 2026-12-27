@@ -3845,67 +3845,349 @@
       "path": "source/toolkit/internal/cli/session_prompt.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:138-150",
+        "source/toolkit/internal/provider/monitor.go:63-80",
+        "docs/CONSUMER-GUIDE.md:1288-1292"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 150,
+        "failure_scenario": "The user's shell exports CLAUDE_CODE_ENABLE_TELEMETRY=1, OTEL_EXPORTER_OTLP_ENDPOINT=https://backend.example, OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer T' and HTTP_PROXY=http://proxy.corp:3128, with Claude Code 2.1.190 or older installed. The session has AGTK_SESSION_ID and a collector is running. The user runs `agtk code-review run` (cli/codereview_run.go sets Monitor) or `agtk memory curate`. Monitor.Session registers the run, and StreamCommand takes the `case \"1\"` branch, so the generic headers stay. It then sets the logs endpoint to http://127.0.0.1:<port>/v1/logs. Claude Code POSTs the logs through proxy.corp as an absolute-URI plain-http request carrying `authorization: Bearer T` and user.email. The proxy operator can read and reuse T. No code checks for a proxy or the CLI version. docs/CONSUMER-GUIDE.md:1288-1292 describes the same behaviour.",
+        "fingerprint": "49b84f4f66ea",
+        "issue": "A registered run has its logs exporter redirected to a plain-http loopback URL while OTEL_EXPORTER_OTLP_HEADERS is left in place if the shell already enables Claude Code telemetry. Claude Code merges the generic headers into the logs request, and up to 2.1.190 it sends that request through HTTP_PROXY/HTTPS_PROXY. The proxy therefore receives the user's telemetry backend credential (for example `authorization=Bearer ...`) and the account email in clear text. Before this change the same export went to the user's own endpoint, inside TLS when that endpoint is https. agtk itself picks the http endpoint, so agtk creates the exposure. The proxy operator gains a third party's credential they did not hold. The only thing accepting this is a row the same change adds to docs/THREAT_MODEL.md. The repository already treats this as a defect elsewhere: internal/usageingest/send.go:62 guards against a bearer token going in cleartext through HTTP_PROXY. Overlaps the THREAT_MODEL.md finding.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5065235416
+        ],
+        "severity": "RED",
+        "start_line": 145,
+        "suggestion": "Do not redirect the logs when it would expose the headers. If HTTP_PROXY, HTTPS_PROXY or ALL_PROXY (either case) is set and OTEL_EXPORTER_OTLP_HEADERS is non-empty while the shell's telemetry is on, leave the run's telemetry settings untouched, as for an unregistered run. This needs no version check and costs only that run's usage rows."
+      },
+      "fingerprint": "49b84f4f66ea",
+      "fix_files": [
+        "source/toolkit/internal/provider/monitor.go",
+        "source/toolkit/internal/provider/monitor_test.go",
+        "source/toolkit/internal/provider/provider.go",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+        "fingerprints": [
+          "ec63b755a260",
+          "49b84f4f66ea",
+          "bc310fc8d123"
+        ]
+      },
+      "line": 145,
+      "loses": "The user loses the bearer token of their own telemetry backend, and their account email, in clear text to whoever operates the proxy.",
+      "needs": [
+        {
+          "condition": "The installed Claude Code is 2.1.190 or older, which sends a loopback logs export through the proxy",
+          "line": "docs/CONSUMER-GUIDE.md:1289"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 7,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_run.go:227",
+      "reason": "The scenario follows from the code. With CLAUDE_CODE_ENABLE_TELEMETRY on, the switch in StreamCommand takes its first branch (provider.go:138-139) and leaves OTEL_EXPORTER_OTLP_HEADERS in place. Lines 148-150 then point the logs at a plain-http loopback URL that agtk chose. Claude Code merges the generic headers into the logs request and, up to 2.1.190, sends it through the proxy in clear text. The measurements handed with this pass agree with docs/CONSUMER-GUIDE.md:1288-1292. No code looks at a proxy or at the CLI version. Before the redirect, the same headers went to the endpoint the user chose. The proxy operator gains a credential they did not hold, so this is not a no-gain case. The only text accepting the risk is a row in docs/THREAT_MODEL.md, which this change edits, so it settles nothing. The owner's statement about blanking headers and accepting the rest is not a recorded acceptance, and it was made without the option below among the choices. If the owner still prefers to live with it, `agtk code-review accept` is the way to record that.",
+      "redesign": true,
+      "risk": null,
+      "severity": "RED",
+      "test": "TestBehindAProxyOnlyAClaudeThatExportsDirectlyIsRegistered",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-accepted-risk",
+      "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:138-150",
+        "docs/THREAT_MODEL.md:119"
+      ],
+      "finding": {
+        "category": "security:threat-model-accepted-risk",
+        "end_line": 119,
+        "failure_scenario": "A user has HTTPS_PROXY/HTTP_PROXY set, Claude Code 2.1.190 or older, a running collector, AGTK_SESSION_ID set, CLAUDE_CODE_ENABLE_TELEMETRY=1 and OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer .... They run `agtk code-review run`. provider.go:145-150 points the logs at http://127.0.0.1:<port>/v1/logs and leaves the generic headers in place. Claude Code sends the plain-HTTP request through the proxy, which receives the email and the bearer token. The collector may receive nothing, and agtk prints no warning.",
+        "fingerprint": "122f56d512d0",
+        "issue": "The change adds a new accepted risk to the threat model that covers its own behaviour. `agtk` now switches on log export for the Claude sessions it starts. On Claude Code up to 2.1.190 behind a proxy, that export, the account email and possibly the user's OTLP auth headers go to the proxy. review-notes/threat-model.md says a newly accepted risk is a finding, so the owner confirms it. The access involved is the user's own: whoever sets HTTP_PROXY/HTTPS_PROXY and OTEL_EXPORTER_OTLP_HEADERS already controls the environment. Is the gap worth closing where it starts, or should it be accepted as written?",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065235420
+        ],
+        "severity": "AMBER",
+        "start_line": 119,
+        "suggestion": "Have the owner explicitly confirm this accepted risk before merge."
+      },
+      "fingerprint": "122f56d512d0",
+      "fix_files": [
+        "docs/THREAT_MODEL.md",
+        "source/toolkit/internal/provider/monitor.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+        "fingerprints": [
+          "ec63b755a260",
+          "49b84f4f66ea",
+          "bc310fc8d123"
+        ]
+      },
+      "line": 119,
+      "loses": "The user loses their backend token and account email to the proxy operator, and the threat model tells later reviewers that this is settled.",
+      "needs": [
+        {
+          "condition": "The installed Claude Code is 2.1.190 or older, which sends a loopback logs export through the proxy",
+          "line": "docs/CONSUMER-GUIDE.md:1289"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 7,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/toolkit/internal/cli/codereview_run.go:227",
+      "reason": "The accepted-risk row describes a leak the code really has: provider.go:138-150 redirects the logs and keeps the generic headers. The change that creates the leak also writes the row accepting it. The gap can be closed where it starts, by the version check described for 49b84f4f66ea, made only when a proxy is set. That closes both the header case and the account-email case, so there is no risk left to accept and the row should go. The owner's words in the session accept what remains on 2.1.190 or older, but no acceptance is recorded, and that option was not among those shown.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestBehindAProxyOnlyAClaudeThatExportsDirectlyIsRegistered",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-scope",
+      "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:138-150",
+        "docs/THREAT_MODEL.md:35-38",
+        "docs/THREAT_MODEL.md:141-144"
+      ],
+      "finding": {
+        "category": "security:threat-model-scope",
+        "end_line": 144,
+        "failure_scenario": "A shell has Claude Code telemetry on and OTEL_EXPORTER_OTLP_HEADERS holding a backend's bearer token. A registered `agtk code-review` run keeps that header (provider.go:138-144 blanks it only when telemetry is off) and Claude Code adds it to the logs request, so the token is posted to whatever process holds usage.collector_port. If the collector exits after registration and another process takes the port, that process gets the token. With the new text, a later review would dismiss this as trusted or out of scope.",
+        "fingerprint": "cd1c049da918",
+        "issue": "The change loosens the threat model in two more places. It puts credentials in user-changed telemetry settings out of scope, and it adds the collector as a trusted party that may receive the user's exported OpenTelemetry headers (line 35, \"which is no exposure\"). Before this change, neither exemption existed. review-notes/threat-model.md requires a newly trusted party or narrowed scope to be filed for the owner to confirm. The access involved is the user's own shell environment.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065235424
+        ],
+        "severity": "AMBER",
+        "start_line": 141,
+        "suggestion": "Have the owner confirm both the trusted-party entry and the out-of-scope entry."
+      },
+      "fingerprint": "cd1c049da918",
+      "fix_files": [
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+        "fingerprints": [
+          "ec63b755a260",
+          "49b84f4f66ea",
+          "bc310fc8d123"
+        ]
+      },
+      "line": 141,
+      "loses": "The user loses the protection of the rule that a run gets no credential it does not need: a report of their exported token reaching a process agtk pointed it at could be dismissed as out of scope.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 7,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:141",
+      "reason": "The code does what the finding says: with the shell's telemetry on, the generic headers go to whatever answers on the collector port (provider.go:138-150). The two new passages are broader than the owner's own statement, which was that the Collector is agtk itself, local only, and that users who change the telemetry configuration own the result. As written, 'which is no exposure' and 'credentials in its headers included' can be read to excuse a header sent to an endpoint agtk itself chose, though the last sentence of the same entry says that is in scope. Narrowing the text closes the filed failure, a later review dismissing such a report as trusted or out of scope. The port takeover by another local process is not closed in code: blanking the headers there would break the user's own metrics and traces exporters. The fix must not claim that case is safe.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: a statement in a document",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:35-38",
+        "docs/THREAT_MODEL.md:119",
+        "docs/THREAT_MODEL.md:141-144",
+        "source/toolkit/internal/provider/provider.go:138-150"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 144,
+        "failure_scenario": "A later reviewer or triager gets a report that a user's OTLP bearer token reached a proxy or another host from a session agtk started. They open docs/THREAT_MODEL.md, find the out-of-scope entry and the accepted-risk row, and dismiss the report as settled. Under the base document the same report breaks the condition 'no token of the user's goes with them' and would be fixed. The credential exposure then stays in place without the owner having separately decided to accept it.",
+        "fingerprint": "a97f5b1e4b6c",
+        "issue": "The change edits the threat model so that it excuses the change's own behaviour, and the owner needs to confirm each loosening. (1) A new out-of-scope entry makes the user own any telemetry credential that leaks to another host. (2) The collector becomes a trusted party that may receive the user's OpenTelemetry headers, described as 'no exposure'. (3) A new accepted risk (line 119) lets a proxy receive the account email and the contents of OTEL_EXPORTER_OTLP_HEADERS. The base document says a model run gets no credential it does not need. It accepts usage rows going to another host only as long as 'no token of the user's goes with them'. The new text drops that condition for sessions agtk starts. Whoever sets these variables is the person running agtk, who already controls the environment, so this is filed for the gap and not as an exploit. Is the gap worth closing in provider.go instead of accepting it here?",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065235427
+        ],
+        "severity": "AMBER",
+        "start_line": 141,
+        "suggestion": "Have the owner explicitly confirm the three entries. Preferably, fix the proxy case in provider.go, then drop the accepted-risk row and the 'credentials in its headers included' wording."
+      },
+      "fingerprint": "a97f5b1e4b6c",
+      "fix_files": [
+        "docs/THREAT_MODEL.md",
+        "source/toolkit/internal/provider/monitor.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+        "fingerprints": [
+          "ec63b755a260",
+          "49b84f4f66ea",
+          "bc310fc8d123"
+        ]
+      },
+      "line": 141,
+      "loses": "The user, whose telemetry token reaches a proxy operator, loses the fix: later triage reads the leak as already settled.",
+      "needs": [
+        {
+          "condition": "The installed Claude Code is 2.1.190 or older, which sends a loopback logs export through the proxy",
+          "line": "docs/CONSUMER-GUIDE.md:1289"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 7,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:119",
+      "reason": "All three loosenings are in the document at HEAD (lines 35-38, 119 and 141-144), and they cover behaviour of provider.go:138-150 in the same change. The finding asks whether the gap is worth closing in the code instead. It is: a version check made only behind a proxy closes the proxy case without giving up monitoring on 2.1.191 or later. With that in place the accepted-risk row has no subject, and the other two entries can be narrowed to what the owner said. The proxy operator is a different party from the person running agtk, so the argument that this person already controls the environment does not make it a no-gain case.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestBehindAProxyOnlyAClaudeThatExportsDirectlyIsRegistered",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/session_prompt.go:66-69",
+        "source/toolkit/internal/cli/guard.go:69",
+        ".agentic-toolkit/catalog/hooks/no-authoring-footers-claude-pre-tool-use.yaml:16",
+        "source/toolkit/internal/sessioninit/sessioninit.go:151",
+        "docs/CONSUMER-GUIDE.md:1296-1297"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 88,
+        "failure_scenario": "`agtk session prompt` is started with a non-terminal stdin whose writer writes the JSON but does not close the pipe, for example a wrapper script or another harness holding the write end. io.ReadAll waits for EOF, so context.WithTimeout at line 73 is never reached and the process hangs until something kills it. I found no caller in the tree that leaves stdin open. The documented caller is Claude Code's UserPromptSubmit hook, and I did not confirm how it closes the pipe.",
+        "fingerprint": "1f9803b05211",
+        "issue": "The one-second bound does not cover reading stdin. promptReportOf reads to EOF before runSessionPrompt creates the timeout context, and the read ignores ctx. The consumer guide and REFERENCE.md both say the command \"waits at most one second\". If stdin stays open, the command, and the prompt waiting on the hook, block with no limit of agtk's own.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/session_prompt.go",
+        "roots": [
+          5065235436
+        ],
+        "severity": "AMBER",
+        "start_line": 88,
+        "suggestion": "Decode a single JSON value with json.NewDecoder over the limited reader, so a complete object ends the read without EOF. Otherwise, narrow the documented bound to the report itself."
+      },
+      "fingerprint": "1f9803b05211",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 88,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Searched the whole tree for `session prompt` and `UserPromptSubmit`. The only documented use is the Claude Code hook (docs/CONSUMER-GUIDE.md:1296, REFERENCE.md:366), no stack renders it, and no wrapper or other harness that holds the pipe open is shipped or documented. The finding itself reports finding no such caller.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 7,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reachable_by": null,
+      "reason": "The read is indeed outside the timeout (session_prompt.go:69 comes before line 73), but nothing that ships or is documented leaves stdin open. The one documented caller is Claude Code's UserPromptSubmit hook. The repository's other Claude Code hook command, `agtk guard footers`, also reads its payload to EOF with io.ReadAll and no timeout, and the default stack runs it as a PreToolUse hook. `agtk session init` reads its hook input to EOF in the same way. Both depend on Claude Code closing the hook's stdin. A terminal, the ordinary case of a stdin nobody ends, is returned from before any read.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "security:data-minimisation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "eb3769f45514",
+      "fix_files": [],
+      "line": 104,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 7,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 7,
-  "open": {
-    "head": "723196d986e9444a58841b39cef8eeaebb294e91",
-    "opened_by": "run",
-    "pass": 7,
-    "review_base": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T08:12:47Z",
-      "available": true,
-      "cost_usd": 3.8934508,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "122f56d512d0",
-        "1f9803b05211",
-        "49b84f4f66ea",
-        "a97f5b1e4b6c",
-        "cd1c049da918"
-      ],
-      "head": "723196d986e9444a58841b39cef8eeaebb294e91",
-      "lands_on": {
-        "122f56d512d0": {
-          "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
-          "fingerprints": [
-            "ec63b755a260",
-            "49b84f4f66ea",
-            "bc310fc8d123"
-          ]
-        },
-        "49b84f4f66ea": {
-          "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
-          "fingerprints": [
-            "ec63b755a260",
-            "49b84f4f66ea",
-            "bc310fc8d123"
-          ]
-        },
-        "a97f5b1e4b6c": {
-          "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
-          "fingerprints": [
-            "ec63b755a260",
-            "49b84f4f66ea",
-            "bc310fc8d123"
-          ]
-        },
-        "cd1c049da918": {
-          "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
-          "fingerprints": [
-            "ec63b755a260",
-            "49b84f4f66ea",
-            "bc310fc8d123"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T08:09:15Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -4312,6 +4594,75 @@
             "fingerprints": [
               "25d1fcaf025f",
               "6731778d8fe4"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "ee5d236122f56e3771163c3e1c6e1fd1d7d68080"
+      ],
+      "fingerprints": [
+        "122f56d512d0",
+        "1f9803b05211",
+        "49b84f4f66ea",
+        "a97f5b1e4b6c",
+        "cd1c049da918"
+      ],
+      "head_after": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "head_before": "723196d986e9444a58841b39cef8eeaebb294e91",
+      "pass": 7,
+      "recorded": "2026-12-27T10:52:00Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T08:12:47Z",
+        "available": true,
+        "cost_usd": 3.8934508,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "122f56d512d0",
+          "1f9803b05211",
+          "49b84f4f66ea",
+          "a97f5b1e4b6c",
+          "cd1c049da918"
+        ],
+        "head": "723196d986e9444a58841b39cef8eeaebb294e91",
+        "lands_on": {
+          "122f56d512d0": {
+            "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+            "fingerprints": [
+              "ec63b755a260",
+              "49b84f4f66ea",
+              "bc310fc8d123"
+            ]
+          },
+          "49b84f4f66ea": {
+            "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+            "fingerprints": [
+              "ec63b755a260",
+              "49b84f4f66ea",
+              "bc310fc8d123"
+            ]
+          },
+          "a97f5b1e4b6c": {
+            "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+            "fingerprints": [
+              "ec63b755a260",
+              "49b84f4f66ea",
+              "bc310fc8d123"
+            ]
+          },
+          "cd1c049da918": {
+            "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+            "fingerprints": [
+              "ec63b755a260",
+              "49b84f4f66ea",
+              "bc310fc8d123"
             ]
           }
         },
