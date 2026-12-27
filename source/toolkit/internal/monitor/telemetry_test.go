@@ -172,12 +172,48 @@ func TestTelemetryAppliesAChangedPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkSet(t, path, 5000)
-	if strings.Contains(out.Message, "replaced") {
-		t.Errorf("message = %q", out.Message)
+	want := `; replaced OTEL_EXPORTER_OTLP_LOGS_ENDPOINT (was "` + testEndpoint + `")`
+	if !strings.HasSuffix(out.Message, want) {
+		t.Errorf("message = %q, want suffix %q", out.Message, want)
 	}
 }
 
-func TestTelemetryNamesEachSharedVariableItReplaces(t *testing.T) {
+// A loopback endpoint on another port can be a collector of the person's own.
+func TestTelemetryNamesAnotherLoopbackCollectorItTakesOver(t *testing.T) {
+	const (
+		theirs   = "http://127.0.0.1:4318/v1/logs"
+		protocol = "http/protobuf"
+	)
+	vars := map[string]string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": theirs, "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": protocol}
+	inFile, err := json.Marshal(map[string]any{"env": vars})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for source, tc := range map[string]struct {
+		content string
+		env     map[string]string
+		want    string
+	}{
+		"file": {content: string(inFile), want: `; replaced OTEL_EXPORTER_OTLP_LOGS_PROTOCOL (was "` + protocol +
+			`"), OTEL_EXPORTER_OTLP_LOGS_ENDPOINT (was "` + theirs + `")`},
+		"environment": {content: `{}`, env: vars, want: `; overrode OTEL_EXPORTER_OTLP_LOGS_PROTOCOL (was "` + protocol +
+			`" in the environment), OTEL_EXPORTER_OTLP_LOGS_ENDPOINT (was "` + theirs + `" in the environment)`},
+	} {
+		t.Run(source, func(t *testing.T) {
+			dir, path := settingsDirWith(t, tc.content)
+			out, err := initIn(dir, tc.env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkSet(t, path, 43180)
+			if !strings.HasSuffix(out.Message, tc.want) {
+				t.Errorf("message = %q, want suffix %q", out.Message, tc.want)
+			}
+		})
+	}
+}
+
+func TestTelemetryNamesEachVariableItReplaces(t *testing.T) {
 	dir, path := settingsDirWith(t, `{"env":{"CLAUDE_CODE_ENABLE_TELEMETRY":1,
 		"OTEL_LOGS_EXPORT_INTERVAL":"<5000>","OTEL_LOG_TOOL_DETAILS":""}}`)
 	out, err := initIn(dir, nil)
@@ -191,7 +227,7 @@ func TestTelemetryNamesEachSharedVariableItReplaces(t *testing.T) {
 	}
 }
 
-func TestTelemetryNamesEachSharedVariableOfTheEnvironmentItOverrides(t *testing.T) {
+func TestTelemetryNamesEachVariableOfTheEnvironmentItOverrides(t *testing.T) {
 	dir, _ := settingsDirWith(t, `{"env":{"OTEL_LOG_TOOL_DETAILS":"1"}}`)
 	out, err := initIn(dir, map[string]string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY": "0",

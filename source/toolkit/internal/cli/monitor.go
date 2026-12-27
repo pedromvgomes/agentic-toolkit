@@ -33,9 +33,10 @@ const (
 		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set\n" +
 		"in the file or the environment, whatever its value (an exporter of none\n" +
 		"included), and the logs endpoint of that same source is not\n" +
-		"http://127.0.0.1:<any port>/v1/logs. An empty value counts as unset. Beside\n" +
-		"that endpoint, the exporter and protocol are replaced or overridden without\n" +
-		"being named in the output. Detailed beta tracing is not a reason to refuse.\n" +
+		"http://127.0.0.1:<any port>/v1/logs. An empty value counts as unset. Such an\n" +
+		"endpoint on another port, a collector of your own included, is replaced, with\n" +
+		"the exporter and protocol beside it. Detailed beta tracing is not a reason to\n" +
+		"refuse.\n" +
 		"It also refuses, writing nothing, when OTEL_EXPORTER_OTLP_HEADERS or\n" +
 		"OTEL_EXPORTER_OTLP_LOGS_HEADERS is set in the file or the environment: the\n" +
 		"headers, which can hold a credential, would be sent to the collector's port\n" +
@@ -45,10 +46,8 @@ const (
 		"It also refuses, writing nothing, when OTEL_LOG_TOOL_DETAILS, the file's or\n" +
 		"else the environment's, is set to something other than 1, true, yes or on\n" +
 		"(any case). Remove it or set it to 1 to proceed.\n" +
-		"CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
-		"OTEL_LOGS_EXPORT_INTERVAL and OTEL_LOG_TOOL_DETAILS are named in the output,\n" +
-		"with the value they had, when the file's is replaced, or when the file has\n" +
-		"none and the environment's is overridden.\n" +
+		"The output names each of the six, with the value it had, when the file's is\n" +
+		"replaced, or when the file has none and the environment's is overridden.\n" +
 		"\n" +
 		"Telemetry is also on for traces and metrics you export yourself, and\n" +
 		"OTEL_LOG_TOOL_DETAILS=1 adds tool inputs, such as the full text of Bash\n" +

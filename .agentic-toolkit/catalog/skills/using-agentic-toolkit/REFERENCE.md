@@ -355,9 +355,10 @@ them lets it proceed. It does the same for a non-empty
 settings file only. It does the same when
 `OTEL_LOG_TOOL_DETAILS`, the file's value or else the environment's, is set to something other than
 `1`, `true`, `yes` or `on` (any case); removing it or setting it to `1` lets it proceed. Another
-value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in
-the file that is not refused is replaced and named with the value it had, as is an environment one
-the file overrides by setting a variable it did not have.
+value of any of the six in the file that is not refused is replaced and named with the value it had,
+as is an environment one the file overrides by setting a variable it did not have. That includes an
+`http://127.0.0.1:<any port>/v1/logs` endpoint on another port, with its exporter and protocol, even
+one of the user's own OpenTelemetry collector.
 Telemetry is then also on for traces and metrics exported elsewhere: trace spans receive tool
 inputs, the full text of Bash commands and any inline token included, and metrics only get real
 agent, skill, plugin and MCP names in place of placeholders. While Claude Code's detailed beta

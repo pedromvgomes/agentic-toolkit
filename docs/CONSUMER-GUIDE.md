@@ -1218,7 +1218,8 @@ lost.
 - **A user-scope render** of a setting with `env` removes these variables until `agtk monitor init`
   runs again.
 - **To turn telemetry off**, delete the six variables from the file's `env`.
-- **Logs that already go elsewhere** are left alone. When `OTEL_LOGS_EXPORTER`,
+- **Logs that already go off the machine**, or to any other address than the one below, are left
+  alone. When `OTEL_LOGS_EXPORTER`,
   `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` is set, in the file's
   `env` or in the command's environment, and the logs endpoint of that same source is not
   `http://127.0.0.1:<any port>/v1/logs`, the command writes nothing and exits 1. It names the
@@ -1237,11 +1238,13 @@ lost.
   environment's, is set to something other than `1`, `true`, `yes` or `on` (any case), the command
   writes nothing and exits 1. It names the variable and where it is set, never its value. An empty
   value counts as unset. Remove the variable or set it to `1` to proceed.
-- **Three variables are not specific to agtk**: `CLAUDE_CODE_ENABLE_TELEMETRY`,
-  `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file that is not
-  refused is replaced, and the output names the variable with the value it had, so it can be put
-  back. When the file has none and the environment holds another value, the file's overrides it and
-  the output names that too.
+- **A loopback endpoint on another port** is not left alone. An
+  `http://127.0.0.1:<any port>/v1/logs` endpoint is replaced, with the exporter and protocol beside
+  it, even when it is an OpenTelemetry collector of your own, which then receives no more logs.
+- **Every replaced value is named.** Another value of any of the six in the file that is not refused
+  is replaced, and the output names the variable with the value it had, so it can be put back. When
+  the file has none and the environment holds another value, the file's overrides it and the output
+  names that too.
 - **Traces and metrics you export yourself** keep their destination, but telemetry is on for them.
   `OTEL_LOG_TOOL_DETAILS=1` adds tool inputs to trace spans (the full text of Bash commands, any token
   written inline included). In metrics it only puts real agent, skill, plugin and MCP names in place

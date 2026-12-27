@@ -62,8 +62,10 @@ func SettingsDir() (string, error) {
 // hold theirs. It refuses, writing nothing, when OTEL_LOGS_EXPORTER,
 // OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set
 // non-empty in the file or the environment and the logs endpoint of that same
-// source is not http://127.0.0.1:<any port>/v1/logs. Detailed beta tracing,
-// which also moves the logs, is accepted and only stated in the Outcome.
+// source is not http://127.0.0.1:<any port>/v1/logs. A loopback endpoint on
+// another port is replaced, with the exporter and protocol beside it, though it
+// may be a collector of the person's own. Detailed beta tracing, which also
+// moves the logs, is accepted and only stated in the Outcome.
 //
 // It also refuses when OTEL_EXPORTER_OTLP_HEADERS or
 // OTEL_EXPORTER_OTLP_LOGS_HEADERS is set non-empty in the file or the
@@ -76,10 +78,10 @@ func SettingsDir() (string, error) {
 // environment's, is set and is not on: turning it on would send command text to
 // every destination of a person who switched it off.
 //
-// The Outcome is one line, which also names each variable not specific to agtk whose
-// value in the file is replaced or whose value in the environment is overridden,
-// with that value, and says when agtk's render owns env in this file and so
-// removes the variables.
+// The Outcome is one line, which also names each variable whose value in the
+// file is replaced or whose value in the environment is overridden, with that
+// value, and says when agtk's render owns env in this file and so removes the
+// variables.
 //
 // What else the variables reach depends on Claude Code's version, its other
 // variables and the account. The line states that in full on every run, as
@@ -115,17 +117,13 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	}
 
 	endpoint := "http://127.0.0.1:" + strconv.Itoa(cfg.Port) + "/v1/logs"
-	wanted := []struct {
-		name, value string
-		// shared marks a variable a person may set for their own reasons.
-		shared bool
-	}{
-		{telemetryEnableEnv, "1", true},
-		{logsExporterEnv, "otlp", false},
-		{logsProtocolEnv, "http/json", false},
-		{logsEndpointEnv, endpoint, false},
-		{logsIntervalEnv, "1000", true},
-		{logToolDetailsEnv, "1", true},
+	wanted := []struct{ name, value string }{
+		{telemetryEnableEnv, "1"},
+		{logsExporterEnv, "otlp"},
+		{logsProtocolEnv, "http/json"},
+		{logsEndpointEnv, endpoint},
+		{logsIntervalEnv, "1000"},
+		{logToolDetailsEnv, "1"},
 	}
 	changed := false
 	var replaced, overridden []string
@@ -140,10 +138,10 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		if old == any(w.value) {
 			continue
 		}
-		if had && w.shared {
+		if had {
 			replaced = append(replaced, w.name+" (was "+quoted(old)+")")
 		}
-		if v, set := envVar(w.name); !had && w.shared && set && v != w.value {
+		if v, set := envVar(w.name); !had && set && v != w.value {
 			overridden = append(overridden, w.name+" (was "+quoted(v)+" in the environment)")
 		}
 		env[w.name] = w.value
