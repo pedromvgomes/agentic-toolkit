@@ -1,0 +1,17 @@
+{
+  "branch": "claude/admiring-knuth-w6goea",
+  "created": "2026-12-27T08:00:56Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "ed863ab989b1524912e04608fd46a1811a04dc5a",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T08:00:56Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
