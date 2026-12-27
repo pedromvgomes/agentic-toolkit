@@ -281,7 +281,7 @@ func carried(in Inputs, head reviewrun.ReviewMarker) []Refusal {
 				Missing: fmt.Sprintf("%s %s on %s, carried from the review of %s, is neither marked a false positive "+
 					"nor answered and resolved", f.Severity, f.Fingerprint, threadLocation(thread), earlier.Head),
 				Remedy: fmt.Sprintf("reply on that thread saying what was done, from an account that can push, and resolve it; "+
-					"or reply with %q and a reason", Marking),
+					"or start a reply with %q", markingForm),
 			})
 		}
 	}
@@ -365,7 +365,7 @@ func unanswered(in Inputs, marker reviewrun.ReviewMarker) []Refusal {
 		}
 		refusals = append(refusals, Refusal{
 			Missing: missing,
-			Remedy:  fmt.Sprintf("change the code, or reply on that thread with %q and a reason, from an account that can push", Marking),
+			Remedy:  fmt.Sprintf("change the code, or start a reply on that thread with %q, from an account that can push", markingForm),
 		})
 	}
 	return refusals

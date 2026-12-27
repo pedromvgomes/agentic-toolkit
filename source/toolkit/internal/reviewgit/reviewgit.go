@@ -107,11 +107,16 @@ func (r Repo) Network(args ...string) (string, error) {
 }
 
 // RemoteHead is the commit branch is at on remote, and "" when remote answers
-// that it has no such branch. ls-remote matches a ref's tail, so it also lists a
-// branch named a/refs/heads/<branch>, which anyone who can push may create: only
-// the ref with exactly the branch's name counts.
+// that it has no such branch.
 func (r Repo) RemoteHead(remote, branch string) (string, error) {
-	ref := "refs/heads/" + branch
+	return r.RemoteRef(remote, "refs/heads/"+branch)
+}
+
+// RemoteRef is the commit the ref named in full is at on remote, and "" when
+// remote answers that it has no such ref. ls-remote matches a ref's tail, so it
+// also lists a branch named a/refs/heads/<branch>, which anyone who can push may
+// create: only the ref with exactly the name counts.
+func (r Repo) RemoteRef(remote, ref string) (string, error) {
 	out, err := r.Network("ls-remote", remote, ref)
 	if err != nil {
 		return "", err

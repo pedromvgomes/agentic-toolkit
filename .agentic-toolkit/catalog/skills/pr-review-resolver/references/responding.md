@@ -76,8 +76,8 @@ Dismissal check: agreed
   Dismissal check: agreed
   ```
 
-The first line of any other keeps this exact format — the marking opening the line, then the reason on the
-same line: `agtk code-review approve` reads it, and counts it only from an account that can push
+The first line of any other keeps this exact format — the marking opening the reply, a colon, then the
+reason on the same line: `agtk code-review approve` reads it, and counts it only from an account that can push
 to the repository. A dismissal with no `path:line` that supports it is not a dismissal: the
 checker refuses it, and the finding is fixed or escalated instead.
 

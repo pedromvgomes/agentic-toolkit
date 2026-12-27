@@ -256,7 +256,8 @@ func (l *Ledger) openPass(opened bool) Pass {
 // RecordReview records r in p, the pass the review ran in. The ledger is read
 // again here rather than kept from OpenReview, so a change written to it while the
 // review ran, such as a raise of its cap, is kept: only the review is added.
-// HEAD may have moved meanwhile, and what was reviewed is recorded all the same.
+// HEAD may have moved meanwhile, and what was reviewed is recorded all the same,
+// unless a rewrite of the branch lost the ledger (readStored).
 // A pass that is no longer open, or already holds a review, is refused and
 // nothing is recorded.
 func RecordReview(o Options, phase string, p Pass, r Reviewed) (int, error) {

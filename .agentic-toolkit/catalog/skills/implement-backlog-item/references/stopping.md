@@ -172,7 +172,7 @@ re-queues the item once the stop is dealt with.
 | 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why | stop |
 | 8 | no pull request is found for the branch, or more than one | `agtk:needs-human` | the branch, and a link to each pull request found | stop |
 | 8 | `open-pr`'s review loop comes back no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line | stop |
-| 8 | `open-pr`'s review loop comes back rejected, after asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the violations, and the question's link | stop |
+| 8 | `open-pr`'s review loop comes back rejected, after asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the reason and any violations, and the question's link | stop |
 | 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment and asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the loop-report comment, the question's link, and each such finding's file and line and thread link, never its text | stop |
 | 8 | `open-pr`'s review loop ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes | stop |
 | 4, 8, 9 | the review loop is `stopped`: the owner answered `agtk: stop` on its question | `agtk:failed` | the pull request, which stays open, and the answer's link | stop |

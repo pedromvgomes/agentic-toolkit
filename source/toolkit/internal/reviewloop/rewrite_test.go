@@ -137,30 +137,58 @@ func (r inPhase) wantStranded(step, start string) {
 	wantFailure(r.t, "loop run", res, refusal)
 }
 
+// stoppedOnPull7 is a pr phase its owner stopped on pull request 7, whose head is
+// the branch's.
+func stoppedOnPull7(t *testing.T) inPhase {
+	t.Helper()
+	r := newRepo(t)
+	r.share()
+	in := inPhase{r, "pr"}
+	in.recordOnePass()
+	in.pull7()
+	in.answer(Answer{Question: "q", Option: AnswerStop, By: "owner", URL: "https://github.com/o/r/pull/7#discussion_r1", At: "then"})
+	return in
+}
+
+// pull7 publishes HEAD as the head of pull request 7.
+func (r inPhase) pull7() {
+	r.t.Helper()
+	r.git("push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+}
+
 // The owner's stop is final, so a rewrite of the branch does not lose it.
 func TestAStoppedPhaseStaysStoppedAfterTheBranchIsRewritten(t *testing.T) {
-	eachPhase(t, func(t *testing.T, r inPhase) {
-		r.recordOnePass()
-		r.answer(Answer{Question: "q", Option: AnswerStop, By: "owner", URL: "u", At: "then"})
-		r.amend("reworded")
+	r := stoppedOnPull7(t)
+	r.amend("reworded")
+	r.pull7()
 
-		got := r.phaseStatus()
-		wantFields(t, "status", got, map[string]any{"next": "stopped", "passes": 1.0})
-		answer, _ := got["answer"].(map[string]any)
-		wantFields(t, "the answer", answer, map[string]any{"option": "stop", "by": "owner", "url": "u"})
-		for _, key := range []string{"ledger_state", "lost_reason"} {
-			if v, ok := got[key]; ok {
-				t.Errorf("a stopped phase reports %s %v", key, v)
-			}
+	got := r.phaseStatus()
+	wantFields(t, "status", got, map[string]any{"next": "stopped", "passes": 1.0})
+	answer, _ := got["answer"].(map[string]any)
+	wantFields(t, "the answer", answer, map[string]any{"option": "stop", "by": "owner"})
+	for _, key := range []string{"ledger_state", "lost_reason"} {
+		if v, ok := got[key]; ok {
+			t.Errorf("a stopped phase reports %s %v", key, v)
 		}
-		wantFailure(t, "begin", r.beginStep("pass", false), "refused: the phase is stopped; a pass begins only when it is review\n")
-		_, res := r.loopRun()
-		wantFailure(t, "loop run", res, "refused: the phase is stopped: its owner ended the loop\n")
-		rep := r.run(func(o Options) (int, error) { return Report(o, ReportOptions{Phase: r.phase}) })
-		if want := "## Review loop (" + r.phase + "): stopped\n"; rep.code != 0 || !strings.Contains(rep.stdout, want) {
-			t.Errorf("the report exited %d:\n%s%s", rep.code, rep.stdout, rep.stderr)
-		}
-	})
+	}
+	wantFailure(t, "begin", r.beginStep("pass", false), "refused: the phase is stopped; a pass begins only when it is review\n")
+	_, res := r.loopRun()
+	wantFailure(t, "loop run", res, "refused: the phase is stopped: its owner ended the loop\n")
+	rep := r.run(func(o Options) (int, error) { return Report(o, ReportOptions{Phase: r.phase}) })
+	if want := "## Review loop (pr): stopped\n"; rep.code != 0 || !strings.Contains(rep.stdout, want) {
+		t.Errorf("the report exited %d:\n%s%s", rep.code, rep.stdout, rep.stderr)
+	}
+}
+
+// A closed pull request keeps its head, so a branch made again under its name is
+// another change, which its owner's stop says nothing about.
+func TestAStopDoesNotReachAnotherChangeUnderTheSameBranchName(t *testing.T) {
+	r := stoppedOnPull7(t)
+	head := r.amend("another change")
+	wantFields(t, "status", r.phaseStatus(), map[string]any{"next": "review", "ledger_state": "lost"})
+	if p := r.mustRun(); p.Number != 1 || p.Head != head {
+		t.Errorf("loop run opened %+v, want pass 1 at %s", p, head)
+	}
 }
 
 // A phase whose first pass holds nothing to account for starts over when the
@@ -198,17 +226,27 @@ func TestAFirstPassWhoseStartIsGoneIsALostLedger(t *testing.T) {
 	}
 }
 
-// A rejected report's commits are the owner's to judge, so a first pass that
-// holds one is rejected rather than lost.
+// A refused report's commits are the owner's to judge, and what it locked outlives
+// the owner's `more`, so a first pass that holds either is rejected rather than lost.
 func TestAFirstPassHoldingARefusedReportIsRejectedNotLost(t *testing.T) {
-	eachPhase(t, func(t *testing.T, r inPhase) {
-		start := r.published(1)
-		r.mustRun()
-		r.edit(func(l *Ledger) { l.RejectReport([]string{"wrong"}, start, nil, nil) })
-		r.amend("reworded")
-		wantFields(t, "status", r.phaseStatus(), map[string]any{"next": "rejected", "missing": []any{start},
-			"reason": "commits a rejected report covered are not in this branch's history: " + start[:12]})
-	})
+	for _, retried := range []bool{false, true} {
+		t.Run(fmt.Sprint("retried: ", retried), func(t *testing.T) {
+			eachPhase(t, func(t *testing.T, r inPhase) {
+				start := r.published(1)
+				r.mustRun()
+				r.edit(func(l *Ledger) {
+					l.RejectReport([]string{"wrong"}, start, Locks{"fp-1": {LockSeverity: "RED"}}, nil)
+				})
+				reason := "commits a rejected report covered are not in this branch's history: " + start[:12]
+				if retried {
+					r.answer(Answer{Question: "q", Option: AnswerMore, Step: "pass"})
+					reason = strandedReason("pass", start)
+				}
+				r.amend("reworded")
+				wantFields(t, "status", r.phaseStatus(), map[string]any{"next": "rejected", "missing": []any{start}, "reason": reason})
+			})
+		})
+	}
 }
 
 // A pass loop run opened holds nothing until its review is recorded, so it

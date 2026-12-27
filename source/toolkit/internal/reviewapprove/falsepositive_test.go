@@ -2,8 +2,7 @@ package reviewapprove
 
 import "testing"
 
-func TestOnlyALineThatIsTheMarkingClearsAndGivesItsReason(t *testing.T) {
-	const fenced = "```"
+func TestOnlyAReplyThatOpensWithTheMarkingClearsAndGivesItsReason(t *testing.T) {
 	for _, c := range []struct {
 		name, body string
 		reason     string // empty when the reply marks nothing
@@ -14,41 +13,27 @@ func TestOnlyALineThatIsTheMarkingClearsAndGivesItsReason(t *testing.T) {
 		{"a hyphen", "agtk: false positive-guarded", "guarded"},
 		{"a full stop", "agtk: false positive. Guarded", "Guarded"},
 		{"a comma", "agtk: false positive, guarded", "guarded"},
-		{"a space", "agtk: false positive guarded", "guarded"},
-		{"a tab", "agtk: false positive\tguarded", "guarded"},
 		{"any case", "AGTK: False Positive: x", "x"},
-		{"three spaces of indentation", "   agtk: false positive: x", "x"},
 		{"a reason of a digit", "agtk: false positive: 1", "1"},
 		{"a reason of a non-ASCII letter", "agtk: false positive: é", "é"},
 		{"the reason below", "agtk: false positive\nbounded by the caller\nsee a.go:3", "bounded by the caller\nsee a.go:3"},
-		{"the reason below a CRLF line", "agtk: false positive\r\nbounded\r\n", "bounded"},
-		{"a CRLF line", "agtk: false positive: bounded\r\n", "bounded"},
+		{"the reason below a colon and a CRLF", "agtk: false positive:\r\nbounded\r\n", "bounded"},
+		{"the reason below a CRLF", "agtk: false positive\r\nbounded\r\n", "bounded"},
+		{"more below the reason", "agtk: false positive: x\n\nScenario: y", "x\n\nScenario: y"},
+		{"after blank lines", "\n\n  agtk: false positive: x", "x"},
+		{"after a quote", "> agtk: false positive: old\n> more\n\nagtk: false positive: x", "x"},
 
-		{"a question", "agtk: false positive?", ""},
-		{"a question with a reason below", "agtk: false positive?\nwhy", ""},
-		{"a longer word", "agtk: false positives need a reason", ""},
+		{"an empty reply", "", ""},
 		{"no reason at all", "agtk: false positive", ""},
+		{"a separator and no reason", "agtk: false positive:", ""},
 		{"a reason of punctuation", "agtk: false positive: ?!", ""},
-		{"a reason below of punctuation", "agtk: false positive\n...\n", ""},
-		{"a backtick fence", "Do not write:\n" + fenced + "\nagtk: false positive: x\n" + fenced, ""},
-		{"a tilde fence", "~~~text\nagtk: false positive: x\n~~~", ""},
-		{"an indented fence", "   " + fenced + "\nagtk: false positive: x\n   " + fenced, ""},
-		{"an unclosed fence", fenced + "\nagtk: false positive: x\n", ""},
-		{"a fence a shorter run does not close", "````\n" + fenced + "\nagtk: false positive: x\n````", ""},
-		{"a fence another character does not close", fenced + "\n~~~\nagtk: false positive: x", ""},
-		{"a fence a run with text does not close", fenced + "\n" + fenced + "go\nagtk: false positive: x", ""},
-		{"a fence an indented run does not close", fenced + "\n    " + fenced + "\nagtk: false positive: x", ""},
-		{"four spaces of indentation", "    agtk: false positive: x", ""},
-		{"a tab of indentation", "\tagtk: false positive: x", ""},
-		{"a tab after spaces", "  \tagtk: false positive: x", ""},
-
-		{"after a closed fence", fenced + "\nx := 1\n" + fenced + "\nagtk: false positive: y", "y"},
-		{"after a fence closed by a longer run and spaces", fenced + "\nx\n`````  \r\nagtk: false positive: y", "y"},
-		{"after two backticks", "``\nagtk: false positive: y", "y"},
-		{"after a line of inline code", fenced + "x" + fenced + " is wrong\nagtk: false positive: y", "y"},
-		{"after a tilde fence whose info holds a backtick", "~~~ `a`\nz\n~~~\nagtk: false positive: y", "y"},
-		{"after a line that is no marking", "agtk: false positive?\nagtk: false positive: y", "y"},
-		{"after a marking with no reason", "agtk: false positive: ?\nagtk: false positive: y", "y"},
+		{"a question", "agtk: false positive?", ""},
+		{"a question of several words", "agtk: false positive or a real bug?", ""},
+		{"a longer word", "agtk: false positives need a reason", ""},
+		{"a quote alone", "> agtk: false positive: x", ""},
+		{"after other text", "I disagree, do not write:\nagtk: false positive: x", ""},
+		{"a fenced example", "```\nagtk: false positive: x\n```", ""},
+		{"an example in a list", "- ```\n  agtk: false positive: x\n  ```", ""},
 	} {
 		got, ok := markFalsePositive(c.body)
 		if ok != (c.reason != "") || got.Reason != c.reason {

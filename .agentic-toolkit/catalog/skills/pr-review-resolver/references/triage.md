@@ -701,8 +701,9 @@ by `begin`, which reports `ledger_state: lost`; the `local` one is set aside as 
 `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff,
 the pass counter resets, and the report says the ledger was lost and the phase restarted. On a
 pull request the range is the engine's, so a lost `pr` ledger restarts the pass count and not
-the range ("On a pull request"). A ledger whose owner answered `agtk: stop` is never lost to
-a rewrite: it stays `stopped`. When
+the range ("On a pull request"). A ledger whose owner answered `agtk: stop` is not lost to
+a rewrite of that pull request's branch: it stays `stopped`. Another pull request whose branch
+reuses the name starts its own. When
 `begin` reports `created` for a phase you know was under way, the ledger was lost all the same:
 say so.
 
