@@ -1278,17 +1278,18 @@ is a Claude Code session. A registered session exports its logs to the Collector
 backend the shell names, so that backend receives none of that run's log events, and the Collector
 keeps only the usage fields. A run started without `AGTK_SESSION_ID`, or with no Collector running,
 keeps the shell's logs settings. Its metrics and traces are left as the shell has them when it
-already enables Claude Code telemetry, and stay off otherwise. The run gets no headers for its logs
-(`OTEL_EXPORTER_OTLP_LOGS_HEADERS`), and those the shell exports for every signal
-(`OTEL_EXPORTER_OTLP_HEADERS`) only when the shell already enables Claude Code telemetry, because its
-metrics and traces need them. They then reach the Collector too, on the same machine, which ignores
-them. Leave the variables `agtk` sets alone: telemetry
+already enables Claude Code telemetry, and stay off otherwise. A registered run
+gets none of the headers the shell exports for its logs or for every signal, so none reaches the
+Collector. A shell that already enables Claude Code telemetry and sets `OTEL_EXPORTER_OTLP_HEADERS` needs
+them for its own backend, so a run started there is not registered or measured, and all its telemetry
+goes where the shell sends it. Leave the variables `agtk` sets alone: telemetry
 you send to another host is yours to secure.
 
 A run is measured only with Claude Code 2.1.191 or later. Older versions send the logs through a proxy,
-where one is set, your account email included, so `agtk` reads `claude --version` before each run, in the
-directory the run starts in. A run with an older version, or one that cannot be read, goes ahead
-unregistered with the shell's own telemetry settings, and nothing is printed.
+where the shell or Claude Code's managed settings set one, your account email included, so `agtk` reads
+`claude --version` before each run, in the directory the run starts in. A run with an older version, or
+one that cannot be read, goes ahead unregistered with the shell's own telemetry settings, and nothing is
+printed.
 
 With no Collector running, or a registration that fails
 or is not done within five seconds, the run goes ahead unregistered and nothing is printed. Codex

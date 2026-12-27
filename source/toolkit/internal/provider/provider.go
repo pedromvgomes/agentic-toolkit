@@ -131,15 +131,12 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		// both are held off unless the shell already has it on and the user's
 		// exporters apply. No variable saying where traces go is set.
 		//
-		// The collector reads no header, so the run is given none that only the
-		// logs would carry. The generic headers stay where the user's own
-		// exporters need them, and then go with the logs too.
-		switch strings.ToLower(strings.TrimSpace(os.Getenv("CLAUDE_CODE_ENABLE_TELEMETRY"))) {
-		case "1", "true", "yes", "on":
-		default:
+		// Claude Code sends the generic headers with the logs, and the collector
+		// reads none, so the run is given none. A shell whose own exporters need
+		// them has no registered run.
+		if !telemetryOn(os.Getenv) {
 			inv.Env["OTEL_METRICS_EXPORTER"] = "none"
 			inv.Env["OTEL_TRACES_EXPORTER"] = "none"
-			inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
 		}
 		inv.Env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
 		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
@@ -147,6 +144,7 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"] = "http/json"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d/v1/logs", p.session.CollectorPort)
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"] = ""
+		inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
 	}
 	return inv, nil
 }

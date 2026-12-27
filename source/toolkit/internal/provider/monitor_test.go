@@ -250,3 +250,29 @@ func TestOnlyAClaudeThatExportsDirectlyIsRegistered(t *testing.T) {
 		})
 	}
 }
+
+// Claude Code sends the generic headers with the logs, so a shell that needs
+// them for its own exporters has no registered run.
+func TestAShellThatExportsHeadersOfItsOwnHasNoRegisteredRun(t *testing.T) {
+	for _, tc := range []struct {
+		telemetry, headers string
+		registered         bool
+	}{
+		{"1", "authorization=Bearer t", false},
+		{" True ", "authorization=Bearer t", false},
+		{"1", "", true},
+		{"0", "authorization=Bearer t", true},
+		{"", "authorization=Bearer t", true},
+	} {
+		c := newCollector(t, nil)
+		got := NewMonitor(getenv(map[string]string{
+			"AGTK_SESSION_ID":              "parent",
+			"CLAUDE_CODE_ENABLE_TELEMETRY": tc.telemetry,
+			"OTEL_EXPORTER_OTLP_HEADERS":   tc.headers,
+		}), "", c.port, time.Now()).Session(context.Background(), "claudecode", "")
+		if got.ID == "" || got.Registered != tc.registered || (len(c.registered()) == 1) != tc.registered {
+			t.Errorf("telemetry %q, headers %q: session = %+v with %d registrations, want registered = %v",
+				tc.telemetry, tc.headers, got, len(c.registered()), tc.registered)
+		}
+	}
+}

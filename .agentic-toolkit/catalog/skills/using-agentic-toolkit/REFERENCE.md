@@ -353,9 +353,9 @@ registered, exports its logs to the Collector instead of any logs backend the sh
 receives none of that run's log events; the Collector keeps only the usage fields, and a run started
 without `AGTK_SESSION_ID`, or with no Collector running, keeps the shell's logs settings. Its
 metrics and traces are left as the shell has them when it already enables Claude Code telemetry, and
-stay off otherwise. The run gets no logs headers, and the headers exported for every signal only when
-the shell already enables that telemetry; they then also reach the Collector, on the same machine,
-which ignores them. A run is measured only with Claude Code 2.1.191 or later, since older versions
+stay off otherwise. A registered run gets none of the OpenTelemetry headers the shell exports. A shell
+that already enables that telemetry and sets `OTEL_EXPORTER_OTLP_HEADERS` needs them itself, so a run
+started there is neither registered nor measured. A run is measured only with Claude Code 2.1.191 or later, since older versions
 can send the logs through a proxy: an older one, or one whose version cannot be read, runs unregistered with the shell's own
 telemetry settings, and nothing is printed. A run gets its own session only when
 `agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The

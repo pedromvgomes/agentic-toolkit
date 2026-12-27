@@ -85,8 +85,8 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
   version manager can pick another one elsewhere and because Claude Code's managed settings can set a
   proxy `agtk` does not see. An older version, or one that cannot be read, runs unregistered with the
   shell's own telemetry settings, and nothing is printed.
-- A session `agtk` starts gets no headers for its logs, and `OTEL_EXPORTER_OTLP_HEADERS` only where the
-  shell already enables Claude Code telemetry, whose metrics and traces need it. There Claude Code adds it
-  to the logs too, even when `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is empty.
+- A registered run gets no OpenTelemetry headers. Claude Code adds `OTEL_EXPORTER_OTLP_HEADERS` to the
+  logs even when `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is empty, so a shell that already enables Claude Code
+  telemetry and needs those headers for its own metrics and traces has no measured run.
 - `/clear` gives a Claude Code session a new id and a new, empty `CLAUDE_ENV_FILE`, and no hook sees what
   an earlier hook wrote there; resuming keeps the id and the file. Measured on 2.1.358.

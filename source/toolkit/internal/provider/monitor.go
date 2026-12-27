@@ -35,6 +35,9 @@ type Monitor struct {
 	project       string
 	environment   string
 	awaitParent   bool
+	// ownHeaders says the shell's own exporters send credentials or other
+	// headers that a registered run would also send to the collector's port.
+	ownHeaders bool
 	// startedAt places every run in the prompt and skill the parent was in when
 	// the command started. A later run of a panel launches minutes after that,
 	// when the parent may have moved on.
@@ -62,8 +65,18 @@ func NewMonitor(getenv func(string) string, dir string, collectorPort int, start
 		// its children's rows wait for. Waiting on any other parent holds rows
 		// back that a finished CI job then loses.
 		awaitParent: getenv("CLAUDE_CODE_SESSION_ID") == parent,
+		ownHeaders:  telemetryOn(getenv) && getenv("OTEL_EXPORTER_OTLP_HEADERS") != "",
 		startedAt:   startedAt.UTC(),
 	}
+}
+
+// telemetryOn reports whether the shell has Claude Code's telemetry switched on.
+func telemetryOn(getenv func(string) string) bool {
+	switch strings.ToLower(strings.TrimSpace(getenv("CLAUDE_CODE_ENABLE_TELEMETRY"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // exportsDirectly reports whether the claude a run in dir starts is known to be
@@ -87,8 +100,9 @@ func exportsDirectly(ctx context.Context, dir string) bool {
 // registers it with the collector, so it is called once for every launch. Only a
 // claudecode run has one. A registration that fails leaves the session
 // unregistered and is reported nowhere: the run goes ahead either way. So does
-// one whose Claude Code could export through a proxy, which is never registered:
-// registering is what turns the export on.
+// one whose Claude Code could export through a proxy or whose shell exports
+// headers of its own, which is never registered: registering is what turns the
+// export to the collector on.
 func (m Monitor) Session(ctx context.Context, name, dir string) Session {
 	if m.parent == "" || name != "claudecode" {
 		return Session{}
@@ -96,7 +110,7 @@ func (m Monitor) Session(ctx context.Context, name, dir string) Session {
 	ctx, cancel := context.WithTimeout(ctx, registrationTimeout)
 	defer cancel()
 	id := uuid.New().String()
-	if !exportsDirectly(ctx, dir) {
+	if m.ownHeaders || !exportsDirectly(ctx, dir) {
 		return Session{ID: id, CollectorPort: m.collectorPort}
 	}
 	err := sessionreg.Register(ctx, m.collectorPort, sessionreg.RegistrationBody{

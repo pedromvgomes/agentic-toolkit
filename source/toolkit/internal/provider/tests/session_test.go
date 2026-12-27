@@ -99,8 +99,7 @@ func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 }
 
 // The telemetry switch also starts metrics and traces, so a registered run holds
-// them off only where the shell has it off. The headers those exporters use are
-// blanked in the same case, and the ones named for logs always are.
+// them off only where the shell has it off. It never carries a header.
 func TestAClaudeRunLeavesTheUsersMetricsAndTraces(t *testing.T) {
 	session := provider.Session{ID: sessionID, Registered: true, CollectorPort: 4318}
 	for value, on := range map[string]bool{"": false, "0": false, "1": true, "true": true, " YES ": true, "On": true} {
@@ -112,11 +111,10 @@ func TestAClaudeRunLeavesTheUsersMetricsAndTraces(t *testing.T) {
 				t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: %s = %q, set %v", value, name, got, set)
 			}
 		}
-		if got, set := env["OTEL_EXPORTER_OTLP_HEADERS"]; set == on || got != "" {
-			t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: generic headers = %q, set %v", value, got, set)
-		}
-		if got, set := env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"]; !set || got != "" {
-			t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: logs headers = %q, set %v", value, got, set)
+		for _, name := range []string{"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"} {
+			if got, set := env[name]; !set || got != "" {
+				t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: %s = %q, set %v", value, name, got, set)
+			}
 		}
 	}
 }

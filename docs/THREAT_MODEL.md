@@ -71,9 +71,8 @@ prompt's text is never sent, logged or put in an error (`internal/cli/session_pr
 Both posts go through `internal/sessionreg`, which sends no credential, uses no proxy, follows no
 redirect and posts only after the listener on the port identified itself as the collector.
 
-`agtk` withholds the OpenTelemetry headers the user exports from the sessions it registers, except where
-the shell already enables Claude Code telemetry. There they also go to the collector's port on the same
-machine, and the collector, which is `agtk` itself, reads none of them.
+No OpenTelemetry header the user exports reaches the collector's port from a run `agtk` starts. A
+registered run is given none, and a run whose shell needs them for exporters of its own is not registered.
 
 ## Logs, output and usage rows
 

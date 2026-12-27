@@ -144,6 +144,32 @@ func TestARunIsLaunchedInTheSessionItWasRegisteredAs(t *testing.T) {
 	}
 }
 
+// A version manager picks a claude by directory, so the one asked for its version
+// is the one found where the review runs and not where agtk was started.
+func TestTheVersionIsReadInTheDirectoryAReviewRunsIn(t *testing.T) {
+	c := newMonitorCollector(t, "")
+	bin, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
+	// #nosec G306 -- a script that must be executable, in a test temp dir
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\npwd -P >'"+asked+"'\necho 2.1.191\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fake := (&agentictest.Fake{Stdout: monitoredAnswer}).Build(t)
+	inv := driverInvoker{binary: fake.Path(), monitor: monitorUnder("parent", t.TempDir(), c.port)}
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inv.Invoke(context.Background(), review.Runner{Provider: "claudecode"}, agentic.Request{
+		Prompt: "review this", Timeout: time.Minute, WorkDir: work,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(asked); err != nil || strings.TrimSpace(string(got)) != work {
+		t.Errorf("the version was read in %q (%v), want %q", got, err, work)
+	}
+}
+
 func TestARunWithNoParentSessionIsLaunchedAsItIs(t *testing.T) {
 	c := newMonitorCollector(t, "")
 	_, plain, _ := invokeOnce(t, provider.Monitor{}, "claudecode")
