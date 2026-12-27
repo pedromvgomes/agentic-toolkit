@@ -3503,27 +3503,89 @@
       "path": "source/toolkit/internal/reviewrun/invoke.go",
       "reason": "",
       "severity": "GREEN"
-    }
-  ],
-  "max": 7,
-  "open": {
-    "findings": {
-      "2f87c3565b37": {
-        "category": "security:threat-model",
-        "end_line": 37,
-        "failure_scenario": "The shell exports `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer <token>` for a remote backend and `agtk memory curate` runs under an `AGTK_SESSION_ID`. The run is registered, and the child then posts its logs with the bearer token to 127.0.0.1:<collector_port> every second. The identity check happens only once, at registration. If the Collector stops during a long run and another local process binds the port, that process receives the token. The new entry tells later reviewers this is not an exposure.",
-        "fingerprint": "2f87c3565b37",
-        "issue": "The change adds a newly trusted party, the collector, and declares that OpenTelemetry credentials reaching it are no exposure. A matching \"Out of scope\" entry puts credentials in telemetry headers on the user. This loosens the rule in the same document that a model run gets no credential it does not need, and it settles in advance the header forwarding this change introduces in provider.go. The base document trusts no such party. The collector's port is unauthenticated, and whatever process holds it receives the headers. Such a process already runs on the user's machine, which the document puts out of scope, so this is a loosening for the owner to confirm rather than a new way in. review-notes/threat-model.md requires a newly trusted party to be filed.",
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:133-143",
+        "docs/THREAT_MODEL.md:118"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 118,
+        "failure_scenario": "A developer's shell exports `HTTP_PROXY=http://proxy.corp:3128` and `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer <token>` for their own backend. `CLAUDE_CODE_ENABLE_TELEMETRY` is unset and the installed Claude Code is 2.1.190 or older. In a session with `AGTK_SESSION_ID` and a running Collector, they run `agtk code-review run` (sessionMonitor at source/toolkit/internal/cli/codereview_run.go:227). The registration succeeds, so agtk sets `CLAUDE_CODE_ENABLE_TELEMETRY=1` and the http loopback logs endpoint. Claude Code posts the logs through the proxy with the Authorization header in cleartext. Without this change telemetry stayed off and the header was sent nowhere. Nothing is printed, and the Collector may receive nothing.",
+        "fingerprint": "ec63b755a260",
+        "issue": "The change adds a new accepted risk to the threat model that covers a credential leak its own code creates. For every registered run, `claudeProvider.StreamCommand` (source/toolkit/internal/provider/provider.go:139-143) turns telemetry on and points the logs at a plain `http://127.0.0.1` endpoint. It leaves the shell's `OTEL_EXPORTER_OTLP_HEADERS` in place. Behind a proxy, Claude Code up to 2.1.190 sends that export through the proxy, so the proxy operator can read the user's observability token and the usage logs in cleartext. The document otherwise says credentials are never recorded and a model run gets no credential it does not need. This row loosens that for a third party who holds no such access, and the code neither blocks nor reports it. review-notes/threat-model.md makes a newly accepted risk a finding for the owner to confirm.",
         "origin": "introduced",
         "path": "docs/THREAT_MODEL.md",
         "roots": [
-          5065193741
+          5065193731
         ],
-        "severity": "AMBER",
-        "start_line": 35,
-        "suggestion": "Have the owner confirm the new trusted party and the out-of-scope entry explicitly. Alternatively, drop both and stop forwarding the headers where no user exporter needs them, as suggested for the proxy row."
+        "severity": "RED",
+        "start_line": 118,
+        "suggestion": "Close most of the gap without a version check. In the branch of StreamCommand where the shell has telemetry off, metrics and traces are already held off, so no exporter needs the user's headers: also set `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to empty for the child. `OTEL_EXPORTER_OTLP_LOGS_HEADERS` can be emptied in both branches, because the logs only go to the Collector. If a remainder is still accepted, have the owner confirm the row, narrowed to shells that already enable telemetry."
       },
-      "49b84f4f66ea": {
+      "fingerprint": "ec63b755a260",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go",
+        "docs/THREAT_MODEL.md",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+        "fingerprints": [
+          "25d1fcaf025f",
+          "6731778d8fe4"
+        ]
+      },
+      "line": 118,
+      "loses": "A developer behind a proxy loses the bearer token of their own observability backend, and the run's log events, to whoever operates or can read the proxy.",
+      "needs": [
+        {
+          "condition": "The installed Claude Code is 2.1.190 or older",
+          "line": "docs/CONSUMER-GUIDE.md:1287"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 6,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/toolkit/internal/cli/codereview_run.go:227",
+      "reason": "The scenario follows from the code. With the shell's telemetry off, StreamCommand turns it on and points the logs at a plain http loopback endpoint (provider.go:133-143), and the driver starts the child with the whole parent environment plus inv.Env, so an exported OTEL_EXPORTER_OTLP_HEADERS goes with the logs. By the measurement handed over, Claude Code 2.1.100 to 2.1.190 posts that request to the proxy with the header. Without this code telemetry stays off and the header goes nowhere. In that branch metrics and traces are held at none, so no exporter needs the headers and they can be blanked with no version check. The owner's choice to document 2.1.191 was made without seeing blanking as an option and is not an acceptance record. The accepted-risk row was added by this change, so it settles nothing.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestAClaudeRunLeavesTheUsersMetricsAndTraces",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:127-144",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:12"
+      ],
+      "finding": {
         "category": "security:credential-exposure",
         "end_line": 143,
         "failure_scenario": "A user on a corporate network has HTTP_PROXY set, OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer <token>' exported for their https backend, and Claude Code 2.1.190 or older. In a session with AGTK_SESSION_ID set and the collector running, they run `agtk code-review run` (cli/codereview_run.go sets Monitor: sessionMonitor(ctx, env)). Monitor.Session registers the run, and StreamCommand sets CLAUDE_CODE_ENABLE_TELEMETRY=1 and the http://127.0.0.1 logs endpoint. Claude Code posts the logs to the proxy as a plain HTTP request that carries the Authorization header. The proxy operator now holds the backend credential. This happens even when the shell had Claude Code telemetry off and the token was exported for other programs.",
@@ -3538,7 +3600,128 @@
         "start_line": 139,
         "suggestion": "Do not hand the child headers the collector ignores. Always set OTEL_EXPORTER_OTLP_LOGS_HEADERS to empty for a registered run. In the branch where the shell has Claude Code telemetry off, also set OTEL_EXPORTER_OTLP_HEADERS to empty: metrics and traces are held at \"none\" there, so nothing needs it. Where the shell has telemetry on and a proxy is set together with generic headers, leave the run's telemetry off (treat it as unregistered) instead of exporting through the proxy."
       },
-      "8a63ba86f21b": {
+      "fingerprint": "49b84f4f66ea",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 139,
+      "loses": "A developer behind a proxy who exports OTLP headers for their own backend loses that backend's credential in cleartext to the proxy operator, even when Claude Code telemetry was off in their shell.",
+      "needs": [
+        {
+          "condition": "The installed Claude Code is 2.1.190 or older",
+          "line": "docs/CONSUMER-GUIDE.md:1287"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 6,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_run.go:227",
+      "reason": "StreamCommand sets the http loopback logs endpoint for a registered run and leaves both header variables inherited (provider.go:127-144). The handed-over measurement shows the proxy receives the header up to 2.1.190. The collector ignores the headers, so the logs export never needs them. Limit of the fix: with the shell's telemetry on, the generic header must stay for the user's own metrics and traces, and Claude Code merges it into the logs request even when the logs-specific variable is empty (the change's own measurement note, not re-run here). So a shell with telemetry on, generic headers, a proxy and Claude Code up to 2.1.190 still leaks. The finding's suggestion for that case, leaving the run unregistered, would silently stop measuring those users on fixed versions too. That removes behaviour, so it is the owner's call and is not part of this fix. The remainder must be reported to the owner and not described as closed.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestAClaudeRunLeavesTheUsersMetricsAndTraces",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:70",
+        "source/toolkit/internal/provider/provider.go:143",
+        "docs/THREAT_MODEL.md:35-37"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 37,
+        "failure_scenario": "The shell exports `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer <token>` for a remote backend and `agtk memory curate` runs under an `AGTK_SESSION_ID`. The run is registered, and the child then posts its logs with the bearer token to 127.0.0.1:<collector_port> every second. The identity check happens only once, at registration. If the Collector stops during a long run and another local process binds the port, that process receives the token. The new entry tells later reviewers this is not an exposure.",
+        "fingerprint": "2f87c3565b37",
+        "issue": "The change adds a newly trusted party, the collector, and declares that OpenTelemetry credentials reaching it are no exposure. A matching \"Out of scope\" entry puts credentials in telemetry headers on the user. This loosens the rule in the same document that a model run gets no credential it does not need, and it settles in advance the header forwarding this change introduces in provider.go. The base document trusts no such party. The collector's port is unauthenticated, and whatever process holds it receives the headers. Such a process already runs on the user's machine, which the document puts out of scope, so this is a loosening for the owner to confirm rather than a new way in. review-notes/threat-model.md requires a newly trusted party to be filed.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065193741
+        ],
+        "severity": "AMBER",
+        "start_line": 35,
+        "suggestion": "Have the owner confirm the new trusted party and the out-of-scope entry explicitly. Alternatively, drop both and stop forwarding the headers where no user exporter needs them, as suggested for the proxy row."
+      },
+      "fingerprint": "2f87c3565b37",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go",
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+        "fingerprints": [
+          "2c7a0920ab48",
+          "7b174d3b391e",
+          "9f77a454b904",
+          "feda949ea62d",
+          "50cf1e86189e"
+        ]
+      },
+      "line": 35,
+      "loses": "A user who exports a backend token loses it to whichever local process takes the collector's port during a run.",
+      "needs": [
+        {
+          "condition": "The Collector stops after the run registered, which is the only time its identity is checked",
+          "line": "source/toolkit/internal/provider/monitor.go:70"
+        },
+        {
+          "condition": "Another local process binds the same fixed port while the run is still exporting",
+          "line": "source/toolkit/internal/provider/provider.go:143"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 6,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/toolkit/internal/cli/memory.go:1249",
+      "reason": "The code forwards the headers as described: the collector's identity is checked once, at registration (monitor.go:70), after which the child posts to a fixed port for the whole run (provider.go:143). The owner's statement that the Collector is agtk itself, a local-only daemon, supports trusting it, so the trusted-party entry can stay. What does not hold up is handing it a credential no exporter needs, and wording that calls this no exposure without limit. Blanking the headers closes the scenario where the shell's telemetry is off. Where it is on, the generic header still reaches the port, which the narrowed entry should say plainly.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:118",
+        "docs/THREAT_MODEL.md:140-142",
+        ".agentic-toolkit/catalog/review-notes/threat-model.md:7"
+      ],
+      "finding": {
         "category": "security:threat-model-loosened",
         "end_line": 142,
         "failure_scenario": "Once this merges, a review or triage of a header leak from an agtk-started session is dismissed on this entry. That covers the proxy case at provider.go:143, and any later change that sends the logs elsewhere while the shell's headers are still attached. The user's backend token keeps reaching another party, and the documented rule tells the reviewer not to file it. The author of the edit already has write access. What they gain is that the control stops reporting the defect.",
@@ -3553,129 +3736,119 @@
         "start_line": 140,
         "suggestion": "Have the owner confirm each of the three edits explicitly. Preferably stop forwarding the headers in provider.go and drop the proxy row. Narrow the out-of-scope entry to endpoints the user sets themselves, so it does not cover credentials attached to an export that agtk switched on."
       },
-      "ec63b755a260": {
-        "category": "security:credential-exposure",
-        "end_line": 118,
-        "failure_scenario": "A developer's shell exports `HTTP_PROXY=http://proxy.corp:3128` and `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer <token>` for their own backend. `CLAUDE_CODE_ENABLE_TELEMETRY` is unset and the installed Claude Code is 2.1.190 or older. In a session with `AGTK_SESSION_ID` and a running Collector, they run `agtk code-review run` (sessionMonitor at source/toolkit/internal/cli/codereview_run.go:227). The registration succeeds, so agtk sets `CLAUDE_CODE_ENABLE_TELEMETRY=1` and the http loopback logs endpoint. Claude Code posts the logs through the proxy with the Authorization header in cleartext. Without this change telemetry stayed off and the header was sent nowhere. Nothing is printed, and the Collector may receive nothing.",
-        "fingerprint": "ec63b755a260",
-        "issue": "The change adds a new accepted risk to the threat model that covers a credential leak its own code creates. For every registered run, `claudeProvider.StreamCommand` (source/toolkit/internal/provider/provider.go:139-143) turns telemetry on and points the logs at a plain `http://127.0.0.1` endpoint. It leaves the shell's `OTEL_EXPORTER_OTLP_HEADERS` in place. Behind a proxy, Claude Code up to 2.1.190 sends that export through the proxy, so the proxy operator can read the user's observability token and the usage logs in cleartext. The document otherwise says credentials are never recorded and a model run gets no credential it does not need. This row loosens that for a third party who holds no such access, and the code neither blocks nor reports it. review-notes/threat-model.md makes a newly accepted risk a finding for the owner to confirm.",
-        "origin": "introduced",
-        "path": "docs/THREAT_MODEL.md",
-        "roots": [
-          5065193731
-        ],
-        "severity": "RED",
-        "start_line": 118,
-        "suggestion": "Close most of the gap without a version check. In the branch of StreamCommand where the shell has telemetry off, metrics and traces are already held off, so no exporter needs the user's headers: also set `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to empty for the child. `OTEL_EXPORTER_OTLP_LOGS_HEADERS` can be emptied in both branches, because the logs only go to the Collector. If a remainder is still accepted, have the owner confirm the row, narrowed to shells that already enable telemetry."
-      }
-    },
-    "head": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
-    "locks": {
-      "2f87c3565b37": {
-        "category": "security:threat-model",
-        "harm": "security",
-        "needs": "The Collector stops after the run registered, which is the only time its identity is checked (source/toolkit/internal/provider/monitor.go:70); Another local process binds the same fixed port while the run is still exporting (source/toolkit/internal/provider/provider.go:143)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "49b84f4f66ea": {
-        "category": "security:credential-exposure",
-        "harm": "security",
-        "needs": "The installed Claude Code is 2.1.190 or older (docs/CONSUMER-GUIDE.md:1287)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "RED"
-      },
-      "7eed077b8c4f": {
-        "category": "security:untrusted-input",
-        "origin": "introduced",
-        "severity": "GREEN"
-      },
-      "8a63ba86f21b": {
-        "category": "security:threat-model-loosened",
-        "harm": "security",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "bc310fc8d123": {
-        "category": "security:data-exposure",
-        "harm": "security",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "ec63b755a260": {
-        "category": "security:credential-exposure",
-        "harm": "security",
-        "needs": "The installed Claude Code is 2.1.190 or older (docs/CONSUMER-GUIDE.md:1287)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "RED"
-      }
-    },
-    "opened_by": "run",
-    "pass": 6,
-    "review_base": "04403fee080672efd24bc6492f6b065f5a69cdef",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T08:00:52Z",
-      "available": true,
-      "cost_usd": 3.6961003999999997,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "2f87c3565b37",
-        "49b84f4f66ea",
-        "8a63ba86f21b",
-        "ec63b755a260"
+      "fingerprint": "8a63ba86f21b",
+      "fix_files": [
+        "docs/THREAT_MODEL.md"
       ],
-      "head": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
       "lands_on": {
-        "2f87c3565b37": {
-          "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
-          "fingerprints": [
-            "2c7a0920ab48",
-            "7b174d3b391e",
-            "9f77a454b904",
-            "feda949ea62d",
-            "50cf1e86189e"
-          ]
-        },
-        "8a63ba86f21b": {
-          "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
-          "fingerprints": [
-            "2c7a0920ab48",
-            "7b174d3b391e",
-            "9f77a454b904",
-            "feda949ea62d",
-            "50cf1e86189e"
-          ]
-        },
-        "ec63b755a260": {
-          "commit": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
-          "fingerprints": [
-            "25d1fcaf025f",
-            "6731778d8fe4"
-          ]
-        }
+        "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+        "fingerprints": [
+          "2c7a0920ab48",
+          "7b174d3b391e",
+          "9f77a454b904",
+          "feda949ea62d",
+          "50cf1e86189e"
+        ]
       },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
+      "line": 140,
+      "loses": "Users who export telemetry credentials lose the review control that would report agtk sending those credentials to another party.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 6,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:118",
+      "reason": "The three edits are in the document as described, and the review note tells reviewers not to file a harm the threat model accepts, so the proxy row at line 118 would have the leak at provider.go:143 passed over once merged. The out-of-scope entry (140-142) is already about settings the user changes, and the owner said users who change the telemetry configuration own the result. Its closing words on credentials in headers do not exclude an export agtk switched on, so the wording needs a limit, not removal. The owner's statements cover the collector and user-changed settings; they do not cover leaving the headers in place, since blanking was not shown to them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     },
-    "started": "2026-12-27T07:57:32Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2026-12-27T08:08:43Z",
-        "errors": [
-          "bc310fc8d123: fixed by 91d43ec730d3, which is not in this step's range"
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:138"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 130,
+        "failure_scenario": "A shell profile exports CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1, OTEL_TRACES_EXPORTER=otlp and OTEL_EXPORTER_OTLP_ENDPOINT=https://backend.example. The user sets CLAUDE_CODE_ENABLE_TELEMETRY=0, or leaves it unset, so nothing is exported while they work on a private repository. In a session with AGTK_SESSION_ID and a running collector they run `agtk code-review run` (sessionMonitor is passed at internal/cli/codereview_run.go:227). Registration succeeds and StreamCommand overrides the switch to 1. The child then exports its spans to backend.example, including whatever content the inherited OTEL_LOG_* settings add. Nothing is printed to say so.",
+        "fingerprint": "bc310fc8d123",
+        "issue": "A registered run forces CLAUDE_CODE_ENABLE_TELEMETRY=1, the master switch, but sets only the logs and metrics exporters and leaves the inherited traces exporter alone. For a user who has a traces backend configured but telemetry switched off, agtk overrides the opt-out. It starts sending traces of the review or curation run to that remote backend. The comment and the consumer guide say agtk leaves the user's traces as they would be, which is not true when the switch was off. The unconfirmed step is that Claude Code gates traces on this switch as well as on the two variables the change's own memory candidate names.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064744948
         ],
-        "head": "723196d986e9444a58841b39cef8eeaebb294e91"
-      }
-    ]
-  },
+        "severity": "AMBER",
+        "start_line": 127,
+        "suggestion": "When the inherited CLAUDE_CODE_ENABLE_TELEMETRY is not enabled, also set OTEL_TRACES_EXPORTER=none for the child, so turning on the usage logs does not turn on an export the user had off. Leave traces untouched when the user already had telemetry on."
+      },
+      "fingerprint": "bc310fc8d123",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "91d43ec730d3906b3905d000280762a57e5a6adf",
+        "fingerprints": [
+          "02fc0464c784",
+          "5f49896b310f"
+        ]
+      },
+      "line": 127,
+      "loses": "A user who configures a trace export and keeps telemetry off: the spans of each registered run go to that backend without them having turned it on.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 6,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/provider/provider.go:138",
+      "reason": "The owner answered agtk: direct, keep traces off where the shell has telemetry off: https://github.com/pedromvgomes/agentic-toolkit/pull/743#discussion_r5065181761. Commit 91d43ec, before this pass, made the change; the commit named here keeps it and extends the same branch and its test to the headers the trace exporter would use.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAClaudeRunLeavesTheUsersMetricsAndTraces",
+      "tracked": null
+    },
+    {
+      "category": "security:untrusted-input",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "7eed077b8c4f",
+      "fix_files": [],
+      "line": 104,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 6,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
+  "max": 7,
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -4027,6 +4200,69 @@
         "25d1fcaf025f: fixed by acda8a553715, which touches none of source/toolkit/internal/provider/provider.go",
         "6731778d8fe4: fixed by acda8a553715, which touches none of source/toolkit/internal/provider/provider.go"
       ]
+    },
+    {
+      "commits": [
+        "723196d986e9444a58841b39cef8eeaebb294e91"
+      ],
+      "fingerprints": [
+        "2f87c3565b37",
+        "49b84f4f66ea",
+        "8a63ba86f21b",
+        "bc310fc8d123",
+        "ec63b755a260"
+      ],
+      "head_after": "723196d986e9444a58841b39cef8eeaebb294e91",
+      "head_before": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+      "pass": 6,
+      "recorded": "2026-12-27T08:08:55Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T08:00:52Z",
+        "available": true,
+        "cost_usd": 3.6961003999999997,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "2f87c3565b37",
+          "49b84f4f66ea",
+          "8a63ba86f21b",
+          "ec63b755a260"
+        ],
+        "head": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+        "lands_on": {
+          "2f87c3565b37": {
+            "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+            "fingerprints": [
+              "2c7a0920ab48",
+              "7b174d3b391e",
+              "9f77a454b904",
+              "feda949ea62d",
+              "50cf1e86189e"
+            ]
+          },
+          "8a63ba86f21b": {
+            "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+            "fingerprints": [
+              "2c7a0920ab48",
+              "7b174d3b391e",
+              "9f77a454b904",
+              "feda949ea62d",
+              "50cf1e86189e"
+            ]
+          },
+          "ec63b755a260": {
+            "commit": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+            "fingerprints": [
+              "25d1fcaf025f",
+              "6731778d8fe4"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
     }
   ],
   "unreliable": null,
