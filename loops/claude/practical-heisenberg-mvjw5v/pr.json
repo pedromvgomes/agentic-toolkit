@@ -1,17 +1,259 @@
 {
   "branch": "claude/practical-heisenberg-mvjw5v",
   "created": "2026-12-27T14:11:16Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": "a72e40411ba3023a1f4d558185f7897533db8b61",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:111"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 110,
+        "failure_scenario": "A person runs `agtk sync && agtk monitor init` as the guide says and never runs `agtk monitor start` (init needs no token and starts nothing). Another local process is listening on 43180. Every later Claude Code session posts its events there, including the account email and the text of commands such as `curl -H 'Authorization: Bearer \u2026'`. Nothing reports the foreign listener, because only `monitor start` looks for one.",
+        "fingerprint": "7a208af8cfe2",
+        "issue": "The change adds a new accepted risk to the threat model: whatever program holds the collector's port receives every session's events, account email and tool details. review-notes/threat-model.md makes a newly accepted risk a finding so that the owner confirms it. It loosens the document in two ways. Tool details (full Bash command text, inline tokens included) now leave Claude Code for an unauthenticated port, while the document lists tool inputs and tokens as never recorded. The mitigation it cites, that `agtk monitor start` reports a foreign listener, does not cover `init`, which is documented to run with no collector and does not check the port. The row also omits credentials: under the OTLP convention, a generic OTEL_EXPORTER_OTLP_HEADERS that a person set for their own traces or metrics also applies to the logs exporter, so its bearer token would go to the same port. Whoever holds the port is already a program on the user's machine, which the document puts out of scope, so this is a gap for the owner to confirm and not a privilege gain.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
+        "roots": [
+          5066690627
+        ],
+        "severity": "AMBER",
+        "start_line": 110,
+        "suggestion": "Have the owner confirm the accepted risk. State in the row that tool details include command text with any inline token, that generic OTLP headers may be sent too, and that the foreign-listener report happens only when `agtk monitor start` is run."
+      },
+      "fingerprint": "7a208af8cfe2",
+      "fix_files": [
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 110,
+      "loses": "A person who runs init and never monitor start: a program holding the port receives their command text, and nothing reports it.",
+      "needs": [
+        {
+          "condition": "a program other than the collector listens on the collector's loopback port",
+          "line": "source/toolkit/internal/monitor/telemetry.go:149"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1196",
+      "reason": "The accepted-risk row understated what leaves and when a foreign listener is reported. It now names full command text and inline tokens, and says init does not check the port. The owner still has to confirm the accepted risk.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: a statement in a document",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "no-repro",
+      "evidence": [
+        "source/toolkit/internal/monitor/telemetry.go:149"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 111,
+        "failure_scenario": "A cloud container or corporate machine has HTTPS_PROXY/HTTP_PROXY set, and its setup script runs `agtk sync && agtk monitor init`, a use the consumer guide documents. Init exits 0 and prints `logs go to http://127.0.0.1:43180/v1/logs`. Claude Code then exports through the proxy, which cannot reach the container's loopback. No usage rows arrive, and the proxy sees each request body. The unconfirmed step is the exporter's proxy handling. The repository's own probe README lists cloud sessions as not established.",
+        "fingerprint": "d786ad308ad2",
+        "issue": "The endpoint is a plain http loopback URL, and neither the code, the output line nor the docs consider a proxy. Claude Code's OTLP exporter is understood to use the configured HTTP(S)_PROXY, and I could not confirm that it bypasses the proxy for a loopback address given through the signal-specific logs endpoint variable. If it does not, the log events (email and command text) go to the proxy, the Collector gets none, and the command has still printed that logs go to 127.0.0.1. Usage is then lost silently, and tool inputs leave the machine.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
+        "roots": [
+          5066690631
+        ],
+        "severity": "AMBER",
+        "start_line": 111,
+        "suggestion": "Run one Claude Code session with HTTPS_PROXY set, with and without NO_PROXY=127.0.0.1, against the collector. If the export goes through the proxy, document the needed setting in the consumer guide and REFERENCE.md, and add the condition to the output line."
+      },
+      "fingerprint": "d786ad308ad2",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 111,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": null,
+      "reason": "no repro: ran Claude Code 2.1.358 with the variables init writes, HTTP_PROXY and HTTPS_PROXY pointing at a second logging listener, once without NO_PROXY and once with NO_PROXY=127.0.0.1. Both times the log export reached the loopback endpoint directly and the proxy listener received no logs request.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "e935bedb36457493bbd811a80c25619468c2d1df",
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/monitor/telemetry.go:149"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 120,
+        "failure_scenario": "A user exports metrics with `OTEL_METRICS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT=https://vendor` and `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <key>` in their shell or settings `env`. No logs variable is set, so both `foreignLogs` calls return \"\". They run `agtk monitor init` (source/toolkit/internal/cli/monitor.go:147). Every later session posts logs to http://127.0.0.1:43180/v1/logs with the vendor's Authorization header. If the Collector is not running and another process holds the port, that process receives the vendor key. init never checks who holds the port, and the user is told nothing about headers.",
+        "fingerprint": "3009d97563fc",
+        "issue": "init redirects only the logs endpoint. OpenTelemetry's generic `OTEL_EXPORTER_OTLP_HEADERS`, which usually holds the bearer token or API key of a metrics or traces backend, applies to every signal, logs included. Turning on the logs exporter therefore sends that third-party credential in clear HTTP to whatever listens on the loopback port, with each log batch. Neither the output, the docs nor the new accepted-risk row mentions it: the row covers only the events, the account's email and tool details, so this harm reaches further than what it accepts. The person running init already holds the credential, but a program holding the port does not, and the exposure is silent. The unconfirmed step is that Claude Code's logs exporter follows the standard generic-headers rule. Is this gap worth closing in init?",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
+        "roots": [
+          5066690638
+        ],
+        "severity": "AMBER",
+        "start_line": 120,
+        "suggestion": "Also set `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to a harmless non-secret value, after confirming that the signal-specific variable replaces the generic one in Claude Code's exporter. Otherwise state the condition in the output and docs, and have the owner accept it explicitly in the threat model."
+      },
+      "fingerprint": "3009d97563fc",
+      "fix_files": [
+        "source/toolkit/internal/monitor/telemetry.go",
+        "source/toolkit/internal/monitor/telemetry_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 120,
+      "loses": "A person who exports telemetry of their own with an API key in the OTLP headers: the key goes to whatever program holds the port.",
+      "needs": [
+        {
+          "condition": "a program other than the collector listens on the collector's loopback port",
+          "line": "source/toolkit/internal/monitor/telemetry.go:149"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1243",
+      "reason": "Reproduced with Claude Code 2.1.358: a generic Authorization header reached the loopback listener, with and without a logs-specific headers variable. init now refuses when either variable is set, as the owner decided.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTelemetryRefusesOTLPHeaders",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": "61b9ba3449f93342080f9c335eab1b1f80cc5dce",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/telemetry.go:149"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 122,
+        "failure_scenario": "A user or their organisation exports Claude Code traces to a shared remote backend and sets `OTEL_LOG_TOOL_DETAILS=0` to keep command text out of them. A setup script runs `agtk sync && agtk monitor init`, as docs/CONSUMER-GUIDE.md recommends. Only the three logs variables can cause a refusal, so init writes `1` and exits 0. Later sessions run commands such as `curl -H 'Authorization: Bearer \u2026'`, and their full text reaches the shared trace backend. The one-line notice sits in the setup log.",
+        "fingerprint": "e5607db81e7e",
+        "issue": "init forces `OTEL_LOG_TOOL_DETAILS=1` even over an explicit `0` in the file or environment, and it does so when the user's traces go to a remote backend. The command's own help says this puts the full text of Bash commands, and any token in it, into trace spans wherever they go. The readers of that backend gain credentials they did not have. The new accepted-risk row covers only the loopback port. The person running init is trusted and controls these settings, but the disclosure is printed only after the file is written, as a generic condition that never says a remote trace destination is configured. The owner should confirm this exposure is accepted, since it goes beyond the loopback risk recorded.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
+        "roots": [
+          5066690641
+        ],
+        "severity": "AMBER",
+        "start_line": 122,
+        "suggestion": "Refuse, writing nothing, when `OTEL_LOG_TOOL_DETAILS` is explicitly set to an off value in the file or environment, or require an explicit flag to override it. Do this alongside the existing logs refusal. If the exposure is intended, record it as its own accepted risk."
+      },
+      "fingerprint": "e5607db81e7e",
+      "fix_files": [
+        "source/toolkit/internal/monitor/telemetry.go",
+        "source/toolkit/internal/monitor/telemetry_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 122,
+      "loses": "A person who switched tool details off and exports traces to a shared backend: their full command text becomes readable there.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1243",
+      "reason": "init replaced an explicit opt-out of tool details. It now refuses and writes nothing, as the owner decided.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTelemetryRefusesToolDetailsThatAreOff",
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-27T14:11:16Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "4df8640b72824a0cb5b0a0f93e7c3d5765704780",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "61b9ba3449f93342080f9c335eab1b1f80cc5dce",
+        "e935bedb36457493bbd811a80c25619468c2d1df",
+        "a72e40411ba3023a1f4d558185f7897533db8b61",
+        "45734916c069967c6477d42380d1e3cbe44a090b"
+      ],
+      "fingerprints": [
+        "3009d97563fc",
+        "7a208af8cfe2",
+        "d786ad308ad2",
+        "e5607db81e7e"
+      ],
+      "head_after": "45734916c069967c6477d42380d1e3cbe44a090b",
+      "head_before": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
+      "other_commits": [
+        {
+          "commit": "45734916c069967c6477d42380d1e3cbe44a090b",
+          "reason": "lydite: four surviving mutants and patch coverage below its baseline"
+        }
+      ],
+      "pass": 1,
+      "recorded": "2026-12-27T14:44:10Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
