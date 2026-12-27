@@ -394,11 +394,72 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "452ee5cc4645": {
+        "category": "correctness",
+        "failure_scenario": "A pr phase is capped below ten passes with a standing prompt-injection finding. `ask` posts the injection question and labels the PR `agtk:needs-human`. The owner replies `agtk: cleared`. `agtk code-review answers --pr N --apply` saves the answer (codereview_answers.go:97), then the label DELETE fails with a 5xx or a token error, and the command exits 1. The operator or skill runs it again, as the comment at lines 164-166 says to. loadAsking now finds nothing else to ask and status `capped`, so askingOf adds capQuestion (codereview_ask.go:415). That question was never saved or posted, so saved.Thread is 0, no thread matches, 'not asked' is printed and waiting becomes true. Line 100 returns nil before unlabelNeedsHuman. The command exits 0 with the label still on, telling people the PR waits for its owner. At the origin base the second run had no questions and removed the label.",
+        "fingerprint": "452ee5cc4645",
+        "issue": "An offer of more passes that has not been posted yet counts as a question the loop waits for. The change made only the 'no answer yet' branch use saved.Waits(). The 'not asked' branch above it still sets waiting = true unconditionally, so a capped phase whose cap question is on no thread makes `answers --apply` keep `agtk:needs-human` on the pull request and exit 0, although nothing waits for the owner. This breaks the rule the change states (nothing waits for the cap question) and the documented recovery that running the command again after a failed label removal takes the label off.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_answers.go",
+        "roots": [
+          5065328003
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "d8819906f1f3": {
+        "category": "correctness:test-coverage",
+        "failure_scenario": "Someone restores `waiting = true` on this line. TestMoreAtTheCapGivesTwoPassesUpToTen always replies `agtk: more` before applying, so it never reaches the line. TestTheCapIsOfferedAndNeverWaitedFor calls only `ask` and checks Question.Waits() directly. Both still pass. In use, a PR still labelled from an earlier question and now holding only an unanswered cap offer would keep `agtk:needs-human` through every `answers --apply`.",
+        "fingerprint": "d8819906f1f3",
+        "issue": "No test covers the changed behaviour of `answers --apply` while the cap offer is posted and unanswered. The two new tests in codereview_answers_test.go cover `agtk: more` being applied and what `ask` posts and stores. Neither runs `answers` with an unanswered cap question, so reverting this line to `waiting = true` would leave them passing, and a stale `agtk:needs-human` label would go unnoticed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_answers.go",
+        "roots": [
+          5065327958
+        ],
+        "severity": "AMBER",
+        "start_line": 142
+      }
+    },
     "head": "91edba5168cfaad94d26f07055e88998f5a65730",
+    "locks": {
+      "2cad501b3e35": {
+        "category": "correctness:stale-doc",
+        "finding": "yes",
+        "origin": "introduced",
+        "severity": "GREEN"
+      },
+      "452ee5cc4645": {
+        "category": "correctness",
+        "finding": "yes",
+        "needs": "Removing agtk:needs-human fails after the answer was saved to the ledger (source/toolkit/internal/cli/codereview_answers.go:180)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "d8819906f1f3": {
+        "category": "correctness:test-coverage",
+        "finding": "yes",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      }
+    },
     "pass": 4,
     "review_base": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
     "started": "2026-12-27T08:38:00Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2026-12-27T09:04:21Z",
+        "errors": [
+          "commit 8f54c078ddab is in this step's range and neither a reported fix nor other_commits names it"
+        ],
+        "head": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5"
+      }
+    ]
   },
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
