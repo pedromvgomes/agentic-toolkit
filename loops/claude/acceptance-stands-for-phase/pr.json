@@ -1222,6 +1222,74 @@
     "opened_by": "run",
     "pass": 4,
     "review_base": "6f7674fdfa1983e1cb1afff078f8a3536b148ee2",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-27T08:44:00Z",
+      "available": true,
+      "cost_usd": 3.982693,
+      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+      "fingerprints": [
+        "a1d8f2584a4b",
+        "bfadc706c494",
+        "ccf81a3d3818",
+        "e5c3f6e791a4",
+        "f8eb72772022"
+      ],
+      "head": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+      "lands_on": {
+        "a1d8f2584a4b": {
+          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+          "fingerprints": [
+            "39f3843d3761",
+            "7fb76cd6ba6d",
+            "9ca2d4cdc851",
+            "f5907983109d",
+            "20b9b572f576"
+          ]
+        },
+        "bfadc706c494": {
+          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+          "fingerprints": [
+            "39f3843d3761",
+            "7fb76cd6ba6d",
+            "9ca2d4cdc851",
+            "f5907983109d",
+            "20b9b572f576"
+          ]
+        },
+        "ccf81a3d3818": {
+          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+          "fingerprints": [
+            "39f3843d3761",
+            "7fb76cd6ba6d",
+            "9ca2d4cdc851",
+            "f5907983109d",
+            "20b9b572f576"
+          ]
+        },
+        "e5c3f6e791a4": {
+          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+          "fingerprints": [
+            "39f3843d3761",
+            "7fb76cd6ba6d",
+            "9ca2d4cdc851",
+            "f5907983109d",
+            "20b9b572f576"
+          ]
+        },
+        "f8eb72772022": {
+          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+          "fingerprints": [
+            "39f3843d3761",
+            "7fb76cd6ba6d",
+            "9ca2d4cdc851",
+            "f5907983109d",
+            "20b9b572f576"
+          ]
+        }
+      },
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-27T08:40:29Z",
     "step": "pass"
   },
