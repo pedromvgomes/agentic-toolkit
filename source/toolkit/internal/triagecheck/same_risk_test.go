@@ -315,6 +315,31 @@ func TestAPullRequestAcceptanceIsOfTheCodeItsReviewRead(t *testing.T) {
 	}
 }
 
+// A finding carried from the local phase and fixed here is, when reported again, of the
+// code the fix left, so the owner who then accepts it is not asked again about that.
+func TestAnAcceptanceAfterACarriedFindingWasFixedIsOfTheNewReport(t *testing.T) {
+	r := newRepo(t)
+	finding := func(fp, head string) obj { return with(at(fp, "AMBER", 2), obj{"end_line": 2, "reviewed_head": head}) }
+	was := r.commitFile("doc.md", "title\nnode is old\nend\n")
+	r.push()
+	if err := reviewloop.CarryIn(r.dir, "feat", []reviewloop.OpenFinding{{Fingerprint: "fp-1", Outcome: reviewloop.OpenUnfixed,
+		Finding: finding("fp-1", was)}}); err != nil {
+		t.Fatal(err)
+	}
+	r.beginIn("pr")
+	fix := r.commitFile("doc.md", unpinned)
+	mustHold(t, r.recordIn("pr", []any{finding("fp-1", was)}, []any{with(fixedBy("fp-1", fix), obj{"fix_files": []string{"doc.md"}})}))
+	r.beginIn("pr")
+	if res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "pr", Fingerprint: "fp-1"}) }); res.code != 0 {
+		t.Fatalf("accept exited %d: %s", res.code, res.stderr)
+	}
+	sha := r.commit("a.go", 1)
+	mustHold(t, r.recordIn("pr", []any{finding("fp-1", fix), with(at("fp-0", "RED", 3), obj{"path": "a.go"})},
+		[]any{acceptance("fp-1", "none"), fixedBy("fp-0", sha)}))
+	r.beginIn("pr")
+	mustHold(t, r.recordIn("pr", []any{finding("fp-2", sha)}, []any{sameRisk("fp-2", "fp-1", "doc.md:2")}))
+}
+
 // An `accept` is the owner's alone: a same_as on one stands in for no record of theirs.
 func TestAMatchIsNeverAnAcceptance(t *testing.T) {
 	r := acceptedOnce(t, unpinned, unpinned+"more\n")

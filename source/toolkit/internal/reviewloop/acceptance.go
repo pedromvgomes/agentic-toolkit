@@ -2,6 +2,7 @@ package reviewloop
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
@@ -144,14 +145,18 @@ func (l *Ledger) StandingAcceptance(fingerprint string) (obj, bool) {
 // would pass off what changed in between as accepted. In the local phase the pass
 // reviewed the commit it began at. On a pull request the thread can be older than the
 // pass, so the finding names the commit as reviewed_head, and one the local phase
-// left open keeps the one read there. It is "" when the ledger does not say.
+// left open keeps the one read there, until a pass here fixed it: a report after that
+// is of the code the fix left. It is "" when the ledger does not say.
 func (l *Ledger) AcceptedHead(accepted obj) string {
 	if l.doc["phase"] != "pr" {
 		return l.passHead(ledgerdoc.AsInt(accepted["pass"]))
 	}
 	finding, _ := accepted["finding"].(obj)
+	fixed := slices.ContainsFunc(l.Entries(), func(e obj) bool {
+		return e["fingerprint"] == accepted["fingerprint"] && e["outcome"] == "fixed" && ledgerdoc.AsInt(e["pass"]) < ledgerdoc.AsInt(accepted["pass"]) // [lydite:exclude_from_mutation][conditional-boundary "<" -> "<=": a pass records a fingerprint once, and the accepted entry is not fixed, so no fixed one has its pass]
+	})
 	for _, raw := range ledgerdoc.AsList(l.doc["carried_in"]) {
-		if c := raw.(obj); c["fingerprint"] == accepted["fingerprint"] {
+		if c := raw.(obj); !fixed && c["fingerprint"] == accepted["fingerprint"] {
 			finding, _ = c["finding"].(obj)
 		}
 	}
