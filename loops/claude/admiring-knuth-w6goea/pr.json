@@ -616,16 +616,73 @@
       "path": "source/toolkit/internal/reviewloop/review.go",
       "reason": "No pass is left to review a change for it.",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "5a93bfc7a0e391bdc398cf36e4db70ef58f7b7db",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_answers.go:102-105",
+        "source/toolkit/internal/cli/codereview_ask.go:107-109"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A machine holds the App registration but has no GH_TOKEN, GITHUB_TOKEN or gh login, or has a token that cannot write issues. The pr phase caps with unreviewed commits. `agtk code-review ask --pr N` posts the offer as the App and exits 0, because `!asking.waits()` returns before labelNeedsHuman. The owner replies `agtk: more`, or nothing. `agtk code-review answers --pr N --apply` reads through the App client (readUnanchored, codereview_pr.go:462-468) and saves the ledger. `left.waits()` is false and `ledger.Questions()` has one entry, so unlabelNeedsHuman runs. With an empty token it returns 'no question waits for an answer, and agtk:needs-human is still on ...' and the command exits 1. Every later run fails the same way, since the question stays in the ledger. The trigger is the documented first step of the resolver and of review-pull-request (unattended.md:50).",
+        "fingerprint": "571c420a98cd",
+        "issue": "`answers --apply` tries to remove `agtk:needs-human` whenever the ledger holds any question and none waits. An offer about the cap is held as a question but never waits and never caused a label. So a phase whose only question is the offer needs a label-writing token to remove a label that was never applied. Without one the command exits 1 and claims the label 'is still on' the pull request, although the answer was already saved. `ask` returns before it needs any token for the same offer, so the two commands disagree. Whoever runs the loop loses a clean start: the resume step reports failure on every run.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_answers.go",
+        "roots": [
+          5065445594
+        ],
+        "severity": "AMBER",
+        "start_line": 102
+      },
+      "fingerprint": "571c420a98cd",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_answers.go",
+        "source/toolkit/internal/cli/codereview_answers_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+        "fingerprints": [
+          "452ee5cc4645",
+          "d8819906f1f3"
+        ]
+      },
+      "line": 102,
+      "loses": "Whoever resumes a capped phase as the App without a label-writing token: the first step exits 1 on every run though the answer was applied.",
+      "needs": [
+        {
+          "condition": "The machine holds the App registration but has no token that can write labels",
+          "line": "source/toolkit/internal/cli/codereview_answers.go:172"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 6,
+      "path": "source/toolkit/internal/cli/codereview_answers.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:50",
+      "reason": "Fixed as the owner directed: https://github.com/pedromvgomes/agentic-toolkit/pull/747#discussion_r5065810788. The removal is tried only when the ledger holds a question other than the offer.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheCapIsOfferedAndNeverWaitedFor",
+      "tracked": null
     }
   ],
   "max": 7,
-  "open": {
-    "head": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
-    "pass": 6,
-    "review_base": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
-    "started": "2026-12-27T10:38:30Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -741,6 +798,21 @@
       "pass": 5,
       "recorded": "2026-12-27T09:09:25Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "5a93bfc7a0e391bdc398cf36e4db70ef58f7b7db"
+      ],
+      "fingerprints": [
+        "571c420a98cd"
+      ],
+      "head_after": "5a93bfc7a0e391bdc398cf36e4db70ef58f7b7db",
+      "head_before": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+      "pass": 6,
+      "recorded": "2026-12-27T10:44:47Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
