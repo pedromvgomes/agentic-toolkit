@@ -326,9 +326,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The scenario cannot happen at HEAD: a match is a dismissal, so passLocks never locks it against one.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:1456-1475",
@@ -622,9 +623,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:test-coverage",
+      "check_reason": "The untested branch is gone: a match reads no tracked issue.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:1477"
@@ -1109,9 +1111,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:fail-open",
+      "check_reason": "linesAt and onAcceptedLines are gone, and a citation of an absent file or line is refused first.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:206",
@@ -1643,9 +1646,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Real, but needs two unlikely conditions and a third, and the refusal is printed with nothing false recorded.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:967-968",
@@ -1721,13 +1725,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "7ca134b72f8eaf44b58134152c78758561920704",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-27T06:52:07Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -2056,6 +2054,22 @@
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "6854f5de35b2",
+        "847f7110c532",
+        "8a9c0eaa413e",
+        "deebc6b8017c"
+      ],
+      "head_after": "7ca134b72f8eaf44b58134152c78758561920704",
+      "head_before": "7ca134b72f8eaf44b58134152c78758561920704",
+      "pass": 5,
+      "recorded": "2026-12-27T06:53:02Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
