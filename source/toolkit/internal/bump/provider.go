@@ -145,6 +145,7 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 		l.refs[url] = refs
 	}
 	r := Reached{URL: url, Ref: ref}
+	name, branch, found := refs.Lookup(ref)
 	switch {
 	case lockfile.IsCommitSHA(ref):
 		date, err := l.prober.DateCommit(url, ref)
@@ -152,14 +153,14 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 			return Reached{}, err
 		}
 		r.SHA, r.Date = ref, date
-	case hasRef(refs.Tags, ref):
-		d, err := l.prober.DateTag(url, ref)
+	case found && !branch:
+		d, err := l.prober.DateTag(url, name)
 		if err != nil {
 			return Reached{}, err
 		}
 		r.SHA, r.Date = d.SHA, d.Date()
-	case hasRef(refs.Heads, ref):
-		c, err := l.prober.FindBranchCandidate(url, ref, "", l.now.Add(-l.cooldown))
+	case found:
+		c, err := l.prober.FindBranchCandidate(url, name, "", l.now.Add(-l.cooldown))
 		if err != nil {
 			return Reached{}, err
 		}
@@ -174,15 +175,6 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 	}
 	l.reached[key] = r
 	return r, nil
-}
-
-func hasRef(refs []sourcestore.RemoteRef, name string) bool {
-	for _, r := range refs {
-		if r.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 // Provider is the resolver.SourceProvider one side of a comparison resolves

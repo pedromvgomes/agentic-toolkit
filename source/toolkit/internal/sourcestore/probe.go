@@ -52,6 +52,25 @@ type RemoteRefs struct {
 	Heads []RemoteRef
 }
 
+// Lookup finds the tag or branch a ref stands for, short or qualified
+// (`heads/main`, `refs/tags/v1.0.0`), in the order git resolves a ref name,
+// and returns its name without the refs/tags/ or refs/heads/ prefix.
+func (r RemoteRefs) Lookup(ref string) (name string, branch, ok bool) {
+	for _, full := range fullNames(ref) {
+		if name, cut := strings.CutPrefix(full, "refs/tags/"); cut && advertised(r.Tags, name) {
+			return name, false, true
+		}
+		if name, cut := strings.CutPrefix(full, "refs/heads/"); cut && advertised(r.Heads, name) {
+			return name, true, true
+		}
+	}
+	return "", false, false
+}
+
+func advertised(refs []RemoteRef, name string) bool {
+	return slices.ContainsFunc(refs, func(r RemoteRef) bool { return r.Name == name })
+}
+
 // ListRefs lists the tags and branches url advertises. url may carry an
 // in-repo path after `.git/`; only the repository half is contacted.
 func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
