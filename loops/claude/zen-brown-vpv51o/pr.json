@@ -4212,6 +4212,7 @@
       "thread": 5065026306
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "2f87c3565b37",
       "id": "xtw7fcbovabb",
@@ -4221,9 +4222,11 @@
         "stop"
       ],
       "pass": 6,
-      "relay_run": 52097704061
+      "relay_run": 52097704061,
+      "thread": 5065872802
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "8a63ba86f21b",
       "id": "w64jttadjfgg",
@@ -4233,7 +4236,8 @@
         "stop"
       ],
       "pass": 6,
-      "relay_run": 52097704061
+      "relay_run": 52097704061,
+      "thread": 5065872745
     }
   ],
   "raised": [
