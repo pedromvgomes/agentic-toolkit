@@ -674,6 +674,81 @@
     "opened_by": "run",
     "pass": 3,
     "review_base": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-27T06:21:00Z",
+      "available": true,
+      "cost_usd": 4.1730058,
+      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+      "fingerprints": [
+        "0ca8e437bce8",
+        "1eab9cecf7b7",
+        "406c6a39c697",
+        "6989ed8d8877",
+        "6ca2255e3ee2",
+        "847f7110c532",
+        "d6cda4c9fc55",
+        "e77508f0b1ed"
+      ],
+      "head": "594b89670d584c07536da6b5da944607d3664f9d",
+      "lands_on": {
+        "0ca8e437bce8": {
+          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+          "fingerprints": [
+            "5aeff89173eb",
+            "ff11e368660a",
+            "bab86fc3f071",
+            "7b90185654d1"
+          ]
+        },
+        "406c6a39c697": {
+          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+          "fingerprints": [
+            "5aeff89173eb",
+            "ff11e368660a",
+            "bab86fc3f071",
+            "7b90185654d1"
+          ]
+        },
+        "6989ed8d8877": {
+          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+          "fingerprints": [
+            "5aeff89173eb",
+            "ff11e368660a",
+            "bab86fc3f071",
+            "7b90185654d1"
+          ]
+        },
+        "6ca2255e3ee2": {
+          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+          "fingerprints": [
+            "5aeff89173eb",
+            "ff11e368660a",
+            "bab86fc3f071",
+            "7b90185654d1"
+          ]
+        },
+        "d6cda4c9fc55": {
+          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+          "fingerprints": [
+            "5aeff89173eb",
+            "ff11e368660a",
+            "bab86fc3f071",
+            "7b90185654d1"
+          ]
+        },
+        "e77508f0b1ed": {
+          "commit": "594b89670d584c07536da6b5da944607d3664f9d",
+          "fingerprints": [
+            "5aeff89173eb",
+            "ff11e368660a",
+            "bab86fc3f071",
+            "7b90185654d1"
+          ]
+        }
+      },
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-27T06:17:34Z",
     "step": "pass"
   },
