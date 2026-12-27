@@ -17,6 +17,8 @@ const (
 	AnswerMore = "more"
 	// AnswerCleared says a prompt-injection finding is harmless.
 	AnswerCleared = "cleared"
+	// AnswerKeep leaves a capped phase's change as it stands, with no more passes.
+	AnswerKeep = "keep"
 	// AnswerStop ends the loop.
 	AnswerStop = "stop"
 )
@@ -152,7 +154,8 @@ func stopped(ledger obj) obj {
 // answered it.
 //
 // A deferral or a direction gives the phase the passes that carry it out, never
-// past RaiseCeiling, and so does More at the cap. About a rejected step, More starts
+// past RaiseCeiling, and so does More at the cap. Keep is only recorded, so the
+// phase stays capped. About a rejected step, More starts
 // the count of its rejected reports again and keeps its locks, since the owner
 // allowed another report and not another answer. A stop closes every question: a phase that ended asks none.
 func (l *Ledger) ApplyAnswer(a Answer) error {

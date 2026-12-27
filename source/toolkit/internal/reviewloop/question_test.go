@@ -139,7 +139,7 @@ func TestAQuestionIsReadOnlyWithTheMarkerFieldsAgtkWrites(t *testing.T) {
 		{"finding", "", "not a fingerprint"},
 		{"finding", fp[1:], "not a fingerprint"},
 		{"finding", "0123456789AB", "not a fingerprint"},
-		{"options", []any{AnswerDefer, AnswerDirect, AnswerMore, AnswerCleared, AnswerStop}, ""},
+		{"options", []any{AnswerDefer, AnswerDirect, AnswerMore, AnswerCleared, AnswerKeep, AnswerStop}, ""},
 		{"options", []any{AnswerStop, "stop" + forged}, "which is no option"},
 		{"options", []any{1}, "holds something that is not a string"},
 	} {

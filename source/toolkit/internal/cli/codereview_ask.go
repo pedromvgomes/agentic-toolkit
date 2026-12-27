@@ -29,7 +29,8 @@ const (
 		"finding, and a pass cap reached with commits no review has read. Each says\n" +
 		"what happened, what was tried and the replies that decide it. The cap is not\n" +
 		"asked about beside a bug, whose answer gives the passes it takes, nor once ten\n" +
-		"passes are taken. A review that reached no verdict is no question.\n" +
+		"passes are taken, nor again after an answer of keep until the phase has taken\n" +
+		"more passes. A review that reached no verdict is no question.\n" +
 		"\n" +
 		"The post is not a review: it approves nothing and counts for nothing, and its\n" +
 		"open threads hold approval. The pull request is then labelled\n" +
@@ -365,7 +366,8 @@ func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 }
 
 // askingOf is what ledger leaves to the owner. A question the owner answered is
-// asked no longer, and a stopped phase asks none.
+// asked no longer, a cap answered keep is asked about again only at a higher pass
+// count, and a stopped phase asks none.
 func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	status, err := ledger.Summary(nil)
 	if err != nil {
@@ -407,7 +409,11 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	}
 	// The answer about a bug gives the phase the passes it takes, so the cap is no
 	// question of its own beside one.
-	if status["next"] == "capped" && ledgerdoc.AsInt(status["passes"]) < reviewloop.RaiseCeiling &&
+	passes := ledgerdoc.AsInt(status["passes"])
+	kept := slices.ContainsFunc(ledger.Answers(), func(r reviewloop.Answer) bool {
+		return r.Option == reviewloop.AnswerKeep && r.Step == reviewloop.StepCap && r.Passes == passes
+	})
+	if status["next"] == "capped" && passes < reviewloop.RaiseCeiling && !kept &&
 		!slices.ContainsFunc(a.questions, func(q reviewpost.Question) bool { return q.About == reviewpost.AskBug }) {
 		a.questions = append(a.questions, capQuestion(status))
 	}
@@ -419,7 +425,7 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 func capQuestion(status map[string]any) reviewpost.Question {
 	passes := ledgerdoc.AsInt(status["passes"])
 	return reviewpost.Question{
-		QuestionRef: reviewpost.QuestionRef{Pass: passes, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
+		QuestionRef: reviewpost.QuestionRef{Pass: passes, Options: []string{reviewpost.OptionMore, reviewpost.OptionKeep, reviewpost.OptionStop}},
 		About:       reviewpost.AskCap, Step: reviewloop.StepCap,
 		Why: fmt.Sprintf("It took %d pass(es), the most its cap allows, and no review has read its last %d commit(s). "+
 			"The loop's report on this pull request lists them.", passes, len(ledgerdoc.AsList(status["unreviewed"]))),

@@ -592,7 +592,7 @@ the Dismissal check.
   }],
   "carried_in": [{"fingerprint": "…", "outcome": "carried|unfixed|left|undecided", "reason": "…",
                   "finding": {}, "tried": [], "redesigned_chain": "…"}],
-  "answers": [{"question": "…", "option": "defer|direct|more|cleared|stop", "finding": "…", "step": "…",
+  "answers": [{"question": "…", "option": "defer|direct|more|cleared|keep|stop", "finding": "…", "step": "…",
                "how": "…", "by": "<login>", "url": "…", "at": "…", "passes": 3, "applied": "…"}],
   "questions": [{"id": "…", "finding": "…", "step": "…", "pass": 3, "options": ["defer", "stop"],
                  "thread": 123, "bot": "<login>", "relay_run": 456, "closed": false}]
@@ -1070,7 +1070,7 @@ It reads the ledger and posts, as the review App, one comment thread for each of
 | on `stalled`, each finding left `unfixed` | the same |
 | on `rejected`, the open step | `agtk: more`, `agtk: stop` |
 | a prompt-injection finding, `left` | `agtk: cleared`, `agtk: stop` |
-| on `capped`, commits no review has read, with no question about a finding in the first two rows | `agtk: more`, `agtk: stop` |
+| on `capped`, commits no review has read, with no question about a finding in the first two rows | `agtk: more`, `agtk: keep`, `agtk: stop` |
 
 `agtk: direct` is offered only while two of the ten passes are left, one for the fix and one to review it. The cap is
 not asked about once ten passes are taken, and a review with no verdict asks nothing. The command decides what is due, prints `Nothing to ask` when
@@ -1126,10 +1126,12 @@ is on no thread: run `ask`. Applying twice changes nothing.
 | `agtk: direct <how>` | gives the phase the two passes it takes, never past ten | makes one attempt as directed, with no `redesign`; the pass after it reviews that attempt, and a finding it does not close ends `unfixed` or `asked` and is asked about again |
 | `agtk: more` on `capped` | gives the phase two passes, never past ten | reviews the commits no review has read; the pass after it reviews what that one changes |
 | `agtk: more` on `rejected` | starts the count of the open step's refused reports again; what they settled stays settled | the step takes a report: `status` answers `open` |
+| `agtk: keep` | the phase stays `capped` and is not asked about its cap again until it takes more passes | there is none: update the loop-report comment and go on as `capped` says |
 | `agtk: cleared` | the prompt-injection finding no longer stands, in this pass or a later one | nothing: record the finding `left`, as before |
 | `agtk: stop` | `status` answers `stopped` | there is none: update the loop-report comment and stop. The pull request stays open, and its backlog item is labelled `agtk:failed` |
 
-**The phase waits until every question it ended on is answered**, then `status` answers `review` and
+**The phase waits until every question it ended on is answered**, then, unless the answer was `keep`
+or `stop`, `status` answers `review` and
 lists under `answered` what the pass carries out. That pass's review file holds each answered finding
 as its thread gives it, beside the review's own, though the review did not raise it again: `record`
 refuses a pass that leaves one out or ends it another way. They are not handed to the triager again:

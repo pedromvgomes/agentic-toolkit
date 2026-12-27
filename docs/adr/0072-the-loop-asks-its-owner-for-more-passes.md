@@ -11,8 +11,8 @@ there, so the decision, which is one word, costs the most in the runs meant to c
 
 **A pull-request phase that ends `capped` asks its owner on the pull request**, as an Owner question.
 `agtk: more` gives it two passes, never past ten: one reviews the commits no review has read, and one
-reviews what that changes. `agtk: stop` ends the loop. Resolving the thread without an answer leaves the change as it
-stands, to be approved under the usual checks.
+reviews what that changes. `agtk: keep` leaves the change as it stands, to be approved under the usual
+checks, and `agtk: stop` ends the loop.
 
 **The cap is not asked about beside a bug.** Every answer that lets the loop go on with a bug gives the
 passes it takes, so a second question would ask the same thing.
@@ -30,6 +30,8 @@ phase, which asks nothing.
 - **Raise the cap without asking.** ADR 0052 and ADR 0061 refuse it, and the reason stands. Rejected.
 - **Let the answer name how many passes.** Two is what reviewing fixes takes, and the owner is asked again
   at the next cap. Rejected.
+- **Read a resolved thread as the decision to keep the change.** The thread is also what approval waits
+  on, and answers are read over REST, which carries no resolved state. Rejected.
 
 ## Consequences
 

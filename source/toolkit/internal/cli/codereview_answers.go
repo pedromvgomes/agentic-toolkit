@@ -28,6 +28,7 @@ const (
 		"  more          the count of the step's refused reports starts again, or a\n" +
 		"                phase that reached its cap gets two more passes\n" +
 		"  cleared       the prompt-injection finding is cleared by its owner\n" +
+		"  keep          a phase that reached its cap leaves the change as it stands\n" +
 		"  stop          the loop ends\n" +
 		"\n" +
 		"No answer gives the phase more than ten passes.\n" +

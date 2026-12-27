@@ -453,10 +453,10 @@ func TestAskPostsACapReachedWithUnreviewedFixes(t *testing.T) {
 	p.fix(1, 1, bug(4, "one"))
 	n := newAskNet(p)
 	q, body := n.asks()
-	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "stop"}) {
+	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "keep", "stop"}) {
 		t.Errorf("the marker says %+v", q)
 	}
-	wantIn(t, body, "It took 1 pass(es)", "its last 1 commit(s)", "`agtk: more`: the loop gets two more passes", "`agtk: stop`", "resolve this thread")
+	wantIn(t, body, "It took 1 pass(es)", "its last 1 commit(s)", "`agtk: more`: the loop gets two more passes", "`agtk: keep`", "`agtk: stop`")
 	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
 		t.Errorf("the cap is asked about twice: %v\n%s", err, out)
 	}
