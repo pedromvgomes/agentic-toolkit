@@ -31,7 +31,12 @@ const statusLong = "Compares three pairs and surfaces any drift:\n" +
 	"  - rendered state vs plan — files agtk would create/modify/remove on next\n" +
 	"                             `agtk render` (manifest-tracked files only;\n" +
 	"                             settings.json/CLAUDE.md drift is summarized,\n" +
-	"                             not byte-diffed)\n" +
+	"                             not byte-diffed, and .codex/config.toml is\n" +
+	"                             not compared)\n" +
+	"\n" +
+	"A Codex line opens with `codex:` and its path is relative to the project\n" +
+	"root, the home directory under --scope user. A Claude path is relative to\n" +
+	".claude/.\n" +
 	"\n" +
 	"A stack rendered with `agtk render --with` is reported as live until the\n" +
 	"next `agtk render` without it, even when it changed no tracked file. Status\n" +
@@ -104,6 +109,7 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 		} else {
 			var (
 				d    claude.Drift
+				cx   fsops.Drift
 				derr error
 			)
 			// A Claude diff of a plan that does not target Claude reports
@@ -116,14 +122,15 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 					ProjectRoot: projectRoot,
 				})
 			}
-			if derr == nil {
-				d.Ephemeral, derr = withCodexEphemeral(plan, env.WorkDir, scope, d.Ephemeral)
+			if derr == nil && slices.Contains(plan.EffectivePlatforms(), definitions.PlatformCodex) {
+				cx, derr = codex.Diff(narrowToPlatform(plan, definitions.PlatformCodex), codexOptions(env.WorkDir, scope))
+				d.Ephemeral = unionStacks(d.Ephemeral, cx.Ephemeral)
 			}
 			if derr != nil {
 				bucket3 = []string{fmt.Sprintf("diff: %v", derr)}
 			} else {
 				render = &d
-				bucket3 = formatRenderDrift(d)
+				bucket3 = formatRenderDrift(d.Drift, cx)
 				left, err := ephemeralOnDroppedPlatforms(plan, env.WorkDir, scope)
 				if err != nil {
 					left = []string{fmt.Sprintf("diff: %v", err)}
@@ -259,35 +266,27 @@ func diffLockfileVsCache(lock *lockfile.Lockfile, cache *sourcestore.Cache) []st
 	return drift
 }
 
-// withCodexEphemeral adds to ephemeral each stack the Codex sidecar records
-// as live and ephemeral lacks, when Codex is one of the plan's platforms. A
-// stack whose definitions reach only config.toml or AGENTS.md leaves no
-// mark in the Claude sidecar, and one rendered for both platforms is named
-// once.
-func withCodexEphemeral(plan *resolver.Plan, workDir string, scope claude.Scope, ephemeral []string) ([]string, error) {
-	if !slices.Contains(plan.EffectivePlatforms(), definitions.PlatformCodex) {
-		return ephemeral, nil
-	}
-	recorded, err := codexEphemeral(workDir, scope)
-	if err != nil {
-		return nil, err
-	}
-	out := slices.Clone(ephemeral)
-	for _, e := range recorded {
+// unionStacks returns a followed by each stack of b that a lacks. A stack
+// whose definitions reach only config.toml or AGENTS.md leaves no mark in the
+// Claude sidecar, and one rendered for both platforms is named once.
+func unionStacks(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, e := range b {
 		if !slices.Contains(out, e) {
 			out = append(out, e)
 		}
 	}
-	return out, nil
+	return out
 }
 
-// codexEphemeral returns the ephemeral stacks the Codex sidecar records.
-func codexEphemeral(workDir string, scope claude.Scope) ([]string, error) {
+// codexOptions points the Codex adapter at the roots a render of workDir under
+// scope writes.
+func codexOptions(workDir string, scope claude.Scope) codex.Options {
 	opts := codex.Options{Scope: codexScope(scope)}
 	if scope == claude.ScopeProject {
 		opts.ProjectRoot = workDir
 	}
-	return codex.Ephemeral(opts)
+	return opts
 }
 
 // ephemeralOnDroppedPlatforms returns one drift line for each platform the
@@ -309,7 +308,7 @@ func ephemeralOnDroppedPlatforms(plan *resolver.Plan, workDir string, scope clau
 			scopeRoot, projectRoot := renderRoots(workDir, scope)
 			recorded, err = claude.Ephemeral(claude.Options{Scope: scope, ScopeRoot: scopeRoot, ProjectRoot: projectRoot})
 		} else {
-			recorded, err = codexEphemeral(workDir, scope)
+			recorded, err = codex.Ephemeral(codexOptions(workDir, scope))
 		}
 		// No render of this project wrote a sidecar that lies outside it.
 		if errors.Is(err, fsops.ErrOutsideProject) {
@@ -334,26 +333,34 @@ func showEphemeral(stacks []string) string {
 	return termsafe.Visible(strings.Join(shown, ", "))
 }
 
-// formatRenderDrift turns a claude.Drift into one human-readable line
-// per affected file plus optional managed-region lines.
-func formatRenderDrift(d claude.Drift) []string {
+// formatRenderDrift turns the two adapters' drift into one human-readable line
+// per affected file, Claude's first. A Codex line says so, since its path is
+// relative to a different root. The stacks of claudeDrift are the live ones of
+// both.
+func formatRenderDrift(claudeDrift, codexDrift fsops.Drift) []string {
+	out := append(driftLines("", claudeDrift), driftLines("codex: ", codexDrift)...)
+	if len(claudeDrift.Ephemeral) > 0 {
+		out = append(out, "ephemeral stack live: "+showEphemeral(claudeDrift.Ephemeral)+" — `agtk render` removes it")
+	}
+	return out
+}
+
+// driftLines returns the sorted lines of d's files, each opened with prefix.
+func driftLines(prefix string, d fsops.Drift) []string {
 	var out []string
 	for _, p := range d.New {
-		out = append(out, "would write "+p)
+		out = append(out, prefix+"would write "+p)
 	}
 	for _, p := range d.Modified {
-		out = append(out, "would update "+p)
+		out = append(out, prefix+"would update "+p)
 	}
 	for _, p := range d.Missing {
-		out = append(out, "tracked file missing on disk: "+p)
+		out = append(out, prefix+"tracked file missing on disk: "+p)
 	}
 	for _, p := range d.Stale {
-		out = append(out, "would remove "+p)
+		out = append(out, prefix+"would remove "+p)
 	}
 	sort.Strings(out)
-	if len(d.Ephemeral) > 0 {
-		out = append(out, "ephemeral stack live: "+showEphemeral(d.Ephemeral)+" — `agtk render` removes it")
-	}
 	return out
 }
 

@@ -292,7 +292,10 @@ Other commands:
 
 - `agtk plan` — preview what will render without touching disk.
 - `agtk status` — drift report between config / lockfile / cache /
-  rendered state. Exits non-zero on any drift.
+  rendered state. Exits non-zero on any drift. Rendered state covers the
+  files each platform's sidecar records, on both platforms; a Codex line
+  opens with `codex:`. The managed keys of `.claude/settings.json` and
+  `.codex/config.toml` are not compared.
 - `agtk lock --frozen` — fail in CI if the lockfile would change.
 
 Re-run `agtk lock` (or `agtk sync`) whenever you change the entry manifest,
@@ -467,8 +470,7 @@ file (an untracked one needs `--force`). Every path a project render reads, writ
 (rendered files, `settings.json`, `.mcp.json`, `CLAUDE.md`, `.codex/config.toml`, the
 `.agtk-manifest.json` sidecars and every file they record) has to stay inside the project and out of
 any `.git` directory once its links are followed, since a repository can commit a link. Otherwise
-that platform's render writes nothing and `agtk status` reports the refusal; for Codex, status reads
-only the sidecar, so it reports only that path.
+that platform's render writes nothing and `agtk status` reports the refusal.
 
 Links that stay inside the project work: `CLAUDE.md -> AGENTS.md`,
 `.claude/skills -> ../.agents/skills`, `.claude` as a link to another folder of the project. For an

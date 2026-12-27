@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -223,5 +224,115 @@ func TestStatusIsCleanAfterRenderingACodexOnlySkill(t *testing.T) {
 				t.Errorf("status after a render: %v\n%s", err, stdout)
 			}
 		})
+	}
+}
+
+// Status compares each platform's rendered files with the plan, and says which
+// platform a Codex path belongs to.
+func TestStatusReportsRenderDriftPerPlatform(t *testing.T) {
+	for _, platforms := range [][]string{{"codex"}, {"claude", "codex"}} {
+		claude := len(platforms) == 2
+		// both pairs the line each platform prints for one definition.
+		both := func(claudeLine, codexLine string) []string {
+			if claude {
+				return []string{claudeLine, codexLine}
+			}
+			return []string{codexLine}
+		}
+		for _, c := range []struct {
+			name string
+			// drift changes a freshly rendered project.
+			drift func(t *testing.T, work, cache string)
+			want  []string
+		}{
+			{name: "just rendered", drift: func(*testing.T, string, string) {}, want: []string{}},
+			{
+				name: "edited",
+				drift: func(t *testing.T, work, _ string) {
+					writeFile(t, filepath.Join(work, ".agents/skills/foo/SKILL.md"), "edited\n")
+				},
+				want: []string{"codex: would update .agents/skills/foo/SKILL.md"},
+			},
+			{
+				name: "deleted",
+				drift: func(t *testing.T, work, _ string) {
+					if err := os.Remove(filepath.Join(work, ".agents/skills/foo/SKILL.md")); err != nil {
+						t.Fatal(err)
+					}
+				},
+				want: []string{"codex: tracked file missing on disk: .agents/skills/foo/SKILL.md"},
+			},
+			{
+				name: "not yet rendered",
+				drift: func(t *testing.T, work, _ string) {
+					writeFile(t, filepath.Join(work, ".agentic-toolkit/definitions/skills/bar/SKILL.md"),
+						"---\ndescription: Bar.\n---\n\nBar body.\n")
+				},
+				want: both("would write skills/bar/SKILL.md", "codex: would write .agents/skills/bar/SKILL.md"),
+			},
+			{
+				name: "stale",
+				drift: func(t *testing.T, work, cache string) {
+					local := filepath.Join(work, ".agentic-toolkit/definitions/skills/bar")
+					writeFile(t, filepath.Join(local, "SKILL.md"), "---\ndescription: Bar.\n---\n\nBar body.\n")
+					if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+						t.Fatalf("render: %v", err)
+					}
+					if err := os.RemoveAll(local); err != nil {
+						t.Fatal(err)
+					}
+				},
+				want: both("would remove skills/bar/SKILL.md", "codex: would remove .agents/skills/bar/SKILL.md"),
+			},
+		} {
+			t.Run(strings.Join(platforms, "+")+"/"+c.name, func(t *testing.T) {
+				work, cache, url, _ := withWorkdir(t)
+				writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
+					"stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nplatforms: ["+strings.Join(platforms, ", ")+"]\n")
+				if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+					t.Fatalf("render: %v", err)
+				}
+				c.drift(t, work, cache)
+
+				stdout, _, err := runCLI(t, work, "status", "--cache", cache, "--json")
+				if (err == nil) != (len(c.want) == 0) {
+					t.Errorf("status error = %v with drift %q", err, c.want)
+				}
+				var got struct {
+					Drift struct {
+						Render []string `json:"render"`
+					} `json:"drift"`
+				}
+				if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+					t.Fatalf("parse status: %v\n%s", err, stdout)
+				}
+				if !reflect.DeepEqual(got.Drift.Render, c.want) {
+					t.Errorf("render drift = %q, want %q", got.Drift.Render, c.want)
+				}
+			})
+		}
+	}
+}
+
+// Status reads no Codex file through a link that leaves the project, and says
+// which path it refused.
+func TestStatusReportsACodexPathLinkedOutside(t *testing.T) {
+	work, cache := codexOnlyWorkdir(t)
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	outside := t.TempDir()
+	if err := os.RemoveAll(filepath.Join(work, ".agents/skills")); err != nil {
+		t.Fatal(err)
+	}
+	symlinkAt(t, work, ".agents/skills", outside)
+
+	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+	if err == nil {
+		t.Fatalf("status exited 0 over a link leaving the project: %q", stdout)
+	}
+	want := "- diff: codex: " + filepath.Join(work, ".agents/skills/foo/SKILL.md") + " leads outside the project"
+	if !strings.Contains(stdout, want) {
+		t.Errorf("status = %q, want %q", stdout, want)
 	}
 }

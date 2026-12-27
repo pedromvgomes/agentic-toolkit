@@ -509,14 +509,15 @@ render refuses on all of them.
 
 The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
 the execute bit of its source, differs from that record; it does not read the mode on disk, so
-`agtk status` does not notice a manual `chmod`. A rendered file is replaced, never written through:
+`agtk status` does not notice a manual `chmod`. Status compares the recorded files of both
+platforms (a Codex line opens with `codex:`), not the managed keys of `settings.json` or
+`config.toml`. A rendered file is replaced, never written through:
 a symbolic link at its name becomes a regular file (an untracked one needs `--force`).
 
 Every path a project render reads, writes or removes (rendered files, `settings.json`,
 `.mcp.json`, `CLAUDE.md`, `.codex/config.toml`, the sidecars and every file they record) has to
 stay inside the project and out of any `.git` directory once its links are followed. Otherwise that
-platform's render writes nothing and `agtk status` reports the refusal (for Codex, status reads
-only the sidecar, so it reports only that path). Links that stay inside the project work, such as
+platform's render writes nothing and `agtk status` reports the refusal. Links that stay inside the project work, such as
 `CLAUDE.md -> AGENTS.md`. For an existing link that leaves it, `.claude/skills` into a dotfiles
 repository say, remove the link and render again. A sidecar entry that climbs out of its root with
 `..` fails the same way until it is deleted. `--scope user` is exempt: it follows a
