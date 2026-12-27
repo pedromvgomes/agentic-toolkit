@@ -760,6 +760,7 @@ const (
 	usageTokenImportPath  = "github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 	usageIngestImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
 	collectorImportPath   = "github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	sessionInitImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/sessioninit"
 	monitorPackage        = "source/toolkit/internal/monitor"
 	monitorImportPath     = "github.com/pedromvgomes/agentic-toolkit/internal/monitor"
 )
@@ -768,10 +769,11 @@ const (
 // GitHub's. A package that holds it and can reach the App's key could send
 // that key, or an installation token minted from it, to the same host; keeping
 // both out of reach of the credential package makes that a matter of adding an
-// import rather than forgetting to remove one.
+// import rather than forgetting to remove one. sessioninit holds no token, and
+// is held to the same rule because it builds the body posted to the collector.
 func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 	mustResolve(t, credentialPackage)
-	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath, collectorImportPath, monitorImportPath} {
+	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath, collectorImportPath, sessionInitImportPath, monitorImportPath} {
 		mustResolve(t, pkg)
 		out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
 		if err != nil {
@@ -779,7 +781,7 @@ func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 		}
 		for dep := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 			if dep == credentialPackage {
-				t.Errorf("%s depends on %s, so the package holding the ingest token can reach the App's key", pkg, credentialPackage)
+				t.Errorf("%s depends on %s, so a package on the usage ingest path can reach the App's key", pkg, credentialPackage)
 			}
 		}
 	}

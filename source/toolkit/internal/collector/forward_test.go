@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -73,7 +74,8 @@ func blockUntilCancelled(entered chan<- struct{}) answerFunc {
 }
 
 // wire is the ingest endpoint as the Sender's Doer: it records every request
-// and answers it through answer.
+// and answers it through answer. Like an http.Client, it sends nothing for a
+// request whose context has ended.
 type wire struct {
 	mu     sync.Mutex
 	answer answerFunc
@@ -82,6 +84,9 @@ type wire struct {
 }
 
 func (w *wire) Do(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
 	data, err := io.ReadAll(req.Body)
 	if err != nil {
 		return nil, err
@@ -706,6 +711,7 @@ func TestARowTooLargeForTheOutboxIsCountedAndNotSent(t *testing.T) {
 func TestNoDroppedFieldReachesTheWireOrTheOutbox(t *testing.T) {
 	extra := map[string]string{
 		"prompt":          "SENTINEL-prompt",
+		"prompt_text":     "SENTINEL-prompt-text",
 		"tool_input":      "SENTINEL-tool-input",
 		"tool_parameters": "SENTINEL-tool-parameters",
 		"file_contents":   "SENTINEL-file-contents",
@@ -713,12 +719,18 @@ func TestNoDroppedFieldReachesTheWireOrTheOutbox(t *testing.T) {
 	}
 	ev := api("r1", "known")
 	ev.extra = extra
+	observed := maps.Clone(extra)
+	maps.Copy(observed, map[string]string{"prompt.id": "p1", "tool_use_id": "t1", "skill.name": "review"})
+	evs := []event{ev}
+	for _, name := range []string{"user_prompt", "skill_activated", "tool_decision", "tool_result"} {
+		evs = append(evs, event{name: name, sessionID: "known", extra: observed})
+	}
 	for _, bound := range []int64{0, 1 << 20} {
 		t.Run(fmt.Sprint("bound ", bound), func(t *testing.T) {
 			r := newRig(t, rigOpts{bound: bound, interval: 10 * time.Millisecond})
 			release := r.holdDelivery(t)
 			r.register(t, "known")
-			want(t, postLogs(t, r.base, ev), 200)
+			want(t, postLogs(t, r.base, evs...), 200)
 			err := filepath.WalkDir(r.dir, func(path string, d fs.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
 					return err
@@ -880,7 +892,7 @@ func testRows(t *testing.T, ids ...string) []usagerow.Row {
 	for _, id := range ids {
 		evs = append(evs, api(id, "known"))
 	}
-	parsed, _, err := parseLogs(logsJSON(evs...))
+	parsed, _, _, err := parseLogs(logsJSON(evs...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -903,7 +915,7 @@ func TestAStagedRowTriggersAFlushAndARowSentAtOnceDoesNot(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newUnservedRig(t, rigOpts{bound: tc.bound})
 			var delta usagestate.Counters
-			if code := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusOK {
+			if code, _ := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusOK {
 				t.Fatalf("forward = %d, want 200", code)
 			}
 			if got := len(r.s.kick); got != tc.trigger {
@@ -975,7 +987,7 @@ func TestRowsTheOutboxCannotTakeAreAnswered503AndNotSent(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
 	breakOutbox(t, r.dir)
 	var delta usagestate.Counters
-	if code := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusServiceUnavailable {
+	if code, _ := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusServiceUnavailable {
 		t.Errorf("forward = %d, want 503", code)
 	}
 	if delta != (usagestate.Counters{}) {

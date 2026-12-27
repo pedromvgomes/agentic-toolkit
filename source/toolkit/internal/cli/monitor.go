@@ -31,8 +31,11 @@ const (
 		"change to usage.outbox_max_bytes or usage.request_timeout takes effect after\n" +
 		"`agtk monitor stop` and a new start. The collector forwards only sessions\n" +
 		"registered with it (POST /v1/sessions); events of any other session are\n" +
-		"dropped and counted, and agtk has no command that registers a session, so a\n" +
-		"collector whose sessions were never registered forwards no events.\n" +
+		"dropped and counted. `agtk session init CLAUDE|GHA|SHELL` gives a session\n" +
+		"its id and registers it, with a monitoring environment taken from\n" +
+		"AGTK_MONITORING_ENVIRONMENT or else inferred (GHA, CLAUDE_CLOUD or LOCAL);\n" +
+		"a CLAUDE session started under another session's AGTK_SESSION_ID records it\n" +
+		"as its parent. With no collector running nothing is registered or printed.\n" +
 		"Without a usable ingest token nothing is started:\n" +
 		"run `agtk usage login` first. The collector writes collector.log and\n" +
 		"collector.pid in the usage state directory and holds collector.lock there\n" +
@@ -48,11 +51,12 @@ const (
 		"while it holds collector.lock there, and waits until it exits; monitor.lock\n" +
 		"keeps concurrent starts and stops from racing. A collector that is not\n" +
 		"running is not an error.\n" +
-		"Stop waits for the exports being received to be answered; rows held in the\n" +
-		"outbox and not yet sent stay on disk; the next collector whose ingest token has the same key id and\n" +
-		"endpoint sends them, and rows held for another token stay until such a\n" +
-		"collector runs or the outbox bound displaces them. A\n" +
-		"container or job discarded after stop sets usage.outbox_max_bytes to 0.\n" +
+		"Stop waits for the exports being received to be answered, and for the rows\n" +
+		"held for sessions awaiting their parent to be sent or staged in the outbox.\n" +
+		"Rows in the outbox and not yet sent stay on disk; the next collector whose\n" +
+		"ingest token has the same key id and endpoint sends them, and rows held for\n" +
+		"another token stay until such a collector runs or the outbox bound displaces\n" +
+		"them. A container or job discarded after stop sets usage.outbox_max_bytes to 0.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the collector is not running\n" +

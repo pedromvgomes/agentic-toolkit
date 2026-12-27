@@ -69,6 +69,14 @@ A row is one API request, keyed by `request_id`, a non-empty string. `request_id
 and null when unknown. A row never carries `cwd`, and the schema rejects a row that does.
 `timestamp` is RFC 3339 in UTC, ending in `Z`.
 
+`prompt_id` is the prompt the request's work belongs to, which can differ from the one in the
+harness's own records, and `skill` is the skill of that work
+([ADR 0070](../../docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md)).
+`parent_prompt_id` and `parent_skill` say what the parent session was doing when this session was
+registered. Both are null when there is no parent, the sender was not asked to wait for it, or its
+prompt is unknown. A `parent_prompt_id` with a null `parent_skill` means no skill, or none with a
+known name, was active in that prompt.
+
 Every 2xx body is `{schema_version, accepted, rejected: [{request_id, reason}],
 token: {state, expires_at}}`, with `state` `active` or `expiring` and `expires_at` an RFC 3339
 time or null. A 2xx body that does not validate, or whose `accepted` plus the number of

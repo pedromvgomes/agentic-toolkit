@@ -1168,20 +1168,99 @@ on the machine can post to it.
 - **Fields kept.** Of each `api_request` event the Collector keeps `request_id`, `session.id`,
   `prompt.id`, `model`, the input, output, cache-read and cache-creation token counts, the event
   timestamp, `user.account_uuid`, `user.email`, `organization.id`, `agent.name`, `agent_id`,
-  `skill.name` and the harness's `service.version`. The registered project, repository, parent
-  session and monitoring environment are added. Every other attribute is dropped while the record is
-  parsed, so prompts, tool inputs and parameters, file contents and the working directory are never
-  buffered or sent. Records that are not `api_request` events are counted and ignored.
+  `skill.name` and the harness's `service.version`. It also reads `event.sequence`, to order events,
+  `parent_agent_id`, to know which subagent started another, and `duration_ms`, to know when a request
+  began, and sends none of the three. The
+  registered project, repository, parent session and monitoring environment are added. Of
+  `user_prompt`, `skill_activated`, `tool_decision`, `tool_result` and `subagent_completed` events it
+  reads only ids, times and the skill name, and holds them in memory. Every other attribute is dropped
+  while the record is parsed, so prompts, tool inputs and parameters, file contents and the working
+  directory are never buffered or sent. Records of any other kind are counted and ignored.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
-  forwarded; the events of any other session are dropped and counted. A session is registered
-  with `POST /v1/sessions`, and agtk has no command that registers one, so a Collector whose sessions
-  were never registered receives events and forwards none. A registration holds for the key id and
+  forwarded; the events of any other session are dropped and counted. `agtk session init` registers
+  a session (`POST /v1/sessions`), as described below. A registration holds for the key id and
   endpoint of the token the Collector runs with: a Collector started with a token of another key id
   or endpoint forwards a running session only after that session is registered again. Rows are never
   sent under another token's destination.
 - **The Outbox.** Rows wait in an on-disk Outbox bounded by `usage.outbox_max_bytes` and are sent in
   the background. A full Outbox drops its oldest rows and counts them. With `0` the Outbox holds
-  nothing, and each export is forwarded before the Collector replies.
+  nothing, and each export is forwarded before the Collector replies, except the held rows of a
+  session waiting for its parent.
+
+#### How a row gets its skill
+
+A row's `prompt_id` is the prompt its work belongs to, which can differ from the transcript's. A
+`skill.name` on the request is kept as it is. A row without one takes the latest skill its agent had
+activated when the request began, so the request that chose a skill does not count to it; the main
+agent's skills last for their prompt. A request without `duration_ms` is placed at its end.
+Activations are named only when the harness runs with `OTEL_LOG_TOOL_DETAILS=1`.
+
+Work belongs to whoever started it. A subagent's rows take the prompt of the agent that started it,
+main agent or subagent, as of the moment the subagent's first request began, and so on back. They take
+that agent's skill too, unless the subagent had activated one itself. A prompt or skill that arrives while
+that request runs did not start the subagent. A finished subagent that is sent a new message runs again:
+the rows of that run take the prompt and skill of what continued it, and those of earlier runs stay as
+they are. A `subagent_completed` event ends a run.
+
+- **Submitted prompts.** `POST /v1/prompts` with `session_id` and `prompt_id` reports a prompt when it
+  is submitted, before its first request begins. A `tool_use_id` beside them says the prompt is a wake-up:
+  it was written because background work started by that tool use finished. Its rows then count to the
+  prompt and skill of the agent that started the work, as of that call. A skill activated after the wake-up
+  is used before that one. Without a `tool_use_id` the prompt is not a wake-up and keeps its own work. The
+  first report of a prompt id is final, so work that finishes while a prompt runs and is reported under
+  that prompt's id changes nothing.
+- **Parent sessions.** A registration with a `parent_session_id` and `"await_parent": true` makes the
+  Collector hold the session's rows in memory for ten seconds, answering each export at once, and
+  then send them with the parent's prompt and skill as of the registration (`parent_prompt_id`,
+  `parent_skill`). Registering the session again without `await_parent`, as its own `agtk session init`
+  hook does, changes neither unless it names another parent. `agtk monitor stop` sends what is held, and rows that can be neither held in the
+  Outbox nor sent are counted as lost.
+
+agtk has no command that sends either request.
+[ADR 0070](adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md) gives the
+reasons. The limits:
+
+- Work after a wake-up that is not reported is unattributed.
+- When the report of a typed prompt never arrived, background work that finishes while the prompt runs
+  counts as its first report, and the prompt's rows count to what started that work.
+- A message typed while a wake-up runs shares the wake-up's prompt id, so its work counts to what started
+  the wake-up.
+- A logs export interval above ten seconds leaves the sessions waiting for their parent unattributed.
+- A Collector that is killed loses up to ten seconds of held rows. One that restarts forgets prompts,
+  skills and parent stamps: a running session's rows gain no skill until its next prompt, and a
+  session that was waiting for its parent stays without one.
+- A prompt or skill that arrives in the milliseconds between a subagent's launch and its first request
+  counts as what started it. For a request without `duration_ms`, that lasts until the request ends.
+- When a `subagent_completed` event was not received, the work of a continued subagent stays on the prompt
+  and skill of the run before.
+- A session started by a subagent is stamped as if the main agent had started it at that time: its
+  registration names no agent.
+- When a person asks for two skills in one prompt, the second counts as nested in the first.
+
+`agtk session init <source> [id]` sets `AGTK_SESSION_ID` in a session's own environment and
+registers the session with the Collector. `<source>` is spelt exactly:
+
+| Source | Id, when none is given | How the variable is set |
+|---|---|---|
+| `CLAUDE` | `session_id` of the session-start hook's JSON on stdin | an `export` line appended to the file `CLAUDE_ENV_FILE` names |
+| `GHA` | `GITHUB_RUN_ID` | a line appended to the file `GITHUB_ENV` names |
+| `SHELL` | a new random id | an `export` line printed, for `eval "$(agtk session init SHELL)"` |
+
+An `id` given wins over the source's own, and stdin is then not read. An id is 1 to 200 of the
+characters `A-Z a-z 0-9 . _ : -`. `CLAUDE` and `GHA` print nothing on stdout. The registration holds
+the working directory (for `CLAUDE`, `CLAUDE_PROJECT_DIR` or else the hook input's `cwd`),
+`AGTK_PROJECT` when set and the monitoring environment: `AGTK_MONITORING_ENVIRONMENT` when set, else
+`GHA` when `GITHUB_ACTIONS` is `true`, else `CLAUDE_CLOUD` when `CLAUDE_CODE_REMOTE` is `true`, else
+`LOCAL`. A `CLAUDE` session started where `AGTK_SESSION_ID` holds another id records it as its
+parent; `GHA` and `SHELL` record none. Registering a session again without a parent keeps the one it
+has. A `GHA` or `SHELL` id matches no Claude event, so its registration measures nothing by itself:
+a Claude session started there registers through its own `CLAUDE` run and names it as the parent.
+
+With no Collector running nothing is sent or printed. A failed registration, or a `config.yaml` that
+does not load, prints one line on stderr and does not change the exit code. The command exits 0 when
+the variable is set, 1 when it is not (a variable the source needs is unset, the hook input cannot be
+read, the source's id is not valid or the file cannot be written) and 2 for an unknown source, an
+invalid `id` or a wrong number of arguments.
 
 `agtk monitor start` starts one detached Collector per machine or container, on `usage.collector_port`,
 and waits until it answers. It needs an ingest token and refuses to start without one: run
@@ -1194,8 +1273,9 @@ and token, so a change to either takes effect after `agtk monitor stop` and a ne
 The Collector runs with a restricted environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CONFIG_HOME`,
 `XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR` and every
 `AGTK_USAGE_*` variable reach it, and nothing else in the starting shell does, `GH_TOKEN` included.
-`agtk monitor stop` signals the Collector, waits for the exports being received to be answered and for
-the process to exit, and succeeds when none is running. Rows held in the Outbox and not yet sent stay
+`agtk monitor stop` signals the Collector, waits for the exports being received to be answered, for
+held rows to be sent or staged in the Outbox and for the process to exit, and succeeds when none is
+running. Rows held in the Outbox and not yet sent stay
 on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows
 held for another token stay until such a Collector runs or the Outbox bound displaces them; a container or job discarded after stop sets
 `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a running Collector, which keeps

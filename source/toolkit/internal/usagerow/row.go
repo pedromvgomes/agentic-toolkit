@@ -18,11 +18,17 @@ type Row struct {
 	SessionID string `json:"session_id"`
 	// ParentSessionID is the session that started this one.
 	ParentSessionID *string `json:"parent_session_id"`
-	// PromptID is the prompt the request answers.
-	PromptID       *string `json:"prompt_id"`
+	// PromptID is the prompt the request's work belongs to, which can differ from
+	// the one in the harness's own records.
+	PromptID *string `json:"prompt_id"`
+	// ParentPromptID is the parent session's prompt when this session was
+	// registered. It is nil too when the sender was not asked to wait for it.
 	ParentPromptID *string `json:"parent_prompt_id"`
-	// Skill is the skill active on the request.
-	Skill       *string `json:"skill"`
+	// Skill is the skill of the request's work.
+	Skill *string `json:"skill"`
+	// ParentSkill is the skill active in ParentPromptID when this session was
+	// registered. It is nil when ParentPromptID is, and when no skill with a
+	// known name was active.
 	ParentSkill *string `json:"parent_skill"`
 	// AgentName is the subagent's name, nil on the main thread.
 	AgentName      *string `json:"agent_name"`

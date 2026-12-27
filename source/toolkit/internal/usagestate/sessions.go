@@ -32,8 +32,13 @@ type Session struct {
 	LastSeen              time.Time `json:"last_seen"`
 	// Destination is the destination of the Store the session was registered
 	// through, as Batch.Destination gives it, or "" for one given none.
-	// PutSession sets it.
+	// PutSession and PutSessionCutShort set it.
 	Destination string `json:"destination,omitempty"`
+	// CwdDigest is the SHA-256 hex digest of the working directory Project and
+	// Repo were resolved from, or "" when that is unknown. It tells whether a
+	// later registration is for the same directory, and is a digest because the
+	// directory is not stored. It is never sent.
+	CwdDigest string `json:"cwd_digest,omitempty"`
 }
 
 // sessionsDoc is the on-disk form:
@@ -45,10 +50,46 @@ type sessionsDoc struct {
 }
 
 // PutSession stores sess under id, bound to the Store's destination, replacing
-// any entry already there.
+// any entry already there. A parent sess names replaces the recorded one. A
+// sess naming none keeps the parent of an entry with the same destination,
+// however long that entry has been idle: whoever registers a session again, on
+// resume for one, need not know its parent.
 func (s *Store) PutSession(id string, sess Session) error {
+	return s.putSession(id, sess, nil)
+}
+
+// PutSessionCutShort is PutSession for a sess whose identity lookup was cut
+// short, so it must not replace a complete entry for the same working
+// directory: an entry with the same destination and the same non-empty
+// CwdDigest keeps its repo, and its Project unless projectNamed says that sess
+// carries one named explicitly. The identity of any other entry is replaced,
+// since a session resumed in another directory may be in another repository.
+func (s *Store) PutSessionCutShort(id string, sess Session, projectNamed bool) error {
+	return s.putSession(id, sess, func(old Session, sess *Session) {
+		if sess.CwdDigest == "" || old.CwdDigest != sess.CwdDigest {
+			return
+		}
+		sess.Repo = old.Repo
+		if !projectNamed {
+			sess.Project = old.Project
+		}
+	})
+}
+
+// putSession is PutSession, with keep, when not nil, carrying further fields
+// over from an entry with the same destination. The entry is read and replaced
+// under one lock, so no other registration lands in between.
+func (s *Store) putSession(id string, sess Session, keep func(old Session, sess *Session)) error {
 	sess.Destination = s.dest
 	return s.updateSessions(func(m map[string]Session) bool {
+		if old, ok := m[id]; ok && old.Destination == sess.Destination {
+			if sess.ParentSessionID == "" {
+				sess.ParentSessionID = old.ParentSessionID
+			}
+			if keep != nil {
+				keep(old, &sess)
+			}
+		}
 		m[id] = sess
 		return true
 	})

@@ -15,18 +15,19 @@ import (
 
 // DefaultShutdownTimeout bounds how long Run waits for the requests in flight
 // once it is asked to stop.
-const DefaultShutdownTimeout = 20 * time.Second
+const DefaultShutdownTimeout = 30 * time.Second
 
-// shutdownMargin is the slack ShutdownTimeoutFor adds beyond a handler's worst case.
+// shutdownMargin is the slack ShutdownTimeoutFor adds beyond the worst case.
 const shutdownMargin = 5 * time.Second
 
 // ShutdownTimeoutFor is the shutdown bound for a collector whose requests
-// take up to requestTimeout. One handler can spend requestTimeout reading its
-// body and requestTimeout more sending to the ingest, so a shorter bound
+// take up to requestTimeout. Its worst case is four of them in sequence: a
+// handler reading its body, that handler's send, a child's settlement already
+// under way, and the last send of the rows still held. A shorter bound
 // abandons a send in flight and drops its rows. It is never below
 // DefaultShutdownTimeout.
 func ShutdownTimeoutFor(requestTimeout time.Duration) time.Duration {
-	return max(DefaultShutdownTimeout, 2*requestTimeout+shutdownMargin)
+	return max(DefaultShutdownTimeout, 4*requestTimeout+shutdownMargin)
 }
 
 // RunConfig is what Run needs to serve the collector in the foreground.

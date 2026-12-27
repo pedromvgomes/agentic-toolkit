@@ -13,7 +13,7 @@ import (
 const (
 	// DefaultStopWait bounds how long Stop waits for the daemon's process to
 	// exit after SIGTERM.
-	DefaultStopWait = 30 * time.Second
+	DefaultStopWait = 40 * time.Second
 	// DefaultLockBound bounds how long Stop waits for the monitor lock.
 	DefaultLockBound = 60 * time.Second
 
