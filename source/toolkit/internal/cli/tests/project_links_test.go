@@ -402,3 +402,66 @@ func TestSyncIgnoresALinkedFileBesideTheSkills(t *testing.T) {
 		t.Errorf("sync: %v", err)
 	}
 }
+
+// Under --source the memory commands take the store's place from the manifest
+// of the project applied to, not from the source tree's.
+func TestMemoryFromASourceRefusesAProjectManifestLinkedOut(t *testing.T) {
+	work, _ := linkProject(t)
+	source := t.TempDir()
+	writeFile(t, filepath.Join(source, ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
+	symlinkAt(t, work, ".agentic-toolkit/manifest.yaml", "../../outside/secret.md")
+
+	_, _, err := runCLI(t, work, "--source", source, "memory", "stats")
+	want := linkRefusal(filepath.Join(work, ".agentic-toolkit", "manifest.yaml"))
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+// A linked directory does not vouch for what is behind it, from wherever in
+// the repository the path is given, and even when it leads into a repository.
+func TestAPathGivenThroughALinkOutOfTheRepositoryIsRefused(t *testing.T) {
+	work, outside := linkProject(t)
+	for _, repo := range []string{work, outside} {
+		writeFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+	}
+	writeFile(t, filepath.Join(outside, ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
+	writeFile(t, filepath.Join(outside, ".agentic-toolkit", "s.yaml"), "description: d\n")
+	symlinkAt(t, work, "kit", "../outside")
+	writeFile(t, filepath.Join(work, "sub", ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
+	if _, _, err := runCLI(t, filepath.Join(work, "sub"), "lock"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, work, "lock"); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotFiles(t, outside)
+
+	for _, tc := range []struct {
+		dir, file string
+		args      []string
+	}{
+		{"sub", "manifest.yaml", []string{"--config", "../kit/.agentic-toolkit/manifest.yaml", "init", "--force"}},
+		{"sub", "manifest.yaml", []string{"--config", "../kit/.agentic-toolkit/manifest.yaml", "lock"}},
+		{"sub", "s.yaml", []string{"render", "--with", "../kit/.agentic-toolkit/s.yaml"}},
+		{".", "s.yaml", []string{"render", "--with", "kit/.agentic-toolkit/s.yaml"}},
+	} {
+		_, _, err := runCLI(t, filepath.Join(work, tc.dir), tc.args...)
+		want := linkRefusal(filepath.Join(work, "kit", ".agentic-toolkit", tc.file))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("in %s, %v = %v, want a refusal saying %q", tc.dir, tc.args, err, want)
+		}
+	}
+	assertUnchanged(t, outside, before)
+}
+
+// Outside any repository no branch wrote the link, so it is the user's own.
+func TestAConfigFileTheUserLinkedOutsideAnyRepositoryWorks(t *testing.T) {
+	work, outside := linkProject(t)
+	writeFile(t, filepath.Join(outside, "dotfiles", "ci.yaml"), "stacks: []\n")
+	symlinkAt(t, outside, "cfg/ci.yaml", "../dotfiles/ci.yaml")
+
+	if _, _, err := runCLI(t, work, "--config", "../outside/cfg/ci.yaml", "lock"); err != nil {
+		t.Errorf("lock: %v", err)
+	}
+}
