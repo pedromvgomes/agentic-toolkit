@@ -1752,9 +1752,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:approval-gate",
+      "check_reason": "The reply alone clears nothing: the gate also needs a person to resolve the thread, the loop never does, and it refuses forks, so the branch was pushed by someone with write access.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/codereview_loop_run.go:343-344",
@@ -1862,9 +1863,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs a refused match and a separate violation in one report, and then a fresh triage with another harm. The refusal names the value to restore and nothing false is recorded.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:968",
@@ -1935,13 +1937,7 @@
     }
   ],
   "max": 6,
-  "open": {
-    "head": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-    "pass": 6,
-    "review_base": null,
-    "started": "2026-12-27T10:50:16Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -2340,6 +2336,20 @@
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "40b6eed33571",
+        "deebc6b8017c"
+      ],
+      "head_after": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "head_before": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "pass": 6,
+      "recorded": "2026-12-27T10:51:22Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
