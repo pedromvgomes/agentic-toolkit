@@ -1300,7 +1300,7 @@ runs are neither registered nor changed.
 `agtk session prompt` reports every submitted prompt. To use it, run it as Claude Code's
 `UserPromptSubmit` hook; no stack renders that hook. It reads the hook's JSON on stdin and sends the
 Collector the session id and prompt id, and the tool use id when the prompt is a wake-up: one that starts
-with `<task-notification>` and names a `<tool-use-id>`. It waits at most one second. The prompt's text is
+with `<task-notification>` and has a `<tool-use-id>` right after its task id. It waits at most one second. The prompt's text is
 not sent, and input without both ids sends nothing. It works with or without `AGTK_SESSION_ID`, prints
 nothing and exits 0 whether or not anything was sent (2 for an unknown flag or an argument).
 

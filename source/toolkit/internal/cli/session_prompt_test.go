@@ -109,8 +109,11 @@ func TestSessionPromptPostsAnyOtherPromptWithoutAToolUseID(t *testing.T) {
 		"typed":             "fix the build",
 		"quoted later":      "why does " + notification + " appear?",
 		"no tool use id":    "<task-notification><task-id>b1</task-id></task-notification>",
-		"empty tool use id": "<task-notification><tool-use-id></tool-use-id>",
-		"unclosed tool use": "<task-notification><tool-use-id>toolu_1",
+		"empty tool use id": "<task-notification><task-id>b1</task-id><tool-use-id></tool-use-id>",
+		"unclosed tool use": "<task-notification><task-id>b1</task-id><tool-use-id>toolu_1",
+		"not an id":         "<task-notification><task-id>b1</task-id><tool-use-id>secret words</tool-use-id>",
+		"quoted in an event": "<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event: \"log\"</summary>\n" +
+			"<event>saw <tool-use-id>toolu_1</tool-use-id></event>\n</task-notification>",
 	} {
 		silentSuccess(t, name, sessionPrompt(t, config, promptInput(t, "s1", "q1", prompt), false))
 		if len(posts) != 1 {

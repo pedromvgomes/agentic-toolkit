@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"strings"
+	"regexp"
 	"time"
 
 	"go.vipengele.org/cli/spec"
@@ -37,11 +37,13 @@ const (
 	// prompt, and a notification carries the finished work's result; input cut
 	// short does not parse.
 	maxPromptInput = 16 << 20
-
-	taskNotificationOpen = "<task-notification>"
-	toolUseIDOpen        = "<tool-use-id>"
-	toolUseIDClose       = "</tool-use-id>"
 )
+
+// wakeUp is the start of a task notification that names the tool use behind it.
+// Claude Code writes the element right after the task id and leaves it out of
+// some, a Monitor event among them. What follows quotes the work's own output,
+// which can hold the same tags around any text.
+var wakeUp = regexp.MustCompile(`^<task-notification>\s*<task-id>[^<]*</task-id>\s*<tool-use-id>([A-Za-z0-9_-]{1,200})</tool-use-id>`)
 
 // newSessionPromptSpec is `session prompt` as a prompt-submit hook runs it. It
 // skips the update check and the configuration for the reasons `session init`
@@ -97,17 +99,8 @@ func promptReportOf(stdin io.Reader) (sessionreg.PromptBody, bool) {
 // wakingToolUse is the tool use a task notification names, and empty for any
 // other prompt. A notification quoted later in a prompt is the user's text.
 func wakingToolUse(prompt string) string {
-	rest, ok := strings.CutPrefix(prompt, taskNotificationOpen)
-	if !ok {
-		return ""
+	if m := wakeUp.FindStringSubmatch(prompt); m != nil {
+		return m[1]
 	}
-	_, rest, ok = strings.Cut(rest, toolUseIDOpen)
-	if !ok {
-		return ""
-	}
-	id, _, ok := strings.Cut(rest, toolUseIDClose)
-	if !ok {
-		return ""
-	}
-	return id
+	return ""
 }
