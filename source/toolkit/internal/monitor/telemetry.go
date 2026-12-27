@@ -68,7 +68,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	settings, env, mode, err := readSettings(target)
+	settings, env, read, mode, err := readSettings(target)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%s: %w", path, err)
 	}
@@ -128,7 +128,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		if err != nil {
 			return Outcome{}, err
 		}
-		if err := replaceFile(target, data, mode); err != nil {
+		if err := replaceFile(target, read, data, mode); err != nil {
 			return Outcome{}, fmt.Errorf("write %s: %w", path, err)
 		}
 		state = "written to"
@@ -172,47 +172,48 @@ func resolveSettings(path string) (string, error) {
 	return path, nil
 }
 
-// readSettings reads the settings object, its env object and the mode a
-// rewrite keeps. A missing or blank file holds no settings.
-func readSettings(path string) (settings, env map[string]any, mode os.FileMode, err error) {
+// readSettings reads the settings object, its env object, the file's bytes and
+// the mode a rewrite keeps. A missing or blank file holds no settings; read is
+// nil only for a missing one.
+func readSettings(path string) (settings, env map[string]any, read []byte, mode os.FileMode, err error) {
 	settings, env, mode = map[string]any{}, map[string]any{}, fileMode
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return settings, env, mode, nil
+		return settings, env, nil, mode, nil
 	}
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- the user's own settings file
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
 	}
 	mode = info.Mode().Perm()
 	if len(bytes.TrimSpace(data)) == 0 {
-		return settings, env, mode, nil
+		return settings, env, data, mode, nil
 	}
 	// Valid rejects anything after the first value, which a Decoder leaves
 	// unread.
 	if !json.Valid(data) {
-		return nil, nil, 0, errors.New("not valid JSON")
+		return nil, nil, nil, 0, errors.New("not valid JSON")
 	}
 	// json.Number keeps a large integer from being rounded on the way back.
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var top any
 	if err := dec.Decode(&top); err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
 	}
 	settings, ok := top.(map[string]any)
 	if !ok {
-		return nil, nil, 0, errors.New("the top level is not an object")
+		return nil, nil, nil, 0, errors.New("the top level is not an object")
 	}
 	if v, present := settings["env"]; present {
 		if env, ok = v.(map[string]any); !ok {
-			return nil, nil, 0, errors.New("env is not an object")
+			return nil, nil, nil, 0, errors.New("env is not an object")
 		}
 	}
-	return settings, env, mode, nil
+	return settings, env, data, mode, nil
 }
 
 // encodeJSON is v as JSON with <, > and & as they are.
@@ -230,8 +231,10 @@ func encodeJSON(v any, indent string) ([]byte, error) {
 // replaceFile renames a temporary file with data and mode over path, creating
 // the directory owner-only when absent.
 //
-// A change another program makes between the read and the rename is lost.
-func replaceFile(path string, data []byte, mode os.FileMode) (err error) {
+// It fails, leaving path as it is, when path no longer matches read: its bytes,
+// or nil for a missing file. A change another program makes between that check
+// and the rename is lost.
+func replaceFile(path string, read, data []byte, mode os.FileMode) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -257,6 +260,13 @@ func replaceFile(path string, data []byte, mode os.FileMode) (err error) {
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	now, err := os.ReadFile(path) // #nosec G304 -- the user's own settings file
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if (now == nil) != (read == nil) || !bytes.Equal(now, read) {
+		return errors.New("the file changed while it was being updated; nothing was written, run the command again")
 	}
 	return os.Rename(f.Name(), path)
 }

@@ -425,3 +425,44 @@ func TestSettingsDirFollowsClaudeConfigDir(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceFileLeavesAChangedFileAlone(t *testing.T) {
+	const missing = "missing"
+	for name, tc := range map[string]struct {
+		read []byte
+		now  string
+	}{
+		"empty, now full":      {[]byte{}, `{"model":"opus"}`},
+		"missing, now present": {nil, `{"model":"opus"}`},
+		"missing, now empty":   {nil, ""},
+		"present, now gone":    {[]byte(`{}`), missing},
+		"empty, now gone":      {[]byte{}, missing},
+		"other content":        {[]byte(`{}`), `{"model":"opus"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			want := 0
+			if tc.now != missing {
+				dir, path = settingsDirWith(t, tc.now)
+				want = 1
+			}
+			err := replaceFile(path, tc.read, []byte(`{"env":{}}`), 0o600)
+			if err == nil || !strings.Contains(err.Error(), "changed while it was being updated") {
+				t.Fatalf("err = %v", err)
+			}
+			if tc.now != missing {
+				if got := readFile(t, path); got != tc.now {
+					t.Errorf("the file was changed: %s", got)
+				}
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != want {
+				t.Errorf("the directory holds %d entries, want %d", len(entries), want)
+			}
+		})
+	}
+}
