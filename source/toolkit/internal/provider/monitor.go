@@ -38,16 +38,12 @@ func NewMonitor(getenv func(string) string, dir string, collectorPort int) Monit
 	// A directory that cannot be resolved costs the rows their repo and nothing
 	// else.
 	cwd, _ := filepath.Abs(dir)
-	environment := strings.TrimSpace(getenv("AGTK_MONITORING_ENVIRONMENT"))
-	if environment == "" {
-		environment = "LOCAL"
-	}
 	return Monitor{
 		collectorPort: collectorPort,
 		parent:        parent,
 		cwd:           cwd,
 		project:       getenv(usageidentity.ProjectEnv),
-		environment:   environment,
+		environment:   sessioninit.Environment(getenv),
 		// Only a parent that is itself a Claude Code session emits the events
 		// its children's rows wait for. Waiting on any other parent holds rows
 		// back that a finished CI job then loses.

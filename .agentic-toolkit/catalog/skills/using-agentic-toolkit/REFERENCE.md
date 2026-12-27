@@ -350,7 +350,7 @@ Each Claude session that `agtk code-review` (`run`, `run --pr`, `loop run`) or `
 starts gets its own id (`--session-id` and `AGTK_SESSION_ID`), is registered as a child and, once
 registered, exports telemetry to the Collector. This happens only when `agtk` itself has a non-blank
 `AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The child's monitoring environment
-is `AGTK_MONITORING_ENVIRONMENT`, else `LOCAL`. With no Collector, or a registration that fails or
+is resolved as `agtk session init` resolves it. With no Collector, or a registration that fails or
 exceeds five seconds, the run goes ahead and nothing is printed. Codex runs are neither registered nor
 changed.
 

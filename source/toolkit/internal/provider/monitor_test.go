@@ -70,9 +70,19 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 			want: sessionreg.RegistrationBody{ParentSessionID: "parent", MonitoringEnvironment: "LOCAL"},
 		},
 		{
+			name: "a GitHub Actions job",
+			vars: map[string]string{"AGTK_SESSION_ID": "parent", "GITHUB_ACTIONS": "true"},
+			want: sessionreg.RegistrationBody{ParentSessionID: "parent", MonitoringEnvironment: "GHA"},
+		},
+		{
+			name: "a Claude Code cloud session",
+			vars: map[string]string{"AGTK_SESSION_ID": "parent", "CLAUDE_CODE_REMOTE": "true"},
+			want: sessionreg.RegistrationBody{ParentSessionID: "parent", MonitoringEnvironment: "CLAUDE_CLOUD"},
+		},
+		{
 			name: "a parent that is another Claude session is not awaited",
-			vars: map[string]string{"AGTK_SESSION_ID": "ci-42", "CLAUDE_CODE_SESSION_ID": "other", "AGTK_PROJECT": "billing", "AGTK_MONITORING_ENVIRONMENT": "GHA"},
-			want: sessionreg.RegistrationBody{ParentSessionID: "ci-42", MonitoringEnvironment: "GHA", Project: "billing"},
+			vars: map[string]string{"AGTK_SESSION_ID": "ci-42", "CLAUDE_CODE_SESSION_ID": "other", "AGTK_PROJECT": "billing", "AGTK_MONITORING_ENVIRONMENT": "AGENTIC_FACTORY", "CLAUDE_CODE_REMOTE": "true"},
+			want: sessionreg.RegistrationBody{ParentSessionID: "ci-42", MonitoringEnvironment: "AGENTIC_FACTORY", Project: "billing"},
 		},
 		{
 			name: "a Claude parent is awaited",

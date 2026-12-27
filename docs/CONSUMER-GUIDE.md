@@ -1269,7 +1269,7 @@ or `agtk memory curate` starts gets its own id, passed as `--session-id` and `AG
 when `agtk` itself has a non-blank `AGTK_SESSION_ID`. A run from a plain terminal is therefore not
 measured, unless the terminal ran `eval "$(agtk session init SHELL)"`. The session is registered as a
 child of the one in `AGTK_SESSION_ID`, with the directory `agtk` works in, `AGTK_PROJECT` when set and
-the monitoring environment `AGTK_MONITORING_ENVIRONMENT`, or `LOCAL` when that is unset. It asks to
+the monitoring environment, resolved as `agtk session init` resolves it. It asks to
 wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
 is a Claude Code session. A registered session exports its telemetry to the Collector. With no
 Collector running, or a registration that fails or is not done within five seconds, the run goes ahead

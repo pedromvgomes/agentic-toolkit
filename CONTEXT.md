@@ -1169,8 +1169,7 @@ _Avoid_: run id, correlation id, trace id
 
 **Monitoring environment**:
 Where a session ran: `LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`, from
-`AGTK_MONITORING_ENVIRONMENT`, or recognised from the platform when that is unset. A session `agtk`
-starts is `LOCAL` when it is unset. A dimension of a
+`AGTK_MONITORING_ENVIRONMENT`, or recognised from the platform when that is unset. A dimension of a
 **Usage row**, so a cloud session and a local one on the same repo can be compared.
 _Avoid_: host, platform, runtime
 
