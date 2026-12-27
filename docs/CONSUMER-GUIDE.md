@@ -1274,13 +1274,16 @@ child of the one in `AGTK_SESSION_ID`, with the directory `agtk` works in, `AGTK
 the monitoring environment, resolved as `agtk session init` resolves it. The registration also
 holds the time the command started as `started_at`, so a run a panel launches later still counts to the
 prompt and skill the command was started from. It asks to wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
-is a Claude Code session. A registered session exports its logs to the Collector. Its metrics and traces are
-left as the shell has them when it already enables Claude Code telemetry, and stay off otherwise.
-`agtk` changes no other OpenTelemetry setting, so headers the shell exports for every signal
-(`OTEL_EXPORTER_OTLP_HEADERS`) also reach the Collector, on the same machine, which ignores them.
-Leave the variables `agtk` sets alone: telemetry you send to another host is yours to secure. With no
-Collector running, or a registration that fails or is not done within five seconds, the run goes ahead
-unregistered and nothing is printed. Codex runs are neither registered nor changed.
+is a Claude Code session. A registered session exports its logs to the Collector instead of any logs
+backend the shell names, so that backend receives none of that run's log events, and the Collector
+keeps only the usage fields. A run started without `AGTK_SESSION_ID`, or with no Collector running,
+keeps the shell's logs settings. Its metrics and traces are left as the shell has them when it
+already enables Claude Code telemetry, and stay off otherwise. `agtk` changes no other OpenTelemetry
+setting, so headers the shell exports for every signal (`OTEL_EXPORTER_OTLP_HEADERS`) also reach the
+Collector, on the same machine, which ignores them. Leave the variables `agtk` sets alone: telemetry
+you send to another host is yours to secure. With no Collector running, or a registration that fails
+or is not done within five seconds, the run goes ahead unregistered and nothing is printed. Codex
+runs are neither registered nor changed.
 
 `agtk session prompt` reports every submitted prompt. To use it, run it as Claude Code's
 `UserPromptSubmit` hook; no stack renders that hook. It reads the hook's JSON on stdin and sends the
