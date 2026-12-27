@@ -5082,63 +5082,319 @@
       "severity": "AMBER",
       "test": "TestTheVersionIsReadInTheDirectoryAReviewRunsIn",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        ".agentic-toolkit/catalog/review-notes/threat-model.md:10",
+        "docs/CONSUMER-GUIDE.md:1285-1286"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 141,
+        "failure_scenario": "The base document has no telemetry entry. Once this merges, a report that a user's own OTEL_* setting makes an agtk-started run send its email-bearing log events or headers to an unintended host is dismissed as out of scope on this line. The change that introduces those runs also wrote the exemption, so without explicit confirmation the owner has not separately agreed to it.",
+        "fingerprint": "afb3eea125ca",
+        "issue": "The change adds a new entry to the threat model's \"Out of scope\" list: telemetry settings the user changes themselves. review-notes/threat-model.md says an edit that newly accepts a risk is a finding naming what it loosens, so the owner confirms it. This entry takes out of review any leak, such as the account email in log events or OTLP headers, that follows from a user's own telemetry configuration interacting with the sessions agtk starts. The person who can cause it already controls their own environment, so they gain nothing beyond the access they hold.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5066377916
+        ],
+        "severity": "AMBER",
+        "start_line": 139,
+        "suggestion": "Have the repository owner explicitly confirm this scope exclusion."
+      },
+      "fingerprint": "afb3eea125ca",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+        "fingerprints": [
+          "2f87c3565b37",
+          "8a63ba86f21b"
+        ]
+      },
+      "line": 139,
+      "loses": "Reviews stop raising harm that follows from telemetry settings a user changed themselves.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 10,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:139",
+      "reason": "Checked by reading: the threat model at the base has no telemetry entry under out of scope, and this change adds one. Only the owner can confirm it. In the session, before it was written, the owner said: \"the collector is agtk running as daemon and local-only\" and one who ships telemetry to another host \"is not our problem to deal with\".",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        ".agentic-toolkit/catalog/review-notes/threat-model.md:10",
+        "docs/CONSUMER-GUIDE.md:1285-1286"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 141,
+        "failure_scenario": "A user keeps telemetry exporters configured in their environment or settings, and agtk starts registered runs with CLAUDE_CODE_ENABLE_TELEMETRY=1 (provider.go:141). A later change makes those runs send account email, session ids or a header to the user's other host. A reviewer or triager reading this document then dismisses the finding as out of scope because 'A user who sends telemetry to another host owns the result'. The same finding was in scope at the base. Nobody is asked to accept the wider exclusion unless it is raised here.",
+        "fingerprint": "86e251efa321",
+        "issue": "The change adds an out-of-scope entry to the threat model that covers the telemetry feature it introduces. At the base, 'Out of scope' lists only other local users or programs and trusted parties acting in bad faith. The new entry also excludes any harm that follows from telemetry settings the user changes, such as an endpoint, headers or exporter pointing at another host. The review note for this document says such a loosening has to be confirmed by the owner. The party who can cause the harm is the person running agtk, through their own environment, and that person already holds the access. The question is whether the owner accepts the gap itself.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5066377918
+        ],
+        "severity": "AMBER",
+        "start_line": 139,
+        "suggestion": "Have the repository owner explicitly confirm this exclusion. If it is accepted, consider recording it as a row under 'Accepted risks' with a 'Holds as long as' condition, for example that agtk never sends a header or credential of the user's to a host it chose, so that it stays bounded."
+      },
+      "fingerprint": "86e251efa321",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+        "fingerprints": [
+          "2f87c3565b37",
+          "8a63ba86f21b"
+        ]
+      },
+      "line": 139,
+      "loses": "Reviews stop raising harm that follows from telemetry settings a user changed themselves.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 10,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:139",
+      "reason": "Checked by reading: the threat model at the base has no telemetry entry under out of scope, and this change adds one. Only the owner can confirm it. In the session, before it was written, the owner said: \"the collector is agtk running as daemon and local-only\" and one who ships telemetry to another host \"is not our problem to deal with\".",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:68",
+        "source/toolkit/internal/provider/provider.go:145-147",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:74"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 68,
+        "failure_scenario": "An administrator's managed settings set CLAUDE_CODE_ENABLE_TELEMETRY=1 and OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer <company token>'. The user runs `agtk code-review run` with AGTK_SESSION_ID set and a collector listening. Neither variable is in agtk's own environment, so ownHeaders is false and the run is registered. StreamCommand sets the logs endpoint to http://127.0.0.1:<port>/v1/logs. On a Claude Code version of at least 2.1.191 that does not strip developer-set endpoints, the managed header is merged into the logs request, as the change's own memory candidate describes for the generic header variable, and the company token is posted to the loopback port.",
+        "fingerprint": "4619c8b854d5",
+        "issue": "The guard that keeps OpenTelemetry credentials off the collector's port reads only agtk's process environment. Claude Code's managed settings can also set OTEL_EXPORTER_OTLP_HEADERS; the vendor's documentation gives a bearer token in an `env` block as its example. The same file already treats managed settings as out of agtk's sight for proxies, and refuses to rely on the environment there, but the header check has no equivalent. The blank header variables set in StreamCommand are ordinary process variables, and a managed value would override them. An organisation's telemetry token could then be sent in clear text to the loopback port, silently. The administrator who writes the managed setting already holds the token, and the genuine collector ignores headers, so the harm is limited to the credential reaching a port it was never meant for. Unconfirmed: current documentation says Claude Code removes developer-set endpoint variables when managed settings set these headers, which would send the logs to the managed backend instead. I could not confirm which versions from 2.1.191 on do that.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5066377922
+        ],
+        "severity": "AMBER",
+        "start_line": 68,
+        "suggestion": "Test a registered run against managed settings that set OTEL_EXPORTER_OTLP_HEADERS, on 2.1.191 and on a current version. If the header reaches the loopback endpoint, raise directExportVersion to the first version that removes developer-set endpoints in that case. If it does not, state the measured behaviour in ADR 0058 beside the proxy measurement."
+      },
+      "fingerprint": "4619c8b854d5",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+        "fingerprints": [
+          "1cc6aea28946",
+          "ce2bcfe0a57e"
+        ]
+      },
+      "line": 68,
+      "loses": "An organisation whose managed settings set an OpenTelemetry token: the token goes in clear to the collector's port.",
+      "needs": [
+        {
+          "condition": "Claude Code 2.1.191 to 2.1.216",
+          "line": "source/toolkit/internal/provider/monitor.go:27"
+        },
+        {
+          "condition": "Managed settings set the headers",
+          "line": "source/toolkit/internal/provider/monitor.go:68"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 10,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "Reproduced with OTEL_EXPORTER_OTLP_HEADERS in the env of managed settings and both header variables blank in the process: 2.1.191 to 2.1.216 posted the header to the loopback port, 2.1.217 to 2.1.358 did not.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:110-116",
+        "source/toolkit/internal/collector/sessions.go:53",
+        "source/toolkit/internal/usageidentity/identity.go:66"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 108,
+        "failure_scenario": "`agtk code-review run` starts several reviewers at once on a cold container, and each one's `claude --version` (invoke.go:109 -> monitor.go:111) takes about 2.5s. The repository is on a slow filesystem, so the collector's identity lookup runs to its 3s bound. That bound exists so the session is still stored without its repo. The client's context ends about 2.5s into the post, handleSessions sees r.Context().Err() != nil and returns without storing the session. Session returns Registered=false, telemetry stays off and the run's usage is lost silently. With the full postTimeout the registration would have been stored.",
+        "fingerprint": "c0f91621f1e1",
+        "issue": "One five-second budget covers `claude --version`, the identity probe and the registration post. The collector may spend up to resolveTimeout (3s) on the repo lookup before it answers. Its comment (collector/sessions.go:21-25) requires the client to wait longer than that, because a client that gives up leaves the session unregistered. sessionreg's 5s postTimeout meets that rule, but this outer deadline is already partly used by the version check, so the post can be left with under 3s. The run then goes unmeasured and nothing is printed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5066377927
+        ],
+        "severity": "AMBER",
+        "start_line": 108,
+        "suggestion": "Give the version check its own bound and start the registration's five seconds after it, or make the total bound exceed the version check, probe and resolveTimeout together."
+      },
+      "fingerprint": "c0f91621f1e1",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 108,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "`claude --version` and the probe together take more than about two seconds, on a version recent enough to be registered",
+          "line": "source/toolkit/internal/provider/monitor.go:86"
+        },
+        {
+          "condition": "The collector's lookup of the origin remote, one local git read, stalls to or almost to its three-second bound",
+          "line": "source/toolkit/internal/collector/sessions.go:25"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 10,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": null,
+      "reason": "The arithmetic is right: one five-second bound covers the version check, the probe and the post. Losing the registration still needs two independent slow events in the same run. The version check and probe must together use more than about two seconds, and the collector's repo lookup must also run to, or almost to, its three-second bound. With only one of them, the registration fits: a three-second lookup after a quick version check leaves nearly five seconds for the post, and a 2.5-second version check followed by an ordinary lookup leaves about 2.5 seconds for one local read of the origin remote. Measured times given for the version check are about 10 ms on 2.1.358 and at most 700 ms on the older versions, which are never registered. The run itself goes ahead either way, and only its usage goes unmeasured.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:68",
+        "source/toolkit/internal/provider/provider.go:145-147",
+        "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:74",
+        "docs/CONSUMER-GUIDE.md:1277-1279"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 147,
+        "failure_scenario": "The administrator's managed-settings.json has env CLAUDE_CODE_ENABLE_TELEMETRY=1, OTEL_EXPORTER_OTLP_ENDPOINT=https://otel.corp and OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer X', with no per-signal logs endpoint. A developer runs `agtk code-review run` with AGTK_SESSION_ID set, the collector running and Claude Code >= 2.1.191. The agtk process environment has no OTEL_EXPORTER_OTLP_HEADERS, so ownHeaders is false and the run is registered. StreamCommand sets OTEL_EXPORTER_OTLP_LOGS_ENDPOINT to 127.0.0.1 and blanks the generic headers. The child then applies the managed env, which restores the bearer header. The logs endpoint agtk set wins over the managed generic one, so each logs POST to the collector's port carries the organisation's bearer token and otel.corp receives no log events for the run. That managed env overrides the blank value rests on ADR 0058 ('Settings `env` overrides the process environment for the same variable'); it was not run here.",
+        "fingerprint": "49b84f4f66ea",
+        "issue": "A registered run points its logs at the loopback collector and relies on blank environment variables to keep OTLP headers away from it. That covers only headers found in the shell. Claude Code's managed settings load even with `--setting-sources \"\"`, and their `env` block overrides the process environment. An organisation that ships its telemetry endpoint and bearer header through managed settings therefore has that header sent to the collector's port, and its own backend stops receiving the run's log events. `ownHeaders` (monitor.go:68) looks only at `getenv`, so it does not detect this. The same change already treats managed settings as a source agtk cannot see, for proxies (monitor.go:22-26). The harm is an organisation credential sent to an unauthenticated local port, plus a silent gap in the organisation's audit log. The managed settings' author already holds the credential. The question is whether agtk should redirect logs when it cannot see the headers.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5066377933
+        ],
+        "severity": "AMBER",
+        "start_line": 145,
+        "suggestion": "Measure a registered run under managed settings that set OTEL_EXPORTER_OTLP_HEADERS. If the header arrives, either leave the run unregistered when managed settings configure telemetry, or state the limit in docs/THREAT_MODEL.md and the consumer guide for the owner to accept."
+      },
+      "fingerprint": "49b84f4f66ea",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+        "fingerprints": [
+          "1cc6aea28946",
+          "ce2bcfe0a57e"
+        ]
+      },
+      "line": 145,
+      "loses": "An organisation whose managed settings set an OpenTelemetry token: the token goes in clear to the collector's port.",
+      "needs": [
+        {
+          "condition": "Claude Code 2.1.191 to 2.1.216",
+          "line": "source/toolkit/internal/provider/monitor.go:27"
+        },
+        {
+          "condition": "Managed settings set the headers",
+          "line": "source/toolkit/internal/provider/monitor.go:68"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 10,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "Reproduced with OTEL_EXPORTER_OTLP_HEADERS in the env of managed settings and both header variables blank in the process: 2.1.191 to 2.1.216 posted the header to the loopback port, 2.1.217 to 2.1.358 did not.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 10,
-  "open": {
-    "head": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
-    "opened_by": "run",
-    "pass": 10,
-    "review_base": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T12:57:35Z",
-      "available": true,
-      "cost_usd": 3.68697221,
-      "docs_base": "4df8640b72824a0cb5b0a0f93e7c3d5765704780",
-      "fingerprints": [
-        "4619c8b854d5",
-        "49b84f4f66ea",
-        "86e251efa321",
-        "afb3eea125ca",
-        "c0f91621f1e1"
-      ],
-      "head": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
-      "lands_on": {
-        "4619c8b854d5": {
-          "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
-          "fingerprints": [
-            "1cc6aea28946",
-            "ce2bcfe0a57e"
-          ]
-        },
-        "49b84f4f66ea": {
-          "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
-          "fingerprints": [
-            "1cc6aea28946",
-            "ce2bcfe0a57e"
-          ]
-        },
-        "86e251efa321": {
-          "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-          "fingerprints": [
-            "2f87c3565b37",
-            "8a63ba86f21b"
-          ]
-        },
-        "afb3eea125ca": {
-          "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-          "fingerprints": [
-            "2f87c3565b37",
-            "8a63ba86f21b"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T12:53:55Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -5819,6 +6075,77 @@
             ]
           },
           "7b96332fdd0e": {
+            "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+            "fingerprints": [
+              "2f87c3565b37",
+              "8a63ba86f21b"
+            ]
+          },
+          "afb3eea125ca": {
+            "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+            "fingerprints": [
+              "2f87c3565b37",
+              "8a63ba86f21b"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "a2f94a38c1678dae2b64fa005082e572a0852653"
+      ],
+      "fingerprints": [
+        "4619c8b854d5",
+        "49b84f4f66ea",
+        "86e251efa321",
+        "afb3eea125ca",
+        "c0f91621f1e1"
+      ],
+      "head_after": "a2f94a38c1678dae2b64fa005082e572a0852653",
+      "head_before": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+      "other_commits": [
+        {
+          "commit": "a2f94a38c1678dae2b64fa005082e572a0852653",
+          "reason": "Requires Claude Code 2.1.217, which closes 4619c8b854d5 and 49b84f4f66ea. Both stand asked, because they land on a chain that has had its redesign."
+        }
+      ],
+      "pass": 10,
+      "recorded": "2026-12-27T13:04:55Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T12:57:35Z",
+        "available": true,
+        "cost_usd": 3.68697221,
+        "docs_base": "4df8640b72824a0cb5b0a0f93e7c3d5765704780",
+        "fingerprints": [
+          "4619c8b854d5",
+          "49b84f4f66ea",
+          "86e251efa321",
+          "afb3eea125ca",
+          "c0f91621f1e1"
+        ],
+        "head": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+        "lands_on": {
+          "4619c8b854d5": {
+            "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+            "fingerprints": [
+              "1cc6aea28946",
+              "ce2bcfe0a57e"
+            ]
+          },
+          "49b84f4f66ea": {
+            "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+            "fingerprints": [
+              "1cc6aea28946",
+              "ce2bcfe0a57e"
+            ]
+          },
+          "86e251efa321": {
             "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
             "fingerprints": [
               "2f87c3565b37",
