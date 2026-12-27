@@ -74,8 +74,9 @@ the worktree. Each run:
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. Add each finding `status` lists under `answered`, from its own
    thread. That is this pass's review.
-3. Dispatch `review-triager` with its RED and AMBER findings, bar those `status` lists under `answered`, the accepted findings and the names of the files the
-   change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
+3. Dispatch `review-triager` with its RED and AMBER findings (leaving out those `status` lists under
+   `answered`), with the accepted findings as "The same risk in a later pass" in `triage.md` hands them over,
+   and with the names of the files the change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, **push the fix commits**, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
    The push comes first because every clone reads this ledger: `record` refuses a HEAD that is not the
