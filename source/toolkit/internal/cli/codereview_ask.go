@@ -25,10 +25,11 @@ const (
 	codeReviewAskSummary = "Ask a pull request's owner what its review loop cannot decide, as the App"
 	codeReviewAskLong    = "Reads the pr phase's ledger and posts one comment thread per question only\n" +
 		"the owner can answer: a bug whose redesign failed, a bug the last pass left\n" +
-		"unfixed, a step whose reports were rejected, and a standing prompt-injection\n" +
-		"finding. Each says what happened, what was tried and the replies that decide\n" +
-		"it. Reaching the pass cap is no question, and neither is a review that\n" +
-		"reached no verdict.\n" +
+		"unfixed, a step whose reports were rejected, a standing prompt-injection\n" +
+		"finding, and a pass cap reached with commits no review has read. Each says\n" +
+		"what happened, what was tried and the replies that decide it. The cap is not\n" +
+		"asked about beside a bug, whose answer gives the passes it takes, nor once ten\n" +
+		"passes are taken. A review that reached no verdict is no question.\n" +
 		"\n" +
 		"The post is not a review: it approves nothing and counts for nothing, and its\n" +
 		"open threads hold approval. The pull request is then labelled\n" +
@@ -255,25 +256,44 @@ func (a *asker) post(ctx context.Context, due []reviewpost.Question) error {
 	return errors.Join(refused...)
 }
 
-// relay has the relay post due, and saves the run that does before waiting for it.
+// relay has the relay post due, in as many runs as its size takes, one after
+// another. Each run is saved before it is waited for.
 func (a *asker) relay(ctx context.Context, due []reviewpost.Question) error {
-	req, err := a.request(due)
-	if err != nil {
-		return err
+	for len(due) > 0 {
+		n, req, err := a.batch(due)
+		if err != nil {
+			return err
+		}
+		dispatched, err := a.route.dispatch(ctx, a.env, req)
+		if err != nil {
+			return err
+		}
+		for _, q := range due[:n] {
+			saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+			saved.Run = dispatched.RunID
+			a.ledger.SetQuestion(saved)
+		}
+		if err := a.ledger.Save(); err != nil {
+			return err
+		}
+		if err := a.route.await(ctx, a.env, dispatched); err != nil {
+			return err
+		}
+		due = due[n:]
 	}
-	dispatched, err := a.route.dispatch(ctx, a.env, req)
-	if err != nil {
-		return err
+	return nil
+}
+
+// batch is how many of due, from the first, one dispatch takes, and the request
+// that hands them over. It is never none: a question too large on its own is left to
+// GitHub's refusal, which says so.
+func (a *asker) batch(due []reviewpost.Question) (int, relay.Request, error) {
+	for n := len(due); ; n-- {
+		req, err := a.request(due[:n])
+		if err != nil || n == 1 || req.Fits() {
+			return n, req, err
+		}
 	}
-	for _, q := range due {
-		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
-		saved.Run = dispatched.RunID
-		a.ledger.SetQuestion(saved)
-	}
-	if err := a.ledger.Save(); err != nil {
-		return err
-	}
-	return a.route.await(ctx, a.env, dispatched)
 }
 
 // labelNeedsHuman puts agtk:needs-human on the pull request, with a token: the
@@ -385,7 +405,25 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	for _, n := range slices.Sorted(maps.Values(standing)) {
 		a.questions = append(a.questions, findingQuestion(entries[n], entries, status))
 	}
+	// The answer about a bug gives the phase the passes it takes, so the cap is no
+	// question of its own beside one.
+	if status["next"] == "capped" && ledgerdoc.AsInt(status["passes"]) < reviewloop.RaiseCeiling &&
+		!slices.ContainsFunc(a.questions, func(q reviewpost.Question) bool { return q.About == reviewpost.AskBug }) {
+		a.questions = append(a.questions, capQuestion(status))
+	}
 	return a, nil
+}
+
+// capQuestion asks whether the phase, which took every pass its cap allows, takes
+// more.
+func capQuestion(status map[string]any) reviewpost.Question {
+	passes := ledgerdoc.AsInt(status["passes"])
+	return reviewpost.Question{
+		QuestionRef: reviewpost.QuestionRef{Pass: passes, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
+		About:       reviewpost.AskCap, Step: reviewloop.StepCap,
+		Why: fmt.Sprintf("It took %d pass(es), the most its cap allows, and no review has read its last %d commit(s). "+
+			"The loop's report on this pull request lists them.", passes, len(ledgerdoc.AsList(status["unreviewed"]))),
+	}
 }
 
 // stepQuestion asks what happens to the open step, whose reports were rejected.

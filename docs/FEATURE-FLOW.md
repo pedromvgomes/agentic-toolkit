@@ -374,9 +374,9 @@ stalled, capped or left for a person still runs the Dismissal check, answers eve
 posts one comment on the pull request, marked `<!-- agtk:loop-report pr -->` and updated in
 place: the outcome, each pass's RED, AMBER and GREEN findings and how they ended, the unreviewed
 commits, the dismissals and deferrals with the check's verdicts, and what the owner can run next,
-such as `agtk code-review loop raise --phase pr --max <n>`. Stalled and capped then go on to make
+such as answering the loop's question or `agtk code-review loop raise --phase pr --max <n>`. Stalled and capped then go on to make
 the pull request mergeable, and the closing report says the review is not clean and links that
-comment: you decide from it whether to merge as it stands or raise the cap, after which running
+comment: you decide from it whether to merge as it stands or give the loop more passes, after which running
 `review-pull-request` again takes the next pass. Left for a person, no verdict, rejected
 and an unchecked thread stop the run with the pull request open and not ready. Unattended, no verdict
 and an unchecked thread label the item `agtk:needs-human`; the other two ask you on the pull request.
@@ -384,10 +384,12 @@ and an unchecked thread label the item `agtk:needs-human`; the other two ask you
 ### When the loop asks you
 
 Some decisions are the owner's: a bug whose redesign failed or that the last pass left unfixed, a step
-whose reports were refused three times, and text that reads as an instruction to the reviewer. The loop
+whose reports were refused three times, text that reads as an instruction to the reviewer, and whether
+a loop that used all its passes gets more. The loop
 runs `agtk code-review ask --pr <N>`, which posts one **Owner question** ([CONTEXT.md](../CONTEXT.md))
 per decision as the review App and labels **the pull request** `agtk:needs-human`; the item stays
-`agtk:in-review`. Reaching the pass cap is not a question.
+`agtk:in-review`. The cap is not asked about beside a bug, whose answer gives the passes it takes, nor
+once ten passes are taken.
 
 Reply on the question's thread, from any account that can push, with one of the lines it offers:
 
@@ -396,6 +398,7 @@ Reply on the question's thread, from any account that can push, with one of the 
 | `agtk: defer` | a bug | an issue is opened for it, the commits that tried to fix it stay, and the loop goes on |
 | `agtk: direct <how>` | a bug, while two of the ten passes are left | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
 | `agtk: more` | a refused step | the step is tried again |
+| `agtk: more` | a loop that used all its passes | up to two more, never past ten: one reviews the commits no review has read, one what that changes |
 | `agtk: cleared` | text addressed to the reviewer | it is recorded as harmless |
 | `agtk: stop` | any | the loop ends, the pull request stays open and the item is labelled `agtk:failed` |
 

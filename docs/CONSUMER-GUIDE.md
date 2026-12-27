@@ -672,7 +672,9 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   `agtk backlog labels sync --repo owner/repo`.
 - Reply on the thread, from an account that can push, with a line the question
   offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
-  `agtk: stop`.
+  `agtk: stop`. When the loop has used all its passes, `agtk: more` gives it two
+  more, so nobody needs a checkout to raise the cap. To merge as it stands,
+  resolve that thread instead.
 - `agtk code-review answers --pr N --apply`, run from a checkout of the pull
   request's head branch, applies the answers to the loop's ledger and removes the
   label once no question waits. Without `--apply` it only reports. When the loop

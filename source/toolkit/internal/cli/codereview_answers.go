@@ -25,11 +25,12 @@ const (
 		"  defer         the finding is its owner's deferral; the next pass records\n" +
 		"                it with its issue and reverts nothing\n" +
 		"  direct <how>  the next pass fixes it as directed, and one more reviews that\n" +
-		"  more          the count of the step's refused reports starts again\n" +
+		"  more          the count of the step's refused reports starts again, or a\n" +
+		"                phase that reached its cap gets two more passes\n" +
 		"  cleared       the prompt-injection finding is cleared by its owner\n" +
 		"  stop          the loop ends\n" +
 		"\n" +
-		"defer and direct give the phase the passes they take, never past ten.\n" +
+		"No answer gives the phase more than ten passes.\n" +
 		"\n" +
 		"Any account that can push to the repository may answer, except the App. A\n" +
 		"reply from another account, one whose access could not be read, and one\n" +

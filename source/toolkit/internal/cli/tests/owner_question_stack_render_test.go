@@ -13,7 +13,9 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"agtk code-review ask --pr <N>",
-			"Reaching the cap alone asks nothing, and neither does a review with no verdict",
+			"on `capped`, commits no review has read, with no question about a finding in the first two rows",
+			"The cap is not asked about once ten passes are taken, and a review with no verdict asks nothing",
+			"| `agtk: more` on `capped` | gives the phase two passes, never past ten |",
 			"`issue` and `failure_scenario`",
 			"A question's thread is never triaged",
 			"also ask them in the session",

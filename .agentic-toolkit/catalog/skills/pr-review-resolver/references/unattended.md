@@ -6,7 +6,7 @@ Invoked with `--unattended`, the skill runs with nobody at the keyboard. A loop 
 `review-pull-request` passes it, and a person asking to address comments never gets it by
 default. `--max <n>` is passed through to `agtk code-review loop begin` and sets the cap of a
 phase that has no ledger yet, 1 to 10 (5 when it is not given); raising the cap of an existing
-phase is the owner's decision, made with `agtk code-review loop raise`. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
+phase is the owner's decision, made by answering the question `ask` posts or with `agtk code-review loop raise`. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
 still apply, with these differences:
 
 - **Every unresolved thread is handled**: agtk's, bots', and people's. A thread whose latest
@@ -56,8 +56,8 @@ the worktree. Each run:
    ask the owner (step 7), then report the outcome: **left for a person** whenever
    `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next`
    is `capped` or `stalled`, and otherwise the one `next` names. On `check`, with or without `then`,
-   run "The Dismissal check" first and read `status` again. On `capped`, the loop-report comment
-   names the `loop raise` command. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
+   run "The Dismissal check" first and read `status` again. On `capped`, step 7 asks the owner for more passes, unless ten are
+   taken. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
    `agtk code-review loop raise --phase pr --max <n>`: raising a cap is the owner's decision, so
    the run never raises it, with that command or with `begin --max`. On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are

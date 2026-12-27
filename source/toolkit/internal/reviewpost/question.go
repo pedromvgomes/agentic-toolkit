@@ -32,6 +32,8 @@ const (
 	AskInjection = "injection"
 	// AskRejected is a step of the loop whose reports were rejected.
 	AskRejected = "rejected"
+	// AskCap is a phase that took every pass its cap allows.
+	AskCap = "cap"
 )
 
 // The options a question offers. A reply takes one as "agtk: <option>".
@@ -49,7 +51,7 @@ type QuestionRef struct {
 	// ID names one asking. The same subject asked again after an answer has
 	// another.
 	ID string
-	// Finding is the fingerprint asked about, and empty for a rejected step.
+	// Finding is the fingerprint asked about, and empty for a rejected step and the cap.
 	Finding string
 	Pass    int64
 	Options []string
@@ -59,7 +61,7 @@ type QuestionRef struct {
 type Question struct {
 	QuestionRef
 	// About is one of the Ask constants, and Step the rejected step of an
-	// AskRejected.
+	// AskRejected and reviewloop.StepCap of an AskCap.
 	About, Step string
 	Path        string
 	Line        int
@@ -141,6 +143,7 @@ var questionTitles = map[string]string{
 	AskBug:       "This bug needs your decision",
 	AskInjection: "This text needs your decision",
 	AskRejected:  "The review loop needs your decision",
+	AskCap:       "The review loop used every pass it had",
 }
 
 // optionEffects says what each option does.
@@ -153,6 +156,10 @@ var optionEffects = map[string]string{
 	OptionCleared: "you have read the text and it is harmless. It is recorded as cleared by you.",
 	OptionStop:    "the loop ends. The pull request stays open, and its backlog item, if it has one, is marked `agtk:failed`.",
 }
+
+// capMoreEffect is what OptionMore does on an AskCap.
+const capMoreEffect = "the loop gets two more passes, or the one left before the most it can take, which is ten: " +
+	"one reviews those commits, and one reviews what that changes. You are asked again if fixes are still unreviewed after them."
 
 // questionErrors is the most refusals a rejected step's question lists.
 const questionErrors = 10
@@ -224,7 +231,14 @@ func QuestionBody(q Question) string {
 		if o == OptionDirect {
 			reply += " <how>"
 		}
-		fmt.Fprintf(&b, "- `%s`: %s\n", reply, optionEffects[o])
+		effect := optionEffects[o]
+		if q.About == AskCap && o == OptionMore {
+			effect = capMoreEffect
+		}
+		fmt.Fprintf(&b, "- `%s`: %s\n", reply, effect)
+	}
+	if q.About == AskCap {
+		b.WriteString("\nTo merge the change as it stands instead, resolve this thread. Approval still needs a complete review of the head.\n")
 	}
 	b.WriteString("\n<sub>A reply counts from any account that can push to this repository.</sub>\n")
 	return b.String()

@@ -154,7 +154,7 @@ type reportDeferral struct {
 	Check string `json:"check"`
 }
 
-// reportAnswer is what the owner decided about a finding or a rejected step.
+// reportAnswer is what the owner decided about a finding, a rejected step or the cap.
 type reportAnswer struct {
 	About  string `json:"about"`
 	Option string `json:"option"`
@@ -653,8 +653,11 @@ func (r report) footer() string {
 		if r.Max >= RaiseCeiling {
 			return fmt.Sprintf("The cap is already %d, the most passes a phase takes: no raise is left.", RaiseCeiling)
 		}
-		return fmt.Sprintf("To let the phase take another pass, the owner runs `agtk code-review loop raise --phase %s --max %d` in a terminal.",
-			r.Phase, r.Max+1)
+		raise := fmt.Sprintf("runs `agtk code-review loop raise --phase %s --max %d` in a terminal.", r.Phase, r.Max+1)
+		if r.Phase == "pr" {
+			return "To let the phase take another pass, the owner answers what the loop asks on this pull request, or " + raise
+		}
+		return "To let the phase take another pass, the owner " + raise
 	case "stalled":
 		return "Stalled: the findings left unfixed stand. No further pass opens in this phase, raising the cap does not change that, " +
 			"and a fix committed by hand stays unreviewed."

@@ -183,6 +183,24 @@ func TestMoreHasTheRejectedStepReportAgain(t *testing.T) {
 	}
 }
 
+func TestMoreAtTheCapGivesTwoPassesUpToTen(t *testing.T) {
+	t.Parallel()
+	for taken, max := range map[int]int64{1: 3, 9: 10} {
+		a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+			for n := range taken {
+				p.pass(taken, nil)
+				p.commit(n + 1)
+			}
+			return reviewrun.Finding{}
+		})
+		a.reply("owner", "agtk: more", 1)
+		a.apply()
+		if status, _ := a.phase(); status["next"] != "review" || ledgerdoc.AsInt(status["max"]) != max {
+			t.Errorf("after more at %d passes the phase is %v with a cap of %v, want %d", taken, status["next"], status["max"], max)
+		}
+	}
+}
+
 func askedInjection(p prPhase) reviewrun.Finding {
 	f, entry := injection()
 	p.pass(5, []reviewrun.Finding{f}, entry)

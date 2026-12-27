@@ -19,7 +19,7 @@ type Question struct {
 	// opens with it, so a thread that carries it was written after that.
 	ID string
 	// Finding is the fingerprint asked about, and Step the rejected step with its
-	// Pass; one of them is empty.
+	// Pass, or StepCap; one of them is empty.
 	Finding, Step string
 	Pass          int64
 	Options       []string

@@ -1687,9 +1687,9 @@ func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *test
 // with a refusal, no instruction and no ask of the owner.
 func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T) {
 	apply := renderDefaultStack(t)
-	for rel, phase := range map[string]string{
-		".claude/skills/review-implementation/SKILL.md": "local",
-		".claude/skills/review-pull-request/SKILL.md":   "pr",
+	for rel, raise := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "runs `agtk code-review loop raise --phase local --max <n>`: ask the owner to, and never run it yourself.",
+		".claude/skills/review-pull-request/SKILL.md":   "answers `agtk: more` on the question `agtk code-review ask --pr <N>` posts, or runs `loop raise`: never do either for them.",
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
@@ -1700,7 +1700,7 @@ func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T)
 		after, _, _ = strings.Cut(after, "Work by hand never ends with")
 		for _, want := range []string{
 			"what the ledger still takes is decided by what `status` prints as `next` after each commit made by hand, whatever the stop:",
-			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review loop raise --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
+			"- `capped`: `begin` opens no pass until the owner " + raise,
 			"Until then, list each commit made by hand under \"Unreviewed commits\"",
 			"A `max` already at 10 cannot be raised",
 		} {
