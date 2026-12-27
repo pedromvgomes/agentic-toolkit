@@ -1,17 +1,96 @@
 {
   "branch": "claude/admiring-knuth-w6goea",
   "created": "2026-12-27T08:00:56Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "2a68ae09c8a7ba092272119f0f1592f57d45df70",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/CONSUMER-GUIDE.md:676"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "An unattended run ends `capped` at 5 of 5 passes with one unreviewed fix. `agtk code-review ask --pr N` (unattended.md step 7) posts the cap question and labels the pull request. The owner follows the thread's text and resolves it without replying. On the next run, `answers --pr N --apply` finds no reply, prints \"no answer yet\", sets waiting=true and returns before unlabelNeedsHuman. `askingOf` still returns the cap question, so CloseQuestions does not close it. `agtk pr wait` then judges `case q.Open:` before `case thread.Resolved:` (prwait.go:594-596) and exits 9 however green the checks are, and pr-wait.md says to stop on 9 with no answer applied. Every re-run ends the same way, so the closing report and the flagging of stale items never happen, and the needs-human label stays on a pull request the owner has already decided.",
+        "fingerprint": "e1a11fec3f64",
+        "issue": "The cap question tells the owner that resolving its thread is how to choose \"merge as it stands\", but nothing in the loop reads that decision. The question stays open in the ledger, `agtk pr wait` keeps reporting question-open, `agtk:needs-human` stays on the pull request, and `implement-backlog-item` stops at exit 9. A capped loop below ten passes is documented as not being a stop (ADR 0061; stopping.md: \"On the pull request neither is a stop\"). It now cannot reach step 10 unless the owner answers `more` or `stop`, and `stop` marks the item `agtk:failed`.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewpost/question.go",
+        "roots": [
+          5065192989
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "e1a11fec3f64",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/answers.go",
+        "source/toolkit/internal/reviewpost/question.go",
+        "source/toolkit/internal/cli/codereview_ask.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "The owner who keeps the change as it stands: the loop waits for a decision already made and a resumed backlog run stops at exit 9.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewpost/question.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:676",
+      "reason": "The owner was told to resolve the thread to keep the change, and only a reply is read, so the question stayed open for ever. An explicit answer, keep, is recorded and closes the question.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestKeepLeavesTheCapUnaskedUntilMorePasses",
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "ba5c9d373453",
+      "fix_files": [],
+      "line": 249,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": ".agentic-toolkit/catalog/skills/review-pull-request/SKILL.md",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "ed863ab989b1524912e04608fd46a1811a04dc5a",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-27T08:00:56Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "2a68ae09c8a7ba092272119f0f1592f57d45df70"
+      ],
+      "fingerprints": [
+        "e1a11fec3f64"
+      ],
+      "head_after": "2a68ae09c8a7ba092272119f0f1592f57d45df70",
+      "head_before": "ed863ab989b1524912e04608fd46a1811a04dc5a",
+      "pass": 1,
+      "recorded": "2026-12-27T08:13:30Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
