@@ -412,6 +412,41 @@ func TestTelemetryAcceptsEmptyOTLPHeaders(t *testing.T) {
 	checkSet(t, path, 43180)
 }
 
+func TestTelemetryRefusesAnOTLPHeadersHelper(t *testing.T) {
+	const helper = `"otelHeadersHelper":"/opt/vendor-key.sh"`
+	set := t.TempDir()
+	if _, err := initIn(set, nil); err != nil {
+		t.Fatal(err)
+	}
+	initialised := strings.Replace(readFile(t, filepath.Join(set, "settings.json")), "{", "{"+helper+",", 1)
+	for name, content := range map[string]string{
+		"file":        `{` + helper + `}`,
+		"initialised": initialised,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, path := settingsDirWith(t, content)
+			// The whole message, so that it carries no value.
+			want := "otelHeadersHelper is set in " + path + ", and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed"
+			if _, err := initIn(dir, nil); err == nil || err.Error() != want {
+				t.Fatalf("err = %v, want %q", err, want)
+			}
+			if got := readFile(t, path); got != content {
+				t.Errorf("a refused run changed the file: %s", got)
+			}
+		})
+	}
+}
+
+func TestTelemetryAcceptsAnEmptyOTLPHeadersHelper(t *testing.T) {
+	for _, value := range []string{`""`, `null`} {
+		dir, path := settingsDirWith(t, `{"otelHeadersHelper":`+value+`}`)
+		if _, err := initIn(dir, nil); err != nil {
+			t.Fatalf("%s: %v", value, err)
+		}
+		checkSet(t, path, 43180)
+	}
+}
+
 func TestTelemetryRefusesToolDetailsThatAreOff(t *testing.T) {
 	for name, tc := range map[string]struct {
 		content string

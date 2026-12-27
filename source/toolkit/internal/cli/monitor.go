@@ -40,6 +40,8 @@ const (
 		"OTEL_EXPORTER_OTLP_LOGS_HEADERS is set in the file or the environment: the\n" +
 		"headers, which can hold a credential, would be sent to the collector's port\n" +
 		"with the logs. Remove it to proceed. An empty value counts as unset.\n" +
+		"The same holds for the otelHeadersHelper setting, a script whose output\n" +
+		"Claude Code adds as headers. It is read from the user settings file only.\n" +
 		"It also refuses, writing nothing, when OTEL_LOG_TOOL_DETAILS, the file's or\n" +
 		"else the environment's, is set to something other than 1, true, yes or on\n" +
 		"(any case). Remove it or set it to 1 to proceed.\n" +

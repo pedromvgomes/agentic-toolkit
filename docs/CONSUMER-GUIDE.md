@@ -1229,7 +1229,9 @@ lost.
   `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is set, in the file's `env` or in the command's environment, the
   headers, which often hold a vendor's key, would be sent to the Collector's port with the logs. The
   command writes nothing and exits 1, naming the variable and where it is set, never its value. An
-  empty value counts as unset. If you set OTLP headers for your own export, you cannot use
+  empty value counts as unset. The same holds for the `otelHeadersHelper` setting, a script whose
+  output Claude Code adds as headers; it is read from the user settings file only, and `null` or
+  `""` counts as unset. If you set OTLP headers for your own export, you cannot use
   `agtk monitor init` until you remove them.
 - **Tool details switched off** stay off. When `OTEL_LOG_TOOL_DETAILS`, the file's value or else the
   environment's, is set to something other than `1`, `true`, `yes` or `on` (any case), the command

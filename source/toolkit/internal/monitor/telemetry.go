@@ -68,7 +68,9 @@ func SettingsDir() (string, error) {
 // It also refuses when OTEL_EXPORTER_OTLP_HEADERS or
 // OTEL_EXPORTER_OTLP_LOGS_HEADERS is set non-empty in the file or the
 // environment, whatever the logs endpoint is: headers carry credentials, and
-// would be sent to the Collector's port with the logs.
+// would be sent to the Collector's port with the logs. The same holds when the
+// otelHeadersHelper setting, a script whose output Claude Code adds as headers,
+// is set in the file. It is read from the user settings file only.
 //
 // It also refuses when OTEL_LOG_TOOL_DETAILS, the file's value or else the
 // environment's, is set and is not on: turning it on would send command text to
@@ -108,7 +110,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		v, ok := lookup(name)
 		return v, ok && v != ""
 	}
-	if err := refusal(path, env, envVar); err != nil {
+	if err := refusal(path, env, settings["otelHeadersHelper"], envVar); err != nil {
 		return Outcome{}, err
 	}
 
@@ -177,9 +179,9 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 }
 
 // refusal is why InitTelemetry must write nothing, or nil. path is the settings
-// file, env its env object, and envVar reads a non-empty variable of the
-// environment.
-func refusal(path string, env map[string]any, envVar func(name string) (string, bool)) error {
+// file, env its env object, helper its otelHeadersHelper value, and envVar reads
+// a non-empty variable of the environment.
+func refusal(path string, env map[string]any, helper any, envVar func(name string) (string, bool)) error {
 	fileVar := func(name string) (string, bool) {
 		v, ok := env[name]
 		s, isString := v.(string)
@@ -205,6 +207,10 @@ func refusal(path string, env map[string]any, envVar func(name string) (string, 
 			// The value is a credential and stays out of the message.
 			return fmt.Errorf("%s is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", name, where)
 		}
+	}
+
+	if helper != nil && helper != "" {
+		return fmt.Errorf("otelHeadersHelper is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", path)
 	}
 
 	details, where := any(nil), ""

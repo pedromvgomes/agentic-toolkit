@@ -11,6 +11,9 @@ and over an `OTEL_LOG_TOOL_DETAILS` that is set and not on. Claude Code 2.1.358'
 the generic `OTEL_EXPORTER_OTLP_HEADERS` to the logs endpoint too, and setting
 `OTEL_EXPORTER_OTLP_LOGS_HEADERS` does not remove it.
 
+It also refuses over a non-empty `otelHeadersHelper` setting, read from the user settings file only:
+Claude Code 2.1.358 sends the headers that script prints to the logs endpoint.
+
 It does not read `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`,
 `BETA_TRACING_ENDPOINT` or `ENABLE_BETA_TRACING_DETAILED`; its one output line states, on every
 run, the conditions under which data goes elsewhere.

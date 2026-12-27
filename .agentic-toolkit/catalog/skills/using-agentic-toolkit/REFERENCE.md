@@ -350,7 +350,9 @@ counts as unset. Managed settings are not read: they outrank these variables, an
 they set receives the tool details too. It also writes nothing and exits 1 when the file's `env` or
 its environment sets `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to a
 non-empty value, because the headers would be sent to the collector's port with the logs; removing
-them lets it proceed. It does the same when
+them lets it proceed. It does the same for a non-empty
+`otelHeadersHelper` setting, a script whose output Claude Code adds as headers, read from the user
+settings file only. It does the same when
 `OTEL_LOG_TOOL_DETAILS`, the file's value or else the environment's, is set to something other than
 `1`, `true`, `yes` or `on` (any case); removing it or setting it to `1` lets it proceed. Another
 value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in
