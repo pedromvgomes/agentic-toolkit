@@ -81,7 +81,7 @@ func TestTelemetryCreatesAMissingFileOwnerOnly(t *testing.T) {
 	}
 	path := filepath.Join(dir, "settings.json")
 	checkSet(t, path, 43180)
-	want := "telemetry written to " + path + ": logs go to " + testEndpoint + "; running sessions keep their old settings"
+	want := "telemetry written to " + path + ": logs go to " + testEndpoint + " unless managed settings say otherwise; running sessions keep their old settings"
 	if out.Message != want {
 		t.Errorf("message = %q, want %q", out.Message, want)
 	}

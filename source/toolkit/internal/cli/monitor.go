@@ -40,6 +40,9 @@ const (
 		"commands and any token in it, to what they receive. The output names\n" +
 		"OTEL_TRACES_EXPORTER and OTEL_METRICS_EXPORTER when set to other than none.\n" +
 		"\n" +
+		"Managed settings are not read. They outrank these variables, and a logs\n" +
+		"destination they set receives the tool details too.\n" +
+		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
 		"  1  refused because logs go elsewhere, or the settings file could not be\n" +

@@ -65,6 +65,9 @@ func SettingsDir() (string, error) {
 // metrics exporter that is on, never its value, since the tool inputs
 // OTEL_LOG_TOOL_DETAILS adds go to it too; and says when agtk's render owns env
 // in this file and so removes the variables.
+//
+// Managed settings are not read. They outrank these variables, and a logs
+// destination they set receives the tool details too.
 func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	lookup := cfg.LookupEnv
 	if lookup == nil {
@@ -154,7 +157,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		}
 		state = "written to"
 	}
-	msg := fmt.Sprintf("telemetry %s %s: logs go to %s; running sessions keep their old settings", state, path, endpoint)
+	msg := fmt.Sprintf("telemetry %s %s: logs go to %s unless managed settings say otherwise; running sessions keep their old settings", state, path, endpoint)
 	if len(replaced) > 0 {
 		msg += "; replaced " + strings.Join(replaced, ", ")
 	}
