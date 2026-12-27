@@ -299,8 +299,8 @@ that repeats it is **dismissed** on that ground. Only a finding the owner accept
 `status` lists every finding that stands accepted under `accepted_findings`, each as its review reported
 it, with `accepted_head`, the commit that review read, and what changed from there to HEAD: `changed_files`,
 the name of every file, and `changed_lines`, where the finding's own file changed. Each of those is `added` lines from
-`line` at HEAD in place of `removed` ones, which followed `line` when none was added. It never prints what a
-line holds. The owner accepts what the finding describes, so
+`line` at HEAD in place of `removed` ones, which followed `line` when none was added. It never says what a
+changed line holds. The owner accepts what the finding describes, so
 a change made after the review is not covered, even one made before they accepted. The Fixer hands the
 triager each one whose `stands` is true, as listed. One with no `changed_files` could not be compared, and
 nothing matches it. The triager answers `dismiss` with `same_as` naming one when all of this holds:

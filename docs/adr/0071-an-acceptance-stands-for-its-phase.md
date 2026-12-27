@@ -48,7 +48,7 @@ judges like any dismissal. When the accepted code has changed by then, the check
 no longer happen. If it still can, the changed code is not what the owner accepted, and it is fixed.
 
 **agtk makes the comparison the agents read.** `agtk code-review loop status` gives each accepted finding
-with the names of every file changed since and which lines of its own file changed. It prints no line's text: `status` goes
+with the names of every file changed since and which lines of its own file changed. It does not say what a changed line holds: `status` goes
 to terminals and logs, which `docs/THREAT_MODEL.md` keeps file contents out of. The agents read the lines in
 the tree, and a removed one that may have mattered is doubt, so nothing matches. The change under review can hide neither
 through its `.gitattributes` or `.gitmodules`, which a git command an agent types would honour.
