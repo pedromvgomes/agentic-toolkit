@@ -1556,16 +1556,201 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 158,
+        "failure_scenario": "1. The local phase leaves fp-1 unfixed, read at commit L1. The pull request's first review carries it, so carried_in holds fp-1 with reviewed_head=L1 (open.go:176, CarryIn). 2. pr pass 1 fixes fp-1 by rewriting line 40 in commit C1. 3. The next review reads C1 and reports fp-1 again on a new thread. triage.md builds the pass file only from thread roots no earlier pass listed, so the entry has reviewed_head=C1. 4. The owner runs `agtk code-review accept` and pass 2 records `accepted`. 5. Pass 3 reports the same risk as fp-2 on the untouched line 40, and the triager answers same_as fp-1. 6. checkSameRisk calls AcceptedHead, which returns L1 instead of C1. Unchanged(L1, file, 40, 40) is false because C1 rewrote the line. The match is refused as 'code that changed since the review of the finding the owner accepted', although nothing changed since that review. This repeats on every later pass.",
+        "fingerprint": "f8eb72772022",
+        "issue": "In the pr phase, AcceptedHead lets the carried_in record override the accepted entry's own reviewed_head for the rest of the phase, whichever review the owner accepted from. If a carried finding is fixed and a later review reports the same fingerprint on a new thread, the owner accepts the new report. The acceptance is still compared with the old local-phase commit. Every match on lines the earlier fix rewrote is then refused, so the owner is asked again on each pass, which is what this change is meant to prevent. `status` also gives the triager and the Dismissal check that old commit as `accepted_head`, and a diff from it. The same override discards a valid reviewed_head when the carried_in row has none, as in a ledger written before this field existed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/acceptance.go",
+        "roots": [
+          5065352845
+        ],
+        "severity": "AMBER",
+        "start_line": 153,
+        "suggestion": "Use the carried reviewed_head only when the accepted entry is the first pr-phase entry for that fingerprint, meaning the acceptance is of the carried thread itself. Otherwise use the accepted entry's own reviewed_head. Also fall back to the entry's own value when the carried row names no commit. Add a test where a carried finding is fixed, reported again and then accepted."
+      },
+      "fingerprint": "f8eb72772022",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/acceptance.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+        "fingerprints": [
+          "39f3843d3761",
+          "7fb76cd6ba6d",
+          "9ca2d4cdc851",
+          "f5907983109d",
+          "20b9b572f576"
+        ]
+      },
+      "line": 153,
+      "loses": "The owner, who is asked again about a risk they already accepted",
+      "needs": [
+        {
+          "condition": "a carried finding recorded fixed in the pr phase is reported again under the same fingerprint, so the fix left it standing",
+          "line": "source/toolkit/internal/reviewloop/acceptance.go:159"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewloop/acceptance.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/acceptance.go:153",
+      "reason": "As the owner directed in https://github.com/pedromvgomes/agentic-toolkit/pull/748#discussion_r5065811417: after such a fix, the comparison starts at the commit the accepted report was read at.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAcceptanceAfterACarriedFindingWasFixedIsOfTheNewReport",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": "66771937b76fcae6f53be9dc7928675b6fb4e237",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 210,
+        "failure_scenario": "The owner accepts a finding on line 5 of a config file. A later commit in the phase adds unrelated content to that file, such as a credential committed by mistake or a large generated block. The unattended loop runs `agtk code-review loop status --phase pr`, as its procedure requires on each run. Status calls acceptedFindings (reviewloop.go:399), and the whole changed content is written to stdout and so to the session or CI log. It is printed again on every status call for as long as the acceptance stands.",
+        "fingerprint": "a1d8f2584a4b",
+        "issue": "`agtk code-review loop status` now prints the complete diff of each accepted finding's file since the reviewed commit. docs/THREAT_MODEL.md, 'Logs, output and usage rows', covers terminal output and says: 'Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of files.' Its only exception is a review quoting 'the changed code it reports on'. This diff is printed by a status command, covers every changed hunk of the file whether or not a finding concerns it, and has no size bound. `--text` also forces binary and generated files out as text. Whoever can read the session's output or log sees file contents the rule keeps out of it. The person running the command can already read the file, so the question for the owner is whether the rule should allow this output.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/acceptance.go",
+        "roots": [
+          5065352850
+        ],
+        "severity": "AMBER",
+        "start_line": 206,
+        "suggestion": "Keep file contents out of the general status output. For example, write the diff to a file in the git directory and print its path, or print only the changed line ranges, which the triager can read in the tree. If the owner wants the diff printed, have them extend the exception in docs/THREAT_MODEL.md to cover it."
+      },
+      "fingerprint": "a1d8f2584a4b",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/acceptance.go",
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        ".agentic-toolkit/catalog/agents/dismissal-verifier/AGENT.md",
+        "docs/adr/0071-an-acceptance-stands-for-its-phase.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+        "fingerprints": [
+          "39f3843d3761",
+          "7fb76cd6ba6d",
+          "9ca2d4cdc851",
+          "f5907983109d",
+          "20b9b572f576"
+        ]
+      },
+      "line": 206,
+      "loses": "Whoever's credential or email address is on a changed line of the file: it is shown to everyone who can read the session or CI log",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewloop/acceptance.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:51",
+      "reason": "As the owner directed in https://github.com/pedromvgomes/agentic-toolkit/pull/748#discussion_r5065811300: status gives line numbers and counts, never text.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAMatchOutlivesALaterDecisionOnTheAcceptedFinding",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:information-disclosure",
+      "commit": "66771937b76fcae6f53be9dc7928675b6fb4e237",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:information-disclosure",
+        "end_line": 209,
+        "failure_scenario": "The owner accepts a finding in config/deploy.yaml. A later commit in the same phase removes a hard-coded credential elsewhere in that file, or adds a maintainer's email address. The unattended flow runs `agtk code-review loop status --phase pr` on every pass (references/unattended.md, steps 1 and 4). Status calls acceptedFindings, which stores DiffSince(head, path), and ledgerdoc.Print writes it to stdout. The `-password: ...` line or the address lands in the session transcript or CI log, and is printed again by every later `status` call while the acceptance stands.",
+        "fingerprint": "ccf81a3d3818",
+        "issue": "`agtk code-review loop status` now prints the raw diff of each accepted finding's whole file to stdout. docs/THREAT_MODEL.md, 'Logs, output and usage rows', says terminal output and logs never record credentials or 'the contents of files', and that a CI log never holds an email address. Its only exception is a review quoting the code it reports on and `--dry-run` printing prompts. `status` is neither, the diff covers every changed line of the file and not just the accepted ones, and nothing redacts it. The change neither updates the threat model nor confines the output. Whoever can read the session transcript or job log sees that content, even when they cannot read the repository.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/acceptance.go",
+        "roots": [
+          5065352856
+        ],
+        "severity": "AMBER",
+        "start_line": 209,
+        "suggestion": "Keep file contents out of the default `status` output. For example, have `status` give only `accepted_head`, `stands` and `changed_files`, and write the diff to an owner-only file in the git directory whose path is handed to the two agents. If printing it is intended, have the owner confirm an explicit exception in docs/THREAT_MODEL.md."
+      },
+      "fingerprint": "ccf81a3d3818",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/acceptance.go",
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        ".agentic-toolkit/catalog/agents/dismissal-verifier/AGENT.md",
+        "docs/adr/0071-an-acceptance-stands-for-its-phase.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+        "fingerprints": [
+          "39f3843d3761",
+          "7fb76cd6ba6d",
+          "9ca2d4cdc851",
+          "f5907983109d",
+          "20b9b572f576"
+        ]
+      },
+      "line": 209,
+      "loses": "Whoever's credential or email address is on a changed line of the file: it is shown to everyone who can read the session or CI log",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewloop/acceptance.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:51",
+      "reason": "As the owner directed in https://github.com/pedromvgomes/agentic-toolkit/pull/748#discussion_r5065811357: status gives line numbers and counts, never text.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAMatchOutlivesALaterDecisionOnTheAcceptedFinding",
+      "tracked": null
     }
   ],
   "max": 6,
-  "open": {
-    "head": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
-    "pass": 5,
-    "review_base": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
-    "started": "2026-12-27T10:39:08Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -1898,6 +2083,31 @@
       "pass": 4,
       "recorded": "2026-12-27T08:46:57Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "bff53befd2dd7a27f7adc064a6bd2b261486be8d",
+        "66771937b76fcae6f53be9dc7928675b6fb4e237",
+        "384d9f398bf32a1863a942e5c9a0e00323d3c8b8"
+      ],
+      "fingerprints": [
+        "a1d8f2584a4b",
+        "ccf81a3d3818",
+        "f8eb72772022"
+      ],
+      "head_after": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "head_before": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+      "other_commits": [
+        {
+          "commit": "bff53befd2dd7a27f7adc064a6bd2b261486be8d",
+          "reason": "removes a condition that can never be false, which a surviving mutant on lydite's report showed"
+        }
+      ],
+      "pass": 5,
+      "recorded": "2026-12-27T10:44:25Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
