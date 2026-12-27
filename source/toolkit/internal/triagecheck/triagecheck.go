@@ -195,6 +195,8 @@ type checker struct {
 	// open is the step a pass is recorded into; an acceptance recorded before
 	// it started does not hold for it.
 	open reviewloop.OpenStep
+	// decided is what the pass being recorded decides, by fingerprint.
+	decided map[string]obj
 	// unrecordedAcceptances is each fingerprint a pass claimed accepted that
 	// the ledger holds no owner's acceptance of recorded while the step was
 	// open, in the order it was judged.

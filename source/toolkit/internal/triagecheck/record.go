@@ -662,6 +662,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return errs, nil
 	}
 	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
+	c.decided = seen.byFP
 	c.checkReviewed(open, want, &errs)
 	c.checkAnswered(want, &errs)
 	c.checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
@@ -1457,7 +1458,7 @@ func sameAs(e obj) string {
 
 // checkSameRisk holds a dismissal as the risk of the accepted finding same to what
 // the ledger and git show: the owner accepted same in an earlier pass and it still
-// stands accepted, f is no more severe and in the same file, and the evidence cites
+// stands accepted once this pass is recorded, f is no more severe and in the same file, and the evidence cites
 // that file and nothing that changed since the owner accepted. The evidence says
 // which code the risk is in, since the lines a review gives are a model's, numbered
 // at whatever head it read. That the two are one risk, and that the evidence covers
@@ -1473,6 +1474,8 @@ func (c *checker) checkSameRisk(fp, same string, e, f obj, errs *[]string) {
 	switch {
 	case !ok:
 		problem = "which the owner did not accept in an earlier pass, or which no longer stands accepted"
+	case c.withdraws(same):
+		problem = "which this pass decides otherwise"
 	case severityRank(f) < severityRank(accepted):
 		problem = "which the owner accepted at a lower severity"
 	case file != ledgerdoc.AsString(accepted["path"]) || !slices.Contains(citedFiles(e), file):
@@ -1484,6 +1487,12 @@ func (c *checker) checkSameRisk(fp, same string, e, f obj, errs *[]string) {
 	}
 	c.form(errs, "%s: dismissed as the same risk as %s, %s; decide it as if nothing had been accepted, and record this step again",
 		fp, ledgerdoc.Repr(same), problem)
+}
+
+// withdraws reports whether the pass decides fp so that it no longer stands accepted.
+func (c *checker) withdraws(fp string) bool {
+	e, ok := c.decided[fp]
+	return ok && e["decision"] != "accept" && sameAs(e) == ""
 }
 
 // unchangedSince reports whether every line e's evidence cites is what it was at

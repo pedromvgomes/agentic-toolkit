@@ -108,8 +108,18 @@ func TestAnAcceptanceIsNotStretchedToAnotherRisk(t *testing.T) {
 func TestAMatchRestsOnTheOwnersOwnAcceptance(t *testing.T) {
 	r := acceptedOnce(t, unpinned, unpinned+"more\n")
 	sha := r.commit("a.go", 3)
-	r.mustRecordPass([]any{at("fp-2", "AMBER", 2), at("fp-1", "AMBER", 2), finding("fp-3", "RED")},
-		[]any{sameRisk("fp-2", "fp-1", "doc.md:2"), dismissal("fp-1"), fixedBy("fp-3", sha)})
+	found := []any{at("fp-2", "AMBER", 2), at("fp-1", "AMBER", 2), finding("fp-3", "RED")}
+	wantFailure(t, "a match beside a decision that withdraws the acceptance",
+		r.recordPass(found, []any{sameRisk("fp-2", "fp-1", "doc.md:2"), dismissal("fp-1"), fixedBy("fp-3", sha)}),
+		refusedReport("fp-2: dismissed as the same risk as 'fp-1', which this pass decides otherwise"+decideAgain))
+	r.mustRecordPass(found, []any{sameRisk("fp-2", "fp-1", "doc.md:2"), sameRisk("fp-1", "fp-1", "doc.md:2"), fixedBy("fp-3", sha)})
+	r.mustBegin("pass")
+	res := r.recordPass([]any{at("fp-4", "AMBER", 2)}, []any{sameRisk("fp-4", "fp-2", "doc.md:2")})
+	if res.code != 1 || !strings.Contains(res.stderr, "did not accept in an earlier pass") {
+		t.Errorf("a match to a match was not refused: %s", res.stderr)
+	}
+	sha = r.commit("a.go", 4)
+	r.mustRecordPass([]any{at("fp-1", "AMBER", 2), finding("fp-5", "RED")}, []any{dismissal("fp-1"), fixedBy("fp-5", sha)})
 	r.mustBegin("pass")
 	for _, same := range []string{"fp-1", "fp-2"} {
 		res := r.recordPass([]any{at("fp-4", "AMBER", 2)}, []any{sameRisk("fp-4", same, "doc.md:2")})

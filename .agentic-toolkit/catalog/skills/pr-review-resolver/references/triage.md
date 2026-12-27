@@ -313,7 +313,7 @@ finding as if nothing had been accepted.
 
 The Fixer never adds a `same_as` the triager did not give, and one beside any decision but `dismiss`
 means nothing. The checker refuses a match unless the owner accepted the named finding in an earlier
-pass and it still stands accepted, the finding is no more severe and in the same file, and the evidence
+pass and it still stands accepted, whatever this pass decides about it included, the finding is no more severe and in the same file, and the evidence
 cites that file and only lines unchanged since `accepted_head`. A refused match is no violation and is
 not the owner's to settle: dispatch `review-triager` again for that finding alone, with no accepted
 finding handed to it, and `record` the same step again with its decision. The owner is asked only when
