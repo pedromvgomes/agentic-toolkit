@@ -1,8 +1,11 @@
 package reviewgit
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +51,62 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 		for _, in := range []string{dir, sub} {
 			if got := (Repo{Dir: in}).Unchanged(c.base, c.path, c.start, c.end); got != c.want {
 				t.Errorf("in %s: Unchanged(%q, %q, %d, %d) = %v, want %v", in, c.base, c.path, c.start, c.end, got, c.want)
+			}
+		}
+	}
+}
+
+// Everything that changed is named, and every changed line of a file shown, whatever the
+// change's own .gitattributes and .gitmodules or the reader's configuration say, and
+// whichever directory git runs in.
+func TestAChangeCannotHideWhatItChanged(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "--quiet")
+	for _, kv := range [][2]string{{"user.email", "t@example.com"}, {"user.name", "t"}, {"diff.relative", "true"},
+		{"diff.ignoreSubmodules", "all"}, {"diff.renames", "copies"}, {"color.ui", "always"}} {
+		gitIn(t, dir, "config", kv[0], kv[1])
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pin := func(sha string) string {
+		gitIn(t, dir, "add", "--all", ".")
+		gitIn(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+sha+",mod")
+		gitIn(t, dir, "commit", "--quiet", "-m", "c")
+		return gitIn(t, dir, "rev-parse", "HEAD")
+	}
+	write(".gitmodules", "[submodule \"mod\"]\n\tpath = mod\n\turl = ./mod\n\tignore = all\n")
+	write("f*", "1\n2\n")
+	write("fx", "1\n2\n")
+	write("old", "a\nb\nc\n")
+	base := pin(strings.Repeat("1", 40))
+	write(".gitattributes", "* binary\n")
+	write("f*", "1\ntwo\n")
+	write("fx", "one\n2\n")
+	if err := os.Rename(filepath.Join(dir, "old"), filepath.Join(dir, "new")); err != nil {
+		t.Fatal(err)
+	}
+	pin(strings.Repeat("2", 40))
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{dir, sub} {
+		r := Repo{Dir: in}
+		files, err := r.ChangedSince(base)
+		want := []string{".gitattributes", "f*", "fx", "mod", "new", "old"}
+		if got := slices.Sorted(maps.Keys(files)); err != nil || !slices.Equal(got, want) {
+			t.Errorf("in %s: the changed files are %q (%v), want %q", in, got, err, want)
+		}
+		diff, err := r.DiffSince(base, "f*")
+		if err != nil || !strings.HasSuffix(diff, "@@ -1,2 +1,2 @@\n 1\n-2\n+two\n") || strings.Contains(diff, "fx") {
+			t.Errorf("in %s: the diff is %q (%v)", in, diff, err)
+		}
+		for _, none := range []string{"", strings.Repeat("a", 40), "--output=f"} {
+			if _, err := r.DiffSince(none, "f*"); err == nil {
+				t.Errorf("in %s: a diff since %q was made", in, none)
 			}
 		}
 	}

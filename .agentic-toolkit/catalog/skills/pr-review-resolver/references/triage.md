@@ -297,20 +297,19 @@ that repeats it is **dismissed** on that ground. Only a finding the owner accept
 `accepted`, so a wrong match is a wrong dismissal, held to everything a dismissal is.
 
 `status` lists every finding that stands accepted under `accepted_findings`, each as its review reported
-it, with `accepted_head`, the commit the pass that accepted it began at. That is the code the finding
-describes: the owner accepts later, when other fixes of that pass may have changed it. The Fixer hands the triager each of them
-with the part of `git diff --text --no-textconv --no-ext-diff <accepted_head> HEAD` that is about its file and the names of every file changed
-since (`git diff --name-only <accepted_head> HEAD`), since the triager has no git and a finding's line
-numbers are those of the head its review read. The flags show every changed line whatever the change's own
-`.gitattributes` says; a diff that does not show them is no ground for a match. The triager answers `dismiss` with
-`same_as` naming one when all of this holds:
+it, with `accepted_head`, the commit that review read, and what changed from there to HEAD: `changed_files`,
+the name of every file, and `diff`, the finding's own file. The owner accepts what the finding describes, so
+a change made after the review is not covered, even one made before they accepted. The Fixer hands the
+triager each one whose `stands` is true, as listed. One with no `changed_files` could not be compared, and
+nothing matches it. The triager answers `dismiss` with `same_as` naming one when all of this holds:
 
 - it is the same place in the same file, not a like line elsewhere, and none of the code the risk is in
   has changed since `accepted_head`, though it may have moved with the lines around it;
 - the same cause does the same harm to the same party, and nobody new can trigger it;
 - it is no more severe, and its scenario reaches nothing the accepted one did not. A new caller, job,
   credential or consequence is another risk, even on the same line. Whatever reaches the accepted code
-  from a file changed since counts as new, unless the accepted finding's scenario names it.
+  from a file changed since counts as new, unless the accepted finding's scenario names it. A changed name
+  that is a directory is a submodule, whose change nobody has read: it is no ground for a match.
 
 Its `evidence` cites, at HEAD, every line the risk is in, and its `reason` says why the two are one. Two
 risks can share a line, so the line alone never settles it. When in doubt, the triager decides the
@@ -319,20 +318,22 @@ finding as if nothing had been accepted.
 The Fixer never adds a `same_as` the triager did not give, and one beside any decision but `dismiss`
 means nothing. The checker refuses a match unless the owner accepted the named finding in an earlier
 pass and it still stands accepted, whatever this pass decides about it included, the finding is no more severe and in the same file, and the evidence
-cites that file and only lines unchanged since `accepted_head`. A refused match is no violation and is
+cites that file and only lines unchanged since `accepted_head`. It settles that once, when the pass is
+recorded: the owner did accept the risk, so what a later step decides about their finding takes nothing
+from a match already recorded, and it is a dismissal like any other. A refused match is no violation and is
 not the owner's to settle: dispatch `review-triager` again for that finding alone, with no accepted
 finding handed to it, and `record` the same step again with its decision. The owner is asked only when
 that decision calls for it.
 
-The Dismissal check judges a match as it does every dismissal, handed both findings, the same part of
-the diff and the same names. An overturned one is fixed only when the verdict's `reason` names, by
+The Dismissal check judges a match as it does every dismissal, handed both findings, the accepted one as
+`status` lists it then. `stands` is false on one a later pass decided otherwise, listed only for the
+matches that await the check. When the code has changed since and the scenario can no longer happen, a fix of
+the accepted finding included, the verifier agrees: nothing is left to fix. An overturned one is fixed only when the verdict's `reason` names, by
 `path:line`, what the acceptance does not cover: another place, changed code, or a trigger, harm or line
 of the risk it left out. When the verifier only could not tell the two apart, the owner decides, not the
 Fixer: change no code, and record the finding `unfixed`, whatever its chain's `next_fix` is. The ledger
 keeps the verdict's `reason`, which says so. The `pr` phase then asks the owner, and the pull request's first review posts one
-the local phase left, with that reason. A match whose accepted finding a later pass decided otherwise is
-missing from `accepted_findings`: say so to the verifier, which overturns it, since the checker refuses to
-record an `agree` on it. One it agrees with is answered as `references/responding.md` says,
+the local phase left, with that reason. One it agrees with is answered as `references/responding.md` says,
 with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does. The loop
 report lists it among the dismissals, with its own place and scenario, the reason, and the check's
 verdict.
@@ -655,7 +656,8 @@ one `carried_in` gives the finding, and `owner_answer` is the answer a deferral 
 gives it.
 
 `carried_in`, in the `pr` ledger alone, is what the local phase left open and the pull request's review
-posted, each with the entries of its chain under `tried`.
+posted, each with the entries of its chain under `tried`, its `finding` with the commit the local review
+read as `reviewed_head`.
 
 `answers` holds what the owner answered on the pull request and is absent when nothing was: who
 answered, the reply's link, and how many passes were recorded when `agtk code-review answers`
@@ -967,7 +969,7 @@ would otherwise end `capped` or `stalled`:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
-   `dismissal_check` is `null` and that has no `owner_answer`, for one with a `same_as` what "The same risk in a later pass" adds, and the names of the files the change touches
+   `dismissal_check` is `null` and that has no `owner_answer`, for one with a `same_as` the accepted finding as "The same risk in a later pass" says, and the names of the files the change touches
    (`git diff --name-only <origin_base>..HEAD`, and from the rules base when there is one, as "Roles and
    what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
@@ -1026,7 +1028,9 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
   `roots`, the list of its threads' root ids. It also takes `issue` and `failure_scenario`, the
   claim and the `Fails when:` text of its first thread's comment as written: a question to the
-  owner states them ("Asking the owner"). The Fixer gives the review file `origin_base`, the
+  owner states them ("Asking the owner"). And it takes `reviewed_head`, the `original_commit_id` of the oldest
+  of its threads' root comments, which is the commit that review read: code pushed between it and the pass is
+  not what an owner accepts, and with none no later finding is matched to this one. The Fixer gives the review file `origin_base`, the
   pull request's merge base (`git merge-base 'origin/<base>' HEAD`; the name is data, written as one
   single-quoted argument with every `'` in it as `'\''`), so a no-gain dismissal's
   evidence can be checked against what the change edits. It also copies into the file, as top-level

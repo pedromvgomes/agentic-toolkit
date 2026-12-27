@@ -207,13 +207,29 @@ func (r Repo) Touched(commit string) (map[string]bool, error) {
 	return files, nil
 }
 
+// diff is git diff with args, showing every change wherever Dir is in the
+// repository. Neither the change under review, through its .gitattributes and
+// .gitmodules, nor the reader's configuration can blank a changed line, fold a
+// renamed file into its new name, or leave out a file or a moved submodule.
+func (r Repo) diff(args ...string) (string, error) {
+	out, err := r.Run(nil, nil, append([]string{"diff", "--no-relative", "--no-renames", "--ignore-submodules=none", "--submodule=short",
+		"--no-ext-diff", "--no-textconv", "--no-color", "--text"}, args...)...)
+	return string(out), err
+}
+
+// DiffSince is what changed in path, read from the repository root, between the
+// commit base names and HEAD, and an error when base names no commit.
+func (r Repo) DiffSince(base, path string) (string, error) {
+	return r.diff("--end-of-options", base+"^{commit}..HEAD", "--", ":(top,literal)"+path)
+}
+
 // ChangedSince is the set of files that differ between the commit base names
 // and HEAD, named as written, and an error when base names no commit. `-z`
 // leaves names unquoted, so a non-ASCII name or one holding a tab, quote or
 // newline matches the path a citation spells. `--end-of-options` keeps a base
 // that reads as an option from being taken as one.
 func (r Repo) ChangedSince(base string) (map[string]bool, error) {
-	out, err := r.Git("diff", "--name-only", "-z", "--end-of-options", base+"^{commit}..HEAD")
+	out, err := r.diff("--name-only", "-z", "--end-of-options", base+"^{commit}..HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -228,13 +244,10 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 
 // Unchanged reports whether lines start to end of path are, at HEAD, what they were
 // at base: none was written since, and no line between two of them or directly beside
-// them was taken out, whether or not another took its place. path is read from the repository root, wherever Dir is in it. It
-// is false when either commit has no such file, or git cannot compare. The change under review
-// sets neither how the path is read nor whether the file counts as text: a file
-// compared as binary shows no changed line.
+// them was taken out, whether or not another took its place. path is read from the repository root. It
+// is false when either commit has no such file, or git cannot compare.
 func (r Repo) Unchanged(base, path string, start, end int64) bool {
-	out, err := r.Git("diff", "--unified=0", "--inter-hunk-context=0", "--no-relative", "--no-ext-diff", "--no-textconv",
-		"--no-color", "--text", "--end-of-options", base+"^{commit}:"+path, "HEAD:"+path, "--")
+	out, err := r.diff("--unified=0", "--inter-hunk-context=0", "--end-of-options", base+"^{commit}:"+path, "HEAD:"+path, "--")
 	if err != nil {
 		return false
 	}

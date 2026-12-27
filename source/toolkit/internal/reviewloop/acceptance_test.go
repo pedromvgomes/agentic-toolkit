@@ -92,12 +92,12 @@ func TestARemarkNeitherReplacesNorStandsAsAnAcceptance(t *testing.T) {
 // when the ledger holds no such pass.
 func TestAnAcceptanceIsComparedWithTheHeadItsPassBeganAt(t *testing.T) {
 	ledger := &Ledger{doc: obj{"steps": []any{
-		obj{"step": "pass", "pass": 1, "head_before": "one"},
-		obj{"step": "check", "pass": 2, "head_before": "check"},
-		obj{"step": "pass", "pass": 2, "head_before": "two"},
+		obj{"step": "pass", "pass": int64(1), "head_before": "one"},
+		obj{"step": "check", "pass": int64(2), "head_before": "check"},
+		obj{"step": "pass", "pass": int64(2), "head_before": "two"},
 	}}}
 	for pass, want := range map[int]string{1: "one", 2: "two", 3: ""} {
-		if got := ledger.AcceptedHead(obj{"pass": pass}); got != want {
+		if got := ledger.AcceptedHead(obj{"pass": int64(pass)}); got != want {
 			t.Errorf("an acceptance of pass %d is compared with %q, want %q", pass, got, want)
 		}
 	}

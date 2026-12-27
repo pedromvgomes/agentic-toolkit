@@ -1561,14 +1561,19 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 		"When in doubt, the triager decides the finding as if nothing had been accepted.",
 		"dispatch `review-triager` again for that finding alone, with no accepted finding handed to it",
 		"The Dismissal check judges a match as it does every dismissal, handed both findings",
-		"the names of every file changed since (`git diff --name-only <accepted_head> HEAD`)",
+		"The Fixer hands the triager each one whose `stands` is true, as listed.",
+		"When the code has changed since and the scenario can no longer happen, a fix of the accepted finding included, the verifier agrees",
 		"When the verifier only could not tell the two apart, the owner decides, not the Fixer: change no code",
-		"`git diff --text --no-textconv --no-ext-diff <accepted_head> HEAD`",
+		"it takes `reviewed_head`, the `original_commit_id` of the oldest of its threads' root comments",
 		"with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does.",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("%s does not say %q", rel, want)
 		}
+	}
+	// A git command an agent types honours the change's own .gitattributes and .gitmodules.
+	if strings.Contains(contract, "<accepted_head> HEAD") {
+		t.Errorf("%s has an agent compare the accepted code itself", rel)
 	}
 	if strings.Contains(contract, "whatever its severity or origin, is **accepted**") {
 		t.Errorf("%s says a finding of any severity may be accepted", rel)

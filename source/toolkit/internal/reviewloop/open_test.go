@@ -75,6 +75,25 @@ func TestAnOverturnedDismissalIsOpenForTheChecksReason(t *testing.T) {
 	}
 }
 
+// A finding is carried with the commit its review read, a rejected pass's included, for
+// an acceptance on the pull request to be compared with.
+func TestAnOpenFindingNamesTheCommitItsReviewRead(t *testing.T) {
+	r := newRepo(t)
+	first := r.mustBegin("pass")["began_at"]
+	e := finding(1, "a", "RED", "fix", "unfixed")
+	e["finding"] = obj{"fingerprint": "a", "path": "a.go"}
+	r.recordStep([]obj{e}, nil, nil)
+	r.commit("a.go", 1)
+	found, _, err := OpenFindings(r.dir, "feat", r.head(), 7)
+	if err != nil || len(found) != 1 || found[0].Finding["reviewed_head"] != first {
+		t.Errorf("the finding is left open as %+v (%v), want it read at %v", found, err, first)
+	}
+	l := &Ledger{doc: obj{"open": obj{"step": "pass", "pass": int64(2), "head": "two"}}}
+	if got := l.passHead(2); got != "two" {
+		t.Errorf("the open pass read %q, want two", got)
+	}
+}
+
 func (r *repo) handOver(pr int, fingerprints ...string) {
 	r.t.Helper()
 	if err := HandOver(r.dir, "feat", r.head(), pr, fingerprints); err != nil {

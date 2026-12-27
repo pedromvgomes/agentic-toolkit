@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 const decideAgain = "; decide it as if nothing had been accepted, and record this step again"
@@ -49,7 +50,7 @@ func TestAnAcceptanceSettlesTheSameRiskInEveryLaterPass(t *testing.T) {
 	}
 	began := r.ledger()["steps"].([]any)[0].(map[string]any)["head_before"]
 	wantFields(t, "the accepted finding", found[0].(map[string]any), map[string]any{"fingerprint": "fp-1",
-		"failure_scenario": "a job runs another node", "accepted_head": began})
+		"failure_scenario": "a job runs another node", "accepted_head": began, "stands": true, "changed_files": []any{"doc.md"}})
 
 	sha := r.commit("a.go", 3)
 	r.mustRecordPass([]any{at("fp-2", "AMBER", 4), at("fp-1", "AMBER", 4), finding("fp-3", "RED")},
@@ -62,8 +63,7 @@ func TestAnAcceptanceSettlesTheSameRiskInEveryLaterPass(t *testing.T) {
 	wantFields(t, "the phase", r.status(), map[string]any{"next": "check", "dismissals_unchecked": 3.0,
 		"accepted": []any{map[string]any{"fingerprint": "fp-1", "tracked": "none"}}})
 	r.mustBegin("check")
-	agree := func(fp string) obj { return obj{"fingerprint": fp, "verdict": "agree"} }
-	mustHold(t, r.recordCheck([]any{agree("fp-1"), agree("fp-2"), agree("fp-4")}, []any{}))
+	mustHold(t, r.recordCheck([]any{agreed("fp-1"), agreed("fp-2"), agreed("fp-4")}, []any{}))
 	wantFields(t, "the checked phase", r.status(), map[string]any{"next": "clean"})
 }
 
@@ -164,21 +164,148 @@ func TestAnUnsettledMatchClaimsNoRedesign(t *testing.T) {
 	}
 }
 
-// The check cannot agree with a match once a later pass withdrew what it rests on,
-// and a rejected report that agreed holds nobody to it.
-func TestTheCheckAgreesOnlyWithAMatchThatStillRestsOnAnAcceptance(t *testing.T) {
+// matchedThen is a phase in which a match of fp-2 awaits the check after a later pass
+// decided the accepted finding, and those of extra, on doc.md as it then holds now.
+func matchedThen(t *testing.T, now string, decide func(sha string) obj, extra ...string) *repo {
+	t.Helper()
 	r := acceptedOnce(t, unpinned, unpinned+"more\n")
 	sha := r.commit("a.go", 3)
 	r.mustRecordPass([]any{at("fp-2", "AMBER", 2), finding("fp-3", "RED")}, []any{sameRisk("fp-2", "fp-1", "doc.md:2"), fixedBy("fp-3", sha)})
 	r.mustBegin("pass")
-	r.mustRecordPass([]any{at("fp-1", "AMBER", 2)}, []any{dismissal("fp-1")})
+	sha = r.commitFile("doc.md", now)
+	found, decided := []any{at("fp-1", "AMBER", 2)}, []any{decide(sha)}
+	for _, fp := range extra {
+		found, decided = append(found, at(fp, "AMBER", 2)), append(decided, dismissal(fp))
+	}
+	if decided[0].(obj)["outcome"] != "fixed" {
+		found, decided = append(found, finding("fp-9", "RED")), append(decided, with(fixedBy("fp-9", sha), obj{"fix_files": []string{"doc.md"}}))
+	}
+	r.mustRecordPass(found, decided)
+	return r
+}
+
+// The owner accepted the risk whatever a later pass decides about their finding, so
+// the check settles a match recorded before that as it does any dismissal, with no fix
+// to report. It is handed what they accepted and what changed since, the fix that
+// closed it included, and no later match rests on it.
+func TestAMatchOutlivesALaterDecisionOnTheAcceptedFinding(t *testing.T) {
+	for name, c := range map[string]struct {
+		now, line string
+		decide    func(sha string) obj
+		others    []any
+	}{
+		"fixed":     {"title\nnode is pinned\nend\nmore\n", "node is pinned", func(sha string) obj { return fixedBy("fp-1", sha) }, nil},
+		"dismissed": {unpinned + "less\n", "less", func(string) obj { return dismissal("fp-1") }, []any{agreed("fp-1")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := matchedThen(t, c.now, c.decide)
+			r.mustBegin("pass")
+			res := r.recordPass([]any{at("fp-4", "AMBER", 3)}, []any{sameRisk("fp-4", "fp-1", "doc.md:3")})
+			if res.code != 1 || !strings.Contains(res.stderr, "no longer stands accepted") {
+				t.Errorf("a new match to a finding decided otherwise was not refused: %s", res.stderr)
+			}
+			r.mustRecordPass([]any{}, []any{})
+			found := ledgerdoc.AsList(r.status()["accepted_findings"])
+			if len(found) != 1 {
+				t.Fatalf("status hands the check %v, not the accepted finding", found)
+			}
+			handed := found[0].(map[string]any)
+			wantFields(t, "the accepted finding", handed, map[string]any{"fingerprint": "fp-1", "stands": false,
+				"changed_files": []any{"a.go", "doc.md"}})
+			if diff := ledgerdoc.AsString(handed["diff"]); !strings.Contains(diff, "+"+c.line) || strings.Contains(diff, "a.go") {
+				t.Errorf("the check is handed another diff than its file's: %s", diff)
+			}
+			r.mustBegin("check")
+			mustHold(t, r.recordCheck(append(c.others, agreed("fp-2")), []any{}))
+			wantFields(t, "the match", entry(t, r.ledger(), 2, "fp-2"), map[string]any{"outcome": "dismissed", "dismissal_check": "agree"})
+			out := r.status()
+			wantFields(t, "the phase", out, map[string]any{"next": "clean"})
+			if out["accepted_findings"] != nil {
+				t.Errorf("a finding nothing rests on is still handed over: %v", out["accepted_findings"])
+			}
+		})
+	}
+}
+
+// One verdict settles a finding matched in one pass and dismissed on its own evidence
+// in the next, whatever became of the acceptance the first rested on.
+func TestOneVerdictSettlesAMatchAndALaterDismissalOfIt(t *testing.T) {
+	r := matchedThen(t, unpinned+"less\n", func(string) obj { return dismissal("fp-1") }, "fp-2")
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{}, []any{})
 	r.mustBegin("check")
-	agree := func(fp string) obj { return obj{"fingerprint": fp, "verdict": "agree"} }
-	const gone = "fp-2: agreed as the same risk as 'fp-1', which no longer stands accepted; overturn it and record this step again"
-	both := []any{agree("fp-1"), agree("fp-2")}
-	r.wantRejected("an agreement beside a violation", r.recordCheck(both[1:], []any{}), "fp-1: received no verdict", gone)
-	wantFailure(t, "an agreement", r.recordCheck(both, []any{}), refusedReport(gone))
-	mustHold(t, r.recordCheck([]any{agree("fp-1"), overturned("fp-2")}, []any{obj{"fingerprint": "fp-2", "outcome": "unfixed"}}))
+	mustHold(t, r.recordCheck([]any{agreed("fp-1"), agreed("fp-2")}, []any{}))
+	for _, pass := range []float64{2, 3} {
+		wantFields(t, "the dismissal", entry(t, r.ledger(), pass, "fp-2"), map[string]any{"dismissal_check": "agree"})
+	}
+}
+
+// Each match is judged on its own against what the owner accepted. Overturning the
+// accepted finding's own match leaves that finding standing for the owner, and takes no
+// ground from another.
+func TestOverturningOneMatchLeavesTheOthersTheirGround(t *testing.T) {
+	r := acceptedOnce(t, unpinned, unpinned+"more\n")
+	r.mustRecordPass([]any{at("fp-1", "AMBER", 2), at("fp-2", "AMBER", 2)},
+		[]any{sameRisk("fp-1", "fp-1", "doc.md:2"), sameRisk("fp-2", "fp-1", "doc.md:2")})
+	r.mustBegin("check")
+	out := mustHold(t, r.recordCheck([]any{overturned("fp-1"), agreed("fp-2")}, []any{obj{"fingerprint": "fp-1", "outcome": "unfixed"}}))
+	wantFields(t, "the phase", out, map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
+	wantFields(t, "the other match", entry(t, r.ledger(), 2, "fp-2"), map[string]any{"outcome": "dismissed", "dismissal_check": "agree"})
+}
+
+// A thread can be older than the pass that takes it up, and a finding the local phase
+// left open older than its thread. The owner accepts the code its review read, so code
+// pushed after that is not theirs, and with no such commit nothing can rest on it.
+func TestAPullRequestAcceptanceIsOfTheCodeItsReviewRead(t *testing.T) {
+	const changed = "and the evidence cites code that changed since the review of the finding the owner accepted"
+	for name, c := range map[string]struct {
+		reviewed, carried string
+		holds             bool
+	}{
+		"the code the pass began at": {"now", "", true},
+		"code pushed over since":     {"was", "", false},
+		"no commit named":            {"", "", false},
+		"no such commit":             {"gone", "", false},
+		"carried from older code":    {"now", "was", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			at := func(fp string) obj { return with(at(fp, "AMBER", 2), obj{"end_line": 2}) }
+			heads := map[string]string{"": "", "gone": strings.Repeat("a", 40)}
+			heads["was"] = r.commitFile("doc.md", unpinned)
+			heads["now"] = r.commitFile("doc.md", "title\nnode is unpinned and reads the token\nend\n")
+			if c.carried != "" {
+				r.push()
+				if err := reviewloop.CarryIn(r.dir, "feat", []reviewloop.OpenFinding{{Fingerprint: "fp-1", Outcome: reviewloop.OpenUnfixed,
+					Finding: with(at("fp-1"), obj{"reviewed_head": heads[c.carried]})}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.beginIn("pr")
+			if res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "pr", Fingerprint: "fp-1"}) }); res.code != 0 {
+				t.Fatalf("accept exited %d: %s", res.code, res.stderr)
+			}
+			accepted := at("fp-1")
+			if c.reviewed != "" {
+				accepted["reviewed_head"] = heads[c.reviewed]
+			}
+			sha := r.commit("a.go", 1)
+			mustHold(t, r.recordIn("pr", []any{accepted, finding("fp-0", "RED")}, []any{acceptance("fp-1", "none"), fixedBy("fp-0", sha)}))
+
+			status := r.run(func(o Options) (int, error) { return reviewloop.Status(o, "pr") }).out(t)
+			handed := ledgerdoc.AsList(status["accepted_findings"])[0].(map[string]any)
+			if _, compared := handed["changed_files"]; compared != (c.reviewed == "now" || c.reviewed == "was") {
+				t.Errorf("the triager is handed %v for code reviewed at %q", handed, c.reviewed)
+			}
+			r.beginIn("pr")
+			res := r.recordIn("pr", []any{at("fp-2")}, []any{sameRisk("fp-2", "fp-1", "doc.md:2")})
+			if c.holds {
+				mustHold(t, res)
+			} else {
+				wantFailure(t, name, res, refusedReport("fp-2: dismissed as the same risk as 'fp-1', "+changed+decideAgain))
+			}
+		})
+	}
 }
 
 // An `accept` is the owner's alone: a same_as on one stands in for no record of theirs.

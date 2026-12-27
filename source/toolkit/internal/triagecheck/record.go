@@ -41,7 +41,8 @@ type field struct {
 var (
 	findingFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"severity", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"category", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"reviewed_head", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -1053,14 +1054,12 @@ func held(fp, name, value string, lock map[string]string, errs *[]string) {
 }
 
 // checkLocks is what a Dismissal check's verdicts fix when its report is
-// rejected: the first agree or overturn given on each fingerprint awaiting it. An
-// agree with a match whose acceptance is gone can never be recorded, so it fixes
-// nothing.
-func (c *checker) checkLocks(rawVerdicts any, pending pendingChecks) reviewloop.Locks {
+// rejected: the first agree or overturn given on each fingerprint awaiting it.
+func checkLocks(rawVerdicts any, pending pendingChecks) reviewloop.Locks {
 	locks := reviewloop.Locks{}
 	for _, v := range named(rawVerdicts) {
 		fp, verdict := ledgerdoc.AsString(v["fingerprint"]), ledgerdoc.AsString(v["verdict"])
-		if pending.byFP[fp] != nil && (verdict == "agree" && c.withdrawn(pending.byFP[fp]) == "" || verdict == "overturn") {
+		if pending.byFP[fp] != nil && (verdict == "agree" || verdict == "overturn") {
 			locks.Set(fp, reviewloop.LockVerdict, verdict)
 		}
 	}
@@ -1461,7 +1460,9 @@ func sameAs(e obj) string {
 // checkSameRisk holds a dismissal as the risk of the accepted finding same to what
 // the ledger and git show: the owner accepted same in an earlier pass and it still
 // stands accepted once this pass is recorded, f is no more severe and in the same file, and the evidence cites
-// that file and nothing that changed since the review of same. The evidence says
+// that file and nothing that changed since the review of same. That is judged here
+// once: the owner accepted the risk whatever a later step decides about same, so a
+// recorded match is a dismissal like any other. The evidence says
 // which code the risk is in, since the lines a review gives are a model's, numbered
 // at whatever head it read. That the two are one risk, and that the evidence covers
 // it, is for the Dismissal check to judge, as with any dismissal. Each error is a
@@ -1756,8 +1757,7 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	recorded := ledger.Entries()
 	awaiting := ledger.AwaitingCheck()
 	pending := byFingerprint(recorded, awaiting)
-	c.ledger = ledger
-	c.locks = c.checkLocks(rawVerdicts, pending)
+	c.locks = checkLocks(rawVerdicts, pending)
 	var errs []string
 	verdicts, okV := shaped(rawVerdicts, "verdicts", verdictFields, &errs)
 	entries, okE := shaped(rawEntries, "report entries", checkFixFields, &errs)
@@ -1768,10 +1768,6 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	got := matchVerdicts(verdicts, pending, &errs)
 	locks := ledger.Locks()
 	for _, fp := range got.order {
-		if same := c.withdrawn(pending.byFP[fp]); same != "" && got.byFP[fp]["verdict"] == "agree" {
-			c.form(&errs, "%s: agreed as the same risk as %s, which no longer stands accepted; overturn it and record this step again",
-				fp, ledgerdoc.Repr(same))
-		}
 		held(fp, reviewloop.LockVerdict, ledgerdoc.AsString(got.byFP[fp]["verdict"]), locks[fp], &errs)
 	}
 	done := c.matchCheckFixes(entries, got, &errs)
@@ -1836,19 +1832,6 @@ func (p pendingChecks) redesignedChain(fp string) string {
 func (p pendingChecks) matched(fp string) bool {
 	entries := p.byFP[fp]
 	return len(entries) > 0 && sameAs(entries[len(entries)-1]) != ""
-}
-
-// withdrawn is the first finding entries were dismissed as the risk of that no
-// longer stands accepted, and "" when there is none.
-func (c *checker) withdrawn(entries []obj) string {
-	for _, e := range entries {
-		if same := sameAs(e); same != "" {
-			if _, ok := c.ledger.StandingAcceptance(same); !ok {
-				return same
-			}
-		}
-	}
-	return ""
 }
 
 // byFingerprint is the entries at each index of awaiting, by fingerprint.

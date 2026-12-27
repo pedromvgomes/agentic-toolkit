@@ -1,6 +1,7 @@
 package reviewloop
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
@@ -22,8 +23,8 @@ type OpenFinding struct {
 	Fingerprint string
 	// Outcome is one of the Open constants.
 	Outcome string
-	// Finding is the finding as its review reported it, and nil when the ledger
-	// was written without it.
+	// Finding is the finding as its review reported it, with the commit that review
+	// read as reviewed_head, and nil when the ledger was written without it.
 	Finding obj
 	// Reason is why a decided fix landed no commit, and is empty for a finding
 	// that is not carried or unfixed.
@@ -170,7 +171,10 @@ func LinesOf(f obj) FindingLines {
 // the ledger holds no entry of it.
 func (l *Ledger) openFinding(outcome string, e obj, more ...obj) OpenFinding {
 	f := OpenFinding{Fingerprint: ledgerdoc.AsString(e["fingerprint"]), Outcome: outcome}
-	f.Finding, _ = e["finding"].(obj)
+	if finding, ok := e["finding"].(obj); ok {
+		f.Finding = maps.Clone(finding)
+		f.Finding["reviewed_head"] = l.passHead(ledgerdoc.AsInt(e["pass"]))
+	}
 	if outcome == OpenCarried || outcome == OpenUnfixed {
 		f.Reason = ledgerdoc.AsString(e["reason"])
 		// The reason of an overturned dismissal argues for what the check refused.

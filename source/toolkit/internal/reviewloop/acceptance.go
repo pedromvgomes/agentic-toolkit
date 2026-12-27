@@ -139,19 +139,78 @@ func (l *Ledger) StandingAcceptance(fingerprint string) (obj, bool) {
 	return nil, false
 }
 
-// AcceptedHead is the commit the pass that recorded accepted began at, which is the
-// code the finding the owner read describes, and "" when the ledger holds no such
-// pass. The owner accepts later, once fixes of the same pass may have landed, so HEAD
-// at that time would pass off what those fixes changed as accepted.
-func (l *Ledger) AcceptedHead(accepted obj) string { return acceptedHead(l.doc, accepted) }
+// AcceptedHead is the commit whose code the finding accepted records describes: the
+// one its review read. The owner reads the finding as reported, so a later commit
+// would pass off what changed in between as accepted. In the local phase the pass
+// reviewed the commit it began at. On a pull request the thread can be older than the
+// pass, so the finding names the commit as reviewed_head, and one the local phase
+// left open keeps the one read there. It is "" when the ledger does not say.
+func (l *Ledger) AcceptedHead(accepted obj) string {
+	if l.doc["phase"] != "pr" {
+		return l.passHead(ledgerdoc.AsInt(accepted["pass"]))
+	}
+	finding, _ := accepted["finding"].(obj)
+	for _, raw := range ledgerdoc.AsList(l.doc["carried_in"]) {
+		if c := raw.(obj); c["fingerprint"] == accepted["fingerprint"] {
+			finding, _ = c["finding"].(obj)
+		}
+	}
+	return ledgerdoc.AsString(finding["reviewed_head"])
+}
 
-func acceptedHead(ledger, accepted obj) string {
-	for _, raw := range ledgerdoc.AsList(ledger["steps"]) {
-		if s := raw.(obj); s["step"] == "pass" && s["pass"] == accepted["pass"] {
+// passHead is the commit pass began at, the open one included, and "" when the
+// ledger holds no such pass.
+func (l *Ledger) passHead(pass int64) string {
+	for _, raw := range ledgerdoc.AsList(l.doc["steps"]) {
+		if s := raw.(obj); s["step"] == "pass" && ledgerdoc.AsInt(s["pass"]) == pass {
 			return ledgerdoc.AsString(s["head_before"])
 		}
 	}
+	if open := openStepOf(l.doc); open.Step == "pass" && open.Pass == pass {
+		return open.Head
+	}
 	return ""
+}
+
+// acceptedFindings is what the triager and the Dismissal check are handed to tell a
+// finding of an accepted risk by: each finding the owner accepted in the review's own
+// words, none of the triage's, with what changed since the code it describes. One git
+// cannot compare has no changed_files and no diff. An acceptance a later pass decided
+// otherwise is listed, with stands false, while a dismissal resting on it awaits the
+// check, which judges it against what the owner accepted.
+func (l *Ledger) acceptedFindings() []any {
+	var order []string
+	accepted, named := map[string]obj{}, map[string]bool{}
+	for _, e := range l.Entries() {
+		fp := ledgerdoc.AsString(e["fingerprint"])
+		if e["outcome"] == "accepted" {
+			if accepted[fp] == nil {
+				order = append(order, fp)
+			}
+			accepted[fp] = e
+		}
+		if awaits(e) {
+			named[ledgerdoc.AsString(e["same_as"])] = true
+		}
+	}
+	var out []any
+	for _, fp := range order {
+		_, stands := l.StandingAcceptance(fp)
+		f, ok := accepted[fp]["finding"].(obj)
+		if !ok || !stands && !named[fp] {
+			continue
+		}
+		f = maps.Clone(f)
+		head := l.AcceptedHead(accepted[fp])
+		f["accepted_head"], f["stands"] = head, stands
+		files, err := l.git.ChangedSince(head)
+		diff, diffErr := l.git.DiffSince(head, ledgerdoc.AsString(f["path"]))
+		if err == nil && diffErr == nil {
+			f["changed_files"], f["diff"] = ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(files)), diff
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // acceptanceSummary adds to out what status prints of the owner's
@@ -159,23 +218,12 @@ func acceptedHead(ledger, accepted obj) string {
 // recorded and whether it covers the open step, and every acceptance a pass
 // claimed that the owner had not recorded.
 func acceptanceSummary(ledger, out obj) {
-	// accepted_findings is what the triager is handed to tell a finding of an
-	// accepted risk by: the review's own words, none of the triage's, and the head
-	// the code is compared with.
-	var accepted, findings []any
+	var accepted []any
 	for _, e := range standingAcceptances(ledger) {
 		accepted = append(accepted, obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]})
-		if f, ok := e["finding"].(obj); ok {
-			f = maps.Clone(f)
-			f["accepted_head"] = acceptedHead(ledger, e)
-			findings = append(findings, f)
-		}
 	}
 	if len(accepted) > 0 {
 		out["accepted"] = accepted
-	}
-	if len(findings) > 0 {
-		out["accepted_findings"] = findings
 	}
 	// covers_open_step says whether `triage record` on the open step takes
 	// the acceptance. With no step open there is no step to cover, so it is

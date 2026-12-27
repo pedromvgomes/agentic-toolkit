@@ -34,10 +34,22 @@ accepted.
 **The code a match rests on is its evidence, and git says whether that changed.** The checker requires
 that the owner accepted the named finding in an earlier pass and it still stands, that the new one is no
 more severe and in the same file, and that the evidence cites that file and only lines unchanged since the
-commit the accepting pass began at. That is the code the finding describes, and fixes of the same pass
-can land before the owner accepts. It never reads where a review said either finding is: those lines are a
+commit the accepted finding's review read. That is the code the finding describes: commits can land before
+the pass takes the finding up, and fixes of the pass before the owner accepts. In the local phase the pass
+reviews the commit it begins at. On a pull request the finding's thread names the commit, and with none
+nothing rests on the acceptance. It never reads where a review said either finding is: those lines are a
 model's, numbered at whatever head it read, and a posted comment does not always carry them all. A refused
 match is no question for the owner: the finding is triaged again as if nothing had been accepted.
+
+**An acceptance is a fact about the code it was given for, not a state a match depends on.** Whether a match
+may rest on it is settled once, when the match's pass is recorded. A later step that decides the accepted finding
+otherwise lets no new match rest on it, and takes nothing from one already recorded, which the Dismissal check
+judges like any dismissal. When the accepted code has changed by then, the check agrees only if the scenario can
+no longer happen. If it still can, the changed code is not what the owner accepted, and it is fixed.
+
+**agtk makes the comparison the agents read.** `agtk code-review loop status` gives each accepted finding
+with the names of every file changed since and its own file's diff. The change under review can hide neither
+through its `.gitattributes` or `.gitmodules`, which a git command an agent types would honour.
 
 **The owner's own acceptance ends an unchecked dismissal of the same finding**, as a fix does, so no
 check can overturn it into a change of code they decided to leave.
@@ -54,6 +66,9 @@ check can overturn it into a change of code they decided to leave.
 - **Compare the lines the two reviews gave.** They are numbered at different heads, reach the ledger
   through a comment anyone's text can sit in, and say nothing about a second copy of the same line.
   Rejected.
+- **Hold a match to the acceptance again at the check.** Later passes fix, dismiss and match the accepted
+  finding in any order, so each order needs its own exception, and a match whose risk was since fixed could be
+  neither agreed with nor fixed. Rejected.
 - **Loosen the fingerprint.** It is what tells two defects on one line apart, and what a posted thread
   is matched by. Rejected.
 - **Show the reviewer what was accepted.** A finding it leaves out is one nobody can check. Rejected.
