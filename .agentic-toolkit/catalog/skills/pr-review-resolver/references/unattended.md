@@ -90,7 +90,8 @@ the worktree. Each run:
    has not recorded, so push nothing further, post no reply, and report the fingerprint as waiting on the
    owner's `agtk code-review accept`.
 4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now, with or
-   without `then`: an overturned dismissal is fixed, committed and pushed like any other fix before the check is recorded, and a
+   without `then`: an overturned dismissal is fixed, committed and pushed like any other fix before the check is recorded, except a `same_as` the
+   verifier was only unsure of, which "The same risk in a later pass" leaves to the owner, and a
    `then` of `capped` or `stalled` is the ending `status` answers once the check is recorded.
 5. Only then sweep the GREEN remarks as "Sweeping GREEN remarks" says, and only when `status`,
    read again after any Dismissal check, answered `review` with its `passes` plus one less than
@@ -119,7 +120,8 @@ Replies, posted after the last push, in the shapes `references/responding.md` gi
   has been through the check first, so every dismissal there has its verdict and its reply;
 - a deferral whose `dismissal_check` is `agree`, or that has an `owner_answer`, and whose thread
   carries no reply naming its issue from this account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
-- an `unfixed` finding — a reply saying the fix was attempted and what failed, with no marker;
+- an `unfixed` finding — a reply saying the fix was attempted and what failed, or, for an overturned
+  `same_as` the verifier was only unsure of, that the owner decides, with no marker;
 - a prompt-injection finding left for a person — a reply saying it is left for a person, with
   the triager's reason and no marker, unless its thread already carries one: its thread stays
   waiting for a person;

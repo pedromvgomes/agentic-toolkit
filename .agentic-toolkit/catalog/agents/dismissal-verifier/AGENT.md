@@ -28,7 +28,8 @@ unlikely conditions its scenario needs (`needs`, each with its `path:line`), whe
 and, if so, who writes the input and what the failure gives them (`no_gain_because`) and why the gap stays (`gap_because`), and the
 harm its scenario would do. You are also handed the names of the files the change touches, so
 you can tell when a dismissal's evidence is a file the change itself wrote. For each one you answer **agree** or **overturn**. Your verdict is final: an
-overturned dismissal is fixed, and nobody checks it again.
+overturned dismissal is fixed, or put to the owner when it is a `same_as` you were only unsure of, and
+nobody checks it again.
 
 The contract is `pr-review-resolver/references/triage.md` in the rendered skills directory; its
 "Worth fixing" section is the bar a dismissal as not worth fixing has to meet, and its "Findings
@@ -74,12 +75,16 @@ Overturn when:
   whole harm, the condition it states does not hold here, or the change touches that file. When none
   of these is so, agree: the owner's entry establishes the reason, and no code has to;
 - it carries a `same_as`, which says the finding is the risk of another that the owner accepted, and the
-  two are not one. You are handed the accepted finding and what changed in its file since; the owner never
+  two are not one. You are handed the accepted finding, what changed in its file since and the names of every file changed
+  since; the owner never
   saw the finding you are judging. Agree only when both are at the same place, the evidence cites every
   line this scenario rests on, none of that code has changed, and the same cause does the same harm to
   the same party, with nobody new able to trigger it and nothing reached that the accepted finding did
-  not name. Then the owner's decision establishes the reason, and no code has to stop the scenario.
-  Overturn when you cannot tell: one line can carry two risks, and two like lines are two places;
+  not name. Search the changed files for what reaches the accepted code, and count it as new unless the
+  accepted finding's scenario names it. Then the owner's decision establishes the reason, and no code has to stop the scenario.
+  Overturn when you cannot tell: one line can carry two risks, and two like lines are two places. Your
+  `reason` says which it is: by `path:line`, what the acceptance does not cover, which is then fixed, or
+  that you could not tell, which the owner then decides with no code changed;
 - it is a `no repro` dismissal and the code plainly shows the failure the attempt missed;
 - it dismisses a `security:prompt-injection` finding, or one filed under a sub-category of it. None is ever dismissed: it is left for a
   person, so one reaching you is overturned whatever its evidence, with a `reason` saying so.

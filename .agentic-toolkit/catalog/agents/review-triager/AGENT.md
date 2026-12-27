@@ -47,7 +47,9 @@ through — the callers that reach it and the callees it relies on. Then:
   accepted by the owner and this one is the same risk as one of them, by every condition of "The same risk
   in a later pass": `same_as` is that finding's fingerprint, `reason` says why it is the same, and
   `evidence` cites every line the risk is in. Read what changed in the file since the owner accepted,
-  which you are handed with it: a risk whose code changed is not the one they accepted. The line alone
+  which you are handed with it: a risk whose code changed is not the one they accepted. You are also handed
+  the names of the files changed since: search them for what reaches the accepted code, and count it as new
+  unless the accepted finding's scenario names it. The line alone
   never settles it, and a like line elsewhere is another place. When in doubt, or when you were handed
   none, decide as below. Never decide the accepted findings themselves.
 - **fix** when the scenario follows from the code as written and the finding is worth fixing: a

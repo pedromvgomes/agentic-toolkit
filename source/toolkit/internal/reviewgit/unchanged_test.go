@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Lines are unchanged when none was written and none between two of them was taken
-// out, whatever happened around them. The change's own attributes and the reader's
+// Lines are unchanged when none was written and none between or directly beside them was
+// taken out, whatever happened further off and whichever directory git runs in. The change's own attributes and the reader's
 // configuration hide no changed line, and what git cannot compare is not unchanged.
 func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 	dir := t.TempDir()
@@ -30,18 +30,24 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 	// Line 1 is new, 4 is rewritten as line 5, and 7 is gone between lines 7 and 8.
 	after := "new\n1\n2\n3\nfour\n5\n6\n8\n"
 	write(map[string]string{"f": after, ":(exclude)f": after, "added": body, ".gitattributes": "* binary\n"})
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		base, path string
 		start, end int64
 		want       bool
 	}{
 		{base, "f", 1, 1, false}, {base, "f", 2, 4, true}, {base, "f", 4, 5, false}, {base, "f", 5, 6, false},
-		{base, "f", 6, 7, true}, {base, "f", 7, 8, false}, {base, "f", 8, 8, true},
+		{base, "f", 6, 6, true}, {base, "f", 6, 7, false}, {base, "f", 7, 8, false}, {base, "f", 8, 8, false},
 		{base, "same", 1, 8, true}, {base, ":(exclude)f", 5, 5, false}, {base, "added", 3, 3, false},
 		{"", "same", 1, 1, false}, {"0123456789", "same", 1, 1, false}, {"--output=same", "same", 1, 1, false},
 	} {
-		if got := (Repo{Dir: dir}).Unchanged(c.base, c.path, c.start, c.end); got != c.want {
-			t.Errorf("Unchanged(%q, %q, %d, %d) = %v, want %v", c.base, c.path, c.start, c.end, got, c.want)
+		for _, in := range []string{dir, sub} {
+			if got := (Repo{Dir: in}).Unchanged(c.base, c.path, c.start, c.end); got != c.want {
+				t.Errorf("in %s: Unchanged(%q, %q, %d, %d) = %v, want %v", in, c.base, c.path, c.start, c.end, got, c.want)
+			}
 		}
 	}
 }

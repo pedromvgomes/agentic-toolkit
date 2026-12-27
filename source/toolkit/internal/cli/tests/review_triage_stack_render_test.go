@@ -1561,6 +1561,8 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 		"When in doubt, the triager decides the finding as if nothing had been accepted.",
 		"dispatch `review-triager` again for that finding alone, with no accepted finding handed to it",
 		"The Dismissal check judges a match as it does every dismissal, handed both findings",
+		"the names of every file changed since (`git diff --name-only <accepted_head> HEAD`)",
+		"When the verifier only could not tell the two apart, the owner decides, not the Fixer: change no code",
 		"with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does.",
 	} {
 		if !strings.Contains(contract, want) {

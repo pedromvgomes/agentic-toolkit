@@ -595,7 +595,8 @@ _Avoid_: rejection, suppression
 The one run, before a review phase ends, that re-reads only the **Dismissal**s against the
 code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
 left unanswered because the passes ran out. Its verdict is final: a dismissal it overturns goes
-back to the **Fixer** as a fix, and the fix is covered by the next review of the fix commits but
+back to the **Fixer** as a fix, or to the owner when it repeats an accepted risk and the check could
+only not tell the two apart, and the fix is covered by the next review of the fix commits but
 is not itself checked again; at the cap, that fix is a commit no review has read.
 _Avoid_: second opinion, appeal, audit
 

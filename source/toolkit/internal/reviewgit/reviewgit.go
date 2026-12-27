@@ -227,13 +227,14 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 }
 
 // Unchanged reports whether lines start to end of path are, at HEAD, what they were
-// at base: none was written since, and none between two of them was taken out. It is
-// false when base names no commit, or git cannot compare. The change under review
+// at base: none was written since, and none between two of them or directly beside
+// them was taken out. path is read from the repository root, wherever Dir is in it. It
+// is false when either commit has no such file, or git cannot compare. The change under review
 // sets neither how the path is read nor whether the file counts as text: a file
 // compared as binary shows no changed line.
 func (r Repo) Unchanged(base, path string, start, end int64) bool {
-	out, err := r.Git("--literal-pathspecs", "diff", "--unified=0", "--inter-hunk-context=0", "--no-ext-diff", "--no-textconv",
-		"--no-color", "--text", "--end-of-options", base+"^{commit}..HEAD", "--", path)
+	out, err := r.Git("diff", "--unified=0", "--inter-hunk-context=0", "--no-ext-diff", "--no-textconv",
+		"--no-color", "--text", "--end-of-options", base+"^{commit}:"+path, "HEAD:"+path, "--")
 	if err != nil {
 		return false
 	}
@@ -248,7 +249,7 @@ func (r Repo) Unchanged(base, path string, start, end int64) bool {
 			count, _ = strconv.ParseInt(m[2], 10, 64)
 		}
 		// Lines only taken out are placed after the line first names.
-		if count == 0 && first >= start && first < end || count > 0 && first <= end && first+count > start {
+		if count == 0 && first >= start-1 && first <= end || count > 0 && first <= end && first+count > start {
 			return false
 		}
 	}

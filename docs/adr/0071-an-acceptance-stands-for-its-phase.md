@@ -18,13 +18,16 @@ reach the other.
 **A finding that repeats an accepted risk is dismissed on that ground.** Only a finding the owner accepted
 themselves is ever recorded `accepted`, with their words and their record. A later one is the Fixer's
 decision not to act, which is what a dismissal is, so what holds a dismissal holds it: it cites code, the
-Dismissal check judges it, an overturned one is fixed, the loop report lists it, an owner's answer about the
-finding comes first, and a rejected step cannot turn a finding held worth fixing into one. Two things are
-its own. Its reply carries no false-positive marking, so it blocks approval as the accepted finding does.
-And it leaves the acceptance standing, for the next pass to rest on.
+Dismissal check judges it, one shown to be wrong is fixed, the loop report lists it, an owner's answer about the
+finding comes first, and a rejected step cannot turn a finding held worth fixing into one. Three things
+are its own. Its reply carries no false-positive marking, so it blocks approval as the accepted finding does.
+It leaves the acceptance standing, for the next pass to rest on. And when the check could only not tell
+whether the two are one, the owner is asked and no code changes: doubt is no reason to change code they
+decided to leave.
 
 **The triager says that two findings are one risk.** It is handed the findings the owner accepted, in
-the review's own words, with what changed in each one's file since, and names the one a new finding repeats
+the review's own words, with what changed in each one's file and the names of all files changed since, so that a new caller
+elsewhere is not taken for an old one, and names the one a new finding repeats
 in `same_as`. The reviewer is still told nothing, so it cannot leave a finding out because a like one was
 accepted.
 
