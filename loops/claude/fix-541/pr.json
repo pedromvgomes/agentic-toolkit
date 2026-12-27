@@ -1,0 +1,17 @@
+{
+  "branch": "claude/fix-541",
+  "created": "2026-12-27T08:37:18Z",
+  "entries": [],
+  "max": 1,
+  "open": {
+    "head": "e8a6fa9981ed68b67479525c9dcdcf048d1ac07c",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T08:37:18Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
