@@ -47,6 +47,7 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 			"Before the first review, run `agtk code-review answers --pr <N> --apply`",
 		},
 		".claude/skills/implement-backlog-item/references/pr-wait.md": {
+			"one that is not `closed` is a 9, unless its `step` is `cap`",
 			"**9, question open**",
 			"stays `agtk:in-review`",
 			"Before every wait, run `agtk code-review answers --pr <N> --apply`",
