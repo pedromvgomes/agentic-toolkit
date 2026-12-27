@@ -266,11 +266,11 @@ type OpenCodeAgentExt struct {
 // Codex-only lives here, the model included, since canonical Model names
 // Claude's models.
 type CodexAgentExt struct {
-	Model                string         `yaml:"model,omitempty"                  agtkdoc:"Codex model id for this subagent. Omit to inherit the session's model."`
-	ModelReasoningEffort string         `yaml:"model_reasoning_effort,omitempty" agtkdoc:"Codex reasoning-effort override for this subagent."`
-	SandboxMode          string         `yaml:"sandbox_mode,omitempty"           agtkdoc:"Codex sandbox mode override for this subagent."`
-	MCPServers           []string       `yaml:"mcp_servers,omitempty"            agtkdoc:"Names of mcp definitions this subagent is granted, by (category, name)."`
-	SkillsConfig         map[string]any `yaml:"skills_config,omitempty"          agtkdoc:"Codex skills.config fragment scoped to this subagent."`
+	Model                string           `yaml:"model,omitempty"                  agtkdoc:"Codex model id for this subagent. Omit to inherit the session's model."`
+	ModelReasoningEffort string           `yaml:"model_reasoning_effort,omitempty" agtkdoc:"Codex reasoning-effort override for this subagent."`
+	SandboxMode          string           `yaml:"sandbox_mode,omitempty"           agtkdoc:"Codex sandbox mode override for this subagent."`
+	MCPServers           []string         `yaml:"mcp_servers,omitempty"            agtkdoc:"Names of mcp definitions this subagent is granted, by (category, name). The render fails for a name that no mcp definition in it has."`
+	SkillsConfig         []map[string]any `yaml:"skills_config,omitempty"          agtkdoc:"Codex skills.config entries scoped to this subagent, each naming a skill by name or path and setting enabled."`
 }
 
 func (a *Agent) GetCommon() *Common { return &a.Common }

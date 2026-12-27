@@ -479,6 +479,9 @@ different refs are ambiguous and refused rather than guessed at.
 
 **An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
 inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.
+An agent's `extensions.codex.mcp_servers` names `mcp` definitions (an unknown name fails the render,
+a server Codex cannot take is left out and reported), and `skills_config` is a list, written as
+`[[skills.config]]`.
 
 **Codex expands no `${VAR}` in an MCP server.** The adapter translates an `env` entry
 `NAME: ${NAME}`, a header that is exactly `${VAR}` and `Authorization: Bearer ${VAR}`. A server

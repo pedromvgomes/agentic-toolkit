@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -103,8 +104,9 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 			ModelReasoningEffort: "high",
 			SandboxMode:          "workspace-write",
 			MCPServers:           []string{"git"},
-			SkillsConfig:         map[string]any{"enabled": true},
+			SkillsConfig:         []map[string]any{{"name": "foo", "enabled": false}},
 		}),
+		pdMCP("git", definitions.TransportStdio, &definitions.MCPServer{Command: "git-mcp", Args: []string{"-q"}}, nil, "default"),
 	}, "default")
 
 	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp}); err != nil {
@@ -133,6 +135,58 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 	}
 	if got["sandbox_mode"] != "workspace-write" {
 		t.Errorf("unexpected sandbox_mode: %v", got)
+	}
+	wantServers := map[string]any{"git": map[string]any{"command": "git-mcp", "args": []any{"-q"}}}
+	if !reflect.DeepEqual(got["mcp_servers"], wantServers) {
+		t.Errorf("mcp_servers = %#v, want %#v", got["mcp_servers"], wantServers)
+	}
+	wantSkills := map[string]any{"config": []any{map[string]any{"name": "foo", "enabled": false}}}
+	if !reflect.DeepEqual(got["skills"], wantSkills) {
+		t.Errorf("skills = %#v, want %#v", got["skills"], wantSkills)
+	}
+}
+
+// TestRender_AgentMCPServerUnknown: a subagent naming a server the render has
+// no definition of fails rather than writing a table Codex rejects.
+func TestRender_AgentMCPServerUnknown(t *testing.T) {
+	tmp := t.TempDir()
+	plan := makePlan([]resolver.PlannedDefinition{
+		pdAgent("reviewer", "d", "b\n", "", "default", &definitions.CodexAgentExt{MCPServers: []string{"git"}}),
+	}, "default")
+
+	err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp})
+	const want = `codex: agent "reviewer": extensions.codex.mcp_servers names "git", which no mcp definition in this render has`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+}
+
+// TestRender_AgentMCPServerSkipped: a server Codex cannot express is left out
+// of the subagent that names it, and both places report it.
+func TestRender_AgentMCPServerSkipped(t *testing.T) {
+	tmp := t.TempDir()
+	plan := makePlan([]resolver.PlannedDefinition{
+		pdAgent("reviewer", "d", "b\n", "", "default", &definitions.CodexAgentExt{MCPServers: []string{"legacy", "git"}}),
+		pdMCP("git", definitions.TransportStdio, &definitions.MCPServer{Command: "git-mcp"}, nil, "default"),
+		pdMCP("legacy", definitions.TransportSSE, &definitions.MCPServer{URL: "https://x.test"}, nil, "default"),
+	}, "default")
+
+	var out bytes.Buffer
+	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	for _, want := range []string{
+		"codex: agent \"reviewer\": mcp \"legacy\" left out: it is not rendered for Codex\n",
+		"codex: mcp \"legacy\" not rendered: sse transport has no Codex equivalent (Codex speaks stdio and streamable http)\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	got := mustReadTOML(t, filepath.Join(tmp, ".codex/agents/reviewer.toml"))
+	want := map[string]any{"git": map[string]any{"command": "git-mcp"}}
+	if !reflect.DeepEqual(got["mcp_servers"], want) {
+		t.Errorf("mcp_servers = %#v, want %#v", got["mcp_servers"], want)
 	}
 }
 

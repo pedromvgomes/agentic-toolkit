@@ -367,7 +367,11 @@ addressed by.
 An agent's `model:` names one of Claude's models, so it is not written for
 Codex. The subagent inherits the session's model, and the render says so
 for each agent that names one; `extensions.codex.model` pins a Codex model
-instead.
+instead. An agent's `extensions.codex.mcp_servers` names `mcp`
+definitions, and each is written into the agent's file as `.codex/config.toml`
+holds it: a name the render has no definition of fails it, and a server Codex
+cannot take is left out and reported. `extensions.codex.skills_config` is a
+list, written as `[[skills.config]]`.
 
 Codex expands no `${VAR}` in an MCP server. The adapter translates these
 forms, and no other:

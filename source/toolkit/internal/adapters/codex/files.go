@@ -37,12 +37,17 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 	var rules []*definitions.Rule
 	var notes []string
 
-	skillNames := map[string]bool{}
+	skillNames, mcpNames := map[string]bool{}, map[string]bool{}
 	for _, d := range plan.Definitions {
 		if d.Category == definitions.CategorySkill {
 			skillNames[d.Name] = true
 		}
+		if d.Category == definitions.CategoryMCP {
+			mcpNames[d.Name] = true
+		}
 	}
+	// The notes on these servers are reported with config.toml.
+	mcpServers, _ := collectMCPServers(plan)
 
 	for _, d := range plan.Definitions {
 		switch d.Category {
@@ -82,14 +87,12 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 			}
 			ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, ".agents/skills/"+d.Name, "SKILL.md", content))
 		case definitions.CategoryAgent:
-			content, err := renderAgent(d.Definition)
+			op, agentNotes, err := planAgent(d, rts, mcpNames, mcpServers)
 			if err != nil {
 				return nil, err
 			}
-			ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, ".codex/agents", d.Name+".toml", content))
-			if note := modelNote(d.Definition.(*definitions.Agent)); note != "" {
-				notes = append(notes, note)
-			}
+			ops = append(ops, op)
+			notes = append(notes, agentNotes...)
 		case definitions.CategoryInstruction:
 			instructions = append(instructions, d)
 		case definitions.CategoryWorkflow:
@@ -117,6 +120,24 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 	}
 	sort.Slice(ops, func(i, j int) bool { return ops[i].RelPath < ops[j].RelPath })
 	return ops, nil
+}
+
+// planAgent builds the one file of a subagent and the notes on what it leaves
+// out. declared and servers are what grantedServers takes.
+func planAgent(d resolver.PlannedDefinition, rts roots, declared map[string]bool, servers map[string]any) (fsops.WholeOp, []string, error) {
+	a := d.Definition.(*definitions.Agent)
+	granted, notes, err := grantedServers(a, declared, servers)
+	if err != nil {
+		return fsops.WholeOp{}, nil, err
+	}
+	content, err := renderAgent(a, granted)
+	if err != nil {
+		return fsops.WholeOp{}, nil, err
+	}
+	if note := modelNote(a); note != "" {
+		notes = append(notes, note)
+	}
+	return fsops.SingleFileOp(rts.ProjectRoot, ".codex/agents", d.Name+".toml", content), notes, nil
 }
 
 // renderSkill renders a skill's SKILL.md. Codex's documented frontmatter
