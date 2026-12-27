@@ -3,51 +3,77 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
 )
 
-// checkProjectFile refuses path when its links lead outside project or into a
-// .git directory: a repository can commit a link, and following one reads or
-// overwrites a file no branch can commit.
-func checkProjectFile(project, path string) error {
-	if (fsops.Ops{}).Preflight(fsops.Paths{Project: project, Followed: []string{path}}) != nil {
+// checkProjectFile refuses path when its links lead outside the directory it
+// has to stay in, or into a .git directory: a repository can commit a link,
+// and following one reads or overwrites a file no branch can commit. A path in
+// base has to stay in base, and one elsewhere in the repository it is written
+// in. A path in neither was put there by the user, links included.
+func checkProjectFile(base, path string) error {
+	root, err := filepath.Abs(base)
+	if err != nil {
+		return err
+	}
+	if path, err = filepath.Abs(path); err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(rel) {
+		if root = enclosingRepository(path); root == "" {
+			return nil
+		}
+	}
+	if (fsops.Ops{}).Preflight(fsops.Paths{Project: root, Followed: []string{path}}) != nil {
 		return fmt.Errorf("%s %w; remove the symbolic link on that path", path, fsops.ErrOutsideProject)
 	}
 	return nil
+}
+
+// enclosingRepository returns the innermost git repository path is written in,
+// or "" when there is none. The walk goes down from the top and stops at a
+// link inside a repository: what lies behind it is not that repository's, and
+// a .git found there would let the link vouch for itself.
+func enclosingRepository(path string) string {
+	var dirs []string
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		dirs = append(dirs, dir)
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	repo := ""
+	for _, dir := range slices.Backward(dirs) {
+		if info, err := os.Lstat(dir); err != nil || repo != "" && info.Mode()&fs.ModeSymlink != 0 {
+			break
+		}
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			repo = dir
+		}
+	}
+	return repo
 }
 
 // checkProjectPaths refuses an invocation whose entry manifest or lockfile is
 // a link that leads out of the project. Env runs it for every command that
 // takes the manifest flags, so none of them reads or writes either file first.
 func checkProjectPaths(env *Env) error {
-	apply, project := env.WorkDir, projectRoot(env)
 	if env.SourceDir == "" {
-		apply = project
+		return errors.Join(
+			checkProjectFile(env.WorkDir, configFilePath(env)),
+			checkProjectFile(env.WorkDir, lockfilePath(env)),
+		)
 	}
 	return errors.Join(
-		checkProjectFile(project, configFilePath(env)),
-		checkProjectFile(apply, lockfilePath(env)),
+		checkProjectFile(env.SourceDir, configFilePath(env)),
+		checkProjectFile(env.WorkDir, lockfilePath(env)),
+		checkProjectFile(env.WorkDir, memoryManifestPath(env)),
 	)
-}
-
-// projectRoot returns the directory the entry manifest has to stay inside. A
-// --config path below the working directory is held to the working directory:
-// its own directory may be a committed link, and would vouch for itself.
-func projectRoot(env *Env) string {
-	if env.SourceDir != "" || env.ConfigPath == "" {
-		return stackDir(env)
-	}
-	work, err := filepath.Abs(env.WorkDir)
-	if err != nil {
-		return stackDir(env)
-	}
-	if rel, err := filepath.Rel(work, env.ConfigPath); err != nil || !filepath.IsLocal(rel) {
-		return stackDir(env)
-	}
-	return work
 }
 
 // writeProjectFile writes a committed file, creating its directory first. The

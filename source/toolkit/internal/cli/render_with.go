@@ -202,7 +202,7 @@ func loadEphemeralStacks(env *Env, cache *sourcestore.Cache, lock *lockfile.Lock
 		if arg.remote() {
 			e, err = fetchEphemeralStack(provider, arg)
 		} else {
-			e, err = localEphemeralStack(arg)
+			e, err = localEphemeralStack(env.WorkDir, arg)
 		}
 		if err != nil {
 			return nil, err
@@ -244,8 +244,11 @@ func fetchEphemeralStack(provider *sourcestore.LockFirstProvider, arg withArg) (
 }
 
 // localEphemeralStack returns the local file arg names as an ephemeral stack.
-func localEphemeralStack(arg withArg) (resolver.EphemeralStack, error) {
+func localEphemeralStack(workDir string, arg withArg) (resolver.EphemeralStack, error) {
 	p, abs := arg.raw, arg.path
+	if err := checkProjectFile(workDir, abs); err != nil {
+		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
+	}
 	info, err := os.Stat(abs)
 	if err != nil {
 		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)

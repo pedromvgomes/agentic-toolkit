@@ -470,11 +470,12 @@ project.
 A link that agtk would otherwise pass over fails the command too: one whose target does not exist,
 and a skill, agent or command group that is a link to a directory.
 
-The entry manifest, the lockfile and the review manifest `agtk code-review init` writes may be a
+The entry manifest, the lockfile and the review manifest may be a
 link, or sit under one, as long as it leads to a place inside the project (for a lockfile under
 `--source`, the apply directory) and outside any `.git` directory. Otherwise every command that uses
-the file fails before it reads or writes it. A `--config` file below the working directory has to
-stay inside the working directory; one elsewhere is yours to choose.
+the file fails before it reads or writes it. A path you give with `--config` or `--with` has to stay
+inside the working directory or, when it is elsewhere, inside the git repository it is written in.
+Outside any repository it is yours to choose, links included.
 
 `--scope user` is exempt from the check on rendered paths: only you can place a link in your home
 directory, so a directory you link elsewhere is followed. A link at a rendered file's own name is
