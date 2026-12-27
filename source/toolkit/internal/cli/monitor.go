@@ -46,6 +46,9 @@ const (
 		"It also refuses, writing nothing, when OTEL_LOG_TOOL_DETAILS, the file's or\n" +
 		"else the environment's, is set to something other than 1, true, yes or on\n" +
 		"(any case). Remove it or set it to 1 to proceed.\n" +
+		"When neither sets it, it refuses, writing nothing, if OTEL_TRACES_EXPORTER,\n" +
+		"the file's or else the environment's, is set and is not none: tool inputs\n" +
+		"would be added to those traces. Set OTEL_LOG_TOOL_DETAILS to 1 to proceed.\n" +
 		"The output names each of the six, with the value it had, when the file's is\n" +
 		"replaced, or when the file has none and the environment's is overridden.\n" +
 		"\n" +
@@ -55,15 +58,16 @@ const (
 		"metrics it only puts real agent, skill, plugin and MCP names in place of\n" +
 		"placeholders. While Claude Code's detailed beta tracing is active, logs go to\n" +
 		"BETA_TRACING_ENDPOINT and the collector gets none. The output says so on every\n" +
-		"run, whether or not you use any of these: they are not looked up.\n" +
+		"run, whether or not you use any of these. Metrics exporters and beta tracing\n" +
+		"are not detected.\n" +
 		"\n" +
 		"Managed settings are not read. They outrank these variables, and a logs\n" +
 		"destination they set receives the tool details too.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
-		"  1  refused over a logs variable, OTLP headers or OTEL_LOG_TOOL_DETAILS, or\n" +
-		"     the settings file could not be read or written\n" +
+		"  1  refused over a logs variable, OTLP headers, OTEL_LOG_TOOL_DETAILS or a\n" +
+		"     traces exporter, or the settings file could not be read or written\n" +
 		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"

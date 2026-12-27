@@ -247,15 +247,12 @@ func TestTelemetryNamesEachVariableOfTheEnvironmentItOverrides(t *testing.T) {
 // what a session exports is not agtk's to predict from these variables.
 func TestTelemetrySaysTheSameWhateverElseIsConfigured(t *testing.T) {
 	const (
-		traces  = "OTEL_TRACES_EXPORTER"
 		metrics = "OTEL_METRICS_EXPORTER"
 		beta    = "BETA_TRACING_ENDPOINT"
 		betaOn  = "ENABLE_BETA_TRACING_DETAILED"
 		remote  = "https://otel.example.com"
 	)
 	for name, tc := range map[string]struct{ file, env map[string]string }{
-		"traces in the file":                  {file: map[string]string{traces: "otlp"}},
-		"traces in the environment":           {env: map[string]string{traces: "otlp"}},
 		"metrics in the file":                 {file: map[string]string{metrics: "otlp"}},
 		"metrics in the environment":          {env: map[string]string{metrics: "otlp"}},
 		"beta endpoint alone in the file":     {file: map[string]string{beta: remote}},
@@ -513,6 +510,58 @@ func TestTelemetryRefusesToolDetailsThatAreOff(t *testing.T) {
 			if got := readFile(t, path); got != tc.content {
 				t.Errorf("a refused run changed the file: %s", got)
 			}
+		})
+	}
+}
+
+func TestTelemetryRefusesToAddToolDetailsToExportedTraces(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		env     map[string]string
+		// inFile says the refusal names the file, else the environment.
+		inFile bool
+	}{
+		"file":        {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp"}}`, inFile: true},
+		"environment": {content: `{}`, env: map[string]string{"OTEL_TRACES_EXPORTER": "otlp"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, path := settingsDirWith(t, tc.content)
+			where := "the environment"
+			if tc.inFile {
+				where = path
+			}
+			// The whole message, so that it carries no value.
+			want := "OTEL_TRACES_EXPORTER is set in " + where + ", and tool inputs, such as command text, would be added to those traces; nothing was written; set OTEL_LOG_TOOL_DETAILS to 1 to proceed"
+			if _, err := initIn(dir, tc.env); err == nil || err.Error() != want {
+				t.Fatalf("err = %v, want %q", err, want)
+			}
+			if got := readFile(t, path); got != tc.content {
+				t.Errorf("a refused run changed the file: %s", got)
+			}
+		})
+	}
+}
+
+func TestTelemetryAcceptsTracesThatGetNoNewToolDetails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		env     map[string]string
+	}{
+		"none": {content: `{"env":{"OTEL_TRACES_EXPORTER":" None "}}`},
+		"none in the file over an exporter": {
+			content: `{"env":{"OTEL_TRACES_EXPORTER":"none"}}`,
+			env:     map[string]string{"OTEL_TRACES_EXPORTER": "otlp"},
+		},
+		"empty":                 {content: `{"env":{"OTEL_TRACES_EXPORTER":""}}`, env: map[string]string{"OTEL_TRACES_EXPORTER": ""}},
+		"opted in, in the file": {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp","OTEL_LOG_TOOL_DETAILS":"1"}}`},
+		"opted in, environment": {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp"}}`, env: map[string]string{"OTEL_LOG_TOOL_DETAILS": "1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, path := settingsDirWith(t, tc.content)
+			if _, err := initIn(dir, tc.env); err != nil {
+				t.Fatal(err)
+			}
+			checkSet(t, path, 43180)
 		})
 	}
 }

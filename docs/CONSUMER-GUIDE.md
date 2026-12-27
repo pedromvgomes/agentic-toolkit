@@ -1238,6 +1238,12 @@ lost.
   environment's, is set to something other than `1`, `true`, `yes` or `on` (any case), the command
   writes nothing and exits 1. It names the variable and where it is set, never its value. An empty
   value counts as unset. Remove the variable or set it to `1` to proceed.
+- **Traces you already export** stop the command until you opt in. When neither the file's `env` nor
+  the environment sets `OTEL_LOG_TOOL_DETAILS`, and `OTEL_TRACES_EXPORTER`, the file's value or else
+  the environment's, is set to something other than `none` (any case), turning tool details on would
+  add tool inputs, such as command text, to those traces. The command writes nothing and exits 1,
+  naming the variable and where it is set, never its value. An empty value counts as unset. Set
+  `OTEL_LOG_TOOL_DETAILS` to `1` to proceed.
 - **A loopback endpoint on another port** is not left alone. An
   `http://127.0.0.1:<any port>/v1/logs` endpoint is replaced, with the exporter and protocol beside
   it, even when it is an OpenTelemetry collector of your own, which then receives no more logs.
@@ -1245,7 +1251,8 @@ lost.
   is replaced, and the output names the variable with the value it had, so it can be put back. When
   the file has none and the environment holds another value, the file's overrides it and the output
   names that too.
-- **Traces and metrics you export yourself** keep their destination, but telemetry is on for them.
+- **Traces and metrics you export yourself** keep their destination, but once the command succeeds
+  telemetry is on for them.
   `OTEL_LOG_TOOL_DETAILS=1` adds tool inputs to trace spans (the full text of Bash commands, any token
   written inline included). In metrics it only puts real agent, skill, plugin and MCP names in place
   of placeholders.
@@ -1254,8 +1261,8 @@ lost.
   `ENABLE_BETA_TRACING_DETAILED` is on and that endpoint is set.
 
 The output says on every run that telemetry is on for your own traces and metrics, that logs and
-traces carry tool inputs, and that detailed beta tracing moves the logs. The command does not look up
-whether any of it applies to you, so check it against your own setup.
+traces carry tool inputs, and that detailed beta tracing moves the logs. The command does not detect
+metrics exporters or beta tracing, so check those against your own setup.
 
 Every other setting keeps its value, and nothing is written when the six already hold theirs. A write
 sorts the keys and indents the file anew, so the first one can show as a whole-file diff where the

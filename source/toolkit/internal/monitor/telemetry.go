@@ -25,6 +25,7 @@ const (
 	logsEndpointEnv    = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
 	logsIntervalEnv    = "OTEL_LOGS_EXPORT_INTERVAL"
 	logToolDetailsEnv  = "OTEL_LOG_TOOL_DETAILS"
+	tracesExporterEnv  = "OTEL_TRACES_EXPORTER"
 	headersEnv         = "OTEL_EXPORTER_OTLP_HEADERS"
 	logsHeadersEnv     = "OTEL_EXPORTER_OTLP_LOGS_HEADERS"
 )
@@ -76,7 +77,10 @@ func SettingsDir() (string, error) {
 //
 // It also refuses when OTEL_LOG_TOOL_DETAILS, the file's value or else the
 // environment's, is set and is not on: turning it on would send command text to
-// every destination of a person who switched it off.
+// every destination of a person who switched it off. When neither sets it, it
+// refuses if OTEL_TRACES_EXPORTER, the file's value or else the environment's,
+// is set and is not none: turning it on would add command text to traces the
+// person already exports.
 //
 // The Outcome is one line, which also names each variable whose value in the
 // file is replaced or whose value in the environment is overridden, with that
@@ -85,9 +89,9 @@ func SettingsDir() (string, error) {
 //
 // What else the variables reach depends on Claude Code's version, its other
 // variables and the account. The line states that in full on every run, as
-// conditions that hold for any configuration, and nothing here reads those
-// other variables: a guess at what a session will export makes the line false
-// or the refusal wrong.
+// conditions that hold for any configuration. Metrics exporters and beta
+// tracing are not detected: a guess at what a session will export makes the
+// line false or the refusal wrong.
 //
 // Managed settings are not read. They outrank these variables, and a logs
 // destination they set receives the tool details too.
@@ -217,10 +221,30 @@ func refusal(path string, env map[string]any, helper any, envVar func(name strin
 	} else if v, ok := envVar(logToolDetailsEnv); ok {
 		details, where = v, "the environment"
 	}
-	if where != "" && !isOn(details) {
+	if where == "" {
+		return tracesRefusal(path, fileVar, envVar)
+	}
+	if !isOn(details) {
 		return fmt.Errorf("%s is set in %s and is not on; nothing was written; remove it or set it to 1", logToolDetailsEnv, where)
 	}
 	return nil
+}
+
+// tracesRefusal is why OTEL_LOG_TOOL_DETAILS, which neither source sets, must
+// not be turned on, or nil: it adds tool inputs to the spans of a traces
+// exporter. path is the settings file, and fileVar and envVar read a variable
+// that source sets.
+func tracesRefusal(path string, fileVar, envVar func(name string) (string, bool)) error {
+	exporter, ok := fileVar(tracesExporterEnv)
+	where := path
+	if !ok {
+		exporter, ok = envVar(tracesExporterEnv)
+		where = "the environment"
+	}
+	if !ok || strings.EqualFold(strings.TrimSpace(exporter), "none") {
+		return nil
+	}
+	return fmt.Errorf("%s is set in %s, and tool inputs, such as command text, would be added to those traces; nothing was written; set %s to 1 to proceed", tracesExporterEnv, where, logToolDetailsEnv)
 }
 
 // isOn reports whether a variable's value switches it on: 1, true, yes or on in
