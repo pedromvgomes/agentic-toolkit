@@ -396,6 +396,9 @@ func Status(o Options, phase string) (int, error) {
 			return err
 		}
 		out["entries"] = ledger.doc["entries"]
+		if accepted := ledger.acceptedFindings(); len(accepted) > 0 {
+			out["accepted_findings"] = accepted
+		}
 		if carried := ledger.doc["carried_in"]; carried != nil {
 			out["carried_in"] = carried
 		}
