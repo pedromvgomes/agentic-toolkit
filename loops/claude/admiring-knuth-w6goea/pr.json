@@ -68,16 +68,188 @@
       "path": ".agentic-toolkit/catalog/skills/review-pull-request/SKILL.md",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_ask.go:410"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The phase caps at pass 5 with one unreviewed commit and the owner replies `agtk: keep`. The unattended implement-backlog-item run goes on past capped to make the pull request mergeable (review.md:74), or the owner asks for work by hand, and new commits are pushed. `status` still answers `capped`, now with more unreviewed commits, and passes is still 5. review-pull-request/SKILL.md:287-288 says `begin` opens no pass until the owner answers `agtk: more` on the question `agtk code-review ask --pr <N>` posts. That command prints 'Nothing to ask' because `r.Passes == passes`, so the described path does not exist and the owner is never told the change they kept has grown.",
+        "fingerprint": "d5d3d2f0f676",
+        "issue": "A `keep` answer is matched on the pass count alone, not on the commits the owner was asked about. Commits pushed after the keep never trigger a new question, because a capped phase cannot take the pass that would change the count. The owner's 'leave the change as it stands' is therefore silently extended to code that did not exist when they answered, and the terminal-only `loop raise` becomes the sole way on, which is what this change sets out to avoid. Approval still requires a complete review of the head, so nothing is approved unread.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_ask.go",
+        "roots": [
+          5065257995
+        ],
+        "severity": "AMBER",
+        "start_line": 413
+      },
+      "fingerprint": "d5d3d2f0f676",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_ask.go",
+        "source/toolkit/internal/reviewloop/question.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "2a68ae09c8a7ba092272119f0f1592f57d45df70",
+        "fingerprints": [
+          "e1a11fec3f64"
+        ]
+      },
+      "line": 413,
+      "loses": "An owner who kept the change and then asks for more work is sent to a question that is never posted.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/codereview_ask.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/review-pull-request/SKILL.md:287",
+      "reason": "The keep answer outlived the commits it was given for. Leaving the change as it stands needs no answer now, so there is no keep to outlive anything, and the offer stays open for commits that land later.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheCapIsOfferedAndNeverWaitedFor",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_ask.go:410"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pr phase takes its last allowed pass (for example 5 of 5). That pass lands a fix and leaves a security:prompt-injection finding `left`. `agtk code-review ask` posts two questions, cap and injection; TestAskAsksAboutTheCapOnlyWhenNoAnswerGivesPasses asserts this pair ('beside an injection': 2). The owner replies `agtk: more` on the cap thread and has not yet decided the injection thread. `answers --apply` (codereview_answers.go:147) calls ApplyAnswer, and givePasses raises max to 7. In state(), `passes(ledger) >= max` is now false, so ending() returns `review` and state() returns it at line 263-264, before the `left` check at line 295. `status` answers `review`, the resumed loop begins a pass and pushes fixes, and the injection question is still open. If the owner then answers `agtk: stop` there, the passes were already spent.",
+        "fingerprint": "818043a1368e",
+        "issue": "Answering `agtk: more` on the cap question reopens the phase at once, even while a prompt-injection question asked at the same ending is still unanswered. The state machine's documented contract is that the phase 'waits until every question of the ending is answered, so no pass is spent while the owner is still deciding' (state.go:188-190), and triage.md:1133 repeats it. The contract holds for bugs, because an unanswered bug keeps the phase stalled or asked. It does not hold here: `left` is evaluated only after `ending()` has already returned `review`. The owner pays for up to two review passes, with fix commits pushed, on a pull request they may be about to stop.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/answers.go",
+        "roots": [
+          5065257998
+        ],
+        "severity": "AMBER",
+        "start_line": 169
+      },
+      "fingerprint": "818043a1368e",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_ask.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 169,
+      "loses": "The owner pays for passes on a pull request they may be about to stop.",
+      "needs": [
+        {
+          "condition": "A prompt-injection finding stands at the ending at which the phase reaches its cap with unreviewed commits",
+          "line": "source/toolkit/internal/cli/codereview_ask.go:404"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewloop/answers.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_answers.go:147",
+      "reason": "The cap was asked about beside a prompt-injection finding, so more passes could start before the owner decided the other. The cap is asked about only when no other question is.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAskAsksAboutTheCapOnlyWhenItAsksNothingElse",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewloop/report.go:657"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pr phase is capped at 5 passes and the owner replies `agtk: keep`. `answers --apply` records it and closes the question; the phase stays `capped`. The loop republishes `loop report --phase pr`, whose footer says the owner can answer what the loop asks on this pull request. The owner changes their mind and replies `agtk: more` on that thread. On the next `answers --apply`, askingOf finds `kept` true and returns no cap question, so applyAnswers prints only the 'already applied: ... keep' line and returns at line 119 without reading the threads. The new reply is neither applied nor reported as refused, no pass is given, and `ask` prints 'Nothing to ask'. Only `loop raise` at a terminal works.",
+        "fingerprint": "7c5f38228eb2",
+        "issue": "The capped footer always tells the pr owner to answer 'what the loop asks on this pull request', including after they answered `agtk: keep`, when the loop asks nothing about the cap and the question is closed. triage.md:1129 tells the loop to update the loop-report comment right after a keep, so this wrong instruction is what gets published. An owner who follows it replies on a closed question, and the reply is silently ignored.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/report.go",
+        "roots": [
+          5065258000
+        ],
+        "severity": "AMBER",
+        "start_line": 657
+      },
+      "fingerprint": "7c5f38228eb2",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_ask.go",
+        "source/toolkit/internal/reviewloop/answers.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 657,
+      "loses": "An owner who changes their mind replies on a closed question and nothing says so.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewloop/report.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:1129",
+      "reason": "The footer sent an owner who had answered keep to a closed question. Without keep the question at the cap stays open, so the footer is true.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheCapIsOfferedAndNeverWaitedFor",
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "c7922ac54210",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/implement-backlog-item/references/review.md"
+      ],
+      "line": 43,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/review.md",
+      "reason": "The capped row no longer says the wait ends on a question, and the report links one only when there is one.",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "8a04f770128eabd5c92cdd0de63e65c1558b5703",
-    "pass": 2,
-    "review_base": "ed863ab989b1524912e04608fd46a1811a04dc5a",
-    "started": "2026-12-27T08:19:19Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -92,6 +264,23 @@
       "head_before": "ed863ab989b1524912e04608fd46a1811a04dc5a",
       "pass": 1,
       "recorded": "2026-12-27T08:13:30Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f"
+      ],
+      "fingerprints": [
+        "7c5f38228eb2",
+        "818043a1368e",
+        "d5d3d2f0f676"
+      ],
+      "head_after": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+      "head_before": "8a04f770128eabd5c92cdd0de63e65c1558b5703",
+      "pass": 2,
+      "recorded": "2026-12-27T08:26:19Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
