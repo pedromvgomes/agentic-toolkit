@@ -13,8 +13,10 @@
 //     internal/adapters/fsops — this package supplies only the category-
 //     to-directory mapping and the per-category frontmatter shape.
 //  2. Managed-region files (CLAUDE.md). agtk owns only the region between
-//     <!-- BEGIN AGTK MANAGED --> and <!-- END AGTK MANAGED -->; content
-//     outside the markers is preserved verbatim. When CLAUDE.md does not
+//     <!-- BEGIN AGTK MANAGED --> and <!-- END AGTK MANAGED -->, each
+//     alone on its line; content outside the markers is preserved
+//     verbatim, and marker lines that do not bound exactly one region are
+//     refused. When CLAUDE.md does not
 //     exist, project-scope renders create it with just the managed
 //     block — CLAUDE.md never reads or references AGENTS.md, which (when
 //     a stack also renders for the codex platform) is a wholly separate,
@@ -47,7 +49,6 @@ import (
 	"path/filepath"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
-	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 )
 
@@ -118,10 +119,8 @@ func Render(plan *resolver.Plan, opts Options) error {
 	if err := preflightRender(roots, ops, manifest); err != nil {
 		return err
 	}
-	if !opts.Force {
-		if cerrs := wholeOps.DetectCollisions(ops, manifest); len(cerrs) > 0 {
-			return errors.Join(cerrs...)
-		}
+	if cerrs := wholeOps.DetectCollisions(ops, manifest, opts.Force); len(cerrs) > 0 {
+		return errors.Join(cerrs...)
 	}
 
 	if opts.DryRun {
@@ -137,15 +136,15 @@ func Render(plan *resolver.Plan, opts Options) error {
 	for _, e := range plan.Ephemeral {
 		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
 	}
+	// Stale-cleanup: paths that were tracked last time but are not in
+	// this render. Remove only files we own (manifest tracked).
+	errs = append(errs, wholeOps.RemoveStale(roots.ScopeRoot, ops, manifest, newManifest, opts.Stdout)...)
+
 	for _, op := range ops {
 		if err := wholeOps.ApplyWholeOp(op, manifest, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
 		}
 	}
-
-	// Stale-cleanup: paths that were tracked last time but are not in
-	// this render. Remove only files we own (manifest tracked).
-	errs = append(errs, wholeOps.RemoveStale(roots.ScopeRoot, manifest, newManifest, opts.Stdout)...)
 
 	if err := renderInstructions(plan, roots, opts); err != nil {
 		errs = append(errs, err)
@@ -219,11 +218,16 @@ func reportDryRun(stdout io.Writer, plan *resolver.Plan, ops []fsops.WholeOp, ro
 		}
 	}
 
+	instructions, err := planInstructions(plan, roots)
+	if err != nil {
+		return err
+	}
+
 	if stdout == nil {
 		return nil
 	}
 
-	reportInstructions(stdout, plan, roots)
+	reportInstructions(stdout, instructionsPath(roots), instructions)
 	reportManagedKeys(stdout, settingsPath(roots), len(hooks) > 0 || len(fragments) > 0, settings)
 	reportManagedKeys(stdout, mcpJSONPath(roots), len(mcps) > 0, mcpFile)
 	return nil
@@ -231,19 +235,11 @@ func reportDryRun(stdout io.Writer, plan *resolver.Plan, ops []fsops.WholeOp, ro
 
 // reportInstructions announces what a render would do to CLAUDE.md: write
 // the managed region, strip the one the file still has, or neither.
-func reportInstructions(stdout io.Writer, plan *resolver.Plan, roots scopeRoots) {
-	target := instructionsPath(roots)
-	for _, d := range plan.Definitions {
-		if d.Category == definitions.CategoryInstruction {
-			fmt.Fprintf(stdout, "would update %s (managed region)\n", target)
-			return
-		}
-	}
-	existing, err := os.ReadFile(target) // #nosec G304 -- reads the CLAUDE.md a render would update, under the scope root
-	if err != nil {
-		return
-	}
-	if _, changed := removeManagedRegion(string(existing)); changed {
+func reportInstructions(stdout io.Writer, target string, planned instructionsUpdate) {
+	switch {
+	case planned.instructions > 0:
+		fmt.Fprintf(stdout, "would update %s (managed region)\n", target)
+	case planned.next != planned.current:
 		fmt.Fprintf(stdout, "would update %s (clearing managed region)\n", target)
 	}
 }

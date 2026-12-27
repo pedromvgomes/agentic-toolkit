@@ -478,6 +478,17 @@ ignore rule reaches whatever is committed underneath. The memory store's
 default sits in the Toolkit namespace, not in a rendered root, for exactly this reason — see **Toolkit namespace**
 in [CONTEXT.md](../CONTEXT.md).
 
+### What a render refuses to replace
+
+In `CLAUDE.md`, agtk owns what is between the `<!-- BEGIN AGTK MANAGED -->` and
+`<!-- END AGTK MANAGED -->` lines and keeps the rest. A marker counts only alone on its line, so
+naming one in a sentence or a code span is safe. A file with marker lines other than one BEGIN
+followed by one END is refused and left as it is, as is an instruction body with a marker line.
+
+A file that no `.agtk-manifest.json` records makes a render refuse until you pass `--force`. A
+directory where a render writes a file is replaced when it holds only recorded files or none;
+`--force` does not remove your files, so move them out first.
+
 ### Before your first render
 
 Move the MCP servers, hooks and permissions you already have into definitions, or the render

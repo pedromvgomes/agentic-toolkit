@@ -175,10 +175,8 @@ func assertOnly(t *testing.T, dir, name string) {
 func TestApplyWholeOp_AFailedReplaceLeavesNoTempFileAndKeepsTheRecord(t *testing.T) {
 	for _, recorded := range []bool{true, false} {
 		root := t.TempDir()
-		dest := filepath.Join(root, "f")
-		if err := os.MkdirAll(filepath.Join(dest, "kept"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		// A name too long for the filesystem takes no rename.
+		dest := filepath.Join(root, strings.Repeat("f", 300))
 		op := fsops.WholeOp{RelPath: "f", AbsPath: dest, Content: []byte("body"), Executable: !recorded}
 		newManifest := fsops.NewManifestState()
 		var out bytes.Buffer
@@ -192,8 +190,9 @@ func TestApplyWholeOp_AFailedReplaceLeavesNoTempFileAndKeepsTheRecord(t *testing
 		if newManifest.Executables["f"] != recorded {
 			t.Errorf("recorded %v, want the record of the file on disk (%v)", newManifest.Executables, recorded)
 		}
-		assertOnly(t, root, "f")
-		assertOnly(t, dest, "kept")
+		if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+			t.Errorf("a failed write left %v behind, %v", entries, err)
+		}
 	}
 }
 
@@ -225,7 +224,7 @@ func TestDetectCollisions_AnUntrackedLinkIsACollision(t *testing.T) {
 	if err := os.Symlink("nowhere", dest); err != nil {
 		t.Fatal(err)
 	}
-	errs := fsops.New("test").DetectCollisions([]fsops.WholeOp{{RelPath: "f", AbsPath: dest}}, fsops.NewManifestState())
+	errs := fsops.New("test").DetectCollisions([]fsops.WholeOp{{RelPath: "f", AbsPath: dest}}, fsops.NewManifestState(), false)
 	if len(errs) != 1 || errs[0].Error() != "test: "+dest+" exists and is not tracked by agtk; rerun with --force to overwrite" {
 		t.Errorf("errs = %v", errs)
 	}
@@ -360,7 +359,7 @@ func TestRemoveStale_RefusesAKeyThatLeavesTheRootAndRetainsTheRecordOfOneItCanno
 	old.Executables["full"] = true
 	newManifest := fsops.NewManifestState()
 
-	errs := fsops.New("test").RemoveStale(root, old, newManifest, nil)
+	errs := fsops.New("test").RemoveStale(root, nil, old, newManifest, nil)
 	if len(errs) != 2 {
 		t.Fatalf("errs = %v", errs)
 	}

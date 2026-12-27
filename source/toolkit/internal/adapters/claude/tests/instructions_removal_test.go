@@ -40,22 +40,15 @@ func TestRenderingNoInstructionsStripsTheManagedRegionAndKeepsTheUsersContent(t 
 	}
 }
 
-func TestRenderingNoInstructionsLeavesAFileWithoutABalancedRegionAlone(t *testing.T) {
-	for name, content := range map[string]string{
-		"no markers":      "# Mine\n",
-		"end before open": "<!-- END AGTK MANAGED -->\n<!-- BEGIN AGTK MANAGED -->\n",
-		"open alone":      "<!-- BEGIN AGTK MANAGED -->\nbody\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			tmp := t.TempDir()
-			if err := os.WriteFile(filepath.Join(tmp, "CLAUDE.md"), []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			renderInstructionsInto(t, tmp, makePlan(nil, "default"))
-			if got := mustRead(t, filepath.Join(tmp, "CLAUDE.md")); got != content {
-				t.Errorf("CLAUDE.md = %q, want it unchanged %q", got, content)
-			}
-		})
+func TestRenderingNoInstructionsLeavesAFileWithoutMarkersAlone(t *testing.T) {
+	tmp := t.TempDir()
+	content := "# Mine\n"
+	if err := os.WriteFile(filepath.Join(tmp, "CLAUDE.md"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	renderInstructionsInto(t, tmp, makePlan(nil, "default"))
+	if got := mustRead(t, filepath.Join(tmp, "CLAUDE.md")); got != content {
+		t.Errorf("CLAUDE.md = %q, want it unchanged %q", got, content)
 	}
 }
 

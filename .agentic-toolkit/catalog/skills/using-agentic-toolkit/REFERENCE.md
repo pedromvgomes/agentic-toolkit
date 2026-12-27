@@ -522,7 +522,9 @@ whole-owned file a render wrote (skills, agents, commands, rules) with its conte
 in it is overwritten freely; a file present on disk but *absent* from it makes the render refuse
 with `exists and is not tracked by agtk; rerun with --force to overwrite`. Deleting the manifest
 does not reset anything — it escalates every previously-rendered file to untracked, so the next
-render refuses on all of them.
+render refuses on all of them. A directory where a render writes a file is replaced when it holds
+nothing but files the sidecar records, or no file; otherwise the render refuses, `--force` or not,
+until you move your files out of it.
 
 The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
 the execute bit of its source, differs from that record; it does not read the mode on disk, so
@@ -557,6 +559,8 @@ path elsewhere has to stay in the git repository it is written in.
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers
 survives verbatim, and a hand-edit inside them is overwritten by the next render with no warning.
+A marker counts only alone on its line. A file with marker lines other than one BEGIN followed by
+one END is refused and left as it is, and so is an instruction body with a marker line.
 A `CLAUDE.md` with no markers gets the block appended; a missing one is created with just the
 block. To change what is inside the region, change an instruction definition. Under the `codex`
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of

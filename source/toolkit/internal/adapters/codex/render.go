@@ -112,10 +112,8 @@ func Render(plan *resolver.Plan, opts Options) error {
 	if err := preflight(rts, fsops.Paths{Followed: shared, Ops: ops, Manifest: manifest}); err != nil {
 		return err
 	}
-	if !opts.Force {
-		if cerrs := wholeOps.DetectCollisions(ops, manifest); len(cerrs) > 0 {
-			return errors.Join(cerrs...)
-		}
+	if cerrs := wholeOps.DetectCollisions(ops, manifest, opts.Force); len(cerrs) > 0 {
+		return errors.Join(cerrs...)
 	}
 
 	if opts.DryRun {
@@ -131,15 +129,15 @@ func Render(plan *resolver.Plan, opts Options) error {
 	for _, e := range plan.Ephemeral {
 		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
 	}
+	// Stale-cleanup: paths that were tracked last time but are not in
+	// this render. Remove only files we own (manifest tracked).
+	errs = append(errs, wholeOps.RemoveStale(rts.ProjectRoot, ops, manifest, newManifest, opts.Stdout)...)
+
 	for _, op := range ops {
 		if err := wholeOps.ApplyWholeOp(op, manifest, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
 		}
 	}
-
-	// Stale-cleanup: paths that were tracked last time but are not in
-	// this render. Remove only files we own (manifest tracked).
-	errs = append(errs, wholeOps.RemoveStale(rts.ProjectRoot, manifest, newManifest, opts.Stdout)...)
 
 	if err := renderConfig(plan, rts, opts); err != nil {
 		errs = append(errs, err)
