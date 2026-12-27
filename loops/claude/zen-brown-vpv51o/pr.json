@@ -4207,71 +4207,416 @@
       "path": "source/toolkit/internal/cli/session_prompt.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/review-notes/threat-model.md:10",
+        "source/toolkit/internal/provider/provider.go:137-149",
+        "docs/CONSUMER-GUIDE.md:1280-1286"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 142,
+        "failure_scenario": "A user has CLAUDE_CODE_ENABLE_TELEMETRY=1, OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer \u2026 and their own metrics or traces endpoint, and runs `agtk code-review run` inside a session. The run keeps those exporters and headers (provider.go:137-143), and the bearer header also goes to the collector port. A later review finding about a credential or account email leaving through user-set telemetry variables would be dismissed on this entry, although the base threat model never accepted it.",
+        "fingerprint": "0a032f0ab83a",
+        "issue": "The change adds a new entry to the threat model's \"Out of scope\" list, in the same change whose code redirects telemetry and sends the user's generic OTLP headers to the collector port. It loosens the document: a leak that goes through telemetry settings the user changed is now declared the user's own result. The base document has no such exclusion. review-notes/threat-model.md says a newly accepted risk is a finding, so that the owner confirms it. The writer of these settings is the person running agtk, who already controls the environment, so nobody gains access. The question is whether the owner wants this class closed at the document level.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065887126
+        ],
+        "severity": "AMBER",
+        "start_line": 140,
+        "suggestion": "Have the owner confirm the exclusion explicitly. If it is meant as an accepted risk, put it in the \"Accepted risks\" table with a \"Holds as long as\" condition, for example that agtk itself never sends the user's OTLP headers off the machine."
+      },
+      "fingerprint": "0a032f0ab83a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+        "fingerprints": [
+          "49b84f4f66ea",
+          "122f56d512d0",
+          "cd1c049da918",
+          "a97f5b1e4b6c"
+        ]
+      },
+      "line": 140,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything. The only writer of these variables is the person running agtk, their header goes where they already send it plus agtk's own loopback listener, and the owner has given the confirmation the finding asks for. I read the one place that sets a run's telemetry variables (claudeProvider.StreamCommand) and found no path that sends the header to a host the user did not name. Moving the entry to the accepted-risk table is a choice of wording, not a defect.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 8,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The finding asks for the owner's confirmation of the out-of-scope entry, and names no failure in what the program does. The review note it rests on files such an edit only 'so the owner confirms it', and the owner stated in the session that a user who ships telemetry to another host owns the result and that the threat model is to say so. In the scenario the bearer header goes to the metrics or traces endpoint the user exported it for, and to a loopback port that agtk itself serves. The code sends the logs of a registered run to 127.0.0.1 only, and blanks the generic headers and holds off metrics and traces unless the shell already enabled telemetry. This does not rest on docs/THREAT_MODEL.md.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:70-77",
+        "source/toolkit/internal/provider/monitor.go:107",
+        "docs/spikes/otel-usage-probe/README.md:38-39"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 76,
+        "failure_scenario": "An administrator sets HTTPS_PROXY in the `env` of Claude Code's managed settings and Claude Code is 2.1.190 or older. In a plain terminal without proxy variables the user runs `eval \"$(agtk session init SHELL)\"` and then `agtk memory curate`. setsProxy returns false, Session registers the run without calling exportsDirectly, and StreamCommand enables the logs export to http://127.0.0.1:<port>. Claude Code applies its settings proxy and sends the OTLP logs through it in clear text, with user.email in every event.",
+        "fingerprint": "1cc6aea28946",
+        "issue": "The guard that keeps an older Claude Code from sending its logs, account email included, through a proxy looks only at agtk's own process environment. Claude Code also takes environment variables from the `env` block of its settings, and ADR 0058 records that those override the process environment. A proxy configured there is not seen, so agtk skips the version check, registers the run and switches the logs export on. The person who sets that proxy is the user or their administrator, who already holds that access. The exposure is the clear-text export the guard was written to prevent. Whether the launched run loads the settings file that holds the proxy was not confirmed, because the driver's arguments could not be read.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5065887131
+        ],
+        "severity": "AMBER",
+        "start_line": 69,
+        "suggestion": "Check the Claude Code version whatever the environment says, once per command, and leave older versions unregistered. Otherwise state in the consumer guide that a proxy set in Claude Code's settings is not detected."
+      },
+      "fingerprint": "1cc6aea28946",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+        "fingerprints": [
+          "49b84f4f66ea",
+          "122f56d512d0",
+          "cd1c049da918",
+          "a97f5b1e4b6c"
+        ]
+      },
+      "line": 69,
+      "loses": "A user whose administrator sets a proxy in managed settings: account email, log events and any generic headers reach the proxy.",
+      "needs": [
+        {
+          "condition": "Claude Code older than 2.1.191",
+          "line": "source/toolkit/internal/provider/monitor.go:27"
+        },
+        {
+          "condition": "The proxy is set in managed settings only",
+          "line": "source/toolkit/internal/provider/monitor.go:24"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 8,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "Reproduced with Claude Code 2.1.190 and 2.1.100, --setting-sources empty and HTTP_PROXY in the env of managed settings only: the proxy received POST /v1/logs with the header. 2.1.358 went straight to the loopback port.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:check-bypass",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:82",
+        "source/toolkit/internal/reviewrun/invoke.go:80",
+        "source/toolkit/internal/reviewrun/invoke.go:109",
+        "source/toolkit/internal/reviewrun/tree.go:102-109"
+      ],
+      "finding": {
+        "category": "security:check-bypass",
+        "end_line": 82,
+        "failure_scenario": "HTTP_PROXY is set, AGTK_SESSION_ID is set and a collector is running. `claude` is an asdf or mise shim. The checkout's committed .tool-versions selects a toolchain whose claude is 2.1.358, while the user's global default is 2.1.150. `agtk code-review run` calls Monitor.Session, and `claude --version` runs in the checkout and prints 2.1.358, so the session is registered and telemetry is switched on. The reviewer then starts in the temporary review workdir, where the shim picks 2.1.150. That version sends http://127.0.0.1:<port>/v1/logs through the proxy, so the proxy receives the usage events with the account email.",
+        "fingerprint": "ce2bcfe0a57e",
+        "issue": "The proxy guard checks the version of `claude` in a different directory from the one the run is launched in. exportsDirectly sets no cmd.Dir, so it runs in agtk's own working directory, the user's checkout. Review runs are launched in the empty review workdir (invoke.go:80, `agentic.WithWorkDir(workDir)`). If `claude` or its `node` resolves through a directory-sensitive version manager (asdf, mise, volta), the two can be different versions. The check can then approve a run whose Claude Code sends the logs export, account email included, through the proxy in clear text. That is the leak the guard exists to stop, and nothing is printed. The version file can come from the repository, but whoever writes it gains nothing directly: the data goes to the proxy the user configured. The unconfirmed step is that the user's `claude` is such a shim.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5065887134
+        ],
+        "severity": "AMBER",
+        "start_line": 82,
+        "suggestion": "Run the check as the run itself will be launched: pass the run's WorkDir (and its pinned binary, when there is one) into Monitor.Session and set cmd.Dir and the executable from them."
+      },
+      "fingerprint": "ce2bcfe0a57e",
+      "fix_files": [
+        "source/toolkit/internal/provider/monitor.go",
+        "source/toolkit/internal/provider/monitor_test.go",
+        "source/toolkit/internal/reviewrun/invoke.go",
+        "source/toolkit/internal/curator/curator.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+        "fingerprints": [
+          "49b84f4f66ea",
+          "122f56d512d0",
+          "cd1c049da918",
+          "a97f5b1e4b6c"
+        ]
+      },
+      "line": 82,
+      "loses": "The person running a review behind a proxy: their account email and usage events go to the proxy in clear text, although the guide tells them the version check prevents it.",
+      "needs": [
+        {
+          "condition": "claude on PATH is a version-manager shim that picks a different version in the checkout than in the temporary review directory",
+          "line": "source/toolkit/internal/provider/monitor.go:82"
+        },
+        {
+          "condition": "the version picked outside the checkout is older than 2.1.191 while the checkout's is not",
+          "line": "source/toolkit/internal/provider/monitor.go:25"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 8,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1288",
+      "reason": "The scenario follows from the code. exportsDirectly sets no cmd.Dir (monitor.go:82), so the check runs in agtk's own directory, while the driver runs each reviewer in req.WorkDir (invoke.go:80 and 109), a temporary directory outside the checkout (tree.go:102-109). Both resolve claude on PATH, so a version-manager shim that selects by directory can answer with a new version in the checkout and start an older one in the review workdir. The run is then registered, its logs export is switched on, and the older version sends it through the proxy with the account email. The opposite mismatch leaves a measurable run unmeasured. Running a CLI through a version manager is ordinary use, and the consumer guide documents the check for exactly the proxied shell.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:104-109",
+        "source/toolkit/internal/collector/sessions.go:50-66",
+        "source/toolkit/internal/usageidentity/identity.go:60-80"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 110,
+        "failure_scenario": "In a shell with HTTPS_PROXY and AGTK_SESSION_ID set, `agtk code-review run` uses a panel with several parallel claudecode reviewers. driverInvoker.Invoke (reviewrun/invoke.go:109) calls Monitor.Session once per run, so several `claude --version` processes start together on a loaded machine and each takes over 2 seconds. The collector's repo lookup for the cwd then runs up to its 3-second bound. The shared 5-second context expires first, handleSessions returns without storing, Session reports Registered=false, and the run's tokens are never measured. Nothing is printed.",
+        "fingerprint": "0925282021ac",
+        "issue": "Where a proxy is set, `claude --version` is executed again for every model run, although the answer is the same for the whole command. It runs inside the same five-second context that must also cover the probe and the registration post. Time spent starting the CLI is taken from the registration, whose server-side identity lookup alone may take 3 seconds (resolveTimeout in collector/sessions.go:25). The collector stores nothing for a client that gives up (sessions.go:64), so that run's usage is lost silently, and each run is also delayed by an extra CLI start.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5065887137
+        ],
+        "severity": "AMBER",
+        "start_line": 110,
+        "suggestion": "Resolve the version once per Monitor (for example a shared sync.OnceValue created in NewMonitor) under its own timeout, and give the registration its full budget afterwards."
+      },
+      "fingerprint": "0925282021ac",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 110,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "claude --version takes over 2 seconds on a version new enough to be registered, about 200 times its measured time",
+          "line": "source/toolkit/internal/provider/monitor.go:82"
+        },
+        {
+          "condition": "the collector's local git remote lookup takes about its whole 3-second bound",
+          "line": "source/toolkit/internal/collector/sessions.go:25"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 8,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": null,
+      "reason": "The code does share one five-second context between the version check, the probe and the post, and checks once per run. But the lost registration needs two unlikely delays at once. The check must take over 2 seconds, where a version that goes on to register was measured at about 10 ms (2.1.358). The slow starts measured, 115 to 700 ms, were on 2.1.190 and 2.1.100, which are never registered, so they take nothing from a registration. The collector's repo lookup, which reads the origin remote of a local checkout with git, must also run to about its 3-second bound. With either one ordinary, the registration fits in the five seconds. The repeated check itself costs about 10 ms before a model run that lasts far longer, which nobody loses by.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:70",
+        "source/toolkit/internal/provider/provider.go:143",
+        "docs/THREAT_MODEL.md:35-37"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 37,
+        "failure_scenario": "The shell exports `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer <token>` for a remote backend and `agtk memory curate` runs under an `AGTK_SESSION_ID`. The run is registered, and the child then posts its logs with the bearer token to 127.0.0.1:<collector_port> every second. The identity check happens only once, at registration. If the Collector stops during a long run and another local process binds the port, that process receives the token. The new entry tells later reviewers this is not an exposure.",
+        "fingerprint": "2f87c3565b37",
+        "issue": "The change adds a newly trusted party, the collector, and declares that OpenTelemetry credentials reaching it are no exposure. A matching \"Out of scope\" entry puts credentials in telemetry headers on the user. This loosens the rule in the same document that a model run gets no credential it does not need, and it settles in advance the header forwarding this change introduces in provider.go. The base document trusts no such party. The collector's port is unauthenticated, and whatever process holds it receives the headers. Such a process already runs on the user's machine, which the document puts out of scope, so this is a loosening for the owner to confirm rather than a new way in. review-notes/threat-model.md requires a newly trusted party to be filed.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065193741
+        ],
+        "severity": "AMBER",
+        "start_line": 35,
+        "suggestion": "Have the owner confirm the new trusted party and the out-of-scope entry explicitly. Alternatively, drop both and stop forwarding the headers where no user exporter needs them, as suggested for the proxy row."
+      },
+      "fingerprint": "2f87c3565b37",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go",
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 35,
+      "loses": "A user who exports a backend token loses it to whichever local process takes the collector's port during a run.",
+      "needs": [
+        {
+          "condition": "The Collector stops after the run registered, which is the only time its identity is checked",
+          "line": "source/toolkit/internal/provider/monitor.go:70"
+        },
+        {
+          "condition": "Another local process binds the same fixed port while the run is still exporting",
+          "line": "source/toolkit/internal/provider/provider.go:143"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 8,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1280",
+      "reason": "The owner answered agtk: direct: https://github.com/pedromvgomes/agentic-toolkit/pull/743#discussion_r5065874231. ee5d236, before this pass, dropped the accepted risk and the trust entry; the commit named here limits the out-of-scope entry to settings the user changes themselves.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: a statement in a document",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:118",
+        "docs/THREAT_MODEL.md:140-142",
+        ".agentic-toolkit/catalog/review-notes/threat-model.md:7"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 142,
+        "failure_scenario": "A user's shell has CLAUDE_CODE_ENABLE_TELEMETRY=1, OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer ...' and a generic OTLP endpoint. They run `agtk code-review run` inside a session with AGTK_SESSION_ID. provider.go:137-143 leaves the generic headers and the metrics and traces exporters in place on a registered run. The run's telemetry and bearer header go to the configured host, and the header also goes to 127.0.0.1:<port>. If a later change makes that export carry more, or a project-set endpoint receives the header, a reviewer following this document must dismiss the report as out of scope, although the base's condition 'no token of the user's goes with them' would have kept it in scope.",
+        "fingerprint": "8a63ba86f21b",
+        "issue": "The change adds a new out-of-scope entry to the threat model for the same surface it introduces: telemetry of the runs agtk starts. At the base, the only related entry is an accepted risk about hostile project settings sending usage rows to another host, which holds only 'as long as no token of the user's goes with them'. The new entry has no such condition: any export to another host caused by a telemetry setting is the user's own. The same edit (lines 74-76) also records that the user's OTLP headers, usually a bearer token, go to the collector port when the shell already enables telemetry. Under review-notes/threat-model.md a newly accepted risk needs the owner's confirmation. Whoever can cause it already controls the user's environment, so this is AMBER, filed once for the gap.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065887128
+        ],
+        "severity": "AMBER",
+        "start_line": 140,
+        "suggestion": "Have the owner confirm the entry. Preferably record it as a row in the Accepted risks table with a 'Holds as long as' condition that keeps the existing one: settings chosen by the user themselves, not by a project, and no credential sent to a host the user did not name."
+      },
+      "fingerprint": "8a63ba86f21b",
+      "fix_files": [
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+        "fingerprints": [
+          "49b84f4f66ea",
+          "122f56d512d0",
+          "cd1c049da918",
+          "a97f5b1e4b6c"
+        ]
+      },
+      "line": 140,
+      "loses": "Users who export telemetry credentials lose the review control that would report agtk sending those credentials to another party.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 8,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1280",
+      "reason": "The owner answered agtk: direct: https://github.com/pedromvgomes/agentic-toolkit/pull/743#discussion_r5065874174. ee5d236, before this pass, dropped the accepted risk and the trust entry; the commit named here limits the out-of-scope entry to settings the user changes themselves.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: a statement in a document",
+      "tracked": null
+    },
+    {
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "e08c3a455e62",
+      "fix_files": [],
+      "line": 104,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 8,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 9,
-  "open": {
-    "head": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-    "opened_by": "run",
-    "pass": 8,
-    "review_base": "723196d986e9444a58841b39cef8eeaebb294e91",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T10:57:54Z",
-      "available": true,
-      "cost_usd": 3.7395894000000003,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "0925282021ac",
-        "0a032f0ab83a",
-        "1cc6aea28946",
-        "8a63ba86f21b",
-        "ce2bcfe0a57e"
-      ],
-      "head": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-      "lands_on": {
-        "0a032f0ab83a": {
-          "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-          "fingerprints": [
-            "49b84f4f66ea",
-            "122f56d512d0",
-            "cd1c049da918",
-            "a97f5b1e4b6c"
-          ]
-        },
-        "1cc6aea28946": {
-          "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-          "fingerprints": [
-            "49b84f4f66ea",
-            "122f56d512d0",
-            "cd1c049da918",
-            "a97f5b1e4b6c"
-          ]
-        },
-        "8a63ba86f21b": {
-          "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-          "fingerprints": [
-            "49b84f4f66ea",
-            "122f56d512d0",
-            "cd1c049da918",
-            "a97f5b1e4b6c"
-          ]
-        },
-        "ce2bcfe0a57e": {
-          "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-          "fingerprints": [
-            "49b84f4f66ea",
-            "122f56d512d0",
-            "cd1c049da918",
-            "a97f5b1e4b6c"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T10:54:37Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -4800,6 +5145,80 @@
       "pass": 7,
       "recorded": "2026-12-27T10:54:24Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "b1be2a802b83580ea699ab70ee3b6ae31ed63143"
+      ],
+      "fingerprints": [
+        "0925282021ac",
+        "0a032f0ab83a",
+        "1cc6aea28946",
+        "2f87c3565b37",
+        "8a63ba86f21b",
+        "ce2bcfe0a57e"
+      ],
+      "head_after": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+      "head_before": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "pass": 8,
+      "recorded": "2026-12-27T11:06:32Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T10:57:54Z",
+        "available": true,
+        "cost_usd": 3.7395894000000003,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "0925282021ac",
+          "0a032f0ab83a",
+          "1cc6aea28946",
+          "8a63ba86f21b",
+          "ce2bcfe0a57e"
+        ],
+        "head": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+        "lands_on": {
+          "0a032f0ab83a": {
+            "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+            "fingerprints": [
+              "49b84f4f66ea",
+              "122f56d512d0",
+              "cd1c049da918",
+              "a97f5b1e4b6c"
+            ]
+          },
+          "1cc6aea28946": {
+            "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+            "fingerprints": [
+              "49b84f4f66ea",
+              "122f56d512d0",
+              "cd1c049da918",
+              "a97f5b1e4b6c"
+            ]
+          },
+          "8a63ba86f21b": {
+            "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+            "fingerprints": [
+              "49b84f4f66ea",
+              "122f56d512d0",
+              "cd1c049da918",
+              "a97f5b1e4b6c"
+            ]
+          },
+          "ce2bcfe0a57e": {
+            "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+            "fingerprints": [
+              "49b84f4f66ea",
+              "122f56d512d0",
+              "cd1c049da918",
+              "a97f5b1e4b6c"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
