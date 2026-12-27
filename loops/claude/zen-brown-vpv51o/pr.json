@@ -1597,19 +1597,517 @@
     }
   ],
   "created": "2026-12-27T05:28:16Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-leak",
+      "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:139-145",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:13"
+      ],
+      "finding": {
+        "category": "security:credential-leak",
+        "end_line": 145,
+        "failure_scenario": "The user's shell exports OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer A' (backend A), OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://traces.vendor-b, OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc, OTEL_EXPORTER_OTLP_TRACES_HEADERS='authorization=Bearer B', OTEL_TRACES_EXPORTER=otlp and CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1. They run `agtk code-review run` or `agtk memory curate` with AGTK_SESSION_ID set and a collector running, which reaches here through cli/sessionmonitor.go sessionMonitor, then Monitor.Session with Registered=true. An unmodified child sends Bearer B to vendor B, because the traces value wins over gRPC. This code gives the child TRACES_HEADERS='authorization=Bearer B,authorization=Bearer A' and an empty generic list. The last duplicate wins, so token A is sent to vendor B on every trace export of every run in the panel.",
+        "fingerprint": "2c7a0920ab48",
+        "issue": "The generic OTLP headers are always appended after the traces headers, so on a shared key the generic value wins whatever protocol the traces use. The change's own memory candidate (20261227-claude-code-merges-otlp-headers-differently-per-protocol.md) records that over gRPC Claude Code lets the traces value win. For a gRPC traces export this reverses the precedence: the bearer token of the user's generic backend is sent to a different traces backend, and the traces backend's own token is dropped. A credential reaches a third party that did not hold it, and nothing is printed. The docs added here say a trace export 'keeps its own endpoint, protocol and headers'. Medium confidence because the gRPC precedence rests on the author's recorded measurement, which I did not re-run. This overlaps the correctness axis: the same move also subjects generic values to the per-signal `;` cut and percent-decoding.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064684229
+        ],
+        "severity": "RED",
+        "start_line": 144,
+        "suggestion": "Resolve the effective traces protocol (OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, else OTEL_EXPORTER_OTLP_PROTOCOL). For grpc, put the generic headers first so the traces value stays last and wins. Keep the current order for HTTP. Percent-encode the generic values that are moved, and add a gRPC case with a shared key to TestARegisteredRunRedirectsItsLogsAndNothingElse, whose exportOf model assumes the generic value always wins."
+      },
+      "fingerprint": "2c7a0920ab48",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 144,
+      "loses": "A user who exports traces over gRPC to a different backend: the bearer token of their generic backend is sent to the traces vendor, and the vendor's own token is dropped.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1275",
+      "reason": "StreamCommand always appends the generic headers after the traces headers and never reads the traces protocol. The change's own measurement says the traces value wins over gRPC on a shared key, so putting the generic value last reverses the precedence. The generic backend's token then goes to a separate traces backend. A shell that exports both header variables with a gRPC traces endpoint is the ordinary OpenTelemetry setup the guide says is kept as it is. No header list is built or reordered, so Claude Code applies its own precedence to the values the user exported.",
+      "redesign": true,
+      "risk": null,
+      "severity": "RED",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunIsGivenItsSession",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:139-145",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:13"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 145,
+        "failure_scenario": "The operator's shell exports OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer A' (general backend A), OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://traces-b.example:4317, OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc and OTEL_EXPORTER_OTLP_TRACES_HEADERS='authorization=Bearer B', with Claude Code trace export enabled. They run a review from a session with AGTK_SESSION_ID set and the Collector up, so Monitor.Session (source/toolkit/internal/provider/monitor.go:73) returns Registered=true. A directly started Claude Code would send Bearer B to traces-b, because the traces-specific value overrides the generic one for gRPC. The agtk child instead gets TRACES_HEADERS='authorization=Bearer B,authorization=Bearer A'. The duplicate key resolves to the last entry, so backend B receives backend A's token. At the origin base a non-empty TRACES_HEADERS was not combined with the generic list.",
+        "fingerprint": "7b174d3b391e",
+        "issue": "The generic OTLP headers are appended after the user's traces-specific headers whatever the traces protocol is. This relies on 'the generic value wins', which I believe holds only for Claude Code's HTTP exporters, where the generic headers are passed as explicit config. For OTLP over gRPC, my reading is that the exporter takes its metadata from the environment and the signal-specific value wins, as the OpenTelemetry specification says. In that case this line reverses the precedence, and the generic backend's bearer token is sent to the separate traces backend in place of the token meant for it. That discloses one vendor's credential to another. Not confirmed: I could not read the Claude Code or OpenTelemetry JS source here, so the gRPC precedence is from memory. The new test does not settle it either: exportOf hard-codes 'the generic value winning' for every protocol, and its 'both headers' case sets no protocol. Overlaps with correctness: traces authentication would also fail.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064684233
+        ],
+        "severity": "RED",
+        "start_line": 144,
+        "suggestion": "Confirm the header precedence of Claude Code's gRPC trace exporter. If the traces-specific value wins there, choose the order by effective traces protocol (TRACES_PROTOCOL, else PROTOCOL): generic first and traces last for grpc, the current order for HTTP. Add a grpc case with a conflicting key to the test, and make exportOf model the protocol difference."
+      },
+      "fingerprint": "7b174d3b391e",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 144,
+      "loses": "A user with separate generic and gRPC traces backends: one vendor's credential is disclosed to the other, and trace authentication fails.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1275",
+      "reason": "This is the same defect as 2c7a0920ab48: the order is fixed whatever the traces protocol is. The gRPC precedence the finding could not confirm is recorded as measured in the change's memory candidate, where the traces value wins over gRPC. The appended generic value therefore replaces the traces token. No header list is built or reordered, so Claude Code applies its own precedence to the values the user exported.",
+      "redesign": true,
+      "redesigned_chain": "75951d2d5a15",
+      "risk": null,
+      "severity": "RED",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunIsGivenItsSession",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/session_prompt.go:99-112",
+        "source/toolkit/internal/collector/prompts.go:28-30",
+        "source/toolkit/internal/collector/labels.go:192-199",
+        "source/toolkit/internal/collector/labels.go:305-308"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 112,
+        "failure_scenario": "`agtk session prompt` runs as the UserPromptSubmit hook. The submitted prompt starts with <task-notification> and has no tool-use-id element of its own, but its result text, such as a background command's output, contains '<tool-use-id>DB_PASSWORD=hunter2 and other output</tool-use-id>'. strings.Cut finds that pair inside the result, and the post to /v1/prompts carries 'DB_PASSWORD=hunter2 and other output' as tool_use_id. For a registered session the collector accepts any body up to 64 KiB (maxRegistration) and holds the text in its session labels.",
+        "fingerprint": "1ba0d8cce8d1",
+        "issue": "wakingToolUse returns whatever text lies between the first <tool-use-id> and the next </tool-use-id>, at any length and with any content, and that text is posted as tool_use_id. This breaks the rule the change adds to docs/THREAT_MODEL.md, 'The prompt's text is never sent, logged or put in an error', and the base rule that prompts are never recorded. The collector keeps the value in memory (labels.reportPrompt stores s.reported[promptID] = toolUseID). The prompt is written by the user, or by the harness around output of background work, which can be untrusted text. The writer gains nothing: any local process may already relabel rows (accepted risk), and the receiver is the loopback collector. Prompt content still crosses silently, so the question is whether to close the gap where the id is extracted.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/session_prompt.go",
+        "roots": [
+          5064684237
+        ],
+        "severity": "AMBER",
+        "start_line": 108,
+        "suggestion": "Return the value only when it has the shape of a tool use id: short, and only letters, digits, '_' and '-'. Otherwise return \"\", which already means 'not a wake-up'. Look for the element only in the notification's header, before any <summary> or <result>."
+      },
+      "fingerprint": "1ba0d8cce8d1",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 108,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "Claude Code submits a task notification that has no tool-use-id element of its own, so the first one found is not the harness's",
+          "line": "source/toolkit/internal/cli/session_prompt.go:104"
+        },
+        {
+          "condition": "The finished work's result text itself contains a complete <tool-use-id>...</tool-use-id> pair around other content",
+          "line": "source/toolkit/internal/cli/session_prompt.go:108"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reachable_by": null,
+      "reason": "The extraction does return whatever lies between the first pair of tags, so the scenario is possible. It needs two unlikely things at once: a task notification that carries no tool use id of its own, and a result text that happens to hold a complete tool-use-id element. In a notification that names its tool use before its summary or result, the first pair is the genuine id. When the scenario does happen, the text goes only to the user's own collector over loopback. There it is kept in memory as a map value and used only as a lookup key. It is not logged, written to disk or put in a usage row, so no other party gains access to it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:test-coverage",
+      "commit": "a29d19fc74a9e81691c9211f038f88f9ad4ad7ad",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/tests/credential_surface_test.go:791-811"
+      ],
+      "finding": {
+        "category": "security:test-coverage",
+        "end_line": 796,
+        "failure_scenario": "A later edit makes internal/sessionreg/post.go import internal/usagetoken and put the resolved token in the posted body or in a custom header. sessionreg then posts the ingest token to a loopback port any local process can hold. `go list -deps` lists usagetoken, but it is not in `forbidden`, so this test stays green. TestOnlyTheTokenPackageReadsTheIngestToken only catches direct reads of the variable, and the Authorization walk only catches that header name. No current import does this; the defect is in the guard.",
+        "fingerprint": "ccb776d6da0e",
+        "issue": "The guard says it keeps 'the ones that use the ingest token' out of sessionreg's dependencies, and its name says sessionreg cannot reach a credential holder. The forbidden list leaves out usagetoken, the package that reads and holds the ingest token, and usageingest, which sends it. The test passes when sessionreg depends directly on either one. The threat model names this file as the mechanism that keeps packages away from credentials, so the gap hides the exact regression the test describes.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/tests/credential_surface_test.go",
+        "roots": [
+          5064684240
+        ],
+        "severity": "AMBER",
+        "start_line": 796,
+        "suggestion": "Add usageTokenImportPath and usageIngestImportPath to `forbidden`, and name them in the ARCHITECTURE.md invariant."
+      },
+      "fingerprint": "ccb776d6da0e",
+      "fix_files": [
+        "source/toolkit/internal/cli/tests/credential_surface_test.go",
+        "docs/ARCHITECTURE.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 796,
+      "loses": "Maintainers lose the promised guarantee that sessionreg, which posts to a port any local process can hold, cannot reach the ingest token: the guard passes when it can.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/tests/credential_surface_test.go",
+      "reachable_by": "source/toolkit/internal/cli/tests/credential_surface_test.go:796",
+      "reason": "The test's comment promises that the packages that use the ingest token stay out of sessionreg's dependencies, and its name says sessionreg cannot reach a credential holder. The forbidden list holds only githubapp, monitor and collector. A direct import of usagetoken, which reads the token, or usageingest, which sends it, passes. The test therefore stays green with the behaviour its own name and comment promise broken.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/cli/tests/credential_surface_test.go TestTheSessionRegistrationClientCannotReachACredentialHolder",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:126-135",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:16-17"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 139,
+        "failure_scenario": "The shell exports OTEL_TRACES_EXPORTER=otlp, Claude Code's tracing beta flag and OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://traces.example/v1/traces, with no protocol variable because the OTel specification has a default. A registered `agtk code-review run` starts claude with CLAUDE_CODE_ENABLE_TELEMETRY=1 and only the logs protocol set. Telemetry initialisation fails on the traces exporter, and the run's spans, possibly also its usage events, are never exported. The test case 'traces endpoint, no protocol' only asserts that the protocol stays empty in its own model, not that the CLI accepts that.",
+        "fingerprint": "f0acfc3b56fb",
+        "issue": "The run turns telemetry on but no longer supplies any generic protocol, so an inherited OTLP traces exporter with no protocol is left without one. From memory, Claude Code does not apply the OTel default there: it throws 'Unknown protocol set in OTEL_EXPORTER_OTLP_TRACES_PROTOCOL or OTEL_EXPORTER_OTLP_PROTOCOL' while initialising telemetry. That would lose the run's traces and may abort the logs setup too, so usage rows go missing silently. Setting the generic protocol to http/json, as the replaced code did, avoided this. The CLI could not be read here, so the throw and its effect on logs are unconfirmed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064684246
+        ],
+        "severity": "AMBER",
+        "start_line": 130,
+        "suggestion": "Confirm the CLI's behaviour with a traces exporter and no protocol. If it throws, set OTEL_EXPORTER_OTLP_TRACES_PROTOCOL to the OTel default, http/protobuf, when neither the traces nor the generic protocol is set."
+      },
+      "fingerprint": "f0acfc3b56fb",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 130,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The claude on PATH is an old release that throws on a traces exporter with no protocol; the measured 2.1.358 exports protobuf instead",
+          "line": ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:16"
+        },
+        {
+          "condition": "The shell sets the trace beta flag and an otlp traces exporter but neither the traces nor the generic protocol, a setup that old release cannot start telemetry with in the user's own sessions either",
+          "line": ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:17"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": null,
+      "reason": "The throw the finding recalls exists only in an older Claude Code. The change's measurement records that 2.1.358 exports protobuf when a traces exporter has no protocol, and that the source of 2.1.42 throws there. I read a 2.1.42 cli.js and it does throw in that case. The scenario therefore needs an outdated CLI. It also needs a shell that opts into the trace beta and exporter with no protocol at all, a setup that same CLI rejects in the user's own telemetry sessions too.",
+      "redesigned_chain": "75951d2d5a15",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:139-145",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:13"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 142,
+        "failure_scenario": "The shell exports OTEL_EXPORTER_OTLP_PROTOCOL=grpc, OTEL_EXPORTER_OTLP_HEADERS=`x-api-key=generic` and OTEL_EXPORTER_OTLP_TRACES_HEADERS=`x-api-key=traces`, with trace export enabled. Without a registered session, Claude Code sends `traces`. `agtk code-review run` with AGTK_SESSION_ID set and a collector running builds `x-api-key=traces,x-api-key=generic` as the traces list. The later duplicate wins, as the code comment intends, so the traces backend receives `generic`.",
+        "fingerprint": "9f77a454b904",
+        "issue": "The generic headers are appended last on the grounds that 'the generic value wins when both lists hold a key'. That holds only over HTTP. The change's own measurement (the memory candidate on OTLP headers) says that over gRPC the traces-specific value wins. For a gRPC trace export with the same key in both variables, this ordering reverses the precedence. The user's traces go out with the generic credential instead of the traces one and are rejected or attributed to the wrong tenant, with no message.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064684251
+        ],
+        "severity": "AMBER",
+        "start_line": 141,
+        "suggestion": "Choose the order by the effective traces protocol (OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, else OTEL_EXPORTER_OTLP_PROTOCOL): traces headers last for grpc, generic headers last for HTTP."
+      },
+      "fingerprint": "9f77a454b904",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 141,
+      "loses": "A user exporting traces over gRPC: the traces of a registered run are rejected or attributed to the wrong tenant, with no message.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1275",
+      "reason": "The comment's claim that the generic value wins holds only over HTTP. With the generic protocol set to grpc and the same key in both variables, an unregistered run sends the traces value and a registered run sends the generic one. This is the same fixed-order defect as 2c7a0920ab48, reached through OTEL_EXPORTER_OTLP_PROTOCOL. No header list is built or reordered, so Claude Code applies its own precedence to the values the user exported.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunIsGivenItsSession",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:143-145",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:14-15"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 145,
+        "failure_scenario": "The user's shell exports CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1, OTEL_TRACES_EXPORTER=otlp, OTEL_EXPORTER_OTLP_ENDPOINT=https://backend, an HTTP protocol, and OTEL_EXPORTER_OTLP_HEADERS with a value containing `;`, `%2B` or a bare `%` (for example `x-api-key=ab%zz` or `Cookie=a=1;b=2`). They run `agtk code-review run` inside a session with AGTK_SESSION_ID set and a collector running. The Monitor registers the child, and StreamCommand blanks the generic variable and copies its raw text into the traces variable. Claude Code then cuts it at `;`, decodes it, or drops it. The backend receives a different credential or none, and the run's traces are lost. The same run without a registered session sends the header intact.",
+        "fingerprint": "feda949ea62d",
+        "issue": "The text of OTEL_EXPORTER_OTLP_HEADERS is moved unchanged into OTEL_EXPORTER_OTLP_TRACES_HEADERS, but Claude Code parses the two variables differently. The change's own memory candidate (20261227-claude-code-merges-otlp-headers-differently-per-protocol.md) records that over HTTP the generic value is sent as written, while the per-signal value is cut at the first `;` and percent-decoded, and is dropped when it does not decode. A user's trace export from a registered run can therefore carry altered, truncated or missing auth headers. The backend rejects those traces and agtk prints nothing. CONSUMER-GUIDE.md promises that such an export 'keeps its own endpoint, protocol and headers'.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064684254
+        ],
+        "severity": "AMBER",
+        "start_line": 144,
+        "suggestion": "When the traces protocol is HTTP, percent-encode the generic values (at least `%`, `;` and `,`) before appending them to the per-signal list, so decoding gives back the original text. Leave the user's own traces headers as they are."
+      },
+      "fingerprint": "feda949ea62d",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 144,
+      "loses": "A user whose generic OTLP header value contains `;` or `%`: the traces of a registered run carry a wrong or missing credential and are lost, and nothing says so.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1275",
+      "reason": "The generic header text is moved unchanged into the traces variable. The change's own measurement says that over HTTP the generic value is sent as written, while a per-signal value is cut at the first `;`, percent-decoded and dropped when it does not decode. A header value holding `;` or `%` therefore reaches the traces backend altered or not at all from a registered run, and intact from any other. Header text is never moved between variables, so each value is parsed as in a run without agtk.",
+      "redesign": true,
+      "redesigned_chain": "75951d2d5a15",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunIsGivenItsSession",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:test-coverage",
+      "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/tests/session_test.go:88-108",
+        ".agentic-toolkit/memory/candidates/20261227-claude-code-merges-otlp-headers-differently-per-protocol.md:13-15"
+      ],
+      "finding": {
+        "category": "correctness:test-coverage",
+        "end_line": 88,
+        "failure_scenario": "Add a case with PROTOCOL=grpc and the same key in HEADERS and TRACES_HEADERS, or one whose HEADERS value contains `;` or `%zz`. exportOf returns equal values for the shell and the child, so TestARegisteredRunRedirectsItsLogsAndNothingElse stays green. Claude Code 2.1.358, as measured in the memory candidate, sends different headers in the two situations. The existing 'both headers' case sets no protocol, so the gRPC precedence is never exercised.",
+        "fingerprint": "50cf1e86189e",
+        "issue": "The test that should prove 'a registered run redirects its logs and nothing else' checks the code against a hand-written model of Claude Code that contradicts the measurements committed in the same change. exportOf always lets the generic header win, whatever the protocol, and never applies the `;` cut or percent-decoding to per-signal headers. The test therefore passes while real trace exports get altered headers.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/tests/session_test.go",
+        "roots": [
+          5064684259
+        ],
+        "severity": "AMBER",
+        "start_line": 86,
+        "suggestion": "Make exportOf follow the measured rules: per-signal values cut at `;` and percent-decoded, undecodable ones dropped, and the traces value winning for grpc. Add cases for a gRPC key collision and for values containing `;` and `%`."
+      },
+      "fingerprint": "50cf1e86189e",
+      "fix_files": [
+        "source/toolkit/internal/provider/tests/session_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 86,
+      "loses": "Maintainers lose the behaviour the test's name promises, that a registered run leaves the user's trace export as it was: the test stays green while that is broken.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/provider/tests/session_test.go",
+      "reachable_by": "source/toolkit/internal/provider/tests/session_test.go:112",
+      "reason": "exportOf says it resolves settings as Claude Code does, but it lets the generic header win for every protocol and never cuts or decodes per-signal values. Both contradict the measurements committed with the change. The test promises that a registered run redirects its logs and nothing else, and it passes while the traces' headers do change over gRPC and for values holding `;` or `%`. The model of Claude Code is removed. The test compares the exact variables a registered run sets under six shells and assumes nothing about how headers resolve.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunIsGivenItsSession",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewrun/schedule.go:54-57",
+        "source/toolkit/internal/reviewrun/schedule.go:90-93",
+        "source/toolkit/internal/reviewrun/schedule.go:151-156",
+        "source/toolkit/internal/reviewrun/invoke.go:100-106",
+        "source/toolkit/internal/reviewrun/run.go:1011-1016",
+        "source/toolkit/internal/curator/curator.go:550-572",
+        "source/toolkit/internal/provider/monitor.go:62-73"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 109,
+        "failure_scenario": "AGTK_SESSION_ID is set, a collector is on the port and `claude` is not on PATH, which is the missing-provider case that triggers a panel's fallback. For every reviewer run, Invoke calls Monitor.Session, which posts to /v1/sessions and makes the collector do a repo lookup. agentic.New or Ready then fails with a missing provider. With a slow collector the fallback panel is delayed by up to registrationTimeout (5s) per batch of runs, and the session table gains ids that no session ever used.",
+        "fingerprint": "9c0fcd042b6b",
+        "issue": "The session is registered while the arguments to build are evaluated, before the driver is constructed and before Ready checks the binary. When claude is missing or not executable, each run still probes the collector and posts a registration, waiting up to five seconds, for a child that never starts. The collector keeps an entry for each of those sessions until it is evicted. curator.Run has the same order (curator.go:550).",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewrun/invoke.go",
+        "roots": [
+          5064684263
+        ],
+        "severity": "AMBER",
+        "start_line": 109,
+        "suggestion": "Check that the provider is runnable first, for example by building with the zero Session and calling Ready. Then create the session and build the driver that runs."
+      },
+      "fingerprint": "9c0fcd042b6b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 109,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched every caller of Invoke (reviewer, validator and judge runs) and every place a binary is pinned. The scheduler's Limit call stops a missing claude before any Invoke, and only tests pin a binary that is absent, so the panel-fallback delay the finding describes is not reached. In curator.Run the cost is one loopback post, bounded by the five-second registration timeout, on a command that is about to fail anyway. The unused session id matches no rows and is evicted when idle, so nobody loses anything.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewrun/invoke.go",
+      "reachable_by": null,
+      "reason": "In a review, a claude missing from PATH never reaches Invoke. Every job first acquires a slot, which asks the provider's limit by building the driver with the zero Session. That build fails on the PATH lookup, the error is not cached, and runAll returns without calling the job, so nothing is registered and the fallback is not delayed. TestReadingALimitRegistersNothing holds the limit lookup to registering nothing. What remains is curator.Run, which makes at most one registration before the command fails with the missing-provider error.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "f71a4ef88020d317541f4c84763eade5dd8f8ae4",
-    "opened_by": "run",
-    "pass": 1,
-    "review_base": null,
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T05:31:20Z",
-      "available": true,
-      "cost_usd": 3.359592,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+  "open": null,
+  "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+  "phase": "pr",
+  "steps": [
+    {
+      "commits": [
+        "3ea289102d3a5a9aa8584569a6648b2beb502719",
+        "a29d19fc74a9e81691c9211f038f88f9ad4ad7ad"
+      ],
       "fingerprints": [
         "1ba0d8cce8d1",
         "2c7a0920ab48",
@@ -1621,14 +2119,35 @@
         "f0acfc3b56fb",
         "feda949ea62d"
       ],
-      "head": "f71a4ef88020d317541f4c84763eade5dd8f8ae4",
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T05:28:16Z",
-    "step": "pass"
-  },
-  "phase": "pr",
-  "steps": [],
+      "head_after": "a29d19fc74a9e81691c9211f038f88f9ad4ad7ad",
+      "head_before": "f71a4ef88020d317541f4c84763eade5dd8f8ae4",
+      "pass": 1,
+      "recorded": "2026-12-27T05:45:39Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T05:31:20Z",
+        "available": true,
+        "cost_usd": 3.359592,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "1ba0d8cce8d1",
+          "2c7a0920ab48",
+          "50cf1e86189e",
+          "7b174d3b391e",
+          "9c0fcd042b6b",
+          "9f77a454b904",
+          "ccb776d6da0e",
+          "f0acfc3b56fb",
+          "feda949ea62d"
+        ],
+        "head": "f71a4ef88020d317541f4c84763eade5dd8f8ae4",
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
