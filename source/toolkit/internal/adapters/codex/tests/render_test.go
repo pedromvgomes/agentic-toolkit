@@ -364,6 +364,9 @@ func TestRender_AgentModel(t *testing.T) {
 			if got["model"] != c.wantModel {
 				t.Errorf("model = %v, want %v", got["model"], c.wantModel)
 			}
+			if _, ok := got["skills"]; ok {
+				t.Errorf("skills = %v for an agent that configures none", got["skills"])
+			}
 			var notes string
 			for _, line := range strings.SplitAfter(out.String(), "\n") {
 				if !strings.HasPrefix(line, "wrote ") {
