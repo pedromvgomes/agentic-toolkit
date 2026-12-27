@@ -1529,6 +1529,7 @@
   "phase": "pr",
   "questions": [
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "f8eb72772022",
       "id": "jjahfvkievnq",
@@ -1538,9 +1539,11 @@
         "stop"
       ],
       "pass": 4,
-      "relay_run": 52083571611
+      "relay_run": 52083571611,
+      "thread": 5065371596
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "a1d8f2584a4b",
       "id": "yy5zsnmft4q3",
@@ -1550,9 +1553,11 @@
         "stop"
       ],
       "pass": 4,
-      "relay_run": 52083571611
+      "relay_run": 52083571611,
+      "thread": 5065371598
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "ccf81a3d3818",
       "id": "a3nsn2gh5con",
@@ -1562,7 +1567,8 @@
         "stop"
       ],
       "pass": 4,
-      "relay_run": 52083571611
+      "relay_run": 52083571611,
+      "thread": 5065371607
     }
   ],
   "steps": [
