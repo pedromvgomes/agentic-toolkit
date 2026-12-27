@@ -296,7 +296,8 @@ of the token `agtk usage login` stores. It listens, unauthenticated, on the loop
 `usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
 oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply,
 except the held rows of a session waiting for its parent.
-It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
+It forwards only sessions registered with it (`POST /v1/sessions`, sent by `agtk session init`,
+`agtk code-review` and `agtk memory curate`); the events of any other session
 are dropped and counted. A Collector started with a token of
 another key id or endpoint forwards a running session only after that session is registered again;
 rows are never sent under another token's destination. It
@@ -324,7 +325,7 @@ finishes while a prompt runs and is reported under its id changes nothing. A reg
 with `parent_session_id` and `"await_parent": true` holds the
 session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
 registration; registering it again without `await_parent`, as its own hook does, changes neither unless
-it names another parent. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
+it names another parent. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; when a typed prompt's report never arrived, background work that finishes while it runs
 counts as its first report and takes its rows; a message typed while a Wake-up runs shares its prompt
 id and counts to what started the Wake-up; a logs export interval above ten seconds leaves waiting sessions unattributed; a
@@ -344,6 +345,20 @@ printed as an `export` line for `eval`). A given `id` wins; it is 1 to 200 of `A
 starts under as its parent, and a repeated registration without one keeps it. With no Collector
 running nothing is sent or printed; a failed registration or unloadable `config.yaml` prints one
 stderr line. Exit 0: variable set. 1: not set. 2: unknown source, invalid id or argument count.
+
+Each Claude session that `agtk code-review` (`run`, `run --pr`, `loop run`) or `agtk memory curate`
+starts gets its own id (`--session-id` and `AGTK_SESSION_ID`), is registered as a child and, once
+registered, exports telemetry to the Collector. This happens only when `agtk` itself has a non-blank
+`AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The child's monitoring environment
+is `AGTK_MONITORING_ENVIRONMENT`, else `LOCAL`. With no Collector, or a registration that fails or
+exceeds five seconds, the run goes ahead and nothing is printed. Codex runs are neither registered nor
+changed.
+
+`agtk session prompt` is for a Claude Code `UserPromptSubmit` hook, which no stack renders. It sends
+the Collector the session and prompt ids of every submitted prompt, with the tool use id for a Wake-up,
+never the prompt's text, and sends nothing for input without both ids. It does not need
+`AGTK_SESSION_ID`, prints nothing, waits at most one second and exits 0 whether or not anything was sent
+(2 for a flag or argument it does not know).
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints

@@ -35,7 +35,9 @@ const (
 		"its id and registers it, with a monitoring environment taken from\n" +
 		"AGTK_MONITORING_ENVIRONMENT or else inferred (GHA, CLAUDE_CLOUD or LOCAL);\n" +
 		"a CLAUDE session started under another session's AGTK_SESSION_ID records it\n" +
-		"as its parent. With no collector running nothing is registered or printed.\n" +
+		"as its parent. `agtk code-review` and `agtk memory curate` register each\n" +
+		"Claude session they start, when they run with an AGTK_SESSION_ID. With no\n" +
+		"collector running nothing is registered or printed.\n" +
 		"Without a usable ingest token nothing is started:\n" +
 		"run `agtk usage login` first. The collector writes collector.log and\n" +
 		"collector.pid in the usage state directory and holds collector.lock there\n" +

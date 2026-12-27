@@ -1178,7 +1178,8 @@ on the machine can post to it.
   directory are never buffered or sent. Records of any other kind are counted and ignored.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
   forwarded; the events of any other session are dropped and counted. `agtk session init` registers
-  a session (`POST /v1/sessions`), as described below. A registration holds for the key id and
+  the session it runs in, and `agtk code-review` and `agtk memory curate` the Claude sessions they
+  start (`POST /v1/sessions`), as described below. A registration holds for the key id and
   endpoint of the token the Collector runs with: a Collector started with a token of another key id
   or endpoint forwards a running session only after that session is registered again. Rows are never
   sent under another token's destination.
@@ -1216,7 +1217,8 @@ they are. A `subagent_completed` event ends a run.
   hook does, changes neither unless it names another parent. `agtk monitor stop` sends what is held, and rows that can be neither held in the
   Outbox nor sent are counted as lost.
 
-agtk has no command that sends either request.
+`agtk session prompt` reports submitted prompts, and the runs `agtk` starts ask to wait for their parent, both
+as described below.
 [ADR 0070](adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md) gives the
 reasons. The limits:
 
@@ -1261,6 +1263,24 @@ does not load, prints one line on stderr and does not change the exit code. The 
 the variable is set, 1 when it is not (a variable the source needs is unset, the hook input cannot be
 read, the source's id is not valid or the file cannot be written) and 2 for an unknown source, an
 invalid `id` or a wrong number of arguments.
+
+Each Claude session that `agtk code-review run` (with or without `--pr`), `agtk code-review loop run`
+or `agtk memory curate` starts gets its own id, passed as `--session-id` and `AGTK_SESSION_ID`, only
+when `agtk` itself has a non-blank `AGTK_SESSION_ID`. A run from a plain terminal is therefore not
+measured, unless the terminal ran `eval "$(agtk session init SHELL)"`. The session is registered as a
+child of the one in `AGTK_SESSION_ID`, with the directory `agtk` works in, `AGTK_PROJECT` when set and
+the monitoring environment `AGTK_MONITORING_ENVIRONMENT`, or `LOCAL` when that is unset. It asks to
+wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
+is a Claude Code session. A registered session exports its telemetry to the Collector. With no
+Collector running, or a registration that fails or is not done within five seconds, the run goes ahead
+unregistered and nothing is printed. Codex runs are neither registered nor changed.
+
+`agtk session prompt` reports every submitted prompt. To use it, run it as Claude Code's
+`UserPromptSubmit` hook; no stack renders that hook. It reads the hook's JSON on stdin and sends the
+Collector the session id and prompt id, and the tool use id when the prompt is a wake-up: one that starts
+with `<task-notification>` and names a `<tool-use-id>`. It waits at most one second. The prompt's text is
+not sent, and input without both ids sends nothing. It works with or without `AGTK_SESSION_ID`, prints
+nothing and exits 0 whether or not anything was sent (2 for an unknown flag or an argument).
 
 `agtk monitor start` starts one detached Collector per machine or container, on `usage.collector_port`,
 and waits until it answers. It needs an ingest token and refuses to start without one: run
