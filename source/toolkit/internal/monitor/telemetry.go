@@ -57,8 +57,9 @@ func SettingsDir() (string, error) {
 // file that make a session export its log events to the Collector. Every other
 // setting keeps its value, and nothing is written when the variables already
 // hold theirs. It refuses, writing nothing, when OTEL_LOGS_EXPORTER,
-// OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL in the
-// file or the environment sends logs somewhere else. Detailed beta tracing,
+// OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set
+// non-empty in the file or the environment and the logs endpoint of that same
+// source is not http://127.0.0.1:<any port>/v1/logs. Detailed beta tracing,
 // which also moves the logs, is accepted and only stated in the Outcome. The
 // Outcome is one line, which also names each variable not specific to agtk whose
 // value in the file is replaced or whose value in the environment is overridden,
@@ -99,12 +100,12 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		return v, ok && v != ""
 	}
 	if name := foreignLogs(fileVar); name != "" {
-		return Outcome{}, fmt.Errorf("%s is set in %s and sends logs somewhere else; nothing was written", name, path)
+		return Outcome{}, fmt.Errorf("%s is set in %s, whose logs endpoint is not the collector's; nothing was written", name, path)
 	}
 	// The settings file wins over the environment, so writing would redirect
 	// what the environment configures.
 	if name := foreignLogs(envVar); name != "" {
-		return Outcome{}, fmt.Errorf("%s is set in the environment and sends logs somewhere else; nothing was written", name)
+		return Outcome{}, fmt.Errorf("%s is set in the environment, whose logs endpoint is not the collector's; nothing was written", name)
 	}
 
 	endpoint := "http://127.0.0.1:" + strconv.Itoa(cfg.Port) + "/v1/logs"
@@ -188,8 +189,8 @@ func rendersEnv(settings map[string]any) bool {
 	return slices.Contains(managed, any("env"))
 }
 
-// foreignLogs names the variable by which one source sends logs somewhere
-// other than the Collector, or is "" when the source sets none of the logs
+// foreignLogs names a logs variable one source sets without its logs endpoint
+// being the Collector's, or is "" when the source sets none of the logs
 // variables or its logs endpoint is the Collector's. get reports whether a
 // variable is set; a value that is not a string is never the Collector's
 // endpoint.

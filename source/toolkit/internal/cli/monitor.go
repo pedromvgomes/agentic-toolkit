@@ -30,9 +30,13 @@ const (
 		"nothing is written when the six already hold theirs. Running sessions keep\n" +
 		"their old settings. It needs no ingest token and starts no collector.\n" +
 		"It refuses, writing nothing, when OTEL_LOGS_EXPORTER,\n" +
-		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL in the\n" +
-		"file or the environment sends logs somewhere else; detailed beta tracing is\n" +
-		"not a reason to refuse. CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set\n" +
+		"in the file or the environment, whatever its value (an exporter of none\n" +
+		"included), and the logs endpoint of that same source is not\n" +
+		"http://127.0.0.1:<any port>/v1/logs. An empty value counts as unset. Beside\n" +
+		"that endpoint, the exporter and protocol are replaced or overridden without\n" +
+		"being named in the output. Detailed beta tracing is not a reason to refuse.\n" +
+		"CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
 		"OTEL_LOGS_EXPORT_INTERVAL and OTEL_LOG_TOOL_DETAILS are named in the output,\n" +
 		"with the value they had, when the file's is replaced, or when the file has\n" +
 		"none and the environment's is overridden.\n" +
@@ -50,8 +54,8 @@ const (
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
-		"  1  refused because a logs variable sends logs elsewhere, or the settings\n" +
-		"     file could not be read or written\n" +
+		"  1  refused over a logs variable, or the settings file could not be read or\n" +
+		"     written\n" +
 		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"
