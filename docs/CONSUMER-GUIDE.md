@@ -1271,7 +1271,8 @@ measured, unless the terminal ran `eval "$(agtk session init SHELL)"`. The sessi
 child of the one in `AGTK_SESSION_ID`, with the directory `agtk` works in, `AGTK_PROJECT` when set and
 the monitoring environment, resolved as `agtk session init` resolves it. It asks to
 wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
-is a Claude Code session. A registered session exports its logs to the Collector and no metrics.
+is a Claude Code session. A registered session exports its logs to the Collector. Its metrics are
+left as the shell has them when it already enables Claude Code telemetry, and stay off otherwise.
 `agtk` changes no other OpenTelemetry setting, so headers the shell exports for every signal
 (`OTEL_EXPORTER_OTLP_HEADERS`) also reach the Collector, on the same machine, which ignores them.
 Leave the variables `agtk` sets alone: telemetry you send to another host is yours to secure. With no

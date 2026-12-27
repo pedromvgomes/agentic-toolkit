@@ -54,6 +54,7 @@ func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 			t.Errorf("this process's AGTK_SESSION_ID = %q", got)
 		}
 	}()
+	t.Setenv("CLAUDE_CODE_ENABLE_TELEMETRY", "")
 	shell := map[string]string{"ENDPOINT": "https://backend.example", "PROTOCOL": "grpc", "HEADERS": "authorization=Bearer t"}
 	for _, exported := range [][]string{
 		{},
@@ -89,6 +90,19 @@ func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 			if !reflect.DeepEqual(inv.Env, want) {
 				t.Errorf("exported=%q registered=%v: env = %v, want %v", exported, registered, inv.Env, want)
 			}
+		}
+	}
+}
+
+// The telemetry switch also starts metrics, so a registered run holds them off
+// only where the shell has it off.
+func TestAClaudeRunLeavesTheUsersMetrics(t *testing.T) {
+	session := provider.Session{ID: sessionID, Registered: true, CollectorPort: 4318}
+	for value, on := range map[string]bool{"": false, "0": false, "1": true, "true": true, " YES ": true, "On": true} {
+		t.Setenv("CLAUDE_CODE_ENABLE_TELEMETRY", value)
+		got, set := command(t, "claudecode", session).Env["OTEL_METRICS_EXPORTER"]
+		if set == on || (set && got != "none") {
+			t.Errorf("CLAUDE_CODE_ENABLE_TELEMETRY=%q: OTEL_METRICS_EXPORTER = %q, set %v", value, got, set)
 		}
 	}
 }

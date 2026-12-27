@@ -21,6 +21,7 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
@@ -127,8 +128,14 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		// Only the logs go to the collector, through the variables named for
 		// logs, which win over the generic ones. The generic and traces
 		// variables decide where the user's own traces go, so none is set.
+		// The switch the logs need also starts metrics, so they are held off
+		// unless the shell already has it on and the user's exporter applies.
+		switch strings.ToLower(strings.TrimSpace(os.Getenv("CLAUDE_CODE_ENABLE_TELEMETRY"))) {
+		case "1", "true", "yes", "on":
+		default:
+			inv.Env["OTEL_METRICS_EXPORTER"] = "none"
+		}
 		inv.Env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
-		inv.Env["OTEL_METRICS_EXPORTER"] = "none"
 		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
 		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"] = "http/json"
