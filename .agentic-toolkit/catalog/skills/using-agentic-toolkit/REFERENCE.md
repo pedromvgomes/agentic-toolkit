@@ -336,7 +336,9 @@ had started it at that time; of two skills asked for in one prompt, the second c
 
 `agtk monitor init` turns on Claude Code's telemetry for every session started afterwards on the
 machine. Run it after `agtk sync` and before Claude starts (`agtk sync && agtk monitor init`); a
-running session keeps its old settings. It needs no ingest token and no Collector. Under `env` in
+running session keeps its old settings. It needs no ingest token and no Collector. It needs Claude
+Code 2.1.113 or newer and does not check: an older one sends the events, command text included,
+through `HTTPS_PROXY` or `HTTP_PROXY` when one is set, whatever `NO_PROXY` says. Under `env` in
 `settings.json` of `CLAUDE_CONFIG_DIR`, else `~/.claude`, it sets `CLAUDE_CODE_ENABLE_TELEMETRY=1`,
 `OTEL_LOGS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json`,
 `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:<usage.collector_port>/v1/logs`,

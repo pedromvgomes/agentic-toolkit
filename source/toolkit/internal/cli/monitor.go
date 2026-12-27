@@ -29,6 +29,9 @@ const (
 		"collector on usage.collector_port. Every other setting keeps its value, and\n" +
 		"nothing is written when the six already hold theirs. Running sessions keep\n" +
 		"their old settings. It needs no ingest token and starts no collector.\n" +
+		"It needs Claude Code 2.1.113 or newer, which it does not check: an older one\n" +
+		"sends the events, command text included, through HTTPS_PROXY or HTTP_PROXY\n" +
+		"when one is set, whatever NO_PROXY says.\n" +
 		"It refuses, writing nothing, when OTEL_LOGS_EXPORTER,\n" +
 		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set\n" +
 		"in the file or the environment, whatever its value (an exporter of none\n" +
