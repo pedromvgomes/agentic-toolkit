@@ -25,11 +25,17 @@ import (
 // written in another letter case is refused even where the filesystem would
 // open it. Listing, Stat and Lstat are not checked, as they return no content.
 func GuardTracked(repo, root string) (fs.FS, error) {
-	index, err := indexUnder(repo, root)
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
+	defer cancel()
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(repositoryEnv, name)
+	})
+	listed, err := runGitContext(ctx, repo, env, "ls-files", "-z", "--cached", "-v")
 	if err != nil {
 		return nil, fmt.Errorf("cannot tell which files git tracks in %s: %w", root, err)
 	}
-	return linkGuard{fsys: os.DirFS(root), index: index}, nil
+	return linkGuard{fsys: os.DirFS(root), index: indexUnder(strings.TrimPrefix(slashed(root), slashed(repo)), listed)}, nil
 }
 
 // repositoryEnv names the variables that have git answer for a repository, a
@@ -46,24 +52,14 @@ const (
 	changesHidden = "\x00-"
 )
 
-// indexUnder lists, relative to root, the files repo's index holds under it,
-// each after its mark, with a NUL closing the list. The files of a submodule
-// are not among them: a branch chooses which directory a submodule's index
-// answers for, and can choose one that holds the person's own files.
-func indexUnder(repo, root string) (string, error) {
-	prefix := strings.TrimPrefix(slashed(root), slashed(repo))
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
-	defer cancel()
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(repositoryEnv, name)
-	})
-	out, err := runGitContext(ctx, repo, env, "ls-files", "-z", "--cached", "-v")
-	if err != nil {
-		return "", err
-	}
+// indexUnder reads what git listed of a repository's index and returns the
+// files under prefix, relative to it, each after its mark, with a NUL closing
+// the list. The files of a submodule are not among them: a branch chooses which
+// directory a submodule's index answers for, and can choose one that holds the
+// person's own files.
+func indexUnder(prefix, listed string) string {
 	var index strings.Builder
-	for _, entry := range strings.Split(out, "\x00") {
+	for _, entry := range strings.Split(listed, "\x00") {
 		tag, name, _ := strings.Cut(entry, " ")
 		name, under := strings.CutPrefix(name, prefix)
 		if !under || name == "" {
@@ -76,7 +72,7 @@ func indexUnder(repo, root string) (string, error) {
 		}
 		index.WriteString(mark + name)
 	}
-	return index.String() + "\x00", nil
+	return index.String() + "\x00"
 }
 
 // slashed returns dir with forward slashes and exactly one at its end, which
