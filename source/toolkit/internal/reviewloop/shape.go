@@ -567,6 +567,7 @@ func checkEntryShape(n int, raw any) error {
 		{"redesign", []string{ledgerdoc.KindBool}, true},
 		{"redesigned_chain", []string{ledgerdoc.KindStr}, true},
 		{"owner_answer", []string{ledgerdoc.KindDict}, true},
+		{"same_as", []string{ledgerdoc.KindStr}, true},
 		// An entry of a ledger written without its finding's own words has none.
 		{"finding", []string{ledgerdoc.KindDict}, true},
 	} {

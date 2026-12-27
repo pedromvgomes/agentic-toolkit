@@ -100,7 +100,8 @@ no new review or triage. Then, each pass:
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
 3. If the run reached no verdict, stop (see "Stopping").
-4. Dispatch `review-triager` with this pass's RED and AMBER findings and the output of
+4. Dispatch `review-triager` with this pass's RED and AMBER findings, the accepted findings as `triage.md`'s "The
+   same risk in a later pass" says, and the output of
    `git diff --name-only <origin_base>..HEAD`, nothing else. When there is a rules base (`rules_base`
    in the review's JSON or in `begin`'s output), add the list of `<rules_base>..HEAD`: a file a lower
    branch of the stack wrote is the change's own for no-gain and accepted-risk evidence, while each
