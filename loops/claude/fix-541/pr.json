@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "dbbbf015f947",
+      "head": "753c7d8ee3fd8a88044320559f78c3994ffeeb64",
+      "pass": 1,
+      "step": "pass",
+      "time": "2026-12-27T10:38:08Z"
+    }
+  ],
   "branch": "claude/fix-541",
   "created": "2026-12-27T08:37:18Z",
   "entries": [],
