@@ -1,0 +1,17 @@
+{
+  "branch": "claude/fix-737",
+  "created": "2026-12-27T05:48:14Z",
+  "entries": [],
+  "max": 1,
+  "open": {
+    "head": "337431cfdfa8993e0aa6afa6ada6dd9fda9d721a",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T05:48:14Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
