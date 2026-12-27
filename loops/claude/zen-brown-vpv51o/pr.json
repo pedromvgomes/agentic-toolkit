@@ -1711,9 +1711,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
+      "check_reason": "wakingToolUse (source/toolkit/internal/cli/session_prompt.go:99-113) does return unchecked text, but nobody loses by it. I followed every non-test use of the value: posted at session_prompt.go:93 through the proxy-free loopback client (sessionreg/post.go:47-65), received at collector/prompts.go:29, stored in memory only at collector/labels.go:197, and read only as a map key at labels.go:305. It is never logged, put in an error, written to disk or added to a row, and it is evicted with its session. Text that is no known tool use id matches no call, so the prompt keeps its own work. A quoted real id could mislabel a row, but only when a notification lacks its own id and its result also quotes a full real pair, and then only the user's own usage is affected.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/session_prompt.go:99-112",
@@ -1824,9 +1825,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Two independent unlikely conditions hold and the harm is silent, not security or data. First, claude on PATH must be an old release that throws; 2.1.358 exports protobuf. Second, the shell must opt into the tracing beta with an otlp traces exporter and no protocol at all. HEAD narrows it further: when the shell has not itself enabled telemetry, provider.go:133-137 sets OTEL_TRACES_EXPORTER=none, so the scenario as written, where agtk turns telemetry on, starts no traces exporter. It remains only for a shell that already enables telemetry, whose own sessions on that old release fail the same way.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:126-135",
@@ -2046,9 +2048,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "Every Invoke in a review (reviewrun/run.go:752, 927, 1016) runs after scheduler.acquire. That calls Limit, which builds the driver with the zero Session (invoke.go:100-106). agentic.New resolves claude with exec.LookPath there and fails when it is missing or not executable. The error is not cached (schedule.go:54-57) and the job is never called (schedule.go:151-156), so nothing is registered and the fallback is not delayed. A pinned binary, which skips the lookup, is set only by tests. curator.Run (curator.go:550) can make one registration, bounded to five seconds, before a command that fails anyway; the unused id matches no row and is evicted.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/schedule.go:54-57",
@@ -2101,9 +2104,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security",
+      "check_reason": "The scenario is the header reaching the loopback port. The endpoint is a literal 127.0.0.1 address (provider.go:143), set only after the listener identified itself and stored the registration (sessionreg/post.go:48-53, provider/monitor.go:70-79). The collector binds loopback only (server.go:163) and reads only Content-Type and Content-Encoding (server.go:235, 240), so the credential is not stored, logged or forwarded. The reason leaves the inherited-proxy path to 25d1fcaf025f, which is overturned here; this agreement does not cover that path. Confirming the document entry is the owner's act, not a code defect. I did not rely on docs/THREAT_MODEL.md, which the change edits.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/sessionreg/post.go:48-53",
@@ -2163,9 +2167,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security",
+      "check_reason": "The scenario needs a later change or a settings source that redirects the logs endpoint. The only non-test setter in the toolkit code is provider.go:143, fixed to loopback. The driver starts scripted runs with --setting-sources '', and project settings were measured not to move the endpoint. The entry's text is limited to 'Telemetry settings the user changes', so it does not waive the accepted-risk condition for hostile project settings. An inherited proxy is not a telemetry setting, and it is decided under 25d1fcaf025f and 6731778d8fe4.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:142",
@@ -2224,9 +2229,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "Both passes' scenarios are stopped or cost nobody anything. The configured endpoint is always 127.0.0.1 (provider.go:143), project settings do not move it, and the collector ignores the header (server.go:234-265). The out-of-scope entry covers only telemetry settings the user changes, so it does not make a leak by another route out of scope. One sentence of the pass 4 reason is wrong and must not be repeated in the reply: 'neither a proxy nor project settings move that request elsewhere' is false for Claude Code 2.1.100 to 2.1.190, where the export goes through the proxy. That path is not this finding's scenario; it is overturned under 25d1fcaf025f and 6731778d8fe4.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:142",
@@ -2403,9 +2409,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
-      "commit": null,
+      "check_reason": "The no-repro reason holds only for the one version tried, 2.1.358. The later measurement reproduces the failure exactly as written on 2.1.100 to 2.1.190: with a proxy set, /v1/logs and the OTEL_EXPORTER_OTLP_HEADERS value go through the proxy. The code reaches it. provider.New takes any claude on PATH with no version limit (source/toolkit/internal/provider/provider.go:72), the driver passes the whole inherited environment, proxy variables included (agentic-driver v0.11.0 env.go:55), registration bypasses the proxy and succeeds (sessionreg/probe.go:17-20), and provider.go:139-143 then turns the export on. Neither cited line stops it: probe.go protects only agtk's own client. The harm is security (a backend token and account data reach the proxy operator), not none, so an old version being uncommon is no ground to dismiss. What to close: the finding is real and must not be answered as a false positive or no repro. The owner's decision, 2.1.191 as the oldest supported version behind a proxy with no version check, is a resolution of a real finding, not evidence that it cannot happen. Record it as fixed by the commit that states the requirement (docs/CONSUMER-GUIDE.md:1286-1289, the using-agentic-toolkit REFERENCE.md near line 358, ADR 0058 lines 83-86), or as accepted by the owner, and say that the code still exports through the proxy on older versions. The finding's NO_PROXY suggestion would be only partial: ADR 0058 records that it exempts the export in 2.1.190 and not in 2.1.100.",
+      "commit": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
       "decision": "escalate",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": "no-repro",
       "evidence": [
         "source/toolkit/internal/provider/provider.go:142",
@@ -2442,14 +2449,14 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 2,
       "path": "source/toolkit/internal/provider/provider.go",
       "reachable_by": null,
       "reason": "no repro: ran Claude Code 2.1.358 with the variables StreamCommand sets, a dummy generic header, and HTTP_PROXY and HTTPS_PROXY (upper and lower case, both and each alone) at a recording listener, with no NO_PROXY. The proxy received the model request and never /v1/logs; the logs and the header went straight to the loopback port every time.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "none: a stated requirement",
       "tracked": null
     },
     {
@@ -2488,9 +2495,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model-loosened",
+      "check_reason": "Pass 3: a repository's settings files were measured not to move the endpoint, and scripted runs carry --setting-sources '' (agentic-driver v0.11.0 claudecode/provider.go:174), so no settings file redirects a run agtk starts. Pass 5: the header goes to the port only after the listener identified itself as the collector (sessionreg/post.go:48-53, probe.go:82), and that listener is loopback-only and reads no credential header (server.go:163, 234-265). The new entry covers settings the user changes, so it does not settle a leak by another route, such as the proxy path overturned under 25d1fcaf025f. What remains is the owner's confirmation of the wording, not a code defect.",
       "commit": null,
       "decision": "escalate",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": "no-repro",
       "evidence": [
         "source/toolkit/internal/provider/provider.go:143",
@@ -2548,9 +2556,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
+      "check_reason": "wakingToolUse (source/toolkit/internal/cli/session_prompt.go:99-113) does return unchecked text, but nobody loses by it. I followed every non-test use of the value: posted at session_prompt.go:93 through the proxy-free loopback client (sessionreg/post.go:47-65), received at collector/prompts.go:29, stored in memory only at collector/labels.go:197, and read only as a map key at labels.go:305. It is never logged, put in an error, written to disk or added to a row, and it is evicted with its session. Text that is no known tool use id matches no call, so the prompt keeps its own work. A quoted real id could mislabel a row, but only when a notification lacks its own id and its result also quotes a full real pair, and then only the user's own usage is affected.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/session_prompt.go:97-113",
@@ -2817,9 +2826,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model-loosened",
+      "check_reason": "The header does reach the port, but only the literal 127.0.0.1 address (provider.go:143), after registration (provider.go:127, monitor.go:79). The collector refuses a non-loopback listener and Host (server.go:145-173) and reads only Content-Type and Content-Encoding (server.go:235, 240), so no other party gets it. The out-of-scope entry is limited to telemetry settings the user changes and leaves the hostile-project-settings condition in place. The header travelling past the collector through a proxy is a separate finding that the pass 5 reason explicitly leaves open; it is overturned here under 25d1fcaf025f and 6731778d8fe4, and this agreement does not cover it.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:143",
@@ -2879,9 +2889,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "Both passes' scenarios are stopped or cost nobody anything. The configured endpoint is always 127.0.0.1 (provider.go:143), project settings do not move it, and the collector ignores the header (server.go:234-265). The out-of-scope entry covers only telemetry settings the user changes, so it does not make a leak by another route out of scope. One sentence of the pass 4 reason is wrong and must not be repeated in the reply: 'neither a proxy nor project settings move that request elsewhere' is false for Claude Code 2.1.100 to 2.1.190, where the export goes through the proxy. That path is not this finding's scenario; it is overturned under 25d1fcaf025f and 6731778d8fe4.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:127-143",
@@ -3004,9 +3015,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
+      "check_reason": "wakingToolUse (source/toolkit/internal/cli/session_prompt.go:99-113) does return unchecked text, but nobody loses by it. I followed every non-test use of the value: posted at session_prompt.go:93 through the proxy-free loopback client (sessionreg/post.go:47-65), received at collector/prompts.go:29, stored in memory only at collector/labels.go:197, and read only as a map key at labels.go:305. It is never logged, put in an error, written to disk or added to a row, and it is evicted with its session. Text that is no known tool use id matches no call, so the prompt keeps its own work. A quoted real id could mislabel a row, but only when a notification lacks its own id and its result also quotes a full real pair, and then only the user's own usage is affected.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/session_prompt.go:75-76",
@@ -3110,9 +3122,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:proxy-exposure",
-      "commit": null,
+      "check_reason": "The reason concludes that 'the export does not reach the proxy' from a measurement of 2.1.358 alone, and says the cited lines show the measured configuration is the only one agtk produces. They do not: provider.go:142-143 fixes the endpoint and protocol, not the Claude Code version, and provider.go:72 runs any claude on PATH. On 2.1.100 to 2.1.190 the export and its authorization header were measured going through the proxy, which is this finding's scenario. The proxy variables are inherited (agentic-driver v0.11.0 env.go:55), registration bypasses the proxy and succeeds (sessionreg/probe.go:17-20), and nothing at provider.go:127-143 prevents the export. The harm is security, not none. It has the same cause as 25d1fcaf025f and closes the same way: record the owner's stated minimum of 2.1.191 behind a proxy (docs/CONSUMER-GUIDE.md:1286-1289, REFERENCE.md near line 358, ADR 0058 lines 83-86) as the fix or as the owner's acceptance, name the remaining exposure on older versions, and do not reply that the finding is a false positive.",
+      "commit": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:142-143"
@@ -3145,14 +3158,14 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 4,
       "path": "source/toolkit/internal/provider/provider.go",
       "reachable_by": null,
       "reason": "The scenario needs Claude Code's OTLP logs exporter to apply the shell's proxy to the loopback endpoint, which the finding itself marks as unconfirmed. The caller reports it was measured on Claude Code 2.1.358 with the variables StreamCommand sets and a dummy OTEL_EXPORTER_OTLP_HEADERS. With HTTP_PROXY and HTTPS_PROXY in both cases, together and alone, and no NO_PROXY, the model request went to the proxy while /v1/logs and its header went straight to the loopback port every time. The endpoint at the cited lines is always the literal http://127.0.0.1:<port>/v1/logs over http/json, the case that was measured, so the export does not reach the proxy. The result rests on that measurement, which I was given and did not run. The cited lines show that the measured configuration is the only one agtk produces.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "none: a stated requirement",
       "tracked": null
     },
     {
@@ -3240,9 +3253,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model-loosened",
+      "check_reason": "The header does reach the port, but only the literal 127.0.0.1 address (provider.go:143), after registration (provider.go:127, monitor.go:79). The collector refuses a non-loopback listener and Host (server.go:145-173) and reads only Content-Type and Content-Encoding (server.go:235, 240), so no other party gets it. The out-of-scope entry is limited to telemetry settings the user changes and leaves the hostile-project-settings condition in place. The header travelling past the collector through a proxy is a separate finding that the pass 5 reason explicitly leaves open; it is overturned here under 25d1fcaf025f and 6731778d8fe4, and this agreement does not cover it.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:127-143",
@@ -3303,9 +3317,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model-loosened",
+      "check_reason": "Pass 3: a repository's settings files were measured not to move the endpoint, and scripted runs carry --setting-sources '' (agentic-driver v0.11.0 claudecode/provider.go:174), so no settings file redirects a run agtk starts. Pass 5: the header goes to the port only after the listener identified itself as the collector (sessionreg/post.go:48-53, probe.go:82), and that listener is loopback-only and reads no credential header (server.go:163, 234-265). The new entry covers settings the user changes, so it does not settle a leak by another route, such as the proxy path overturned under 25d1fcaf025f. What remains is the owner's confirmation of the wording, not a code defect.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/provider.go:127-143",
@@ -3478,13 +3493,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "bfcef3d75e0c4ed9604f7ac05c858c2b02854157",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-27T07:07:26Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -3785,6 +3794,33 @@
       "step": "pass",
       "unfixed": [],
       "warnings": []
+    },
+    {
+      "commits": [
+        "acda8a55371564b99c998cd49b0624cfb0f6f8ed"
+      ],
+      "fingerprints": [
+        "0a032f0ab83a",
+        "1ba0d8cce8d1",
+        "25d1fcaf025f",
+        "6731778d8fe4",
+        "8a63ba86f21b",
+        "8f693740e91b",
+        "9c0fcd042b6b",
+        "aea66695a7c6",
+        "c5a850f2574a",
+        "f0acfc3b56fb"
+      ],
+      "head_after": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+      "head_before": "bfcef3d75e0c4ed9604f7ac05c858c2b02854157",
+      "pass": 5,
+      "recorded": "2026-12-27T07:09:13Z",
+      "step": "check",
+      "unfixed": [],
+      "warnings": [
+        "25d1fcaf025f: fixed by acda8a553715, which touches none of source/toolkit/internal/provider/provider.go",
+        "6731778d8fe4: fixed by acda8a553715, which touches none of source/toolkit/internal/provider/provider.go"
+      ]
     }
   ],
   "unreliable": null,
