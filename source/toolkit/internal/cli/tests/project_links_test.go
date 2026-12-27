@@ -467,3 +467,32 @@ func TestAConfigFileTheUserLinkedOutsideAnyRepositoryWorks(t *testing.T) {
 		t.Errorf("lock: %v", err)
 	}
 }
+
+// A file that cannot be written fails the command that writes it, naming it.
+func TestInitReportsAFileItCannotWrite(t *testing.T) {
+	const manifest = ".agentic-toolkit/manifest.yaml"
+	const review = ".agentic-toolkit/code-review/manifest.yaml"
+	for _, tc := range []struct {
+		name, file, dir, want string
+		args                  []string
+	}{
+		{name: "init over a file for the namespace", file: ".agentic-toolkit", want: "mkdir %s/.agentic-toolkit: ", args: []string{"init", "--force"}},
+		{name: "init over a directory", dir: manifest, want: "write %s/" + manifest + ": ", args: []string{"init", "--force"}},
+		{name: "code-review init over a directory", dir: review, want: "write %s/" + review + ": ", args: []string{"code-review", "init", "--force"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			runGitOK(t, work, "init", "-q")
+			if tc.file != "" {
+				writeFile(t, filepath.Join(work, tc.file), "x")
+			} else if err := os.MkdirAll(filepath.Join(work, tc.dir), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := runCLI(t, work, tc.args...)
+			want := strings.ReplaceAll(tc.want, "%s", filepath.ToSlash(work))
+			if err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("err = %v, want one opening %q", err, want)
+			}
+		})
+	}
+}

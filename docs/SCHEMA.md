@@ -151,7 +151,7 @@ An agent is a named subagent the parent agent can delegate to. Canonical fields 
 | `model` | `string` | no | Codex model id for this subagent. Omit to inherit the session's model. |
 | `model_reasoning_effort` | `string` | no | Codex reasoning-effort override for this subagent. |
 | `sandbox_mode` | `string` | no | Codex sandbox mode override for this subagent. |
-| `mcp_servers` | `[]string` | no | Names of mcp definitions this subagent is granted, by (category, name). The render fails for a name that no mcp definition in it has. |
+| `mcp_servers` | `[]string` | no | Names of mcp definitions this subagent is granted, by (category, name). A name with no server rendered for Codex is left out and reported. |
 | `skills_config` | `[]map[string]` | no | Codex skills.config entries scoped to this subagent, each naming a skill by name or path and setting enabled. |
 
 ### `extensions.cursor` (CursorAgentExt)

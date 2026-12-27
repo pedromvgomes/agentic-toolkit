@@ -108,35 +108,37 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 			bucket3 = []string{fmt.Sprintf("resolve: %v", rerr)}
 		} else {
 			var (
-				d    claude.Drift
-				cx   fsops.Drift
-				derr error
+				d      claude.Drift
+				cx     fsops.Drift
+				failed []string
 			)
+			diffFailed := func(err error) {
+				if err != nil {
+					failed = append(failed, termsafe.Visible(fmt.Sprintf("diff: %v", err)))
+				}
+			}
 			// A Claude diff of a plan that does not target Claude reports
 			// every whole-owned file as one it would write.
 			if slices.Contains(plan.EffectivePlatforms(), definitions.PlatformClaude) {
 				scopeRoot, projectRoot := renderRoots(env.WorkDir, scope)
-				d, derr = claude.Diff(narrowToPlatform(plan, definitions.PlatformClaude), claude.Options{
+				var err error
+				d, err = claude.Diff(narrowToPlatform(plan, definitions.PlatformClaude), claude.Options{
 					Scope:       scope,
 					ScopeRoot:   scopeRoot,
 					ProjectRoot: projectRoot,
 				})
+				diffFailed(err)
 			}
-			if derr == nil && slices.Contains(plan.EffectivePlatforms(), definitions.PlatformCodex) {
-				cx, derr = codex.Diff(narrowToPlatform(plan, definitions.PlatformCodex), codexOptions(env.WorkDir, scope))
+			if slices.Contains(plan.EffectivePlatforms(), definitions.PlatformCodex) {
+				var err error
+				cx, err = codex.Diff(narrowToPlatform(plan, definitions.PlatformCodex), codexOptions(env.WorkDir, scope))
+				diffFailed(err)
 				d.Ephemeral = unionStacks(d.Ephemeral, cx.Ephemeral)
 			}
-			if derr != nil {
-				bucket3 = []string{fmt.Sprintf("diff: %v", derr)}
-			} else {
-				render = &d
-				bucket3 = formatRenderDrift(d.Drift, cx)
-				left, err := ephemeralOnDroppedPlatforms(plan, env.WorkDir, scope)
-				if err != nil {
-					left = []string{fmt.Sprintf("diff: %v", err)}
-				}
-				bucket3 = append(bucket3, left...)
-			}
+			render = &d
+			left, err := ephemeralOnDroppedPlatforms(plan, env.WorkDir, scope)
+			diffFailed(err)
+			bucket3 = slices.Concat(formatRenderDrift(d.Drift, cx), left, failed)
 		}
 	}
 
@@ -345,20 +347,23 @@ func formatRenderDrift(claudeDrift, codexDrift fsops.Drift) []string {
 	return out
 }
 
-// driftLines returns the sorted lines of d's files, each opened with prefix.
+// driftLines returns the sorted lines of d's files, each opened with prefix. A
+// path comes from a sidecar a repository can commit, so it is shown on one line
+// and safe for a terminal.
 func driftLines(prefix string, d fsops.Drift) []string {
 	var out []string
-	for _, p := range d.New {
-		out = append(out, prefix+"would write "+p)
-	}
-	for _, p := range d.Modified {
-		out = append(out, prefix+"would update "+p)
-	}
-	for _, p := range d.Missing {
-		out = append(out, prefix+"tracked file missing on disk: "+p)
-	}
-	for _, p := range d.Stale {
-		out = append(out, prefix+"would remove "+p)
+	for _, group := range []struct {
+		what  string
+		paths []string
+	}{
+		{"would write ", d.New},
+		{"would update ", d.Modified},
+		{"tracked file missing on disk: ", d.Missing},
+		{"would remove ", d.Stale},
+	} {
+		for _, p := range group.paths {
+			out = append(out, prefix+group.what+termsafe.Visible(oneLine(p)))
+		}
 	}
 	sort.Strings(out)
 	return out

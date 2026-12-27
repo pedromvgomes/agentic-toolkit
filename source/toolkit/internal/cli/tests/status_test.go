@@ -336,3 +336,65 @@ func TestStatusReportsACodexPathLinkedOutside(t *testing.T) {
 		t.Errorf("status = %q, want %q", stdout, want)
 	}
 }
+
+// Where CLAUDE.md is a link to AGENTS.md both platforms write one file, and it
+// is settled after a render whatever order the manifest names them in.
+func TestStatusIsCleanWhereClaudeMDLinksToAgentsMD(t *testing.T) {
+	for _, platforms := range []string{"claude, codex", "codex, claude"} {
+		t.Run(platforms, func(t *testing.T) {
+			work := t.TempDir()
+			writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "stacks: []\nplatforms: ["+platforms+"]\n")
+			writeFile(t, filepath.Join(work, ".agentic-toolkit", "definitions", "instructions", "x.md"), "---\nname: x\ndescription: d\n---\nbody\n")
+			writeFile(t, filepath.Join(work, "AGENTS.md"), "")
+			symlinkAt(t, work, "CLAUDE.md", "AGENTS.md")
+			cache := t.TempDir()
+			if _, _, err := runCLI(t, work, "lock", "--cache", cache); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"render", "--force"}, {"status"}, {"render"}, {"status"}} {
+				if out, _, err := runCLI(t, work, append(args, "--cache", cache)...); err != nil {
+					t.Fatalf("%v: %v\n%s", args, err, out)
+				}
+			}
+			if got := readFile(t, filepath.Join(work, "AGENTS.md")); !strings.Contains(got, "body") {
+				t.Errorf("AGENTS.md = %q", got)
+			}
+		})
+	}
+}
+
+// One platform's refusal does not hide what is known of the other.
+func TestStatusReportsOnePlatformsDriftBesideTheOthersFailure(t *testing.T) {
+	for _, c := range []struct{ broken, edited, drift, failure string }{
+		{".agents/skills", ".claude/skills/foo/SKILL.md", "  - would update skills/foo/SKILL.md\n", "  - diff: codex: "},
+		{".claude/skills", ".agents/skills/foo/SKILL.md", "  - codex: would update .agents/skills/foo/SKILL.md\n", "  - diff: claude: "},
+	} {
+		t.Run(c.broken, func(t *testing.T) {
+			work, cache, url, _ := withWorkdir(t)
+			writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
+				"stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nplatforms: [claude, codex]\n")
+			if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			writeFile(t, filepath.Join(work, filepath.FromSlash(c.edited)), "edited")
+			symlinkAt(t, work, c.broken, t.TempDir())
+
+			stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+			if err == nil || !strings.Contains(stdout, c.drift) || !strings.Contains(stdout, c.failure) {
+				t.Errorf("status = %v, want lines %q and %q:\n%s", err, c.drift, c.failure, stdout)
+			}
+		})
+	}
+}
+
+// A sidecar can be committed, so the paths it records cannot drive a terminal
+// or add lines to the report.
+func TestStatusShowsASidecarPathOnOneLine(t *testing.T) {
+	work, cache := codexOnlyWorkdir(t)
+	writeFile(t, filepath.Join(work, ".agents", ".agtk-manifest.json"), `{"version": 1, "files": {"x\u001b[2J\nok": "h"}}`)
+
+	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+	if want := `  - codex: would remove x\x1b[2J\nok` + "\n"; err == nil || !strings.Contains(stdout, want) {
+		t.Errorf("status = %v, want the line %q:\n%q", err, want, stdout)
+	}
+}

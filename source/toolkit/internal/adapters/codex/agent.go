@@ -43,26 +43,24 @@ func modelNote(a *definitions.Agent) string {
 }
 
 // grantedServers returns the tables of the MCP servers a subagent names,
-// taken from rendered, and a note for each one Codex cannot express. declared
-// names every mcp definition in the plan, and a name outside it is an error.
-func grantedServers(a *definitions.Agent, declared map[string]bool, rendered map[string]any) (map[string]any, []string, error) {
+// taken from rendered, and a note for each one that is not there. The plan
+// holds no definition narrowed to another platform, so a server kept off Codex
+// on purpose looks like a name nothing has, and neither fails the render.
+func grantedServers(a *definitions.Agent, rendered map[string]any) (map[string]any, []string) {
 	if a.Extensions.Codex == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	servers := map[string]any{}
 	var notes []string
 	for _, name := range a.Extensions.Codex.MCPServers {
-		if !declared[name] {
-			return nil, nil, fmt.Errorf("codex: agent %q: extensions.codex.mcp_servers names %q, which no mcp definition in this render has", a.Name, name)
-		}
 		entry, ok := rendered[name]
 		if !ok {
-			notes = append(notes, fmt.Sprintf("codex: agent %q: mcp %q left out: it is not rendered for Codex", a.Name, name))
+			notes = append(notes, fmt.Sprintf("codex: agent %q: mcp %q left out: no mcp definition of that name is rendered for Codex", a.Name, name))
 			continue
 		}
 		servers[name] = entry
 	}
-	return servers, notes, nil
+	return servers, notes
 }
 
 // renderAgent renders a subagent's whole-owned TOML file under

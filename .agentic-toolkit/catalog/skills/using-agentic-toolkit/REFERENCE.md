@@ -479,8 +479,8 @@ different refs are ambiguous and refused rather than guessed at.
 
 **An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
 inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.
-An agent's `extensions.codex.mcp_servers` names `mcp` definitions (an unknown name fails the render,
-a server Codex cannot take is left out and reported), and `skills_config` is a list, written as
+An agent's `extensions.codex.mcp_servers` names `mcp` definitions (one with no
+server rendered for Codex is left out and reported), and `skills_config` is a list, written as
 `[[skills.config]]`.
 On `codex` an agent's `tools:` restricts nothing and the files beside its `AGENT.md` are not written
 (the render reports both, the first only without `extensions.codex.sandbox_mode`). A skill with

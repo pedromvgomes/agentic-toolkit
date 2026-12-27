@@ -16,15 +16,10 @@ import (
 // has to stay in, or into a .git directory: a repository can commit a link,
 // and following one reads or overwrites a file no branch can commit. A path in
 // base has to stay in base, and one elsewhere in the repository it is written
-// in. A path in neither was put there by the user, links included.
+// in. A path in neither was put there by the user, links included. Both are
+// absolute.
 func checkProjectFile(base, path string) error {
-	root, err := filepath.Abs(base)
-	if err != nil {
-		return err
-	}
-	if path, err = filepath.Abs(path); err != nil {
-		return err
-	}
+	root := base
 	if rel, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(rel) {
 		if root = enclosingRepository(path); root == "" {
 			return nil

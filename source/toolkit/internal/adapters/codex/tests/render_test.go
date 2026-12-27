@@ -12,6 +12,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/goccy/go-yaml"
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/codex"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -147,21 +148,6 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 	}
 }
 
-// TestRender_AgentMCPServerUnknown: a subagent naming a server the render has
-// no definition of fails rather than writing a table Codex rejects.
-func TestRender_AgentMCPServerUnknown(t *testing.T) {
-	tmp := t.TempDir()
-	plan := makePlan([]resolver.PlannedDefinition{
-		pdAgent("reviewer", "d", "b\n", "", "default", &definitions.CodexAgentExt{MCPServers: []string{"git"}}),
-	}, "default")
-
-	err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp})
-	const want = `codex: agent "reviewer": extensions.codex.mcp_servers names "git", which no mcp definition in this render has`
-	if err == nil || err.Error() != want {
-		t.Fatalf("err = %v, want %s", err, want)
-	}
-}
-
 // TestRender_BearerTokenByTransport: the bearer token variable reaches a
 // streamable-http server only; Codex rejects the whole file for it on stdio.
 func TestRender_BearerTokenByTransport(t *testing.T) {
@@ -190,12 +176,12 @@ func TestRender_BearerTokenByTransport(t *testing.T) {
 	}
 }
 
-// TestRender_AgentMCPServerSkipped: a server Codex cannot express is left out
-// of the subagent that names it, and both places report it.
+// TestRender_AgentMCPServerSkipped: a server Codex cannot express, or that the
+// plan does not hold, is left out of the subagent that names it and reported.
 func TestRender_AgentMCPServerSkipped(t *testing.T) {
 	tmp := t.TempDir()
 	plan := makePlan([]resolver.PlannedDefinition{
-		pdAgent("reviewer", "d", "b\n", "", "default", &definitions.CodexAgentExt{MCPServers: []string{"legacy", "git"}}),
+		pdAgent("reviewer", "d", "b\n", "", "default", &definitions.CodexAgentExt{MCPServers: []string{"legacy", "git", "nowhere"}}),
 		pdMCP("git", definitions.TransportStdio, &definitions.MCPServer{Command: "git-mcp"}, nil, "default"),
 		pdMCP("legacy", definitions.TransportSSE, &definitions.MCPServer{URL: "https://x.test"}, nil, "default"),
 	}, "default")
@@ -205,7 +191,8 @@ func TestRender_AgentMCPServerSkipped(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 	for _, want := range []string{
-		"codex: agent \"reviewer\": mcp \"legacy\" left out: it is not rendered for Codex\n",
+		"codex: agent \"reviewer\": mcp \"legacy\" left out: no mcp definition of that name is rendered for Codex\n",
+		"codex: agent \"reviewer\": mcp \"nowhere\" left out: no mcp definition of that name is rendered for Codex\n",
 		"codex: mcp \"legacy\" not rendered: sse transport has no Codex equivalent (Codex speaks stdio and streamable http)\n",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -294,6 +281,36 @@ func TestRender_SkillInvocationNotice(t *testing.T) {
 				t.Errorf("invocation policy written = %v, want %v", written, want)
 			}
 		})
+	}
+}
+
+// An imported skill keeps its author's frontmatter, where the restriction has
+// Claude's own spelling. It is rendered, so it is not reported as dropped.
+func TestRender_AnImportedSkillsOwnRestrictionIsKept(t *testing.T) {
+	const dropped = `frontmatter key "disable-model-invocation" not rendered`
+	for _, c := range []struct {
+		item     yaml.MapItem
+		disabled bool
+	}{
+		{yaml.MapItem{Key: "disable-model-invocation", Value: true}, true},
+		{yaml.MapItem{Key: "disable-model-invocation", Value: false}, false},
+		{yaml.MapItem{Key: "license", Value: true}, false},
+	} {
+		tmp := t.TempDir()
+		d := pdSkill("foo", "d", "b\n", ".", "default", makeFS(map[string]string{"SKILL.md": "s"}))
+		d.EntryPath = "SKILL.md"
+		d.Definition.(*definitions.Skill).Foreign = yaml.MapSlice{c.item}
+		var out bytes.Buffer
+		if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		_, err := os.Stat(filepath.Join(tmp, ".agents/skills/foo/agents/openai.yaml"))
+		if (err == nil) != c.disabled {
+			t.Errorf("%v: policy written = %v, want %v", c.item, err == nil, c.disabled)
+		}
+		if want := c.item.Key == "disable-model-invocation" && !c.disabled; strings.Contains(out.String(), dropped) != want {
+			t.Errorf("%v: reported as dropped = %v, want %v:\n%s", c.item, !want, want, out.String())
+		}
 	}
 }
 
