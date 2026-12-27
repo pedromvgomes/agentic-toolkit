@@ -1,0 +1,17 @@
+{
+  "branch": "claude/practical-heisenberg-mvjw5v",
+  "created": "2026-12-27T14:11:16Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "3b354b7b401bd51a591f3efb03af05ec1a09cad4",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T14:11:16Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
