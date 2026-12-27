@@ -415,6 +415,32 @@ func TestAPinTheBasesLockfileLacksMustBeAddedAtTheBase(t *testing.T) {
 	}
 }
 
+// Several rows and no mark for an entry without a ref is repaired at the base
+// too: a lock run on the branch marks a lockfile the review never reads.
+func TestAnUnmarkedLockfileAtTheBaseMustBeRelockedAtTheBase(t *testing.T) {
+	cache := isolatedCache(t)
+	url, first, second := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, strings.Replace(remoteManifest(url), "@main", "", 1))
+	writeLock(t, repo.dir, url, first)
+	lockPath := filepath.Join(repo.dir, filepath.FromSlash(LockFileName))
+	raw, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := fmt.Sprintf("  - url: %s\n    ref: v1\n    sha: %s\n", url, second)
+	if err := os.WriteFile(lockPath, append(raw, row...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := repo.commit("base")
+
+	_, err = stackNotesAtBase(repo.dir, base)
+	if !errors.Is(err, lockfile.ErrSeveralRefs) || !strings.Contains(err.Error(), "added at the base itself") {
+		t.Errorf("an unmarked lockfile at the base: %v; want ErrSeveralRefs and the repair at the base", err)
+	}
+}
+
 // A lockfile the base commits as a symlink is withheld from the view of the
 // base, and fails the review rather than reading as no lockfile.
 func TestASymlinkedLockfileAtTheBaseFailsTheReview(t *testing.T) {

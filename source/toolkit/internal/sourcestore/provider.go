@@ -27,12 +27,14 @@ type LiveProvider struct {
 
 	mu       sync.Mutex
 	resolved map[srcKey]resolver.ResolvedRef
+	// commits holds the commit of each ref by the name the remote gives it.
+	commits map[srcKey]string
 }
 
 // NewLiveProvider returns a provider that resolves refs against the
 // network and writes into cache.
 func NewLiveProvider(cache *Cache) *LiveProvider {
-	return &LiveProvider{cache: cache, resolved: map[srcKey]resolver.ResolvedRef{}}
+	return &LiveProvider{cache: cache, resolved: map[srcKey]resolver.ResolvedRef{}, commits: map[srcKey]string{}}
 }
 
 // Provide resolves s and returns an fs.FS rooted appropriately for the
@@ -58,10 +60,10 @@ func (p *LiveProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef,
 }
 
 // resolve returns the commit ref names on repoURL, asking the remote only the
-// first time the pair is seen. An empty ref is remembered under the branch it
-// resolved to as well, and takes that branch's earlier answer when there is
-// one, so an empty ref and the default branch it names stand at one commit. A
-// failed resolution is not remembered, so a later call asks again.
+// first time the pair is seen. Two refs that name one ref of the remote, as an
+// empty ref and the default branch do, stand at the commit the first of them
+// got, even when the branch moves in between. A failed resolution is not
+// remembered, so a later call asks again.
 func (p *LiveProvider) resolve(repoURL, ref string) (sha, resolvedRef string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -69,18 +71,17 @@ func (p *LiveProvider) resolve(repoURL, ref string) (sha, resolvedRef string, er
 	if rr, ok := p.resolved[asked]; ok {
 		return rr.SHA, rr.Ref, nil
 	}
-	sha, resolvedRef, err = gitResolveRef(repoURL, ref)
+	sha, resolvedRef, fullName, err := gitResolveRef(repoURL, ref)
 	if err != nil {
 		return "", "", fmt.Errorf("ls-remote %s: %w", repoURL, err)
 	}
-	named := srcKey{URL: repoURL, Ref: resolvedRef}
-	rr, ok := p.resolved[named]
-	if !ok {
-		rr = resolver.ResolvedRef{Ref: resolvedRef, SHA: sha}
-		p.resolved[named] = rr
+	named := srcKey{URL: repoURL, Ref: fullName}
+	if first, ok := p.commits[named]; ok {
+		sha = first
 	}
-	p.resolved[asked] = rr
-	return rr.SHA, rr.Ref, nil
+	p.commits[named] = sha
+	p.resolved[asked] = resolver.ResolvedRef{Ref: resolvedRef, SHA: sha}
+	return sha, resolvedRef, nil
 }
 
 // FrozenProvider implements resolver.SourceProvider against a lockfile.

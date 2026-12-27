@@ -473,7 +473,7 @@ must agree with it — except a skill imported by URL, which renders under the n
 strings, with no canonicalization — adding or dropping a `https://` prefix, a trailing slash or
 a `www.` is a different source, so re-spelling a locked URL always means another `agtk lock`.
 
-**An empty `ref:` is answered by the URL's only pin, or by the one marked `default: true`.**
+**An empty `ref:`, or `@HEAD`, is answered by the URL's only pin, or by the one marked `default: true`.**
 `agtk lock` writes the mark, on the default branch's row, when a URL has more than one. A
 lockfile with several unmarked rows for a URL referenced without a ref is refused with
 `the repository is pinned at several refs`: run `agtk lock`. `agtk` older than the mark refuses

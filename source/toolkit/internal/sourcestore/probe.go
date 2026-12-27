@@ -70,7 +70,7 @@ func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
 // the remote advertises no symbolic HEAD, which leaves no branch to name.
 func (p *Prober) DefaultBranch(url string) (string, error) {
 	repoURL, _ := splitURL(url)
-	_, branch, err := gitResolveRef(repoURL, "")
+	_, branch, _, err := gitResolveRef(repoURL, "")
 	if err != nil {
 		return "", fmt.Errorf("resolve default branch of %s: %w", repoURL, err)
 	}

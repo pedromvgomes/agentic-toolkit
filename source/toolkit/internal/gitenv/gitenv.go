@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Locating is what `git rev-parse --local-env-vars` lists, plus GIT_NAMESPACE,
+// Locating is what `git rev-parse --local-env-vars` lists in any version, plus GIT_NAMESPACE,
 // less GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS: those carry settings, such
 // as a user's authentication and URL rewrites, that hold for any repository.
 // A hook exports some of these variables.
@@ -20,6 +20,7 @@ var Locating = []string{
 	"GIT_GRAFT_FILE",
 	"GIT_IMPLICIT_WORK_TREE",
 	"GIT_INDEX_FILE",
+	"GIT_INTERNAL_SUPER_PREFIX",
 	"GIT_NAMESPACE",
 	"GIT_NO_REPLACE_OBJECTS",
 	"GIT_OBJECT_DIRECTORY",

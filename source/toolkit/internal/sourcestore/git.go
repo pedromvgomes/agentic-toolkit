@@ -33,18 +33,20 @@ import (
 //
 // The returned resolvedRef is the human-readable name the caller should
 // record in the lockfile: the input ref unchanged, or for HEAD/empty,
-// the default branch with the `refs/heads/` prefix stripped.
-func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
+// the default branch with the `refs/heads/` prefix stripped. A tag can carry
+// the default branch's name, so fullName tells the two apart: it is what the
+// remote calls the ref that was chosen.
+func gitResolveRef(repoURL, ref string) (sha, resolvedRef, fullName string, err error) {
 	if err := checkRemoteURL(repoURL); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if lockfile.IsCommitSHA(ref) {
-		return ref, ref, nil
+		return ref, ref, ref, nil
 	}
 	probe := cmp.Or(ref, "HEAD")
 	out, err := runProbeGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	symref, shas := parseResolution(out)
 	for _, name := range fullNames(probe) {
@@ -54,11 +56,11 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
 		}
 		resolvedRef = ref
 		if symref != "" {
-			resolvedRef = strings.TrimPrefix(symref, "refs/heads/")
+			resolvedRef, name = strings.TrimPrefix(symref, "refs/heads/"), symref
 		}
-		return cmp.Or(shas[name+"^{}"], sha), resolvedRef, nil
+		return cmp.Or(shas[name+"^{}"], sha), resolvedRef, name, nil
 	}
-	return "", "", fmt.Errorf("ref %q not found at %s", probe, repoURL)
+	return "", "", "", fmt.Errorf("ref %q not found at %s", probe, repoURL)
 }
 
 // parseResolution reads `ls-remote --symref` output into the ref HEAD points

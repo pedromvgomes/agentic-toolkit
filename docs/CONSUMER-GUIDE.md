@@ -309,11 +309,13 @@ ref). A name is matched whole, in the order `git fetch` looks it up, so a tag wi
 of the same name. `agtk lock` records each commit SHA; a commit pin is its own ref, and `agtk bump
 check` reports it `unmanaged`, since a commit has no newer version.
 
-An entry without `@<ref>` follows the remote's default branch, and the lockfile records that
+An entry without `@<ref>`, or with `@HEAD`, follows the remote's default branch, and the lockfile records that
 branch's name. When one repository has several rows, the row that also answers the entries naming
 no ref is marked `default: true`. A lockfile with several rows and no mark, where such an entry
 exists, is refused: `the repository is pinned at several refs`; run `agtk lock`. An `agtk` older
 than the mark refuses a lockfile that carries it, so every user of that lockfile needs to upgrade.
+Where a tag has the default branch's name and another commit, a manifest that uses both `@main` and
+no ref fails to lock; write `@refs/heads/main` or `@refs/tags/main` for one of them.
 
 A locked commit is served even when its ref has moved past it, or has been renamed or deleted
 upstream: it is fetched by SHA, or, from a server that does not serve a commit nobody

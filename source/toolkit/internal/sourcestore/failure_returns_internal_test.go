@@ -58,9 +58,9 @@ func TestGitResolveRefReturnsNothingWhenItFails(t *testing.T) {
 		"an unreachable remote": {"file://" + filepath.Join(t.TempDir(), "gone.git"), ""},
 		"an absent ref":         {r.URL(), "absent"},
 	} {
-		sha, ref, err := gitResolveRef(tc.url, tc.ref)
-		if err == nil || sha != "" || ref != "" {
-			t.Errorf("%s: gitResolveRef = %q, %q, %v; want nothing and an error", name, sha, ref, err)
+		sha, ref, fullName, err := gitResolveRef(tc.url, tc.ref)
+		if err == nil || sha != "" || ref != "" || fullName != "" {
+			t.Errorf("%s: gitResolveRef = %q, %q, %q, %v; want nothing and an error", name, sha, ref, fullName, err)
 		}
 	}
 }

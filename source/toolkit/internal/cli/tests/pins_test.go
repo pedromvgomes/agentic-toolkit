@@ -45,6 +45,51 @@ func readLock(t *testing.T, dir string) string {
 	return string(raw)
 }
 
+// `@HEAD` is the default branch, so it is an entry without a ref: the row that
+// names the branch answers it.
+func TestAnEntryAtHEADLocksAndRenders(t *testing.T) {
+	r := twoStackRemote(t)
+	dir := bumpConsumer(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@HEAD"}, "", map[string]string{})
+	cache := t.TempDir()
+	mustCLI(t, dir, "lock", "--cache", cache)
+	if lock := readLock(t, dir); !strings.Contains(lock, "ref: main\n") {
+		t.Errorf("lockfile = %s; want the default branch's name", lock)
+	}
+	mustCLI(t, dir, "render", "--cache", cache)
+	if got := mustCLI(t, dir, "status", "--cache", cache); !strings.HasSuffix(got, "\nok\n") {
+		t.Errorf("status = %s; want ok", got)
+	}
+}
+
+// A lockfile pins one commit per name, so a tag that has the default branch's
+// name and another commit is refused beside an entry without a ref, whichever
+// is listed first. The full names lock.
+func TestATagNamedLikeTheDefaultBranchIsNotMistakenForIt(t *testing.T) {
+	r := twoStackRemote(t)
+	older := strings.TrimSpace(runGitOut(t, r.Path(), "rev-parse", "main"))
+	newer := r.Commit(bumpAgo(30), "two", map[string]string{"other": "2"})
+	runGitOut(t, r.Path(), "update-ref", "refs/tags/main", older)
+	s := r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml"
+	tee := r.URL() + "/.agentic-toolkit/catalog/stacks/t.yaml"
+	for _, stacks := range [][]string{{s, tee + "@main"}, {tee + "@main", s}} {
+		dir := bumpConsumer(t, stacks, "", map[string]string{})
+		_, stderr, err := runCLI(t, dir, "lock", "--cache", t.TempDir())
+		if err == nil || !strings.Contains(err.Error()+stderr, "resolved to two commits") ||
+			!strings.Contains(err.Error()+stderr, older) || !strings.Contains(err.Error()+stderr, newer) {
+			t.Errorf("lock of %q = %v\n%s; want both commits named", stacks, err, stderr)
+		}
+	}
+
+	dir := bumpConsumer(t, []string{s, tee + "@refs/tags/main"}, "", map[string]string{})
+	cache := t.TempDir()
+	mustCLI(t, dir, "lock", "--cache", cache)
+	lock := readLock(t, dir)
+	if !strings.Contains(lock, "ref: refs/tags/main\n  sha: "+older) || !strings.Contains(lock, "ref: main\n  sha: "+newer) {
+		t.Errorf("lockfile = %s; want the tag at %s and the branch at %s", lock, older, newer)
+	}
+	mustCLI(t, dir, "render", "--cache", t.TempDir())
+}
+
 // A repository referenced with and without a ref has two rows, and the lock
 // marks the one the reference naming none resolved to.
 func TestARepositoryListedWithAndWithoutARefLocksAndRenders(t *testing.T) {
