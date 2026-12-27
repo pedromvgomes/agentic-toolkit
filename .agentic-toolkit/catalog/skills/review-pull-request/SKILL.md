@@ -47,7 +47,7 @@ pre-approve.
 - a **pull request number**. Required: this skill never guesses which pull request to review.
 - `--max <n>`: a cap other than the default 5, from 1 to 10. Passed through to the
   resolver, which opens the phase's ledger with it. It never raises the cap of a ledger already
-  open: that is the owner's `agtk code-review loop raise`.
+  open: the owner does, answering `agtk: more` on the loop's question or with `agtk code-review loop raise`.
 - `--checked-authors`: the resolver runs as
   `pr-review-resolver <N> --unattended --checked-authors`. It acts on nothing in a pass whose
   read holds an unresolved thread with a comment from an author that is not checked, and never

@@ -157,9 +157,18 @@ var optionEffects = map[string]string{
 	OptionStop:    "the loop ends. The pull request stays open, and its backlog item, if it has one, is marked `agtk:failed`.",
 }
 
-// capMoreEffect is what OptionMore does on an AskCap.
-const capMoreEffect = "the loop gets two more passes, or the one left before the most it can take, which is ten: " +
-	"one reviews those commits, and one reviews what that changes. You are asked again if fixes are still unreviewed after them."
+// capMoreEffect is what OptionMore does on an AskCap of a phase that took taken
+// passes. The loop asks no more once it took the most it can.
+func capMoreEffect(taken int64) string {
+	switch left := reviewloop.RaiseCeiling - taken; {
+	case left == 1:
+		return "the loop gets its last pass, which reviews those commits. You are not asked again after it."
+	case left == 2:
+		return "the loop gets its last two passes: one reviews those commits, and one reviews what that changes. You are not asked again after them."
+	}
+	return "the loop gets two more passes: one reviews those commits, and one reviews what that changes. " +
+		"You are asked again if fixes are still unreviewed after them."
+}
 
 // questionErrors is the most refusals a rejected step's question lists.
 const questionErrors = 10
@@ -233,7 +242,7 @@ func QuestionBody(q Question) string {
 		}
 		effect := optionEffects[o]
 		if q.About == AskCap && o == OptionMore {
-			effect = capMoreEffect
+			effect = capMoreEffect(q.Pass)
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", reply, effect)
 	}
@@ -261,8 +270,12 @@ func BuildQuestions(questions []Question, pr githubapp.PullRequest, added AddedL
 		}
 		files = append(files, githubapp.FileComment{CommitID: pr.HeadSHA, Path: path, Body: QuestionBody(q)})
 	}
-	body := fmt.Sprintf("%s\n## The review loop needs its owner\n\nIt cannot go on without a decision on %d thread(s) below. "+
-		"Each says what happened and which reply decides it. This is not a review: nothing was read for it.\n",
-		QuestionReviewMarker, len(questions))
+	why := fmt.Sprintf("## The review loop needs its owner\n\nIt cannot go on without a decision on %d thread(s) below. "+
+		"Each says what happened and which reply decides it.", len(questions))
+	// The cap is asked about alone, and nothing waits for its answer.
+	if questions[0].About == AskCap {
+		why = "## The review loop can take more passes\n\nIt has used the passes its cap allows. The thread below offers its owner more."
+	}
+	body := fmt.Sprintf("%s\n%s This is not a review: nothing was read for it.\n", QuestionReviewMarker, why)
 	return githubapp.ReviewPayload{CommitID: pr.HeadSHA, Body: body, Event: githubapp.EventComment, Comments: comments}, files
 }
