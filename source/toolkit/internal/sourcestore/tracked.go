@@ -51,13 +51,7 @@ const (
 // are not among them: a branch chooses which directory a submodule's index
 // answers for, and can choose one that holds the person's own files.
 func indexUnder(repo, root string) (string, error) {
-	prefix, err := filepath.Rel(repo, root)
-	if err != nil {
-		return "", err
-	}
-	if prefix = filepath.ToSlash(prefix) + "/"; prefix == "./" {
-		prefix = ""
-	}
+	prefix := strings.TrimPrefix(slashed(root), slashed(repo))
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
 	defer cancel()
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -83,6 +77,12 @@ func indexUnder(repo, root string) (string, error) {
 		index.WriteString(mark + name)
 	}
 	return index.String() + "\x00", nil
+}
+
+// slashed returns dir with forward slashes and exactly one at its end, which
+// the root of a filesystem already has.
+func slashed(dir string) string {
+	return strings.TrimSuffix(filepath.ToSlash(dir), "/") + "/"
 }
 
 // checkTracked refuses canonical, the name a read of name resolves to, unless

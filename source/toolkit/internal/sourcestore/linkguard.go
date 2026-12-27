@@ -134,12 +134,10 @@ func (g linkGuard) resolveReadable(op, name string) (string, error) {
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return "", &fs.PathError{Op: op, Path: name, Err: fmt.Errorf("not a regular file or directory (%s)", info.Mode().Type())}
 	}
-	if !info.IsDir() {
-		if err := g.checkTracked(op, name, canonical); err != nil {
-			return "", err
-		}
+	if info.IsDir() {
+		return canonical, nil
 	}
-	return canonical, nil
+	return canonical, g.checkTracked(op, name, canonical)
 }
 
 func (g linkGuard) Open(name string) (fs.File, error) {
