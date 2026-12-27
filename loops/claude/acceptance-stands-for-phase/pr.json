@@ -2012,9 +2012,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Real, and all three needs hold independently: no shipped flow runs the local phase once a pull request is open, that run must leave the accepted finding open, and the code must change under the same fingerprint. The match still passes the check and its thread keeps waiting for a person.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewloop/acceptance.go:155",
@@ -2083,9 +2084,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs a refused match and an unrelated violation in one report, and then a fresh triage with another harm. The refusal names the value to restore and nothing false is recorded.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:968",
@@ -2156,13 +2158,7 @@
     }
   ],
   "max": 8,
-  "open": {
-    "head": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
-    "pass": 8,
-    "review_base": null,
-    "started": "2026-12-27T11:06:43Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -2652,6 +2648,20 @@
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "22b13a7430d1",
+        "deebc6b8017c"
+      ],
+      "head_after": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "head_before": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "pass": 8,
+      "recorded": "2026-12-27T11:07:52Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
