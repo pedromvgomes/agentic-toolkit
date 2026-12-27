@@ -18,8 +18,9 @@ const (
 		"\n" +
 		"Only a RED or AMBER finding is accepted, of either origin; a GREEN remark\n" +
 		"is not triaged and a prompt-injection finding is left for a person. An\n" +
-		"acceptance covers the pass it was recorded in: a later pass that reports\n" +
-		"the same fingerprint needs the owner's acceptance again.\n" +
+		"acceptance stands for the rest of the phase: a later pass that reports the\n" +
+		"same risk on the same, unchanged lines needs no second one, whatever\n" +
+		"fingerprint the review gave it.\n" +
 		"\n" +
 		"Accepting a finding already accepted in the open step changes nothing. A\n" +
 		"phase with no ledger is refused, and so is one with no pass open: only a\n" +

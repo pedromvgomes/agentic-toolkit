@@ -74,7 +74,8 @@ the worktree. Each run:
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. Add each finding `status` lists under `answered`, from its own
    thread. That is this pass's review.
-3. Dispatch `review-triager` with its RED and AMBER findings and the names of the files the
+3. Dispatch `review-triager` with its RED and AMBER findings, the `accepted_findings` that `status`
+   lists, marked as accepted, and the names of the files the
    change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, **push the fix commits**, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
@@ -84,7 +85,8 @@ the worktree. Each run:
    **rejected**: push nothing further, post no reply for this pass, ask the owner (step 7), report the
    violations, and never re-run it. `refused:` records nothing and the step stays open: correct it and retry as `triage.md`'s
    `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
-   quotes the record as `accepted_by`, as `triage.md` says. Nobody is there to ask for an acceptance the owner
+   quotes the record as `accepted_by`, as `triage.md` says. A finding the triager answered `accept` for with
+   `same_as` needs no new one. Nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing further, post no reply, and report the fingerprint as waiting on the
    owner's `agtk code-review accept`.
 4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now, with or

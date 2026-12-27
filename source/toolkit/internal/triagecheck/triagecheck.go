@@ -35,9 +35,11 @@
 //
 // A RED or AMBER finding the owner has decided to live with, of either origin,
 // is accepted. A GREEN remark is not triaged and a prompt-injection finding is
-// only ever left for a person, so neither is accepted. An acceptance covers the
-// pass it was recorded in; a later pass that reports the same fingerprint needs
-// the owner's acceptance again. The owner records the acceptance with `agtk code-review accept`,
+// only ever left for a person, so neither is accepted. An acceptance is recorded
+// in the pass that decides the finding and stands for the rest of the phase: a
+// later pass's finding of the same risk, under any fingerprint, is accepted by
+// naming it in same_as, while the lines the owner accepted are unchanged and the
+// finding is no more severe. The owner records the acceptance with `agtk code-review accept`,
 // which is not pre-approved and so prompts; a pass's accept decision for a
 // fingerprint the ledger holds no such acceptance of is refused, recording
 // nothing, and the step can be recorded again once the owner has accepted it.

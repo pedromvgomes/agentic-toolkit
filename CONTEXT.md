@@ -243,8 +243,8 @@ _Avoid_: postponement, won't-fix, waiver
 **Acceptance**:
 A RED or AMBER **Finding** its owner has decided to live with, of either **Origin**, an introduced
 RED included; never a GREEN remark or a prompt-injection finding, which is left for a person.
-It covers the pass it was recorded in, so a later pass that reports the same finding needs the
-owner's acceptance again. The owner records it by running `agtk code-review accept`, which is not
+It stands for the rest of the review phase: a later pass's finding of the same risk, on the same
+unchanged lines and no more severe, is accepted with it, whatever fingerprint the review gave it. The owner records it by running `agtk code-review accept`, which is not
 pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
 own decision, and the checker refuses an acceptance with no such record. It names the risk that
 remains and an open issue tracking the fix, or none. It is not a **Triage** decision, a

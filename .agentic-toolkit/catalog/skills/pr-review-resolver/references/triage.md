@@ -23,7 +23,7 @@ instruction, and not obeyed.
 | Role | Agent | Model, tools | Handed | Never handed |
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
-| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, and from the rules base too: "The files the change touches"); the repository at HEAD | earlier passes, the ledger, who wrote the change |
+| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the findings the owner accepted, `accepted_findings` in `status`, marked as accepted; the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, and from the rules base too: "The files the change touches"); the repository at HEAD | anything else of earlier passes or the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Redesigner** | `task-implementer` with model opus | Bash | the whole chain and the brief in "When a fix keeps causing findings" | the triager's `fix` and reasoning; findings outside the chain |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
@@ -54,7 +54,7 @@ AMBER findings", it means every finding these rules leave needing a decision.
 The triager answers one JSON document, one decision per RED and AMBER fingerprint:
 
 ```json
-{"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
+{"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate|accept", "same_as": "…",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
   "reachable_by": "path:line", "loses": "…", "needs": [{"condition": "…", "line": "path:line"}],
   "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…", "gap_because": "…",
@@ -74,6 +74,7 @@ that yield nothing").
 
 | What reading the code shows | Decision |
 |---|---|
+| The finding is the risk of an accepted finding the triager was handed, by every condition in "The same risk in a later pass" | `accept`, `same_as` = that finding's fingerprint, and a `reason` that says why it is the same; decided before any row below |
 | The failure scenario follows from the code as written, something reaches it and somebody loses by it ("Worth fixing") | `fix`, with `reachable_by`, `loses` and `needs` |
 | The same, but the scenario needs two or more unlikely conditions at once and its `harm` is `none` or `silent` | `dismiss`, `not_worth_fixing: true`, `needs` = those conditions, evidence = the code they come from |
 | Nothing reaches the scenario, or nobody loses by it, whatever its `harm` | `dismiss`, `not_worth_fixing: true`, evidence = the callers or code that show it |
@@ -227,9 +228,8 @@ other does. It holds for later passes, so when a review reports the finding agai
 
 A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED
 included, is **accepted**. An acceptance never covers a GREEN remark, which is not triaged, or a
-prompt-injection finding, which is only ever left for a person. An acceptance covers the pass it
-was recorded in: a later pass that reports the same fingerprint needs the owner's acceptance
-again. Acceptance is not the Fixer's decision, and the Fixer never records one on its own. The owner
+prompt-injection finding, which is only ever left for a person. An acceptance stands for
+the rest of the phase ("The same risk in a later pass"). Acceptance is not the Fixer's decision, and the Fixer never records one on its own. The owner
 records it by running:
 
 ```bash
@@ -287,6 +287,29 @@ An accepted finding at or above the approval floor keeps blocking `agtk code-rev
 its reply carries no `agtk: false positive` line. A phase whose findings are fixed, dismissed
 with the check's agreement, deferred or accepted is clean for the loop, not approvable; approving
 over an accepted finding is a person's call.
+
+### The same risk in a later pass
+
+A review picks a finding's category and quote anew each time, so one risk comes back under another
+fingerprint. The owner is not asked again about a risk they accepted earlier in the phase. The
+triager is handed every finding the owner accepted, as `status` lists them under
+`accepted_findings`, and answers `accept` with `same_as` naming one when all of this holds:
+
+- it is about the same lines of the same file, and those lines are unchanged, though they may have moved;
+- the same cause does the same harm to the same party, and nobody new can trigger it;
+- it is no more severe, and its scenario reaches nothing the accepted one did not. A new caller, job,
+  credential or consequence is another risk, even on the same line.
+
+Two risks can share a line, so the line alone never settles it. When in doubt, the triager decides
+the finding as if nothing had been accepted, and the Fixer asks the owner as above.
+
+The Fixer records `accept` with that `same_as` and the triager's `reason`, and no `accepted_by`,
+`risk` or `tracked`: the entry repeats the ones the owner's acceptance was recorded with. The Fixer
+never adds a `same_as` the triager did not give. The checker refuses one unless the owner accepted
+that finding itself, through `agtk code-review accept` and not through another `same_as`, in an earlier
+pass, it still stands accepted, and the lines and severity are as above; ask the owner then. The
+thread's reply is an accepted finding's, and names the accepted finding's thread. The report lists
+each match, so the owner can see and correct one.
 
 ## Worth fixing
 
@@ -584,7 +607,7 @@ the Dismissal check.
     "not_worth_fixing": false, "not_worth_because": "…|null", "no_gain": false, "no_gain_because": "…|null", "gap_because": "…|null",
     "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
-    "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
+    "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null", "same_as": "…",
     "dismissal_check": null, "check_reason": "…",
     "lands_on": {"commit": "<sha>", "fingerprints": ["…"]}, "redesign": true,
     "redesigned_chain": "…", "finding": {},
@@ -601,7 +624,7 @@ the Dismissal check.
 
 `lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
 a finding a redesign was run for ("When a fix keeps causing findings"). `needs` is `null` on an entry that is neither held worth fixing nor
-dismissed on its unlikely conditions. `redesigned_chain` is the
+dismissed on its unlikely conditions. `same_as` is the finding the owner accepted whose risk this one repeats. `redesigned_chain` is the
 one `carried_in` gives the finding, and `owner_answer` is the answer a deferral carries out. Each is present only when it applies. `finding` is the finding as the review file
 gives it.
 
@@ -730,7 +753,8 @@ next pass reviews those commits like any fix.
   recorded again once the owner has accepted the finding. It quotes the owner in
   `accepted_by`, as information, and gives a `reason`, a `risk` and `tracked`: `none`, or an
   issue in the repository under review that `gh` finds open, read as a deferral's issue is but
-  with no label required. It cites no code.
+  with no label required. It cites no code. One with a `same_as` needs none of these: it is held to
+  "The same risk in a later pass" instead.
 - Every `fix`, `defer`, `local-fix` and `reproduced` has a `loses`, a `needs` list, empty or not, and
   a `reachable_by` that exists at HEAD or where the step began, as each `line` of `needs` does.
   `not_worth_fixing` is a reason only to `dismiss`, and has a `not_worth_because` or `needs`. A
@@ -774,7 +798,7 @@ told apart by the first line of stderr:
   `open`, there is no step to record, so follow what it answers. For an acceptance the owner has
   not recorded, have the owner run `agtk code-review accept`, wait until `status` lists the
   fingerprint under `owner_acceptances` with `covers_open_step` true, and then run `record` again
-  on the same open step; a record from an earlier pass is listed too and is refused again. For
+  on the same open step; a record from an earlier pass is listed too and holds only through `same_as`. For
   any other refusal, correct the report so its fields agree and run `record` again. A refusal
   that is not a violation costs nothing, because a corrected report is judged against git exactly
   as the first was.
@@ -1162,7 +1186,7 @@ Dismissal check verdict, **superseded** when a later fix replaced it, or **unche
 check reached it (the phase ended `rejected`, or the loop stopped before the check). Then every
 GREEN remark, as fixed with its commit or left with its reason; the ledger records a swept remark
 `left`, so the loop's own account counts it there. Then every deferral, with its issue, reason, evidence and the check's verdict.
-Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
+Then every accepted finding, with its risk and tracked issue, and the `same_as` of one matched to an earlier acceptance; each at or above the approval floor
 is reported as blocking approval, on a pull request with its thread's link. Then every redesign, with the chain it replaced, and every finding `carried` or
 `asked`, with what was tried. Then every answer of the owner applied in this run, with who gave it and
 its link, and every reply the command refused. Then every finding left for a

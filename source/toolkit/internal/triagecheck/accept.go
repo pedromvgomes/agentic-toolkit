@@ -23,8 +23,8 @@ type AcceptOptions struct {
 // tell from this command's. It takes no text: the owner's words are not
 // evidence the checker can hold to anything.
 //
-// An acceptance covers the step open when it was recorded and no other, so a
-// later pass reporting the same fingerprint needs the owner again. The step
+// The record itself covers the step open when it was made and no other. A later
+// pass rests on the finding it accepted, through same_as. The step
 // is named, not inferred from the time: times are accurate to the second, so
 // a pass can begin in the second an acceptance of the pass before it was
 // recorded.

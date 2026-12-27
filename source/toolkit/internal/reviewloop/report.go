@@ -167,6 +167,9 @@ type reportAcceptance struct {
 	Fingerprint string `json:"fingerprint"`
 	Risk        string `json:"risk"`
 	Tracked     string `json:"tracked"`
+	// SameAs is the finding the owner accepted whose risk this one repeats, and
+	// is empty for one the owner accepted itself.
+	SameAs string `json:"same_as,omitempty"`
 }
 
 // Report prints an account of the phase's ledger: what the phase does next,
@@ -380,7 +383,8 @@ func reportAcceptances(ledger obj, entries []obj) []reportAcceptance {
 				risk = ledgerdoc.AsString(e["risk"])
 			}
 		}
-		out = append(out, reportAcceptance{Fingerprint: fp, Risk: risk, Tracked: issueText(a["tracked"])})
+		out = append(out, reportAcceptance{Fingerprint: fp, Risk: risk, Tracked: issueText(a["tracked"]),
+			SameAs: ledgerdoc.AsString(a["same_as"])})
 	}
 	return out
 }
@@ -571,7 +575,11 @@ func (r report) markdown(rows int) string {
 	if len(r.Accepted) > 0 {
 		b.WriteString("\n### Accepted by the owner\n\n")
 		writeCapped(&b, r.Accepted, rows, func(a reportAcceptance) string {
-			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
+			line := fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
+			if a.SameAs != "" {
+				line += ", matched by the triage to " + code(a.SameAs)
+			}
+			return line
 		})
 	}
 	if len(r.Answers) > 0 {

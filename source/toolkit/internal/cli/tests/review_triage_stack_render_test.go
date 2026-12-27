@@ -1544,7 +1544,7 @@ func TestTheTriageContractSaysAnAcceptedFindingKeepsApprovalWaiting(t *testing.T
 }
 
 // The checker takes `accept` only for a RED or AMBER finding that is not a
-// prompt injection, and only for the pass it was recorded in. A contract that
+// prompt injection, and one acceptance stands for the phase. A contract that
 // offers acceptance for any severity sends the owner to record a GREEN or
 // prompt-injection fingerprint no pass can ever accept.
 func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.T) {
@@ -1555,7 +1555,9 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 	for _, want := range []string{
 		"A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED included, is **accepted**.",
 		"An acceptance never covers a GREEN remark, which is not triaged, or a prompt-injection finding, which is only ever left for a person.",
-		"An acceptance covers the pass it was recorded in: a later pass that reports the same fingerprint needs the owner's acceptance again.",
+		"An acceptance stands for the rest of the phase",
+		"answers `accept` with `same_as` naming one when all of this holds",
+		"When in doubt, the triager decides the finding as if nothing had been accepted, and the Fixer asks the owner as above.",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("%s does not say %q", rel, want)

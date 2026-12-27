@@ -1,6 +1,9 @@
 package reviewloop
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
 
@@ -119,7 +122,55 @@ func standingAcceptances(ledger obj) []any {
 	var out []any
 	for _, fp := range order {
 		if e := latest[fp]; e["outcome"] == "accepted" {
-			out = append(out, obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]})
+			a := obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]}
+			if same := ledgerdoc.AsString(e["same_as"]); same != "" {
+				a["same_as"] = same
+			}
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// StandingAcceptance is a finding the owner accepted in an earlier pass and that
+// stands accepted, which a later finding of the same risk can rest on.
+type StandingAcceptance struct {
+	// Entry is the ledger entry of the pass the owner accepted it in.
+	Entry obj
+	// Head is the head that pass's review read, which the finding's lines are
+	// numbered at.
+	Head string
+}
+
+// StandingAcceptance is the acceptance fingerprint stands under, and false when it
+// does not stand accepted or the owner accepted it only as the same risk as another
+// finding: a match rests on what the owner accepted, never on another match, so a
+// row of them cannot drift from it.
+func (l *Ledger) StandingAcceptance(fingerprint string) (StandingAcceptance, bool) {
+	a, ok := standingOwnerAcceptances(l.doc)[fingerprint]
+	return a, ok
+}
+
+func standingOwnerAcceptances(ledger obj) map[string]StandingAcceptance {
+	heads := map[int64]string{}
+	for _, raw := range ledgerdoc.AsList(ledger["steps"]) {
+		if s := raw.(obj); s["step"] == "pass" {
+			heads[ledgerdoc.AsInt(s["pass"])] = ledgerdoc.AsString(s["head_before"])
+		}
+	}
+	out := map[string]StandingAcceptance{}
+	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
+		e := raw.(obj)
+		if Remark(e) {
+			continue
+		}
+		fp := ledgerdoc.AsString(e["fingerprint"])
+		if e["outcome"] != "accepted" {
+			delete(out, fp)
+			continue
+		}
+		if _, byOwner := e["acceptance"].(obj); byOwner && ledgerdoc.AsString(e["same_as"]) == "" {
+			out[fp] = StandingAcceptance{Entry: e, Head: heads[ledgerdoc.AsInt(e["pass"])]}
 		}
 	}
 	return out
@@ -132,6 +183,18 @@ func standingAcceptances(ledger obj) []any {
 func acceptanceSummary(ledger, out obj) {
 	if accepted := standingAcceptances(ledger); len(accepted) > 0 {
 		out["accepted"] = accepted
+	}
+	// What the triager is handed to tell a finding of an accepted risk by: the
+	// review's own words, and none of the triage's.
+	standing := standingOwnerAcceptances(ledger)
+	var findings []any
+	for _, fp := range slices.Sorted(maps.Keys(standing)) {
+		if f, ok := standing[fp].Entry["finding"].(obj); ok {
+			findings = append(findings, f)
+		}
+	}
+	if len(findings) > 0 {
+		out["accepted_findings"] = findings
 	}
 	// covers_open_step says whether `triage record` on the open step takes
 	// the acceptance. With no step open there is no step to cover, so it is

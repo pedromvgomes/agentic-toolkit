@@ -53,7 +53,7 @@ var (
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"risk", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"tracked", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}}
+		{"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"same_as", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	verdictFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"verdict", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	checkFixFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -1168,7 +1168,7 @@ func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing,
 	case "deferred":
 		c.checkDeferral(fp, e, f, errs)
 	case "accepted":
-		c.checkAcceptance(fp, e, errs)
+		c.checkAcceptance(fp, e, f, errs)
 	}
 	if worthFixing(e) {
 		for _, problem := range c.worthFixingErrors(fp, e) {
@@ -1394,9 +1394,9 @@ func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
 }
 
 // checkAcceptance holds an owner's acceptance to the contract: the owner
-// recorded it through `agtk code-review accept` while this step was open, so
-// consent given to an earlier pass, at another head and for another risk,
-// does not carry over; and the entry quotes the
+// recorded it through `agtk code-review accept` while this step was open, or
+// the entry names in same_as the finding of an earlier pass whose accepted
+// risk this one repeats, which checkSameRisk judges; and the entry quotes the
 // owner's words, gives the decision and the failure scenario that remains,
 // and names where the fix is tracked: an open issue in the repository under
 // review, or none. The quoted words are the triager's text, so only the
@@ -1407,7 +1407,11 @@ func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
 // to run, so the session reading it is not handed the owner's step. The issue
 // carries no label the acceptance depends on, so its labels are not read. An
 // acceptance cites no code: the owner's decision is not a claim about it.
-func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
+func (c *checker) checkAcceptance(fp string, e, f obj, errs *[]string) {
+	if same := sameAs(e); same != "" {
+		c.checkSameRisk(fp, same, f, errs)
+		return
+	}
 	const ask = "only the owner records one (triage.md, Acceptance by the owner); " +
 		"ask the owner, and record this step again once they have"
 	if a, ok := c.acceptances[fp]; !ok {
@@ -1434,6 +1438,86 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 	default:
 		c.openIssueUnderReview(fp, e["tracked"], "an acceptance", ", or "+trackedByNone, errs)
 	}
+}
+
+// sameAs is the accepted finding e says its own repeats the risk of, or "".
+func sameAs(e obj) string { return strings.TrimSpace(ledgerdoc.AsString(e["same_as"])) }
+
+// checkSameRisk holds a finding accepted as the same risk as same to what git and
+// the ledger show: the owner accepted same itself in an earlier pass and it still
+// stands accepted, the finding is no more severe, it lies on the lines the owner
+// accepted, and those lines are unchanged. That the two describe one risk is the
+// triager's judgement: nothing here reads their words. One that fails asks the
+// owner, as any acceptance they never recorded does.
+func (c *checker) checkSameRisk(fp, same string, f obj, errs *[]string) {
+	accepted, ok := c.ledger.StandingAcceptance(same)
+	problem := ""
+	switch {
+	case !ok:
+		problem = "which the owner did not accept in an earlier pass, or which no longer stands accepted"
+	case severityRank(f) < severityRank(accepted.Entry):
+		problem = "which the owner accepted at a lower severity"
+	case !c.onAcceptedLines(f, accepted):
+		problem = "and it is not on the lines the owner accepted, or they have changed since"
+	}
+	if problem != "" {
+		c.unrecordedAcceptances = append(c.unrecordedAcceptances, fp)
+		c.form(errs, "%s: accepted as the same risk as %s, %s; ask the owner, and record this step again once they have accepted it",
+			fp, ledgerdoc.Repr(same), problem)
+		return
+	}
+	if tracked := accepted.Entry["tracked"]; tracked != trackedByNone {
+		c.openIssueUnderReview(fp, tracked, "an acceptance", ", or "+trackedByNone, errs)
+	}
+}
+
+// severityRank orders a finding's severity most serious first. One that is none
+// of the three counts as AMBER.
+func severityRank(f obj) int {
+	severity, _ := severityOf(f).(string)
+	if i := slices.Index(severities, severity); i >= 0 {
+		return i
+	}
+	return slices.Index(severities, "AMBER")
+}
+
+// onAcceptedLines reports whether f lies, where the step began, on the same text
+// the accepted finding's lines held where its review read them. The lines may
+// have moved. A finding with no path or no line lies on none.
+func (c *checker) onAcceptedLines(f obj, accepted reviewloop.StandingAcceptance) bool {
+	was, _ := accepted.Entry["finding"].(obj)
+	file := ledgerdoc.AsString(f["path"])
+	if file == "" || ledgerdoc.AsString(was["path"]) != file {
+		return false
+	}
+	text := c.linesAt(accepted.Head, file)
+	start, end := lineRange(was)
+	if start < 1 || end > int64(len(text)) {
+		return false
+	}
+	block := text[start-1 : end]
+	if strings.TrimSpace(strings.Join(block, "")) == "" {
+		return false
+	}
+	now := c.linesAt(c.open.Head, file)
+	from, to := lineRange(f)
+	for i := 0; from > 0 && i+len(block) <= len(now); i++ {
+		if int64(i+1) <= to && int64(i+len(block)) >= from && slices.Equal(now[i:i+len(block)], block) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *checker) linesAt(commit, file string) []string {
+	body, _ := c.git.FileAt(commit, file)
+	return strings.Split(string(body), "\n")
+}
+
+// lineRange is the lines a finding names, 0 and 0 when it names none.
+func lineRange(f obj) (start, end int64) {
+	lines := reviewloop.LinesOf(f)
+	return lines.Start, max(lines.Start, lines.End)
 }
 
 // checkHarm holds a decision's harm to the contract: a harm is one of harms,
@@ -1585,6 +1669,12 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 			acceptedBy, risk, tracked = e["accepted_by"], e["risk"], strings.TrimSpace(ledgerdoc.AsString(e["tracked"]))
 			a := c.acceptances[fp]
 			ownerAcceptance = obj{"head": a.Head, "time": a.Time}
+			// What the owner accepted is what they said of the finding they
+			// saw, so a match repeats that record and no words of its own.
+			if standing, ok := c.ledger.StandingAcceptance(sameAs(e)); ok {
+				was := standing.Entry
+				acceptedBy, risk, tracked, ownerAcceptance = was["accepted_by"], was["risk"], was["tracked"], was["acceptance"]
+			}
 		case "unfixed":
 			unfixed = append(unfixed, fp)
 		}
@@ -1637,6 +1727,9 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 		}
 		if ledgerdoc.Truthy(e["redesign"]) && worthFixing(e) {
 			entry["redesign"] = true
+		}
+		if same := sameAs(e); same != "" && e["outcome"] == "accepted" {
+			entry["same_as"] = same
 		}
 		if a, ok := c.ownerDeferral(fp); ok && e["outcome"] == "deferred" {
 			entry["owner_answer"] = obj{"question": a.Question, "by": a.By, "url": a.URL}

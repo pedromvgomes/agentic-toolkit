@@ -245,11 +245,14 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			deferred["issue"] = "#12"
 			accepted := finding(1, "fp-accept", "RED", "accept", "accepted")
 			accepted["risk"], accepted["tracked"] = "it fails", "none"
-			r.recordStep([]obj{deferred, accepted}, nil, nil)
+			matched := finding(1, "fp-again", "RED", "accept", "accepted")
+			matched["risk"], matched["tracked"], matched["same_as"] = "it fails", "none", "fp-accept"
+			r.recordStep([]obj{deferred, accepted, matched}, nil, nil)
 		}, []string{
 			"## Review loop (local): check\n",
 			"### Deferrals\n\n- `fp-defer` at `a.go:3` (pass 1), issue: #12, Dismissal check: unchecked\n",
-			"### Accepted by the owner\n\n- `fp-accept`, risk: it fails, tracked: none\n",
+			"### Accepted by the owner\n\n- `fp-accept`, risk: it fails, tracked: none\n" +
+				"- `fp-again`, risk: it fails, tracked: none, matched by the triage to `fp-accept`\n",
 		}},
 		{"at the ceiling", func(r *repo) {
 			r.begin(BeginOptions{Max: Cap})
