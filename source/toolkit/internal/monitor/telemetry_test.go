@@ -1,0 +1,427 @@
+package monitor
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+const testEndpoint = "http://127.0.0.1:43180/v1/logs"
+
+func noEnv(string) (string, bool) { return "", false }
+
+func envOf(vars map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
+	}
+}
+
+func initIn(dir string, env map[string]string) (Outcome, error) {
+	return InitTelemetry(TelemetryConfig{Dir: dir, Port: 43180, LookupEnv: envOf(env)})
+}
+
+// settingsDirWith is a settings directory whose file holds content.
+func settingsDirWith(t *testing.T, content string) (dir, path string) {
+	t.Helper()
+	dir = t.TempDir()
+	path = filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, path
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func settingsEnv(t *testing.T, path string) map[string]any {
+	t.Helper()
+	var s struct {
+		Env map[string]any `json:"env"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, path)), &s); err != nil {
+		t.Fatal(err)
+	}
+	return s.Env
+}
+
+func checkSet(t *testing.T, path string, port int) {
+	t.Helper()
+	env := settingsEnv(t, path)
+	for name, want := range map[string]string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY":     "1",
+		"OTEL_LOGS_EXPORTER":               "otlp",
+		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:" + strconv.Itoa(port) + "/v1/logs",
+		"OTEL_LOGS_EXPORT_INTERVAL":        "1000",
+		"OTEL_LOG_TOOL_DETAILS":            "1",
+	} {
+		if env[name] != want {
+			t.Errorf("%s = %#v, want %q", name, env[name], want)
+		}
+	}
+}
+
+func TestTelemetryCreatesAMissingFileOwnerOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nested", ".claude")
+	out, err := initIn(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "settings.json")
+	checkSet(t, path, 43180)
+	want := "telemetry written to " + path + ": logs go to " + testEndpoint + "; running sessions keep their old settings"
+	if out.Message != want {
+		t.Errorf("message = %q, want %q", out.Message, want)
+	}
+	for p, mode := range map[string]os.FileMode{path: 0o600, dir: 0o700} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != mode {
+			t.Errorf("%s has mode %o, want %o", p, info.Mode().Perm(), mode)
+		}
+	}
+}
+
+func TestTelemetryReadsABlankFileAsNoSettings(t *testing.T) {
+	for _, content := range []string{"", "\n"} {
+		dir, path := settingsDirWith(t, content)
+		if _, err := initIn(dir, nil); err != nil {
+			t.Fatalf("%q: %v", content, err)
+		}
+		checkSet(t, path, 43180)
+	}
+}
+
+func TestTelemetryKeepsEverythingElse(t *testing.T) {
+	dir, path := settingsDirWith(t, `{"model":"opus","big":9007199254740993,"cmd":"a < b > c && d",
+		"permissions":{"allow":["Read"]},"env":{"MINE":"yes","OTEL_METRICS_EXPORTER":"otlp"}}`)
+	if _, err := initIn(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkSet(t, path, 43180)
+	got := readFile(t, path)
+	for _, want := range []string{
+		`"model": "opus"`, `9007199254740993`, `"a < b > c && d"`, `"Read"`,
+		`"MINE": "yes"`, `"OTEL_METRICS_EXPORTER": "otlp"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("file lacks %s:\n%s", want, got)
+		}
+	}
+}
+
+func TestTelemetryWritesNothingWhenAlreadySet(t *testing.T) {
+	dir, path := settingsDirWith(t, "")
+	if _, err := initIn(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	// A layout no write produces, so a rewrite of the same values shows.
+	content := strings.ReplaceAll(readFile(t, path), "\n", "")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	out, err := initIn(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, path) != content || !info.ModTime().Equal(old) {
+		t.Error("a second run rewrote the file")
+	}
+	if !strings.Contains(out.Message, "already set in "+path) || strings.Contains(out.Message, "replaced") {
+		t.Errorf("message = %q", out.Message)
+	}
+}
+
+func TestTelemetryAppliesAChangedPort(t *testing.T) {
+	dir, path := settingsDirWith(t, "")
+	if _, err := initIn(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The environment still holds the Collector's values for the old port.
+	env := map[string]string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": testEndpoint, "OTEL_LOGS_EXPORTER": "otlp"}
+	out, err := InitTelemetry(TelemetryConfig{Dir: dir, Port: 5000, LookupEnv: envOf(env)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSet(t, path, 5000)
+	if strings.Contains(out.Message, "replaced") {
+		t.Errorf("message = %q", out.Message)
+	}
+}
+
+func TestTelemetryNamesEachSharedVariableItReplaces(t *testing.T) {
+	dir, path := settingsDirWith(t, `{"env":{"CLAUDE_CODE_ENABLE_TELEMETRY":1,
+		"OTEL_LOGS_EXPORT_INTERVAL":"<5000>","OTEL_LOG_TOOL_DETAILS":""}}`)
+	out, err := initIn(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSet(t, path, 43180)
+	want := `; replaced CLAUDE_CODE_ENABLE_TELEMETRY (was 1), OTEL_LOGS_EXPORT_INTERVAL (was "<5000>"), OTEL_LOG_TOOL_DETAILS (was "")`
+	if !strings.HasSuffix(out.Message, want) {
+		t.Errorf("message = %q, want suffix %q", out.Message, want)
+	}
+}
+
+func TestTelemetryClassesEachSource(t *testing.T) {
+	const (
+		exporter = "OTEL_LOGS_EXPORTER"
+		protocol = "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"
+		endpoint = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
+		foreign  = "https://otel.example.com/v1/logs"
+	)
+	cases := []struct {
+		name string
+		vars map[string]string
+		// refused is the variable the refusal names, "" when accepted.
+		refused string
+	}{
+		{"unset", nil, ""},
+		{"unset: empty values", map[string]string{exporter: "", protocol: "", endpoint: ""}, ""},
+		{"agtk's: endpoint alone", map[string]string{endpoint: testEndpoint}, ""},
+		{"agtk's: another port and other values", map[string]string{endpoint: "http://127.0.0.1:1/v1/logs", exporter: "console", protocol: "grpc"}, ""},
+		{"else: another host", map[string]string{endpoint: foreign, exporter: "otlp"}, endpoint},
+		{"else: localhost", map[string]string{endpoint: "http://localhost:43180/v1/logs"}, endpoint},
+		{"else: another path", map[string]string{endpoint: testEndpoint + "/x"}, endpoint},
+		{"else: no port", map[string]string{endpoint: "http://127.0.0.1/v1/logs"}, endpoint},
+		{"else: exporter alone", map[string]string{exporter: "none"}, exporter},
+		{"else: protocol alone", map[string]string{protocol: "http/json"}, protocol},
+	}
+	for _, tc := range cases {
+		for _, source := range []string{"file", "environment"} {
+			t.Run(source+"/"+tc.name, func(t *testing.T) {
+				content, env := `{}`, tc.vars
+				if source == "file" {
+					data, err := json.Marshal(map[string]any{"env": tc.vars})
+					if err != nil {
+						t.Fatal(err)
+					}
+					content, env = string(data), nil
+					if tc.vars == nil {
+						content = `{}`
+					}
+				}
+				dir, path := settingsDirWith(t, content)
+				_, err := initIn(dir, env)
+				if tc.refused == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkSet(t, path, 43180)
+					return
+				}
+				where := path
+				if source == "environment" {
+					where = "the environment"
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.refused+" is set in "+where) {
+					t.Fatalf("err = %v, want %s in %s", err, tc.refused, where)
+				}
+				for _, v := range tc.vars {
+					if v != "" && strings.Contains(err.Error(), v) {
+						t.Errorf("the refusal carries a value: %v", err)
+					}
+				}
+				if got := readFile(t, path); got != content {
+					t.Errorf("a refused run changed the file: %s", got)
+				}
+			})
+		}
+	}
+}
+
+func TestTelemetryRefusesTheEnvironmentEvenWhenTheFileIsSet(t *testing.T) {
+	dir, path := settingsDirWith(t, "")
+	if _, err := initIn(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := readFile(t, path)
+	if _, err := initIn(dir, map[string]string{"OTEL_LOGS_EXPORTER": "console"}); err == nil {
+		t.Fatal("accepted")
+	}
+	if readFile(t, path) != before {
+		t.Error("a refused run changed the file")
+	}
+}
+
+func TestTelemetryRefusesWhatItCannotRead(t *testing.T) {
+	for _, content := range []string{
+		"{\n  // mine\n  \"model\": \"opus\"\n}",
+		`{} {}`,
+		`{} x`,
+		`{`,
+		`null`,
+		`[]`,
+		`"s"`,
+		`{"env":null}`,
+		`{"env":"A=1"}`,
+		`{"env":[]}`,
+		`{"env":{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":1}}`,
+		`{"env":{"OTEL_LOGS_EXPORTER":null}}`,
+	} {
+		dir, path := settingsDirWith(t, content)
+		_, err := initIn(dir, nil)
+		if err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("%q: err = %v, want one naming %s", content, err, path)
+		}
+		if got := readFile(t, path); got != content {
+			t.Errorf("%q: a refused run changed the file: %s", content, got)
+		}
+	}
+}
+
+func symlink(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLink(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is no longer a symlink", path)
+	}
+}
+
+func TestTelemetryWritesThroughAChainOfLinks(t *testing.T) {
+	_, real := settingsDirWith(t, `{"model":"opus"}`)
+	dir := t.TempDir()
+	middle := filepath.Join(dir, "middle")
+	path := filepath.Join(dir, "settings.json")
+	symlink(t, real, middle)
+	symlink(t, "middle", path)
+	if _, err := initIn(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkLink(t, path)
+	checkLink(t, middle)
+	checkSet(t, real, 43180)
+}
+
+func TestTelemetryWritesThroughALinkedDirectory(t *testing.T) {
+	for name, content := range map[string]string{"existing file": `{}`, "missing file": ""} {
+		t.Run(name, func(t *testing.T) {
+			real := t.TempDir()
+			if content != "" {
+				real, _ = settingsDirWith(t, content)
+			}
+			dir := filepath.Join(t.TempDir(), ".claude")
+			symlink(t, real, dir)
+			if _, err := initIn(dir, nil); err != nil {
+				t.Fatal(err)
+			}
+			checkLink(t, dir)
+			checkSet(t, filepath.Join(real, "settings.json"), 43180)
+		})
+	}
+}
+
+func TestTelemetryRefusesADanglingLink(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	symlink(t, gone, path)
+	if _, err := initIn(dir, nil); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("file link: err = %v", err)
+	}
+	checkLink(t, path)
+
+	linkedDir := filepath.Join(t.TempDir(), ".claude")
+	symlink(t, gone, linkedDir)
+	if _, err := initIn(linkedDir, nil); err == nil || !strings.Contains(err.Error(), linkedDir) {
+		t.Errorf("directory link: err = %v", err)
+	}
+	checkLink(t, linkedDir)
+
+	if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+		t.Errorf("the link's target was created: %v", err)
+	}
+}
+
+func TestTelemetryFailsWhenTheDirectoryCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a directory whatever its mode")
+	}
+	dir, path := settingsDirWith(t, `{}`)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err := initIn(dir, nil); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("err = %v, want one naming %s", err, path)
+	}
+	if got := readFile(t, path); got != `{}` {
+		t.Errorf("a failed run changed the file: %s", got)
+	}
+}
+
+func TestTelemetryKeepsTheFileMode(t *testing.T) {
+	dir, path := settingsDirWith(t, `{}`)
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := initIn(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o664 {
+		t.Errorf("mode = %o, want 664", info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("the directory holds %d entries, want the settings file alone", len(entries))
+	}
+}
+
+func TestTelemetryReadsTheProcessEnvironmentByDefault(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "https://otel.example.com/v1/logs")
+	if _, err := InitTelemetry(TelemetryConfig{Dir: t.TempDir(), Port: 43180}); err == nil {
+		t.Fatal("accepted")
+	}
+}
+
+func TestSettingsDirFollowsClaudeConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for set, want := range map[string]string{"": filepath.Join(home, ".claude"), "/elsewhere": "/elsewhere"} {
+		t.Setenv("CLAUDE_CONFIG_DIR", set)
+		got, err := SettingsDir()
+		if err != nil || got != want {
+			t.Errorf("CLAUDE_CONFIG_DIR=%q: got %q, %v; want %q", set, got, err, want)
+		}
+	}
+}
