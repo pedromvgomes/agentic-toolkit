@@ -46,7 +46,7 @@ func monitoredSession(t *testing.T) func() []sessionreg.RegistrationBody {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.191; exit; fi\nexec '" + claude + "' \"$@\"\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.217; exit; fi\nexec '" + claude + "' \"$@\"\n"
 	// #nosec G306 -- a script that must be executable, in a test temp dir
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)

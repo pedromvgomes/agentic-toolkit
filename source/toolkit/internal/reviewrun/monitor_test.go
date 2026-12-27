@@ -71,7 +71,7 @@ func recentClaude(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	// #nosec G306 -- a script that must be executable, in a test temp dir
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '2.1.191 (Claude Code)'\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '2.1.217 (Claude Code)'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -150,7 +150,7 @@ func TestTheVersionIsReadInTheDirectoryAReviewRunsIn(t *testing.T) {
 	c := newMonitorCollector(t, "")
 	bin, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
 	// #nosec G306 -- a script that must be executable, in a test temp dir
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\npwd -P >'"+asked+"'\necho 2.1.191\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\npwd -P >'"+asked+"'\necho 2.1.217\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -270,7 +270,7 @@ func TestEveryRunOfAPanelIsRegisteredUnderItsOwnID(t *testing.T) {
 	// Found on PATH rather than pinned, so that codex is not found at all.
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.191; exit; fi\ncat >/dev/null\necho \"launch $AGTK_SESSION_ID\" >>'" + log + "'\n" +
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.217; exit; fi\ncat >/dev/null\necho \"launch $AGTK_SESSION_ID\" >>'" + log + "'\n" +
 		"printf '%s' '" + answer + "'\n"
 	// #nosec G306 -- a script that must be executable, in a test temp dir
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {

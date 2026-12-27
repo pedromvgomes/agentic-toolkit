@@ -60,7 +60,7 @@ func recentClaude(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	// #nosec G306 -- a script that must be executable, in a test temp dir
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '2.1.191 (Claude Code)'\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '2.1.217 (Claude Code)'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

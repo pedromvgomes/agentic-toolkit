@@ -355,9 +355,10 @@ without `AGTK_SESSION_ID`, or with no Collector running, keeps the shell's logs 
 metrics and traces are left as the shell has them when it already enables Claude Code telemetry, and
 stay off otherwise. A registered run gets none of the OpenTelemetry headers the shell exports. A shell
 that already enables that telemetry and sets `OTEL_EXPORTER_OTLP_HEADERS` needs them itself, so a run
-started there is neither registered nor measured. A run is measured only with Claude Code 2.1.191 or later, since older versions
-can send the logs through a proxy: an older one, or one whose version cannot be read, runs unregistered with the shell's own
-telemetry settings, and nothing is printed. A run gets its own session only when
+started there is neither registered nor measured. A run is measured only with Claude Code 2.1.217 or later, since
+older versions can send the logs through a proxy, or send the Collector headers set in managed settings:
+an older one, or one whose version cannot be read, runs unregistered with the shell's own telemetry
+settings, and nothing is printed. A run gets its own session only when
 `agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The
 child's monitoring environment is resolved as `agtk session init` resolves it. With no Collector, or
 a registration that fails or exceeds five seconds, the run goes ahead and nothing is printed. Codex

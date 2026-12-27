@@ -19,12 +19,13 @@ import (
 // check and the probe included. A variable so a test can shorten it.
 var registrationTimeout = 5 * time.Second
 
-// directExportVersion is the oldest Claude Code whose logs export reaches a
-// loopback endpoint directly when a proxy is set. An older one sends it through
-// the proxy in clear text, account email included. A proxy can be set in Claude
-// Code's managed settings, out of agtk's sight, so an older one is never
-// registered, whatever the environment says.
-const directExportVersion = "v2.1.191"
+// directExportVersion is the oldest Claude Code whose managed settings cannot
+// make the logs export unsafe. They are out of agtk's sight and override what it
+// sets. Before v2.1.217, headers set there, an organisation's token among them,
+// go to the collector's port. Before v2.1.191, a proxy set there or in the shell
+// gets the export in clear text, account email included. An older one is
+// therefore never registered, whatever the environment says.
+const directExportVersion = "v2.1.217"
 
 // Monitor gives each model run its own session under the one that started agtk.
 // The zero value gives none, so a run is left as it is.

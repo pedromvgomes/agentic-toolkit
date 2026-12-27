@@ -1285,9 +1285,11 @@ them for its own backend, so a run started there is not registered or measured, 
 goes where the shell sends it. Leave the variables `agtk` sets alone: telemetry
 you send to another host is yours to secure.
 
-A run is measured only with Claude Code 2.1.191 or later. Older versions send the logs through a proxy,
-where the shell or Claude Code's managed settings set one, your account email included, so `agtk` reads
-`claude --version` before each run, in the directory the run starts in. A run with an older version, or
+A run is measured only with Claude Code 2.1.217 or later. Older versions send the Collector the
+OpenTelemetry headers an administrator sets in Claude Code's managed settings, and those before 2.1.191
+send the logs, your account email included, through a proxy where one is set. So `agtk` reads
+`claude --version` before each run, in the directory the run starts in. Where managed settings send
+telemetry to a backend of their own, the logs go there and the run is not measured. A run with an older version, or
 one that cannot be read, goes ahead unregistered with the shell's own telemetry settings, and nothing is
 printed.
 

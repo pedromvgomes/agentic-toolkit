@@ -36,7 +36,7 @@ func (c *collector) registered() []sessionreg.RegistrationBody {
 func newCollector(t *testing.T, register http.HandlerFunc) *collector {
 	t.Helper()
 	c := &collector{}
-	fakeClaude(t, "echo '2.1.191 (Claude Code)'")
+	fakeClaude(t, "echo '2.1.217 (Claude Code)'")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/identity" {
 			_, _ = io.WriteString(w, `{"daemon":"`+sessionreg.IdentityName+`"}`)
@@ -213,21 +213,22 @@ func fakeClaude(t *testing.T, script string) func() string {
 }
 
 // Registering turns the logs export on, so a run is registered only when its
-// Claude Code is known to export past any proxy.
+// Claude Code is known to export past any proxy and to keep the headers of its
+// managed settings off the collector's port.
 func TestOnlyAClaudeThatExportsDirectlyIsRegistered(t *testing.T) {
-	const direct = "echo '2.1.191 (Claude Code)'"
+	const direct = "echo '2.1.217 (Claude Code)'"
 	for _, tc := range []struct {
 		name, script string
 		registered   bool
 	}{
-		{"older", "echo '2.1.190 (Claude Code)'", false},
+		{"older", "echo '2.1.216 (Claude Code)'", false},
 		{"oldest that exports directly", direct, true},
 		{"a later minor version", "echo '2.10.0 (Claude Code)'", true},
 		{"not a version", "echo 'Claude Code'", false},
 		{"no output", "", false},
 		{"a failing command", direct + "; exit 1", false},
 		// A version manager's shim answers for the directory it is run in.
-		{"older where the run starts", "if [ -e old ]; then echo '2.1.190 (Claude Code)'; else " + direct + "; fi", false},
+		{"older where the run starts", "if [ -e old ]; then echo '2.1.216 (Claude Code)'; else " + direct + "; fi", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCollector(t, nil)
