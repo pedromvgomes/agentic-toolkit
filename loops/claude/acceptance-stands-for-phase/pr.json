@@ -1755,6 +1755,32 @@
     "opened_by": "run",
     "pass": 6,
     "review_base": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-27T10:48:21Z",
+      "available": true,
+      "cost_usd": 4.795147400000001,
+      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+      "fingerprints": [
+        "40b6eed33571",
+        "c300c2cb32da",
+        "deebc6b8017c"
+      ],
+      "head": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "lands_on": {
+        "c300c2cb32da": {
+          "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+          "fingerprints": [
+            "39f3843d3761",
+            "7fb76cd6ba6d",
+            "9ca2d4cdc851",
+            "f5907983109d",
+            "20b9b572f576"
+          ]
+        }
+      },
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-27T10:44:32Z",
     "step": "pass"
   },
