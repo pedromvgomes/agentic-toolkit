@@ -21,7 +21,6 @@ package provider
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
@@ -48,8 +47,8 @@ type Session struct {
 	// Registered says the collector has the session, which is what turns the
 	// run's telemetry on.
 	Registered bool
-	// CollectorPort is the loopback port the telemetry of a registered session
-	// is exported to.
+	// CollectorPort is the loopback port the logs of a registered session are
+	// exported to.
 	CollectorPort int
 }
 
@@ -125,24 +124,15 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 	inv.Args = append(inv.Args, "--session-id", p.session.ID)
 	inv.Env["AGTK_SESSION_ID"] = p.session.ID
 	if p.session.Registered {
-		// Only the logs signal is pointed at the collector, through the
-		// variables named for logs, which win over the generic ones. The
-		// generic endpoint and protocol also decide where the user's traces go,
-		// so they stay as inherited.
+		// Only the logs go to the collector, through the variables named for
+		// logs, which win over the generic ones. The generic and traces
+		// variables decide where the user's own traces go, so none is set.
 		inv.Env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
 		inv.Env["OTEL_METRICS_EXPORTER"] = "none"
 		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
 		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"] = "http/json"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d/v1/logs", p.session.CollectorPort)
-		inv.Env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"] = ""
-		// Claude Code merges the generic headers into every signal's, so the
-		// token of the user's own backend would reach the collector. Named for
-		// traces they reach only the traces. They come last because the generic
-		// value wins when both lists hold a key.
-		inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
-		inv.Env["OTEL_EXPORTER_OTLP_TRACES_HEADERS"] = strings.Trim(
-			os.Getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS")+","+os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), ",")
 	}
 	return inv, nil
 }

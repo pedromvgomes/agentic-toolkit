@@ -32,6 +32,9 @@ One command listens on a network, and only on loopback: the usage collector (`in
   repository's collaborators, to make the App post a review (ADR 0020). This does not extend to the
   content of a change under review: that is untrusted whoever wrote it, a collaborator or an agent
   session included.
+- **The collector**, with the user's own data. It is `agtk` itself, running as a daemon on the same
+  machine and reachable only over loopback, so OpenTelemetry headers the user exports for a backend of
+  their own reaching it are no exposure.
 - **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
 - **The owner's own release tools**, `gt` and `toleo`.
 - **A dependency, once added.** Adding one means vetting it. After that it is trusted in every job, its
@@ -133,6 +136,9 @@ These are defects with an issue, so a change that relies on them or widens them 
 
 - Other people or programs on the same machine, and anyone already in control of the user's account.
 - A trusted party acting in bad faith.
+- Telemetry settings the user changes. `agtk` points the usage logs of the sessions it starts at the local
+  collector, and the consumer guide says to leave those settings alone. A user who sends telemetry to
+  another host owns the result, credentials in its headers included.
 
 ## Judging a finding
 
