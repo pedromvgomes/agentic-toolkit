@@ -1945,16 +1945,72 @@
       "path": "docs/adr/0071-an-acceptance-stands-for-its-phase.md",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1036,
+        "failure_scenario": "An unattended pr-phase run (`--unattended --checked-authors`) reads each thread comment with checked-authors.md:119, `gh api \"repos/$repo/pulls/comments/<id>\" --jq '{login: .user.login, body}'`. It builds pr-pass1-review.json with no original_commit_id available, so reviewed_head is absent. The owner accepts fp-1 and the pass is recorded. In pass 2 the whole-change review reports the same risk as fp-2. `loop status` computes AcceptedHead as \"\" (acceptance.go:163), so ChangedSince fails and accepted_findings has no changed_files. The triager may match nothing, and a same_as is refused because Unchanged(\"\") is false. The owner is asked to accept the same risk again.",
+        "fingerprint": "c300c2cb32da",
+        "issue": "On the pr phase an acceptance can only be matched when the review file carries `reviewed_head`, taken from the root comment's `original_commit_id`. No documented read returns that field. SKILL.md Phase 1 projects comments to `{id, login, body, url}`, checked-authors.md projects to `{login, body}`, and `agtk pr threads` is documented as giving only path, line, resolved, outdated and each comment's id, author and url. The producer and consumer of the value do not line up. An agent following the commands as written records the finding without it, AcceptedHead returns \"\", and every later same_as is refused. The owner is then asked again on each pass, which is what the change sets out to stop, and nothing says why.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        "roots": [
+          5065848773
+        ],
+        "severity": "AMBER",
+        "start_line": 1034,
+        "suggestion": "Add `original_commit_id` to the jq projections in pr-review-resolver/SKILL.md Phase 1 (line 148) and references/checked-authors.md (line 119), or print it from `agtk pr threads --json`. Extend the stack-render test to require it in those commands."
+      },
+      "fingerprint": "c300c2cb32da",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/SKILL.md",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/checked-authors.md",
+        "source/toolkit/internal/cli/tests/review_triage_stack_render_test.go",
+        "source/toolkit/internal/cli/tests/feature_flow_stack_render_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+        "fingerprints": [
+          "39f3843d3761",
+          "7fb76cd6ba6d",
+          "9ca2d4cdc851",
+          "f5907983109d",
+          "20b9b572f576"
+        ]
+      },
+      "line": 1034,
+      "loses": "The pull request's owner, who is asked again on later passes about a risk they already accepted",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 7,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/checked-authors.md:119",
+      "reason": "As the owner directed in https://github.com/pedromvgomes/agentic-toolkit/pull/748#discussion_r5065888360: both documented reads return original_commit_id.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding",
+      "tracked": null
     }
   ],
   "max": 8,
-  "open": {
-    "head": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-    "pass": 7,
-    "review_base": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-    "started": "2026-12-27T10:58:12Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -2387,6 +2443,28 @@
       "pass": 6,
       "recorded": "2026-12-27T10:51:22Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "454e2ea3c71ec35ddc2902a44275e1b7ed672f4d",
+        "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812"
+      ],
+      "fingerprints": [
+        "c300c2cb32da"
+      ],
+      "head_after": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "head_before": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+      "other_commits": [
+        {
+          "commit": "454e2ea3c71ec35ddc2902a44275e1b7ed672f4d",
+          "reason": "corrects the sentence the GREEN remark 9dd4b987ecc4 is about"
+        }
+      ],
+      "pass": 7,
+      "recorded": "2026-12-27T11:01:24Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
