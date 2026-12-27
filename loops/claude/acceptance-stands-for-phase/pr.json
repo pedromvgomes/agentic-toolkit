@@ -331,9 +331,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs a refused match, an unrelated violation in the same report and a fresh triage with another harm. The refusal names the locked value and nothing false is recorded.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:967",
@@ -394,9 +395,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs the accepted finding back under the same model-chosen fingerprint and that pass deciding it otherwise. status still lists the accepted finding while a match to it awaits the check.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewloop/acceptance.go:108",
@@ -457,9 +459,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The same scenario as 65ca38172189. The gap it names in status is closed at HEAD.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:1471",
@@ -520,9 +523,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "It can no longer happen at HEAD: an unsettled match is recorded unfixed whatever its chain, and claims no redesign.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:787",
@@ -776,9 +780,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The same scenario as ba15bdb5e928, with the same independent conditions.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:967",
@@ -1281,9 +1286,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:validation",
+      "check_reason": "No caller, document or example supplies a symbolic reviewed_head, and no untrusted party writes the document.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:1031",
@@ -1457,9 +1463,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The same scenario as e5c3f6e791a4. Nothing in the tree supplies a symbolic value.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:1031",
@@ -1517,13 +1524,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
-    "pass": 4,
-    "review_base": null,
-    "started": "2026-12-27T08:45:49Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -1785,6 +1786,25 @@
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "65ca38172189",
+        "7c4851478ed6",
+        "ba15bdb5e928",
+        "bfadc706c494",
+        "dd5d12c07b90",
+        "deebc6b8017c",
+        "e5c3f6e791a4"
+      ],
+      "head_after": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+      "head_before": "ad0bafb612b6f68d0d1488c4b90289aef358a23b",
+      "pass": 4,
+      "recorded": "2026-12-27T08:46:57Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
