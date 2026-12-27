@@ -13,6 +13,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/config"
 	"github.com/pedromvgomes/agentic-toolkit/internal/monitor"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
@@ -249,7 +250,7 @@ func logout(ctx context.Context, env *Env, defaultPort int) error {
 			port = recorded
 		}
 	}
-	if monitor.Probe(ctx, port).Kind == monitor.Daemon {
+	if sessionreg.Probe(ctx, port).Kind == sessionreg.Daemon {
 		fmt.Fprintln(env.Stderr, "warning: a running collector keeps sending with the token it loaded; run `agtk monitor stop` to end it")
 	}
 	return nil

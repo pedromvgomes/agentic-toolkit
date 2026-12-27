@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -88,8 +89,8 @@ func TestRunServesIdentityWithItsPidAndRemovesThePidFileOnShutdown(t *testing.T)
 	stop, _ := start(t, runConfig(t, dir, port))
 
 	waitFor(t, "the pid file", func() bool { _, _, err := ReadPid(dir); return err == nil })
-	got := Probe(context.Background(), port)
-	if got.Kind != Daemon || got.PID != os.Getpid() || got.Version != "v9.9.9" {
+	got := sessionreg.Probe(context.Background(), port)
+	if got.Kind != sessionreg.Daemon || got.PID != os.Getpid() || got.Version != "v9.9.9" {
 		t.Errorf("probe = %+v", got)
 	}
 	if pid, recorded, _ := ReadPid(dir); pid != os.Getpid() || recorded != port {

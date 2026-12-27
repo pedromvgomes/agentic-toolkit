@@ -12,8 +12,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sessioninit"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 )
 
 func env(vars map[string]string) func(string) string {
@@ -70,7 +70,7 @@ func TestEachSourceSetsTheVariableItsOwnWay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := collector.RegistrationBody{SessionID: tc.wantID, Cwd: "/work", MonitoringEnvironment: "LOCAL"}
+			want := sessionreg.RegistrationBody{SessionID: tc.wantID, Cwd: "/work", MonitoringEnvironment: "LOCAL"}
 			if body != want {
 				t.Errorf("body = %+v, want %+v", body, want)
 			}
@@ -150,7 +150,7 @@ func TestARefusedIDIsNeverWritten(t *testing.T) {
 				if strings.Contains(err.Error(), "\n") {
 					t.Errorf("the error breaks its line: %q", err)
 				}
-				if body != (collector.RegistrationBody{}) || stdout.Len() != 0 {
+				if body != (sessionreg.RegistrationBody{}) || stdout.Len() != 0 {
 					t.Errorf("body = %+v, stdout = %q", body, stdout.String())
 				}
 				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
@@ -168,7 +168,7 @@ func TestAnUnknownSourceIsAUsageError(t *testing.T) {
 		if !errors.Is(err, sessioninit.ErrUsage) || strings.Contains(err.Error(), "\n") {
 			t.Errorf("source %q: err = %v", source, err)
 		}
-		if body != (collector.RegistrationBody{}) || stdout.Len() != 0 {
+		if body != (sessionreg.RegistrationBody{}) || stdout.Len() != 0 {
 			t.Errorf("source %q: body = %+v, stdout = %q", source, body, stdout.String())
 		}
 	}
@@ -197,7 +197,7 @@ func TestHookInputThatGivesNoIDFails(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) || errors.Is(err, sessioninit.ErrUsage) {
 				t.Errorf("err = %v, want a failure saying %q", err, tc.want)
 			}
-			if body != (collector.RegistrationBody{}) {
+			if body != (sessionreg.RegistrationBody{}) {
 				t.Errorf("body = %+v", body)
 			}
 		})
@@ -356,7 +356,7 @@ func TestAFailedWriteKeepsTheRegistration(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) || errors.Is(err, sessioninit.ErrUsage) {
 				t.Errorf("err = %v, want a failure saying %q", err, tc.want)
 			}
-			want := collector.RegistrationBody{SessionID: "me", Cwd: "/work", MonitoringEnvironment: "LOCAL"}
+			want := sessionreg.RegistrationBody{SessionID: "me", Cwd: "/work", MonitoringEnvironment: "LOCAL"}
 			if body != want {
 				t.Errorf("body = %+v, want %+v", body, want)
 			}
@@ -372,7 +372,7 @@ func TestAMissingRunIDFailsNamingIt(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "GITHUB_RUN_ID is not set") || errors.Is(err, sessioninit.ErrUsage) {
 		t.Errorf("err = %v", err)
 	}
-	if body != (collector.RegistrationBody{}) {
+	if body != (sessionreg.RegistrationBody{}) {
 		t.Errorf("body = %+v", body)
 	}
 }

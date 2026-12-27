@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -46,8 +47,8 @@ type StartConfig struct {
 	// Version is this binary's agtk version. A collector reporting any other
 	// string is replaced; versions are compared as strings, never parsed.
 	Version string
-	// Probe asks the port who answers. Nil is Probe.
-	Probe func(ctx context.Context, port int) Result
+	// Probe asks the port who answers. Nil is sessionreg.Probe.
+	Probe func(ctx context.Context, port int) sessionreg.Result
 	// ResolveToken returns the key id and destination of the current ingest
 	// token, or an error when none is usable. Nil asks usagetoken.Resolve.
 	ResolveToken func() (keyID, destination string, err error)
@@ -110,7 +111,7 @@ func (e *StartError) Unwrap() error { return e.Err }
 func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	probe, resolve, alive, running := cfg.Probe, cfg.ResolveToken, cfg.Alive, cfg.CollectorRunning
 	if probe == nil {
-		probe = Probe
+		probe = sessionreg.Probe
 	}
 	if resolve == nil {
 		resolve = func() (string, string, error) {
@@ -169,15 +170,15 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	elsewhere := live && port != 0 && port != cfg.Port
 
 	res := probe(ctx, cfg.Port)
-	if res.Kind == Foreign {
+	if res.Kind == sessionreg.Foreign {
 		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled (set usage.collector_port to another port)", cfg.Port)}
 	}
-	matches := res.Kind == Daemon && res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination
+	matches := res.Kind == sessionreg.Daemon && res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination
 	// Read after the probe: a collector records its pid before it serves, so
 	// one that answered has its record in place. Checked before any stop: a
 	// collector this directory does not record keeps the port, so stopping the
 	// recorded one on another port would leave none running.
-	if res.Kind == Daemon && (matches || elsewhere) {
+	if res.Kind == sessionreg.Daemon && (matches || elsewhere) {
 		ours, err := recorded(cfg.Dir, cfg.Port, res.PID, running)
 		if err != nil {
 			return Outcome{}, &StartError{Message: "monitor: cannot tell whether a collector is running", Err: err}
@@ -189,12 +190,12 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	if matches {
 		return Outcome{Message: "already running"}, nil
 	}
-	if elsewhere || live && res.Kind == None {
+	if elsewhere || live && res.Kind == sessionreg.None {
 		if err := stop(); err != nil {
 			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector recorded in %s", PidPath(cfg.Dir)), Err: err}
 		}
 	}
-	if res.Kind == Daemon {
+	if res.Kind == sessionreg.Daemon {
 		if err := stop(); err != nil {
 			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector of version %q", res.Version), Err: err}
 		}
@@ -289,7 +290,7 @@ func recorded(dir string, port, answered int, running func(string) (bool, error)
 // answer is not a start. The wait bounds the probes too: one in flight at the
 // deadline is cut short and none starts after it. On timeout the spawned
 // process is left alone: it may yet come up, and the log says why it has not.
-func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) Result, running func(string) (bool, error)) (Outcome, error) {
+func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) sessionreg.Result, running func(string) (bool, error)) (Outcome, error) {
 	wait, poll := cfg.Wait, cfg.Poll
 	if wait <= 0 {
 		wait = DefaultStartWait
@@ -302,7 +303,7 @@ func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Conte
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
-		if res := probe(waitCtx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version {
+		if res := probe(waitCtx, cfg.Port); res.Kind == sessionreg.Daemon && res.Version == cfg.Version {
 			ours, err := recorded(cfg.Dir, cfg.Port, res.PID, running)
 			if err != nil {
 				return Outcome{}, &StartError{Message: "monitor: cannot tell whether a collector is running", Err: err}

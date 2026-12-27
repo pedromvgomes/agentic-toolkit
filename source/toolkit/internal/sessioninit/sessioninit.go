@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 )
 
@@ -68,9 +68,9 @@ type Options struct {
 // an id was resolved, which its SessionID says, also beside an error from
 // writing the variable: the session is registered either way. An error that
 // wraps ErrUsage is about an argument; any other is a failure.
-func Run(source string, id *string, opts Options) (collector.RegistrationBody, error) {
+func Run(source string, id *string, opts Options) (sessionreg.RegistrationBody, error) {
 	opts = withDefaults(opts)
-	var none collector.RegistrationBody
+	var none sessionreg.RegistrationBody
 	switch source {
 	case SourceClaude, SourceGHA, SourceShell:
 	default:
@@ -94,7 +94,7 @@ func Run(source string, id *string, opts Options) (collector.RegistrationBody, e
 		}
 	}
 
-	body := collector.RegistrationBody{
+	body := sessionreg.RegistrationBody{
 		SessionID:             session,
 		Cwd:                   opts.Dir,
 		MonitoringEnvironment: environment(opts.Getenv),

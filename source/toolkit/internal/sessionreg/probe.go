@@ -1,17 +1,15 @@
-package monitor
+package sessionreg
 
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
 )
 
-const probeTimeout = 2 * time.Second
+// ProbeTimeout bounds one probe.
+const ProbeTimeout = 2 * time.Second
 
 // loopbackClient never follows a redirect and never uses a proxy: a listener on
 // the port could otherwise send a request, and what it carries, to any host and
@@ -51,12 +49,12 @@ type Result struct {
 // Probe asks the loopback port who answers GET /v1/identity. It sends no
 // credential.
 func Probe(ctx context.Context, port int) Result {
-	return ProbeAt(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+	return ProbeAt(ctx, baseURL(port))
 }
 
 // ProbeAt is Probe against baseURL.
 func ProbeAt(ctx context.Context, baseURL string) Result {
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/identity", nil)
 	if err != nil {
@@ -81,7 +79,7 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 		KeyID       string `json:"key_id"`
 		Destination string `json:"destination"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != collector.IdentityName {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != IdentityName {
 		return Result{Kind: Foreign, TimedOut: ctx.Err() != nil}
 	}
 	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination}

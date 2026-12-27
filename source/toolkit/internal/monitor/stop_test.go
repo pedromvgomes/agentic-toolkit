@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 )
 
 // fakeProcs records every signal and answers liveness from a countdown, so no
@@ -19,12 +21,12 @@ type fakeProcs struct {
 	signalled  []int
 	aliveFor   int // liveness checks that answer true before the process is gone
 	aliveCalls int
-	probes     []Result
+	probes     []sessionreg.Result
 	probeCalls int
 	lockFree   bool // no collector holds the collector lock
 }
 
-func (f *fakeProcs) probe(context.Context, int) Result {
+func (f *fakeProcs) probe(context.Context, int) sessionreg.Result {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i := min(f.probeCalls, len(f.probes)-1)
@@ -79,7 +81,7 @@ func wantStopError(t *testing.T, err error, parts ...string) {
 }
 
 func TestStopSucceedsWhenNothingRuns(t *testing.T) {
-	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}}
 	out, err := Stop(context.Background(), f.config(t.TempDir()))
 	if err != nil || out.Message != "not running" {
 		t.Fatalf("Stop = %+v, %v", out, err)
@@ -94,7 +96,7 @@ func TestStopRemovesAStalePidFileWithoutSignallingIt(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}}
 	out, err := Stop(context.Background(), f.config(dir))
 	if err != nil || out.Message != "not running" {
 		t.Fatalf("Stop = %+v, %v", out, err)
@@ -117,7 +119,7 @@ func TestStopKeepsTheRecordOfACollectorThatStartsAfterTheProbe(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30, lockFree: true}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}, aliveFor: 1 << 30, lockFree: true}
 	_, err = Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "starting or still exiting", dir, "again")
 	if len(f.signalled) != 0 {
@@ -133,7 +135,7 @@ func TestStopRefusesAForeignListener(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Foreign}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Foreign}}}
 	_, err := Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "47123")
 	if len(f.signalled) != 0 {
@@ -142,7 +144,7 @@ func TestStopRefusesAForeignListener(t *testing.T) {
 }
 
 func TestStopRefusesADaemonWithoutAPidFile(t *testing.T) {
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}}
 	_, err := Stop(context.Background(), f.config(t.TempDir()))
 	wantStopError(t, err, "4242", pidFileName)
 	if len(f.signalled) != 0 {
@@ -155,7 +157,7 @@ func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
 	if err := WritePid(dir, 5151, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}}
 	_, err := Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "4242", "5151")
 	if len(f.signalled) != 0 {
@@ -168,7 +170,7 @@ func TestStopDiscardsARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}, aliveFor: 1 << 30}
 	cfg := f.config(dir)
 	cfg.CollectorRunning = nil // the real lock, which nothing holds
 	out, err := Stop(context.Background(), cfg)
@@ -191,7 +193,7 @@ func TestStopNeverSignalsAnAgreedPidWhileTheCollectorLockIsFree(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30, lockFree: true}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1 << 30, lockFree: true}
 	_, err := Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "4242", CollectorLockPath(dir), "nothing signalled")
 	if len(f.signalled) != 0 {
@@ -206,7 +208,7 @@ func TestStopSignalsTheAgreedPidOnceAndSucceedsOnlyOnceItExits(t *testing.T) {
 	}
 	// The port goes quiet straight after the signal while the process keeps
 	// running for three more checks. The first check precedes the probe.
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}, {Kind: None}}, aliveFor: 4}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}, {Kind: sessionreg.None}}, aliveFor: 4}
 	out, err := Stop(context.Background(), f.config(dir))
 	if err != nil || !strings.Contains(out.Message, "4242") {
 		t.Fatalf("Stop = %+v, %v", out, err)
@@ -229,11 +231,11 @@ func TestStopFindsTheCollectorOnItsRecordedPort(t *testing.T) {
 	}
 	f := &fakeProcs{aliveFor: 2}
 	cfg := f.config(dir)
-	cfg.Probe = func(_ context.Context, port int) Result {
+	cfg.Probe = func(_ context.Context, port int) sessionreg.Result {
 		if port == 40001 {
-			return Result{Kind: Daemon, PID: 4242}
+			return sessionreg.Result{Kind: sessionreg.Daemon, PID: 4242}
 		}
-		return Result{Kind: None}
+		return sessionreg.Result{Kind: sessionreg.None}
 	}
 	out, err := Stop(context.Background(), cfg)
 	if err != nil || out.Message != "stopped (pid 4242)" {
@@ -249,7 +251,7 @@ func TestStopWaitsForADrainingCollectorWithoutSignallingIt(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 4}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}, aliveFor: 4}
 	cfg := f.config(dir)
 	cfg.Alive = func(pid int) bool {
 		if _, err := os.Stat(PidPath(dir)); err != nil {
@@ -277,7 +279,7 @@ func TestStopKeepsThePidFileOfADrainingCollectorThatOutlivesTheWait(t *testing.T
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}, aliveFor: 1 << 30}
 	cfg := f.config(dir)
 	cfg.Wait = 30 * time.Millisecond
 	_, err := Stop(context.Background(), cfg)
@@ -295,7 +297,7 @@ func TestStopLeavesADaemonThatOutlivesTheWaitRunning(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1 << 30}
 	cfg := f.config(dir)
 	cfg.Wait = 30 * time.Millisecond
 	_, err := Stop(context.Background(), cfg)
@@ -307,18 +309,18 @@ func TestStopLeavesADaemonThatOutlivesTheWaitRunning(t *testing.T) {
 
 func TestStopOutwaitsTheRecordedShutdownBound(t *testing.T) {
 	for name, c := range map[string]struct {
-		answer    Result
+		answer    sessionreg.Result
 		signalled int
 	}{
-		"signalled": {Result{Kind: Daemon, PID: 4242}, 1},
-		"draining":  {Result{Kind: None}, 0},
+		"signalled": {sessionreg.Result{Kind: sessionreg.Daemon, PID: 4242}, 1},
+		"draining":  {sessionreg.Result{Kind: sessionreg.None}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := WritePid(dir, 4242, 47123, time.Second); err != nil {
 				t.Fatal(err)
 			}
-			f := &fakeProcs{probes: []Result{c.answer}}
+			f := &fakeProcs{probes: []sessionreg.Result{c.answer}}
 			cfg := f.config(dir)
 			cfg.Wait = 30 * time.Millisecond
 			exit := time.Now().Add(150 * time.Millisecond)
@@ -339,7 +341,7 @@ func TestStopWaitsAsConfiguredForARecordWithoutAShutdownBound(t *testing.T) {
 	if err := os.WriteFile(PidPath(dir), []byte("4242 47123\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1 << 30}
 	cfg := f.config(dir)
 	cfg.Wait = 30 * time.Millisecond
 	_, err := Stop(context.Background(), cfg)
@@ -371,7 +373,7 @@ func TestStopSignalsNothingWhenTheRecordChangesBeforeTheSignal(t *testing.T) {
 			if err := WritePid(dir, 4242, 47123, 0); err != nil {
 				t.Fatal(err)
 			}
-			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
+			f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1}
 			cfg := f.config(dir)
 			calls := 0
 			cfg.CollectorRunning = func(string) (bool, error) {
@@ -396,7 +398,7 @@ func TestStopDiscardsAFIFOAtThePidPath(t *testing.T) {
 	if err := syscall.Mkfifo(PidPath(dir), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}}
 	within(t, "Stop", func() {
 		if out, err := Stop(context.Background(), f.config(dir)); err != nil || out.Message != "not running" {
 			t.Errorf("Stop = %+v, %v", out, err)
@@ -414,7 +416,7 @@ func TestStopGivesUpWhenTheLockStaysHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}}
 	cfg := f.config(dir)
 	cfg.LockBound = 30 * time.Millisecond
 	_, err = Stop(context.Background(), cfg)
@@ -449,11 +451,13 @@ func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
 	}
 	defer release()
 	cfg := StopConfig{
-		Dir:   dir,
-		Port:  47123,
-		Probe: func(context.Context, int) Result { return Result{Kind: Daemon, PID: pid} },
-		Wait:  10 * time.Second,
-		Poll:  5 * time.Millisecond,
+		Dir:  dir,
+		Port: 47123,
+		Probe: func(context.Context, int) sessionreg.Result {
+			return sessionreg.Result{Kind: sessionreg.Daemon, PID: pid}
+		},
+		Wait: 10 * time.Second,
+		Poll: 5 * time.Millisecond,
 	}
 	out, err := Stop(context.Background(), cfg)
 	if err != nil {
@@ -521,10 +525,10 @@ func TestStopWithNoLockBoundWaitsForTheLock(t *testing.T) {
 	}
 	defer release()
 	calls := releaseOnSleep(t, 1, release)
-	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}}
 	cfg := f.config(dir)
 	cfg.LockBound = 0
-	cfg.Probe = func(ctx context.Context, port int) Result {
+	cfg.Probe = func(ctx context.Context, port int) sessionreg.Result {
 		if *calls == 0 {
 			t.Error("probed while another command held the lock")
 		}
@@ -543,7 +547,7 @@ func TestStopWithNoWaitOrPollWaitsForTheProcessToExit(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 2}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 2}
 	cfg := f.config(dir)
 	cfg.Wait, cfg.Poll = 0, 0
 	if out, err := Stop(context.Background(), cfg); err != nil || out.Message != "stopped (pid 4242)" {
@@ -556,7 +560,7 @@ func TestStopEndsItsWaitWithTheContext(t *testing.T) {
 	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1 << 30}
 	cfg := f.config(dir)
 	cfg.Wait, cfg.Poll = time.Minute, time.Minute
 	ctx, cancel := context.WithCancel(context.Background())
@@ -576,7 +580,7 @@ func TestStopSignalsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
 			if err := WritePid(dir, 4242, 47123, 0); err != nil {
 				t.Fatal(err)
 			}
-			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
+			f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1}
 			cfg := f.config(dir)
 			calls := 0
 			cfg.CollectorRunning = func(string) (bool, error) {
@@ -600,7 +604,7 @@ func TestStopSignalsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
 func TestStopReportsAStalePidFileItCannotRemove(t *testing.T) {
 	dir := t.TempDir()
 	blockPidPath(t, dir)
-	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.None}}}
 	_, err := Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "remove stale pid file", PidPath(dir))
 }
@@ -610,7 +614,7 @@ func TestStopRefusesADaemonWhosePidFileCannotBeRead(t *testing.T) {
 	if err := os.WriteFile(PidPath(dir), []byte("garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
+	f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}}
 	_, err := Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "4242", "cannot be read", "nothing signalled")
 	if len(f.signalled) != 0 {
@@ -632,7 +636,7 @@ func TestStopTreatsAProcessGoneAtTheSignalAsStopped(t *testing.T) {
 			if err := WritePid(dir, 4242, 47123, 0); err != nil {
 				t.Fatal(err)
 			}
-			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
+			f := &fakeProcs{probes: []sessionreg.Result{{Kind: sessionreg.Daemon, PID: 4242}}, aliveFor: 1}
 			cfg := f.config(dir)
 			cfg.Signal = func(int, syscall.Signal) error { return c.signalErr }
 			out, err := Stop(context.Background(), cfg)
