@@ -28,6 +28,8 @@ Resolved the following review findings:
 
 ## Reply to an addressed comment
 
+A lydite thread gets none, as "Lydite threads" in `SKILL.md` says.
+
 For an addressed comment, the reply says:
 - What was changed, and in which commit (give its SHA)
 - How the scenario is closed: for a thread opened by `agtk code-review`, the finding's

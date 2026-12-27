@@ -1597,7 +1597,7 @@ func TestTheLoopsRetryARefusedRecordAndStopOnARejectedPhase(t *testing.T) {
 		"Never amend, rebase or reset a commit the refused report covered",
 		"The third violation of a step rejects the phase too.",
 		"Every commit in the step's range is named by a `fixed` entry or by `other_commits`",
-		"a lydite mutant killed",
+		"a lydite finding fixed",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("%s does not say %q", contractRel, want)
