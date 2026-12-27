@@ -30,10 +30,10 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 		return gitIn(t, dir, "rev-parse", "HEAD")
 	}
 	body := "1\n2\n3\n4\n5\n6\n7\n8\n"
-	base := write(map[string]string{"f": body, "same": body, ":(exclude)f": body})
+	base := write(map[string]string{"f": body, "same": body, ":(exclude)f": body, "run": body})
 	// Line 1 is new, 4 is rewritten as line 5, and 7 is gone between lines 7 and 8.
 	after := "new\n1\n2\n3\nfour\n5\n6\n8\n"
-	write(map[string]string{"f": after, ":(exclude)f": after, "added": body, ".gitattributes": "* binary\n"})
+	write(map[string]string{"f": after, ":(exclude)f": after, "added": body, "run": "1\nb\nc\nd\n5\n6\n7\n8\n", ".gitattributes": "* binary\n"})
 	sub := filepath.Join(dir, "sub")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)
@@ -46,6 +46,7 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 		{base, "f", 1, 1, false}, {base, "f", 2, 3, true}, {base, "f", 3, 4, false}, {base, "f", 4, 5, false}, {base, "f", 5, 6, false},
 		{base, "f", 6, 6, false}, {base, "f", 6, 7, false}, {base, "f", 7, 8, false}, {base, "f", 8, 8, false},
 		{base, "same", 1, 8, true}, {base, ":(exclude)f", 5, 5, false}, {base, "added", 3, 3, false},
+		{base, "run", 4, 4, false}, {base, "run", 5, 5, false}, {base, "run", 6, 6, true},
 		{"", "same", 1, 1, false}, {"0123456789", "same", 1, 1, false}, {"--output=same", "same", 1, 1, false},
 	} {
 		for _, in := range []string{dir, sub} {
@@ -56,7 +57,7 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 	}
 }
 
-// Everything that changed is named, and every changed line of a file shown, whatever the
+// Everything that changed is named, and every changed line of a file placed, whatever the
 // change's own .gitattributes and .gitmodules or the reader's configuration say, and
 // whichever directory git runs in.
 func TestAChangeCannotHideWhatItChanged(t *testing.T) {
@@ -100,13 +101,15 @@ func TestAChangeCannotHideWhatItChanged(t *testing.T) {
 		if got := slices.Sorted(maps.Keys(files)); err != nil || !slices.Equal(got, want) {
 			t.Errorf("in %s: the changed files are %q (%v), want %q", in, got, err, want)
 		}
-		diff, err := r.DiffSince(base, "f*")
-		if err != nil || !strings.HasSuffix(diff, "@@ -1,2 +1,2 @@\n 1\n-2\n+two\n") || strings.Contains(diff, "fx") {
-			t.Errorf("in %s: the diff is %q (%v)", in, diff, err)
+		for path, want := range map[string][]Hunk{"f*": {{First: 2, Added: 1, Removed: 1}}, "old": {{First: 0, Added: 0, Removed: 3}},
+			"new": {{First: 1, Added: 3, Removed: 0}}, ".gitmodules": nil} {
+			if got, err := r.ChangedLines(base, path); err != nil || !slices.Equal(got, want) {
+				t.Errorf("in %s: %s changed at %v (%v), want %v", in, path, got, err, want)
+			}
 		}
 		for _, none := range []string{"", strings.Repeat("a", 40), "--output=f"} {
-			if _, err := r.DiffSince(none, "f*"); err == nil {
-				t.Errorf("in %s: a diff since %q was made", in, none)
+			if _, err := r.ChangedLines(none, "f*"); err == nil {
+				t.Errorf("in %s: the lines changed since %q were given", in, none)
 			}
 		}
 	}

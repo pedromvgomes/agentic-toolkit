@@ -217,10 +217,44 @@ func (r Repo) diff(args ...string) (string, error) {
 	return string(out), err
 }
 
-// DiffSince is what changed in path, read from the repository root, between the
+// Hunk is one changed region of a file: Added lines from line First at HEAD, in
+// place of Removed ones. With none added, the removed ones followed line First.
+type Hunk struct{ First, Added, Removed int64 }
+
+// hunks is where git diff with args says a file changed. It holds no line's text.
+func (r Repo) hunks(args ...string) ([]Hunk, error) {
+	out, err := r.diff(append([]string{"--unified=0", "--inter-hunk-context=0", "--end-of-options"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	var found []Hunk
+	for _, line := range strings.Split(out, "\n") {
+		if m := hunk.FindStringSubmatch(line); m != nil {
+			first, _ := strconv.ParseInt(m[2], 10, 64)
+			found = append(found, Hunk{First: first, Added: lineCount(m[3]), Removed: lineCount(m[1])})
+		}
+	}
+	return found, nil
+}
+
+// hunk is the line git diff opens each changed region with, whose groups are how
+// many lines it took out, and the first line it covers after the change and how
+// many.
+var hunk = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
+
+// lineCount is a count of a hunk, which git leaves out when it is one.
+func lineCount(s string) int64 {
+	if s == "" {
+		return 1
+	}
+	n, _ := strconv.ParseInt(s, 10, 64)
+	return n
+}
+
+// ChangedLines is where path, read from the repository root, changed between the
 // commit base names and HEAD, and an error when base names no commit.
-func (r Repo) DiffSince(base, path string) (string, error) {
-	return r.diff("--end-of-options", base+"^{commit}..HEAD", "--", ":(top,literal)"+path)
+func (r Repo) ChangedLines(base, path string) ([]Hunk, error) {
+	return r.hunks(base+"^{commit}..HEAD", "--", ":(top,literal)"+path)
 }
 
 // ChangedSince is the set of files that differ between the commit base names
@@ -247,28 +281,19 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 // them was taken out, whether or not another took its place. path is read from the repository root. It
 // is false when either commit has no such file, or git cannot compare.
 func (r Repo) Unchanged(base, path string, start, end int64) bool {
-	out, err := r.diff("--unified=0", "--inter-hunk-context=0", "--end-of-options", base+"^{commit}:"+path, "HEAD:"+path, "--")
+	changed, err := r.hunks(base+"^{commit}:"+path, "HEAD:"+path, "--")
 	if err != nil {
 		return false
 	}
-	for _, line := range strings.Split(out, "\n") {
-		m := hunk.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		first, _ := strconv.ParseInt(m[2], 10, 64)
-		count := int64(1)
-		if m[3] != "" {
-			count, _ = strconv.ParseInt(m[3], 10, 64)
-		}
-		last := first + count - 1
-		if count == 0 {
-			// Lines only taken out were between the line first names and the next.
-			first, last = first+1, first
+	for _, h := range changed {
+		first, last := h.First, h.First+h.Added-1
+		if h.Added == 0 {
+			// Lines only taken out were between line First and the next.
+			first, last = h.First+1, h.First
 		}
 		// Lines only added beside the cited ones took nothing from them.
 		beside := int64(1)
-		if m[1] == "0" {
+		if h.Removed == 0 {
 			beside = 0
 		}
 		if first <= end+beside && last >= start-beside {
@@ -277,11 +302,6 @@ func (r Repo) Unchanged(base, path string, start, end int64) bool {
 	}
 	return true
 }
-
-// hunk is the line git diff opens each changed region with, whose groups are how
-// many lines it took out, and the first line it covers after the change and how
-// many. A count of one is not given.
-var hunk = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
 
 // ResolveCommit is the full sha of the commit ref names, or "" when it names
 // none.

@@ -174,8 +174,9 @@ func (l *Ledger) passHead(pass int64) string {
 
 // acceptedFindings is what the triager and the Dismissal check are handed to tell a
 // finding of an accepted risk by: each finding the owner accepted in the review's own
-// words, none of the triage's, with what changed since the code it describes. One git
-// cannot compare has no changed_files and no diff. An acceptance a later pass decided
+// words, none of the triage's, with what changed since the code it describes: the files,
+// and which lines of its own, never their text, since status prints to a terminal and a
+// log. One git cannot compare has neither. An acceptance a later pass decided
 // otherwise is listed, with stands false, while a dismissal resting on it awaits the
 // check, which judges it against what the owner accepted.
 func (l *Ledger) acceptedFindings() []any {
@@ -204,9 +205,13 @@ func (l *Ledger) acceptedFindings() []any {
 		head := l.AcceptedHead(accepted[fp])
 		f["accepted_head"], f["stands"] = head, stands
 		files, err := l.git.ChangedSince(head)
-		diff, diffErr := l.git.DiffSince(head, ledgerdoc.AsString(f["path"]))
-		if err == nil && diffErr == nil {
-			f["changed_files"], f["diff"] = ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(files)), diff
+		changed, linesErr := l.git.ChangedLines(head, ledgerdoc.AsString(f["path"]))
+		if err == nil && linesErr == nil {
+			lines := []any{}
+			for _, h := range changed {
+				lines = append(lines, obj{"line": h.First, "added": h.Added, "removed": h.Removed})
+			}
+			f["changed_files"], f["changed_lines"] = ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(files)), lines
 		}
 		out = append(out, f)
 	}

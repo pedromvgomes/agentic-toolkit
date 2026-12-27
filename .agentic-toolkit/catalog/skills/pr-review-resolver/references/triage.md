@@ -298,7 +298,9 @@ that repeats it is **dismissed** on that ground. Only a finding the owner accept
 
 `status` lists every finding that stands accepted under `accepted_findings`, each as its review reported
 it, with `accepted_head`, the commit that review read, and what changed from there to HEAD: `changed_files`,
-the name of every file, and `diff`, the finding's own file. The owner accepts what the finding describes, so
+the name of every file, and `changed_lines`, where the finding's own file changed. Each of those is `added` lines from
+`line` at HEAD in place of `removed` ones, which followed `line` when none was added. It never prints what a
+line holds. The owner accepts what the finding describes, so
 a change made after the review is not covered, even one made before they accepted. The Fixer hands the
 triager each one whose `stands` is true, as listed. One with no `changed_files` could not be compared, and
 nothing matches it. The triager answers `dismiss` with `same_as` naming one when all of this holds:
@@ -309,7 +311,8 @@ nothing matches it. The triager answers `dismiss` with `same_as` naming one when
 - it is no more severe, and its scenario reaches nothing the accepted one did not. A new caller, job,
   credential or consequence is another risk, even on the same line. Whatever reaches the accepted code
   from a file changed since counts as new, unless the accepted finding's scenario names it. A changed name
-  that is a directory is a submodule, whose change nobody has read: it is no ground for a match.
+  that is a directory is a submodule, whose change nobody has read: it is no ground for a match. Neither is a
+  removed line that may have held something the accepted code relied on.
 
 Its `evidence` cites, at HEAD, every line the risk is in, and its `reason` says why the two are one. Two
 risks can share a line, so the line alone never settles it. When in doubt, the triager decides the

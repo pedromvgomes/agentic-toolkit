@@ -1,6 +1,7 @@
 package triagecheck
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -184,18 +185,24 @@ func matchedThen(t *testing.T, now string, decide func(sha string) obj, extra ..
 	return r
 }
 
+// changedAt is a changed region as status gives it.
+func changedAt(line, added, removed float64) obj {
+	return obj{"line": line, "added": added, "removed": removed}
+}
+
 // The owner accepted the risk whatever a later pass decides about their finding, so
 // the check settles a match recorded before that as it does any dismissal, with no fix
 // to report. It is handed what they accepted and what changed since, the fix that
 // closed it included, and no later match rests on it.
 func TestAMatchOutlivesALaterDecisionOnTheAcceptedFinding(t *testing.T) {
 	for name, c := range map[string]struct {
-		now, line string
-		decide    func(sha string) obj
-		others    []any
+		now    string
+		lines  []any
+		decide func(sha string) obj
+		others []any
 	}{
-		"fixed":     {"title\nnode is pinned\nend\nmore\n", "node is pinned", func(sha string) obj { return fixedBy("fp-1", sha) }, nil},
-		"dismissed": {unpinned + "less\n", "less", func(string) obj { return dismissal("fp-1") }, []any{agreed("fp-1")}},
+		"fixed":     {"title\nnode is pinned\nend\nmore\n", []any{changedAt(2, 1, 1), changedAt(4, 1, 0)}, func(sha string) obj { return fixedBy("fp-1", sha) }, nil},
+		"dismissed": {unpinned + "less\n", []any{changedAt(4, 1, 0)}, func(string) obj { return dismissal("fp-1") }, []any{agreed("fp-1")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := matchedThen(t, c.now, c.decide)
@@ -211,9 +218,9 @@ func TestAMatchOutlivesALaterDecisionOnTheAcceptedFinding(t *testing.T) {
 			}
 			handed := found[0].(map[string]any)
 			wantFields(t, "the accepted finding", handed, map[string]any{"fingerprint": "fp-1", "stands": false,
-				"changed_files": []any{"a.go", "doc.md"}})
-			if diff := ledgerdoc.AsString(handed["diff"]); !strings.Contains(diff, "+"+c.line) || strings.Contains(diff, "a.go") {
-				t.Errorf("the check is handed another diff than its file's: %s", diff)
+				"changed_files": []any{"a.go", "doc.md"}, "changed_lines": c.lines})
+			if printed := fmt.Sprint(handed); strings.Contains(printed, "pinned") || strings.Contains(printed, "less") {
+				t.Errorf("status prints what the file holds: %s", printed)
 			}
 			r.mustBegin("check")
 			mustHold(t, r.recordCheck(append(c.others, agreed("fp-2")), []any{}))

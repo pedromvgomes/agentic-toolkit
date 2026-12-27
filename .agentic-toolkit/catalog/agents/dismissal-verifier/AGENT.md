@@ -75,7 +75,7 @@ Overturn when:
   whole harm, the condition it states does not hold here, or the change touches that file. When none
   of these is so, agree: the owner's entry establishes the reason, and no code has to;
 - it carries a `same_as`, which says the finding is the risk of another that the owner accepted, and the
-  two are not one. You are handed the accepted finding, what changed in its file since and the names of every file changed
+  two are not one. You are handed the accepted finding, which lines of its file changed since (`changed_lines`: read them at HEAD) and the names of every file changed
   since; the owner never
   saw the finding you are judging. Agree when both are at the same place, the evidence cites every
   line this scenario rests on, none of that code has changed, and the same cause does the same harm to
@@ -87,7 +87,8 @@ Overturn when:
   code is not what the owner accepted: overturn, naming the line.
   Overturn when you cannot tell: one line can carry two risks, and two like lines are two places. Overturn
   too when you were handed no list of changed files, or when the list names a directory: that is a submodule, whose change
-  nobody has read. Neither says what the acceptance does not cover, so you could not tell. Your
+  nobody has read, or when a removed line may have held something the accepted code relied on. None says what the
+  acceptance does not cover, so you could not tell. Your
   `reason` says which it is: by `path:line`, what the acceptance does not cover, which is then fixed, or
   that you could not tell, which the owner then decides with no code changed;
 - it is a `no repro` dismissal and the code plainly shows the failure the attempt missed;
