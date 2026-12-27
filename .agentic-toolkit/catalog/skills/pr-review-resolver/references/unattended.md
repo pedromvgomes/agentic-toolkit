@@ -17,7 +17,7 @@ still apply, with these differences:
   from an author that is not checked, a thread whose comments are all by `lydite[bot]` excepted,
   and a review summary or conversation comment from one is never read, as "Checked authors"
   says.
-- **A lydite surviving-mutant thread is fixed and gets no reply**, as "Lydite mutant threads"
+- **A lydite thread, whatever its finding, is fixed and gets no reply**, as "Lydite threads"
   says.
 - **An owner question's thread is left alone**, as "Owner questions" says.
 - **agtk findings go through the Fixer first**, below, before any other thread is touched.
@@ -36,7 +36,7 @@ still apply, with these differences:
   comment that breaks them is dropped, not pushed, and its thread gets a reply saying the fix
   was attempted and what failed.
 - **Phase 5**: the Fixer's commits, pushed before each step is recorded, then one commit for the other comments, a push, a reply on
-  every thread handled except a lydite mutant thread, and every reply verified (5.4). Then
+  every thread handled except a lydite thread, and every reply verified (5.4). Then
   **stop**:
   - Never resolve a thread. Resolving is a person's act, and it is what approval waits for.
   - Skip 5.5: the loop's next pass is the re-review.
