@@ -534,7 +534,8 @@ survives verbatim, and a hand-edit inside them is overwritten by the next render
 A `CLAUDE.md` with no markers gets the block appended; a missing one is created with just the
 block. To change what is inside the region, change an instruction definition. Under the `codex`
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of
-`rules:` on every render.
+`rules:` on every render. Under `--scope user` it is `~/.codex/AGENTS.md`, with absolute rule
+links (`$CODEX_HOME` is not read).
 
 **Before your first render, move existing MCP servers, hooks and permissions into definitions,
 or the render replaces them.** In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`,

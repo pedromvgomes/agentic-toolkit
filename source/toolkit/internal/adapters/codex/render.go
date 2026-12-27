@@ -7,7 +7,7 @@
 // adapter's single scope-root, Codex splits its output across two roots
 // that don't nest — skills and rules live under <ProjectRoot>/.agents,
 // subagents under <ProjectRoot>/.codex/agents — plus AGENTS.md at
-// <ProjectRoot> itself. The manifest that ties them together lives at
+// <ProjectRoot> itself, or under <ProjectRoot>/.codex at user scope. The manifest that ties them together lives at
 // <ProjectRoot>/.agents/.agtk-manifest.json but keys every entry relative
 // to ProjectRoot, not to the directory the manifest sits in, so one
 // render can detect a file stranded under either root once the
@@ -58,7 +58,7 @@ const (
 	// ScopeProject renders into <workdir>/.agents, <workdir>/.codex/agents,
 	// and <workdir>/AGENTS.md.
 	ScopeProject Scope = iota
-	// ScopeUser renders into ~/.agents, ~/.codex/agents, and ~/AGENTS.md.
+	// ScopeUser renders into ~/.agents, ~/.codex/agents, and ~/.codex/AGENTS.md.
 	ScopeUser
 )
 

@@ -46,11 +46,11 @@ func orderInstructions(defs []resolver.PlannedDefinition) []*definitions.Instruc
 
 // buildAgentsMD renders AGENTS.md's content: the instruction bodies, in
 // orderInstructions order (context first, then stack-declared, then locally
-// scanned by filename), followed by an index of rules (relative link to its
-// whole-owned file + ruleSummary) sorted by name for a stable diff. Codex
+// scanned by filename), followed by an index of rules (link to its
+// whole-owned file under ruleDir + ruleSummary) sorted by name for a stable diff. Codex
 // has no rules-discovery mechanism of its own, so this index is how a rule
 // is ever found.
-func buildAgentsMD(instructions []resolver.PlannedDefinition, rules []*definitions.Rule) []byte {
+func buildAgentsMD(instructions []resolver.PlannedDefinition, rules []*definitions.Rule, ruleDir string) []byte {
 	var b strings.Builder
 	first := true
 	for _, inst := range orderInstructions(instructions) {
@@ -77,9 +77,9 @@ func buildAgentsMD(instructions []resolver.PlannedDefinition, rules []*definitio
 		b.WriteString("## Rules\n\n")
 		for _, r := range sorted {
 			if summary := ruleSummary(r); summary != "" {
-				fmt.Fprintf(&b, "- [%s](.agents/rules/%s.md): %s\n", r.Name, r.Name, summary)
+				fmt.Fprintf(&b, "- [%s](%s/%s.md): %s\n", r.Name, ruleDir, r.Name, summary)
 			} else {
-				fmt.Fprintf(&b, "- [%s](.agents/rules/%s.md)\n", r.Name, r.Name)
+				fmt.Fprintf(&b, "- [%s](%s/%s.md)\n", r.Name, ruleDir, r.Name)
 			}
 		}
 	}

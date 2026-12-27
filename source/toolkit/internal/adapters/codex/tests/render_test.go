@@ -560,21 +560,33 @@ func TestRender_InstructionOrder_StackResolvedKeepsPlanOrder(t *testing.T) {
 	}
 }
 
-// TestRender_UserScope resolves ProjectRoot from the home directory when
-// no override is given.
+// TestRender_UserScope: user scope writes where Codex reads a user's
+// instructions, links rules by absolute path, and prunes an AGENTS.md in the
+// home directory that its sidecar records.
 func TestRender_UserScope(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
+	// A sidecar recording ~/AGENTS.md is one that owns that file.
+	stale := filepath.Join(home, "AGENTS.md")
+	mustWrite(t, stale, "old\n")
+	mustWrite(t, filepath.Join(home, ".agents/.agtk-manifest.json"),
+		`{"version":1,"files":{"AGENTS.md":"0"}}`)
+
 	plan := makePlan([]resolver.PlannedDefinition{
 		pdInstruction("only-instruction", "i", "i body", "default"),
+		pdRule("style", "style rule", "style body\n", "default"),
 	}, "default")
 	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeUser}); err != nil {
 		t.Fatalf("Render user: %v", err)
 	}
-	got := mustRead(t, filepath.Join(home, "AGENTS.md"))
-	if !strings.Contains(got, "i body") {
-		t.Errorf("instruction body missing: %q", got)
+	got := mustRead(t, filepath.Join(home, ".codex/AGENTS.md"))
+	want := "i body\n\n## Rules\n\n- [style](" + filepath.ToSlash(home) + "/.agents/rules/style.md): style rule\n"
+	if got != want {
+		t.Errorf("AGENTS.md = %q, want %q", got, want)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("%s is still there (err %v)", stale, err)
 	}
 }
 
@@ -658,5 +670,15 @@ func TestRender_RuleIndexSummary(t *testing.T) {
 	}
 	if strings.Contains(agentsMD, ": \n") {
 		t.Errorf("AGENTS.md carries a dangling `: `:\n%s", agentsMD)
+	}
+}
+
+func mustWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -356,6 +356,11 @@ Under `--scope user` the same layouts are written beneath your home
 directory, with one exception: `mcp:` renders nothing for `claude`,
 because Claude Code keeps user-scoped MCP servers in `~/.claude.json`
 under a per-project map rather than in a `.mcp.json` of its own.
+For `codex`, the instruction file is `~/.codex/AGENTS.md`, where Codex
+reads a user's instructions, and its rule links are absolute paths. A
+`~/.codex/AGENTS.md` you wrote yourself makes the render refuse until you
+pass `--force`; move what you want to keep into an `instruction` first.
+`$CODEX_HOME` is not read: the render writes under `~/.codex`.
 
 Where a definition is *almost* portable, an extension block carries the
 difference rather than a second definition. An MCP server told which

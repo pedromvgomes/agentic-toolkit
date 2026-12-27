@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -112,7 +113,14 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 	}
 
 	if len(instructions) > 0 || len(rules) > 0 {
-		ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, "", "AGENTS.md", buildAgentsMD(instructions, rules)))
+		// Codex reads a user's instructions from .codex/ below the home
+		// directory and does not say where they came from, so a rule link
+		// there has to be absolute.
+		agentsMD, ruleDir := "AGENTS.md", ".agents/rules"
+		if rts.Scope == ScopeUser {
+			agentsMD, ruleDir = ".codex/AGENTS.md", filepath.ToSlash(filepath.Join(rts.AgentsRoot, "rules"))
+		}
+		ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, "", agentsMD, buildAgentsMD(instructions, rules, ruleDir)))
 	}
 
 	reportNotes(stdout, notes)
