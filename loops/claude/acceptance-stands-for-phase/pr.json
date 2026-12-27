@@ -2015,6 +2015,27 @@
     "opened_by": "run",
     "pass": 8,
     "review_base": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-27T11:05:18Z",
+      "available": true,
+      "cost_usd": 4.277229800000001,
+      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+      "fingerprints": [
+        "22b13a7430d1",
+        "deebc6b8017c"
+      ],
+      "head": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "lands_on": {
+        "22b13a7430d1": {
+          "commit": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+          "fingerprints": [
+            "f8eb72772022"
+          ]
+        }
+      },
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-27T11:01:30Z",
     "step": "pass"
   },
