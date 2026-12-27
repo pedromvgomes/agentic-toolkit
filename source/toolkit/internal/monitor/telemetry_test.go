@@ -206,17 +206,20 @@ func TestTelemetryNamesEachOtherExporterThatIsOn(t *testing.T) {
 		traces  = "OTEL_TRACES_EXPORTER"
 		metrics = "OTEL_METRICS_EXPORTER"
 		secret  = "exporter-value"
+
+		tracesNotice  = "; telemetry is on for what OTEL_TRACES_EXPORTER exports too, and OTEL_LOG_TOOL_DETAILS=1 adds tool inputs such as command text to it"
+		metricsNotice = "; telemetry is on for what OTEL_METRICS_EXPORTER exports too, and OTEL_LOG_TOOL_DETAILS=1 gives it real agent and skill names in place of placeholders"
 	)
 	cases := []struct {
 		name      string
 		file, env map[string]string
-		// named is what the notice names, "" when there is no notice.
-		named string
+		// notice ends the message, "" when no exporter is on.
+		notice string
 	}{
-		{"traces in the file", map[string]string{traces: secret}, nil, traces},
-		{"traces in the environment", nil, map[string]string{traces: secret}, traces},
-		{"metrics", nil, map[string]string{metrics: secret}, metrics},
-		{"both, one set twice", map[string]string{traces: secret}, map[string]string{traces: secret, metrics: secret}, traces + " and " + metrics},
+		{"traces in the file", map[string]string{traces: secret}, nil, tracesNotice},
+		{"traces in the environment", nil, map[string]string{traces: secret}, tracesNotice},
+		{"metrics", nil, map[string]string{metrics: secret}, metricsNotice},
+		{"both, one set twice", map[string]string{traces: secret}, map[string]string{traces: secret, metrics: secret}, tracesNotice + metricsNotice},
 		{"none", map[string]string{traces: "none"}, map[string]string{metrics: "none"}, ""},
 		{"empty", map[string]string{traces: ""}, map[string]string{metrics: ""}, ""},
 		{"the file's none hides the environment", map[string]string{traces: "none"}, map[string]string{traces: secret}, ""},
@@ -238,8 +241,8 @@ func TestTelemetryNamesEachOtherExporterThatIsOn(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := "; telemetry is on for what " + tc.named + " exports too, and OTEL_LOG_TOOL_DETAILS=1 adds tool inputs such as command text to it"
-				if tc.named == "" {
+				want := tc.notice
+				if want == "" {
 					want = "; running sessions keep their old settings"
 				}
 				if !strings.Contains(out.Message, state) || !strings.HasSuffix(out.Message, want) || strings.Contains(out.Message, secret) {

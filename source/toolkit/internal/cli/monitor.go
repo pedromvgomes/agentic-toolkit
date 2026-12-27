@@ -35,9 +35,10 @@ const (
 		"when the file's is replaced, or when the file has none and the environment's\n" +
 		"is overridden.\n" +
 		"\n" +
-		"Telemetry is also on for traces and metrics you export yourself, and\n" +
+		"Telemetry is also on for traces and metrics you export yourself.\n" +
 		"OTEL_LOG_TOOL_DETAILS=1 adds tool inputs, such as the full text of Bash\n" +
-		"commands and any token in it, to what they receive. The output names\n" +
+		"commands and any token in it, to trace spans, and puts real agent and skill\n" +
+		"names in metrics in place of placeholders. The output names\n" +
 		"OTEL_TRACES_EXPORTER and OTEL_METRICS_EXPORTER when set to other than none.\n" +
 		"\n" +
 		"Managed settings are not read. They outrank these variables, and a logs\n" +

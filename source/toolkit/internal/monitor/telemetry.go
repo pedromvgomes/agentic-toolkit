@@ -62,9 +62,10 @@ func SettingsDir() (string, error) {
 // sends logs somewhere else. The Outcome is one line, which also names each
 // variable not specific to agtk whose value in the file is replaced or whose
 // value in the environment is overridden, with that value; names each traces or
-// metrics exporter that is on, never its value, since the tool inputs
-// OTEL_LOG_TOOL_DETAILS adds go to it too; and says when agtk's render owns env
-// in this file and so removes the variables.
+// metrics exporter that is on, never its value, with what OTEL_LOG_TOOL_DETAILS
+// adds to what it exports (tool inputs for traces, real agent and skill names
+// for metrics); and says when agtk's render owns env in this file and so removes
+// the variables.
 //
 // Managed settings are not read. They outrank these variables, and a logs
 // destination they set receives the tool details too.
@@ -164,19 +165,18 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	if len(overridden) > 0 {
 		msg += "; overrode " + strings.Join(overridden, ", ")
 	}
-	var exporting []string
-	for _, name := range []string{tracesExporterEnv, metricsExporterEnv} {
-		v, ok := fileVar(name)
+	for _, exporter := range []struct{ name, details string }{
+		{tracesExporterEnv, "adds tool inputs such as command text to it"},
+		{metricsExporterEnv, "gives it real agent and skill names in place of placeholders"},
+	} {
+		v, ok := fileVar(exporter.name)
 		// A variable in the file, even an empty one, hides the environment's.
-		if _, inFile := env[name]; !inFile {
-			v, ok = envVar(name)
+		if _, inFile := env[exporter.name]; !inFile {
+			v, ok = envVar(exporter.name)
 		}
 		if ok && v != "none" {
-			exporting = append(exporting, name)
+			msg += "; telemetry is on for what " + exporter.name + " exports too, and " + logToolDetailsEnv + "=1 " + exporter.details
 		}
-	}
-	if len(exporting) > 0 {
-		msg += "; telemetry is on for what " + strings.Join(exporting, " and ") + " exports too, and " + logToolDetailsEnv + "=1 adds tool inputs such as command text to it"
 	}
 	if rendersEnv(settings) {
 		msg += "; agtk's render owns env in this file and the next `agtk render --scope user` removes these variables, so run `agtk monitor init` again after it"

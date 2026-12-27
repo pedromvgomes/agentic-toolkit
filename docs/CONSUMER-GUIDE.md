@@ -1229,11 +1229,12 @@ lost.
   `OTEL_LOGS_EXPORT_INTERVAL` and `OTEL_LOG_TOOL_DETAILS`. Another value in the file is replaced,
   and the output names the variable with the value it had, so it can be put back. When the file has
   none and the environment holds another value, the file's overrides it and the output names that too.
-- **Traces and metrics you export yourself** keep their destination, but telemetry is on for them,
-  and `OTEL_LOG_TOOL_DETAILS=1` adds tool inputs to what they receive: the full text of Bash commands,
-  any token written inline included. The output names `OTEL_TRACES_EXPORTER` and
-  `OTEL_METRICS_EXPORTER`, never their values, when set to anything but empty or `none`, in the file's
-  `env` or, when the file does not set it, in the command's environment.
+- **Traces and metrics you export yourself** keep their destination, but telemetry is on for them.
+  `OTEL_LOG_TOOL_DETAILS=1` adds tool inputs to trace spans (the full text of Bash commands, any token
+  written inline included) and puts real agent and skill names in metrics in place of placeholders.
+  The output names `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`, never their values, when set to
+  anything but empty or `none`, in the file's `env` or, when the file does not set it, in the
+  command's environment.
 
 Every other setting keeps its value, and nothing is written when the six already hold theirs. A write
 sorts the keys and indents the file anew, so the first one can show as a whole-file diff where the
