@@ -203,7 +203,7 @@ func (*Instruction) Category() Category   { return CategoryInstruction }
 
 type Agent struct {
 	Common     `yaml:",inline"`
-	Model      string          `yaml:"model,omitempty"      agtkdoc:"Model shorthand: inherit, sonnet, opus, haiku, fable, or a full model id. Not validated: an unknown value is rendered as written."`
+	Model      string          `yaml:"model,omitempty"      agtkdoc:"Model shorthand: inherit, sonnet, opus, haiku, fable, or a full model id. Not validated: an unknown value is rendered as written. These are Claude's names, so the Codex adapter does not render this field; see extensions.codex.model."`
 	Tools      []string        `yaml:"tools,omitempty"      agtkdoc:"Tool allowlist (Claude tool-name vocabulary). Empty = inherit."`
 	Color      AgentColor      `yaml:"color,omitempty"      agtkdoc:"UI color hint. One of: red, blue, green, yellow, purple, orange, pink, cyan."`
 	Extensions AgentExtensions `yaml:"extensions,omitempty" agtkdoc:"Per-platform extension blocks."`
@@ -261,10 +261,12 @@ type OpenCodeAgentExt struct {
 }
 
 // CodexAgentExt carries the Codex-specific subagent config that has no
-// canonical equivalent. Canonical Name/Description/Body/Model map
-// directly onto Codex's required name/description/developer_instructions
-// and optional model keys; everything Codex-only lives here.
+// canonical equivalent. Canonical Name/Description/Body map directly onto
+// Codex's required name/description/developer_instructions keys; everything
+// Codex-only lives here, the model included, since canonical Model names
+// Claude's models.
 type CodexAgentExt struct {
+	Model                string         `yaml:"model,omitempty"                  agtkdoc:"Codex model id for this subagent. Omit to inherit the session's model."`
 	ModelReasoningEffort string         `yaml:"model_reasoning_effort,omitempty" agtkdoc:"Codex reasoning-effort override for this subagent."`
 	SandboxMode          string         `yaml:"sandbox_mode,omitempty"           agtkdoc:"Codex sandbox mode override for this subagent."`
 	MCPServers           []string       `yaml:"mcp_servers,omitempty"            agtkdoc:"Names of mcp definitions this subagent is granted, by (category, name)."`

@@ -94,11 +94,12 @@ func TestRender_SkillFrontmatter_NameAndDescriptionOnly(t *testing.T) {
 
 // TestRender_AgentTOML_Extensions verifies CodexAgentExt fields render
 // into the subagent's TOML alongside the canonical name/description/
-// developer_instructions/model.
+// developer_instructions; the model is the Codex one, not the canonical one.
 func TestRender_AgentTOML_Extensions(t *testing.T) {
 	tmp := t.TempDir()
 	plan := makePlan([]resolver.PlannedDefinition{
 		pdAgent("reviewer", "reviews things", "review body\n", "opus", "default", &definitions.CodexAgentExt{
+			Model:                "gpt-6.2-sol",
 			ModelReasoningEffort: "high",
 			SandboxMode:          "workspace-write",
 			MCPServers:           []string{"git"},
@@ -124,7 +125,7 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 	if got["developer_instructions"] != "review body\n" {
 		t.Errorf("unexpected developer_instructions: %v", got)
 	}
-	if got["model"] != "opus" {
+	if got["model"] != "gpt-6.2-sol" {
 		t.Errorf("unexpected model: %v", got)
 	}
 	if got["model_reasoning_effort"] != "high" {
@@ -132,6 +133,48 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 	}
 	if got["sandbox_mode"] != "workspace-write" {
 		t.Errorf("unexpected sandbox_mode: %v", got)
+	}
+}
+
+// TestRender_AgentModel: the canonical model names Claude's models, so it
+// stays out of the TOML, and the render says so only when a named model is
+// left out with nothing in its place.
+func TestRender_AgentModel(t *testing.T) {
+	const note = "codex: agent \"reviewer\": model \"opus\" not rendered: the subagent inherits the session's model (extensions.codex.model names a Codex one)\n"
+	for _, c := range []struct {
+		name, model, wantNote string
+		ext                   *definitions.CodexAgentExt
+		wantModel             any
+	}{
+		{name: "claude name", model: "opus", wantNote: note},
+		{name: "extension without model", model: "opus", ext: &definitions.CodexAgentExt{SandboxMode: "read-only"}, wantNote: note},
+		{name: "codex model", model: "opus", ext: &definitions.CodexAgentExt{Model: "gpt-6.2-sol"}, wantModel: "gpt-6.2-sol"},
+		{name: "inherit", model: "inherit"},
+		{name: "unset"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			var out bytes.Buffer
+			plan := makePlan([]resolver.PlannedDefinition{
+				pdAgent("reviewer", "reviews things", "review body\n", c.model, "default", c.ext),
+			}, "default")
+			if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			got := mustReadTOML(t, filepath.Join(tmp, ".codex/agents/reviewer.toml"))
+			if got["model"] != c.wantModel {
+				t.Errorf("model = %v, want %v", got["model"], c.wantModel)
+			}
+			var notes string
+			for _, line := range strings.SplitAfter(out.String(), "\n") {
+				if strings.HasPrefix(line, "codex:") {
+					notes += line
+				}
+			}
+			if notes != c.wantNote {
+				t.Errorf("notes = %q, want %q", notes, c.wantNote)
+			}
+		})
 	}
 }
 

@@ -477,6 +477,9 @@ a `www.` is a different source, so re-spelling a locked URL always means another
 lookup fall back to the unique lockfile pin for that URL; two pins for the same URL under
 different refs are ambiguous and refused rather than guessed at.
 
+**An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
+inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.
+
 **On the `codex` platform only, a skill and a command sharing a name collide.** Both resolve to
 `.agents/skills/<name>/SKILL.md`; the skill wins and the command is dropped from the Codex
 render, reported on stdout rather than raised as an error. Claude Code keeps `.claude/skills/`

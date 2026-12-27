@@ -87,6 +87,9 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 				return nil, err
 			}
 			ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, ".codex/agents", d.Name+".toml", content))
+			if note := modelNote(d.Definition.(*definitions.Agent)); note != "" {
+				notes = append(notes, note)
+			}
 		case definitions.CategoryInstruction:
 			instructions = append(instructions, d)
 		case definitions.CategoryWorkflow:

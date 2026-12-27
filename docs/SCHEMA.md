@@ -126,7 +126,7 @@ An agent is a named subagent the parent agent can delegate to. Canonical fields 
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `model` | `string` | no | Model shorthand: inherit, sonnet, opus, haiku, fable, or a full model id. Not validated: an unknown value is rendered as written. |
+| `model` | `string` | no | Model shorthand: inherit, sonnet, opus, haiku, fable, or a full model id. Not validated: an unknown value is rendered as written. These are Claude's names, so the Codex adapter does not render this field; see extensions.codex.model. |
 | `tools` | `[]string` | no | Tool allowlist (Claude tool-name vocabulary). Empty = inherit. |
 | `color` | `AgentColor` | no | UI color hint. One of: red, blue, green, yellow, purple, orange, pink, cyan. |
 | `extensions` | `AgentExtensions` | no | Per-platform extension blocks. |
@@ -148,6 +148,7 @@ An agent is a named subagent the parent agent can delegate to. Canonical fields 
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| `model` | `string` | no | Codex model id for this subagent. Omit to inherit the session's model. |
 | `model_reasoning_effort` | `string` | no | Codex reasoning-effort override for this subagent. |
 | `sandbox_mode` | `string` | no | Codex sandbox mode override for this subagent. |
 | `mcp_servers` | `[]string` | no | Names of mcp definitions this subagent is granted, by (category, name). |

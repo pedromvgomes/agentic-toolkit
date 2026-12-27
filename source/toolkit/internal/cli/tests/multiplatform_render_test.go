@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // TestRender_MultiPlatform_EveryCategory renders a stack naming one of
@@ -194,4 +196,28 @@ func renderAllCategories(t *testing.T, args ...string) (work, stdout string) {
 		t.Fatalf("render: %v", err)
 	}
 	return work, stdout
+}
+
+// The default stack's agents name Claude models, which Codex's provider does
+// not offer, so each subagent is left to inherit the session's model.
+func TestTheDefaultStacksAgentsInheritTheSessionModelOnCodex(t *testing.T) {
+	apply, _ := renderStackOnCodex(t, "default")
+
+	files, err := filepath.Glob(filepath.Join(apply, ".codex", "agents", "*.toml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no codex agents rendered: %v (%v)", files, err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var agent map[string]any
+		if err := toml.Unmarshal(raw, &agent); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if model, ok := agent["model"]; ok {
+			t.Errorf("%s pins model %v", filepath.Base(f), model)
+		}
+	}
 }

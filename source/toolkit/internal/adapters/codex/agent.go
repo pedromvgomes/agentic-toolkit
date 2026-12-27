@@ -22,6 +22,20 @@ type agentTOML struct {
 	SkillsConfig          map[string]any `toml:"skills_config,omitempty"`
 }
 
+// modelNote reports a canonical model the subagent's TOML leaves out. The
+// canonical field names Claude's models, which Codex's provider does not
+// offer, and a role's model cannot be changed by whoever spawns it, so only
+// extensions.codex.model is rendered. It returns "" when nothing is lost.
+func modelNote(a *definitions.Agent) string {
+	if a.Model == "" || a.Model == "inherit" {
+		return ""
+	}
+	if ext := a.Extensions.Codex; ext != nil && ext.Model != "" {
+		return ""
+	}
+	return fmt.Sprintf("codex: agent %q: model %q not rendered: the subagent inherits the session's model (extensions.codex.model names a Codex one)", a.Name, a.Model)
+}
+
 // renderAgent renders a subagent's whole-owned TOML file under
 // .codex/agents/. Body is the canonical field every platform's agent
 // carries; Codex's own vocabulary for it is developer_instructions.
@@ -31,10 +45,10 @@ func renderAgent(def definitions.Definition) ([]byte, error) {
 		Name:                  a.Name,
 		Description:           a.Description,
 		DeveloperInstructions: a.Body,
-		Model:                 a.Model,
 	}
 	if a.Extensions.Codex != nil {
 		ext := a.Extensions.Codex
+		out.Model = ext.Model
 		out.ModelReasoningEffort = ext.ModelReasoningEffort
 		out.SandboxMode = ext.SandboxMode
 		out.MCPServers = ext.MCPServers

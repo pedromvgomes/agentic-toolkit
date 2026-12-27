@@ -364,6 +364,11 @@ client it is serving takes a different argv under each, so it declares
 rename it, since the definition's name is the name the server is
 addressed by.
 
+An agent's `model:` names one of Claude's models, so it is not written for
+Codex. The subagent inherits the session's model, and the render says so
+for each agent that names one; `extensions.codex.model` pins a Codex model
+instead.
+
 Three things to know before opting into `codex`:
 
 - **`AGENTS.md` becomes agtk's file.** It is rewritten from your
