@@ -30,10 +30,10 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 		return gitIn(t, dir, "rev-parse", "HEAD")
 	}
 	body := "1\n2\n3\n4\n5\n6\n7\n8\n"
-	base := write(map[string]string{"f": body, "same": body, ":(exclude)f": body, "run": body})
+	base := write(map[string]string{"f": body, "same": body, ":(exclude)f": body, "run": body, "gone": body})
 	// Line 1 is new, 4 is rewritten as line 5, and 7 is gone between lines 7 and 8.
 	after := "new\n1\n2\n3\nfour\n5\n6\n8\n"
-	write(map[string]string{"f": after, ":(exclude)f": after, "added": body, "run": "1\nb\nc\nd\n5\n6\n7\n8\n", ".gitattributes": "* binary\n"})
+	write(map[string]string{"f": after, ":(exclude)f": after, "added": body, "run": "1\nb\nc\nd\n5\n6\n7\n8\n", "gone": "1\n2\n4\n5\n6\n7\n8\n", ".gitattributes": "* binary\n"})
 	sub := filepath.Join(dir, "sub")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)
@@ -47,6 +47,7 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 		{base, "f", 6, 6, false}, {base, "f", 6, 7, false}, {base, "f", 7, 8, false}, {base, "f", 8, 8, false},
 		{base, "same", 1, 8, true}, {base, ":(exclude)f", 5, 5, false}, {base, "added", 3, 3, false},
 		{base, "run", 4, 4, false}, {base, "run", 5, 5, false}, {base, "run", 6, 6, true},
+		{base, "gone", 1, 1, true}, {base, "gone", 2, 2, false}, {base, "gone", 3, 3, false}, {base, "gone", 4, 4, true},
 		{"", "same", 1, 1, false}, {"0123456789", "same", 1, 1, false}, {"--output=same", "same", 1, 1, false},
 	} {
 		for _, in := range []string{dir, sub} {
