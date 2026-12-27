@@ -59,6 +59,8 @@ func (p *slowProber) FindBranchCandidate(string, string, string, time.Time) (sou
 	return sourcestore.BranchCandidate{}, nil
 }
 
+func (p *slowProber) DateCommit(string, string) (time.Time, error) { return time.Time{}, nil }
+
 func (p *slowProber) Fetch(string, string, string) (fs.FS, error) { return nil, errors.New("unused") }
 
 func newSlowChecker(p *slowProber) *bumpChecker {

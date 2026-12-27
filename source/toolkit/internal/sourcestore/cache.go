@@ -52,7 +52,11 @@ func (c *Cache) shaDir(repoURL, sha string) string {
 
 // has reports whether a worktree for (repoURL, sha) already exists.
 func (c *Cache) has(repoURL, sha string) bool {
-	info, err := os.Stat(c.shaDir(repoURL, sha))
+	return isDir(c.shaDir(repoURL, sha))
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
 

@@ -402,6 +402,17 @@ func readBranchCandidate(dir, local, locked string, cutoff time.Time, c *BranchC
 	return true, nil
 }
 
+// DateCommit returns the committer date of the commit sha of url, fetching it
+// into the cache when it is not there yet.
+func (p *Prober) DateCommit(url, sha string) (time.Time, error) {
+	if _, err := p.Fetch(url, sha, sha); err != nil {
+		return time.Time{}, err
+	}
+	repoURL, _ := splitURL(url)
+	_, date, err := commitAndDate(p.cache.shaDir(repoURL, sha), sha)
+	return date, err
+}
+
 // Fetch returns the tree of sha in url, fetching it into the cache when it
 // is not there yet. ref is the tag or branch sha was found under, and is
 // what the fetch falls back to when the host will not serve sha directly.

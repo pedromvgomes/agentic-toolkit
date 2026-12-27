@@ -78,13 +78,13 @@ func TestDefaultBranchOfADetachedRemoteIsAnErrorNamingNothing(t *testing.T) {
 	}
 }
 
-func TestCheckoutFetchHeadReturnsNothingWithoutAFetch(t *testing.T) {
+func TestCheckoutReturnsNothingWithoutAFetch(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := runGit(dir, "init", "--quiet"); err != nil {
 		t.Fatal(err)
 	}
-	if sha, err := checkoutFetchHead(dir); err == nil || sha != "" {
-		t.Errorf("checkoutFetchHead = %q, %v; want nothing and an error", sha, err)
+	if sha, err := checkout(dir, "FETCH_HEAD"); err == nil || sha != "" {
+		t.Errorf("checkout = %q, %v; want nothing and an error", sha, err)
 	}
 }
 
@@ -104,7 +104,7 @@ func TestRunGitReturnsNoOutputWhenGitFails(t *testing.T) {
 	}
 }
 
-func TestCheckoutFetchHeadReturnsNothingWhenTheLandedCommitCannotBeRead(t *testing.T) {
+func TestCheckoutReturnsNothingWhenTheLandedCommitCannotBeRead(t *testing.T) {
 	bin := t.TempDir()
 	script := "#!/bin/sh\n[ \"$1\" = rev-parse ] && exit 1\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
@@ -112,8 +112,8 @@ func TestCheckoutFetchHeadReturnsNothingWhenTheLandedCommitCannotBeRead(t *testi
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if sha, err := checkoutFetchHead(t.TempDir()); err == nil || sha != "" {
-		t.Errorf("checkoutFetchHead = %q, %v; want nothing and an error", sha, err)
+	if sha, err := checkout(t.TempDir(), "FETCH_HEAD"); err == nil || sha != "" {
+		t.Errorf("checkout = %q, %v; want nothing and an error", sha, err)
 	}
 }
 

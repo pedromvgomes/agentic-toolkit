@@ -80,6 +80,7 @@ const bumpCheckLong = "Reads the entry manifest and its lockfile and checks ever
 	"  proposed       a newer eligible version changes the content resting on it,\n" +
 	"                 and a stack in this repository references the Pin\n" +
 	"  unmanaged      the ref is a tag with no version order (stable, v4, v1.2)\n" +
+	"                 or a commit SHA\n" +
 	"  floating       the ref is a branch and no newer commit changes anything\n" +
 	"  unchanged      nothing newer changes the content resting on it\n" +
 	"and with flags: major; retagged (the remote's tag no longer points at the\n" +
@@ -449,6 +450,7 @@ type memoProber struct {
 	tagDate  memo[[2]string, sourcestore.TagDate]
 	dates    memo[string, map[string]sourcestore.TagDate]
 	branches memo[branchKey, sourcestore.BranchCandidate]
+	commits  memo[[2]string, time.Time]
 	fetches  memo[[2]string, fs.FS]
 
 	mu       sync.Mutex
@@ -472,6 +474,10 @@ func (m *memoProber) DateTag(url, tag string) (sourcestore.TagDate, error) {
 func (m *memoProber) DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error) {
 	key := url + "\x00" + strings.Join(tags, "\x00")
 	return m.dates.get(key, func() (map[string]sourcestore.TagDate, error) { return m.inner.DateTags(url, tags) })
+}
+
+func (m *memoProber) DateCommit(url, sha string) (time.Time, error) {
+	return m.commits.get([2]string{url, sha}, func() (time.Time, error) { return m.inner.DateCommit(url, sha) })
 }
 
 func (m *memoProber) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error) {

@@ -24,6 +24,7 @@ type Prober interface {
 	DateTag(url, tag string) (sourcestore.TagDate, error)
 	DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error)
 	FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error)
+	DateCommit(url, sha string) (time.Time, error)
 	Fetch(url, ref, sha string) (fs.FS, error)
 }
 
@@ -70,7 +71,8 @@ const (
 )
 
 // Reached is a source no lock row covers, resolved live the way `agtk lock`
-// would pin it: a tag to the commit it points at, a branch to its head.
+// would pin it: a tag to the commit it points at, a branch to its head, a
+// commit SHA to itself.
 type Reached struct {
 	URL string
 	Ref string
@@ -78,7 +80,8 @@ type Reached struct {
 	// Branch reports that Ref is a branch rather than a tag.
 	Branch bool
 	// Date is the version's age reference: a tag's (the later of its commit
-	// and annotated-tag dates), or a branch head's committer date.
+	// and annotated-tag dates), or the committer date of a branch head or of
+	// the commit a SHA names.
 	Date       time.Time
 	EligibleAt time.Time
 	Status     ReachStatus
@@ -143,6 +146,12 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 	}
 	r := Reached{URL: url, Ref: ref}
 	switch {
+	case lockfile.IsCommitSHA(ref):
+		date, err := l.prober.DateCommit(url, ref)
+		if err != nil {
+			return Reached{}, err
+		}
+		r.SHA, r.Date = ref, date
 	case hasRef(refs.Tags, ref):
 		d, err := l.prober.DateTag(url, ref)
 		if err != nil {

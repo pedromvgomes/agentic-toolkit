@@ -1,6 +1,7 @@
 package sourcestore
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,72 +10,82 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 )
 
 // gitResolveRef runs `git ls-remote --symref` against repoURL to map ref
-// to (sha, resolvedRef). When ref is empty or "HEAD" the symref output
-// is parsed to recover the actual default branch name.
+// to (sha, resolvedRef). A ref that is a full commit SHA is resolved already,
+// and the remote is not asked. An empty ref is HEAD, whose symref line names
+// the default branch.
+//
+// `ls-remote` matches a pattern against the trailing components of every ref
+// name, so the line is chosen by its full name, in the order `git fetch` looks
+// one up: ref as given, then under refs/, refs/tags/ and refs/heads/.
 //
 // The returned sha is always a commit. An annotated tag is an object in
 // its own right, and ls-remote reports that object's SHA on the tag's own
 // line; the commit it points at appears only on the peeled `<ref>^{}`
 // line, which git emits when the pattern asks for it. Fetching the ref
 // checks out the commit, so pinning the tag object would guarantee a
-// mismatch against every later fetch. Probing both patterns and
-// preferring the peeled line keeps the recorded SHA equal to what a
-// consumer's fetch produces.
+// mismatch against every later fetch.
 //
 // The returned resolvedRef is the human-readable name the caller should
 // record in the lockfile: the input ref unchanged, or for HEAD/empty,
 // the default branch with the `refs/heads/` prefix stripped.
 func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
-	probe := ref
-	if probe == "" {
-		probe = "HEAD"
-	}
 	if err := checkRemoteURL(repoURL); err != nil {
 		return "", "", err
 	}
+	if lockfile.IsCommitSHA(ref) {
+		return ref, ref, nil
+	}
+	probe := cmp.Or(ref, "HEAD")
 	out, err := runProbeGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
 	if err != nil {
 		return "", "", err
 	}
-	var symref, firstSHA, firstRef string
-	// Peeled commits keyed by the refname they belong to, so a peel is
-	// only applied to the ref it actually came from: a probe matching both
-	// a branch and a tag of the same name yields lines for both.
-	peeled := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if strings.HasPrefix(line, "ref: ") {
-			rest := strings.TrimPrefix(line, "ref: ")
-			if tab := strings.IndexByte(rest, '\t'); tab > 0 {
-				symref = rest[:tab]
+	symref, shas := parseResolution(out)
+	for _, name := range fullNames(probe) {
+		sha, ok := shas[name]
+		if !ok {
+			continue
+		}
+		resolvedRef = ref
+		if symref != "" {
+			resolvedRef = strings.TrimPrefix(symref, "refs/heads/")
+		}
+		return cmp.Or(shas[name+"^{}"], sha), resolvedRef, nil
+	}
+	return "", "", fmt.Errorf("ref %q not found at %s", probe, repoURL)
+}
+
+// parseResolution reads `ls-remote --symref` output into the ref HEAD points
+// at, "" when the output names none, and the SHA of each full ref name.
+func parseResolution(out string) (symref string, shas map[string]string) {
+	shas = map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if target, ok := strings.CutPrefix(line, "ref: "); ok {
+			// A clone's refs/remotes/origin/HEAD is a symref too.
+			if head, ok := strings.CutSuffix(target, "\tHEAD"); ok {
+				symref = head
 			}
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		if name, ok := strings.CutSuffix(fields[1], "^{}"); ok {
-			peeled[name] = fields[0]
-			continue
-		}
-		if firstSHA == "" {
-			firstSHA, firstRef = fields[0], fields[1]
+		if sha, name, ok := strings.Cut(line, "\t"); ok {
+			shas[name] = sha
 		}
 	}
-	if firstSHA == "" {
-		return "", "", fmt.Errorf("ref %q not found at %s", probe, repoURL)
+	return symref, shas
+}
+
+// fullNames lists the full names probe can stand for, the preferred one first.
+func fullNames(probe string) []string {
+	if probe == "HEAD" {
+		return []string{probe}
 	}
-	if commit, ok := peeled[firstRef]; ok {
-		firstSHA = commit
-	}
-	resolvedRef = ref
-	if (ref == "" || ref == "HEAD") && symref != "" {
-		resolvedRef = strings.TrimPrefix(symref, "refs/heads/")
-	}
-	return firstSHA, resolvedRef, nil
+	return []string{probe, "refs/" + probe, "refs/tags/" + probe, "refs/heads/" + probe}
 }
 
 // gitFetch fetches ref from repoURL into a fresh worktree at dest, then
@@ -111,6 +122,11 @@ func gitFetch(repoURL, ref, expectedSHA, dest string) error {
 		return err
 	}
 	if err := os.Rename(tmp, dest); err != nil {
+		// Another process filled dest first. Its tree was verified against
+		// the same SHA before its own rename.
+		if isDir(dest) {
+			return nil
+		}
 		return fmt.Errorf("rename %s -> %s: %w", tmp, dest, err)
 	}
 	cleanup = false
@@ -125,18 +141,29 @@ const fullHistoryDepth = "2147483647"
 //
 // The shallow fetch of ref is tried first because it is the cheapest thing
 // that works and it is what succeeds whenever the ref still points at the pin.
-// When it does not, the commit is not gone — the ref has simply moved past it,
-// which an empty `ref:` guarantees will happen, since that records a branch
-// name and the next upstream push advances it. Failing there would make a
-// lockfile row unfetchable on every machine that has not already cached it,
-// so two recoveries follow, cheapest first.
+// When it does not, the commit is not gone — the ref has moved past it, which
+// an empty `ref:` guarantees will happen, since that records a branch name and
+// the next upstream push advances it, or the ref has been renamed or deleted.
+// Failing there would make a lockfile row unfetchable on every machine that has
+// not already cached it, so the commit is asked for by SHA, and then looked for
+// in history: that of the ref when it still exists, and that of every branch
+// and tag when there is no ref to follow.
+//
+// A ref that cannot be fetched at all is recovered from only when the failure
+// shows the remote answering (see refIsRefused). Any other failure, such as an
+// unreachable host, is returned at once rather than waited for again.
 func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	url := gitTransportURL(repoURL)
+	byCommit := []string{"--depth", "1", "--", url, expectedSHA}
 
 	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, ref); err != nil {
+		if refIsRefused(err) && (checkoutFetched(dir, expectedSHA, byCommit...) ||
+			checkoutFetched(dir, expectedSHA, "--", url, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*")) {
+			return nil
+		}
 		return fmt.Errorf("fetch %s ref %q: %w", repoURL, ref, err)
 	}
-	got, err := checkoutFetchHead(dir)
+	got, err := checkout(dir, "FETCH_HEAD")
 	if err != nil {
 		return err
 	}
@@ -147,26 +174,36 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	// Asking the remote for the commit itself. One round trip and still
 	// depth 1, but it needs the server to serve a sha nobody advertises —
 	// `uploadpack.allowReachableSHA1InWant`, which many forges leave off.
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, expectedSHA); err == nil {
-		if got, err := checkoutFetchHead(dir); err == nil && got == expectedSHA {
-			return nil
-		}
-	}
-
-	// Fetching the ref's history and checking out the pin from it. This works
-	// against any server, and pays for that with the full history of one ref.
-	// The depth is raised explicitly because dir is already shallow from the
+	//
+	// Failing that, the ref's history and the pin from it. This works against
+	// any server, and pays for that with the full history of one ref. The
+	// depth is raised explicitly because dir is already shallow from the
 	// fetches above, and a plain fetch adds nothing to a shallow clone whose
 	// tip it already has.
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", fullHistoryDepth, "--", url, ref); err == nil {
-		if _, err := runGit(dir, "checkout", "--quiet", expectedSHA); err == nil {
-			return nil
-		}
+	if checkoutFetched(dir, expectedSHA, byCommit...) ||
+		checkoutFetched(dir, expectedSHA, "--depth", fullHistoryDepth, "--", url, ref) {
+		return nil
 	}
 
 	return fmt.Errorf("%w: %s@%s now points at %s, and the pinned commit %s is not reachable from it — "+
 		"the ref moved past the pin or the history was rewritten; re-run `agtk lock` to repin",
 		ErrSHAMismatch, repoURL, ref, got, expectedSHA)
+}
+
+// refIsRefused reports whether a failed fetch of a ref was refused by a remote
+// that answered: it has no ref of that name, or, for a ref that is a commit
+// SHA, it serves no commit nobody advertises.
+func refIsRefused(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "couldn't find remote ref") || strings.Contains(msg, "unadvertised object")
+}
+
+// checkoutFetched fetches into dir with args and reports whether dir then
+// checks out exactly sha. A fetch that fails leaves no sha to check out.
+func checkoutFetched(dir, sha string, args ...string) bool {
+	_, _ = runGit(dir, append([]string{"fetch", "--quiet"}, args...)...)
+	got, _ := checkout(dir, sha)
+	return got == sha
 }
 
 // fetchBlobless fetches refspecs from the origin remote of the repository at
@@ -183,10 +220,9 @@ func fetchBlobless(dir string, args ...string) error {
 	return err
 }
 
-// checkoutFetchHead checks out whatever the last fetch brought down and
-// reports the commit landed on.
-func checkoutFetchHead(dir string) (string, error) {
-	if _, err := runGit(dir, "checkout", "--quiet", "FETCH_HEAD"); err != nil {
+// checkout checks out rev and reports the commit landed on.
+func checkout(dir, rev string) (string, error) {
+	if _, err := runGit(dir, "checkout", "--quiet", rev); err != nil {
 		return "", err
 	}
 	out, err := runGit(dir, "rev-parse", "HEAD")
@@ -235,7 +271,7 @@ func gitTimeout() time.Duration {
 func runGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitFetchTimeout())
 	defer cancel()
-	return runGitContext(ctx, dir, nil, args...)
+	return runGitContext(ctx, dir, args...)
 }
 
 // runProbeGit is runGit under the probe deadline (gitTimeout), so a remote
@@ -244,17 +280,21 @@ func runGit(dir string, args ...string) (string, error) {
 func runProbeGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
 	defer cancel()
-	return runGitContext(ctx, dir, nil, args...)
+	return runGitContext(ctx, dir, args...)
 }
 
 // runGitContext invokes `git <args...>` under ctx. Stdout is returned
 // (untrimmed); on failure stderr is wrapped as its own layer (via
 // errors.Join) so the multi-line CLI renderer surfaces it on its own row
-// instead of folding it into the wrapper's line. A nil env is this process's own.
-func runGitContext(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+// instead of folding it into the wrapper's line.
+//
+// git answers for the repository it finds from dir: the variables that would
+// name another one, which a hook exports, are not passed on. It runs in the C
+// locale, since refIsRefused reads its messages.
+func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
 	cmd.WaitDelay = time.Second
-	cmd.Env = env
+	cmd.Env = append(gitenv.Without(os.Environ()), "LC_ALL=C")
 	if dir != "" {
 		cmd.Dir = dir
 	}

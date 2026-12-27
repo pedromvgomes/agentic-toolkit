@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -27,21 +26,12 @@ import (
 func GuardTracked(repo, root string) (fs.FS, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
 	defer cancel()
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(repositoryEnv, name)
-	})
-	listed, err := runGitContext(ctx, repo, env, "ls-files", "-z", "--cached", "-v")
+	listed, err := runGitContext(ctx, repo, "ls-files", "-z", "--cached", "-v")
 	if err != nil {
 		return nil, fmt.Errorf("cannot tell which files git tracks in %s: %w", root, err)
 	}
 	return linkGuard{fsys: os.DirFS(root), index: indexUnder(strings.TrimPrefix(slashed(root), slashed(repo)), listed)}, nil
 }
-
-// repositoryEnv names the variables that have git answer for a repository, a
-// work tree or an index other than the ones it finds from its working
-// directory. A hook exports them.
-var repositoryEnv = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
 
 // The mark before each name in a linkGuard's index.
 const (
