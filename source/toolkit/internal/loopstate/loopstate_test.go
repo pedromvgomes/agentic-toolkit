@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
 
@@ -18,6 +19,7 @@ import (
 // Git's own directory leads PATH because macOS's /usr/bin/git is a launcher
 // that costs more than most of the calls made here.
 func TestMain(m *testing.M) {
+	gitenv.Unset()
 	execPath, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		panic(err)
