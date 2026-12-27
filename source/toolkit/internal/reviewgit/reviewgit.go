@@ -227,8 +227,8 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 }
 
 // Unchanged reports whether lines start to end of path are, at HEAD, what they were
-// at base: none was written since, and nothing between two of them or directly beside
-// them was written, replaced or taken out. path is read from the repository root, wherever Dir is in it. It
+// at base: none was written since, and no line between two of them or directly beside
+// them was taken out, whether or not another took its place. path is read from the repository root, wherever Dir is in it. It
 // is false when either commit has no such file, or git cannot compare. The change under review
 // sets neither how the path is read nor whether the file counts as text: a file
 // compared as binary shows no changed line.
@@ -243,26 +243,32 @@ func (r Repo) Unchanged(base, path string, start, end int64) bool {
 		if m == nil {
 			continue
 		}
-		first, _ := strconv.ParseInt(m[1], 10, 64)
+		first, _ := strconv.ParseInt(m[2], 10, 64)
 		count := int64(1)
-		if m[2] != "" {
-			count, _ = strconv.ParseInt(m[2], 10, 64)
+		if m[3] != "" {
+			count, _ = strconv.ParseInt(m[3], 10, 64)
 		}
 		last := first + count - 1
 		if count == 0 {
 			// Lines only taken out were between the line first names and the next.
 			first, last = first+1, first
 		}
-		if first <= end+1 && last >= start-1 {
+		// Lines only added beside the cited ones took nothing from them.
+		beside := int64(1)
+		if m[1] == "0" {
+			beside = 0
+		}
+		if first <= end+beside && last >= start-beside {
 			return false
 		}
 	}
 	return true
 }
 
-// hunk is the line git diff opens each changed region with, whose groups are the
-// first line it covers after the change and how many, one when it gives none.
-var hunk = regexp.MustCompile(`^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@`)
+// hunk is the line git diff opens each changed region with, whose groups are how
+// many lines it took out, and the first line it covers after the change and how
+// many. A count of one is not given.
+var hunk = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
 
 // ResolveCommit is the full sha of the commit ref names, or "" when it names
 // none.

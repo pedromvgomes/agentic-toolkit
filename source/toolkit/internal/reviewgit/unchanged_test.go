@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Lines are unchanged when nothing was written, replaced or taken out in them or directly
-// beside them, whatever happened further off and whichever directory git runs in. The change's own attributes and the reader's
+// Lines are unchanged when none was written and none between or directly beside them was
+// taken out, replaced or not, whatever happened further off and whichever directory git runs in. The change's own attributes and the reader's
 // configuration hide no changed line, and what git cannot compare is not unchanged.
 func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 	dir := t.TempDir()
@@ -40,7 +40,7 @@ func TestUnchangedIsWhatNoCommitTouched(t *testing.T) {
 		start, end int64
 		want       bool
 	}{
-		{base, "f", 1, 1, false}, {base, "f", 2, 2, false}, {base, "f", 3, 3, true}, {base, "f", 3, 4, false}, {base, "f", 4, 5, false}, {base, "f", 5, 6, false},
+		{base, "f", 1, 1, false}, {base, "f", 2, 3, true}, {base, "f", 3, 4, false}, {base, "f", 4, 5, false}, {base, "f", 5, 6, false},
 		{base, "f", 6, 6, false}, {base, "f", 6, 7, false}, {base, "f", 7, 8, false}, {base, "f", 8, 8, false},
 		{base, "same", 1, 8, true}, {base, ":(exclude)f", 5, 5, false}, {base, "added", 3, 3, false},
 		{"", "same", 1, 1, false}, {"0123456789", "same", 1, 1, false}, {"--output=same", "same", 1, 1, false},
