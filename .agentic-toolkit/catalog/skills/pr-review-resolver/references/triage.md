@@ -299,9 +299,10 @@ that repeats it is **dismissed** on that ground. Only a finding the owner accept
 `status` lists every finding that stands accepted under `accepted_findings`, each as its review reported
 it, with `accepted_head`, the commit the pass that accepted it began at. That is the code the finding
 describes: the owner accepts later, when other fixes of that pass may have changed it. The Fixer hands the triager each of them
-with the part of `git diff <accepted_head> HEAD` that is about its file and the names of every file changed
+with the part of `git diff --text --no-textconv --no-ext-diff <accepted_head> HEAD` that is about its file and the names of every file changed
 since (`git diff --name-only <accepted_head> HEAD`), since the triager has no git and a finding's line
-numbers are those of the head its review read. The triager answers `dismiss` with
+numbers are those of the head its review read. The flags show every changed line whatever the change's own
+`.gitattributes` says; a diff that does not show them is no ground for a match. The triager answers `dismiss` with
 `same_as` naming one when all of this holds:
 
 - it is the same place in the same file, not a like line elsewhere, and none of the code the risk is in
@@ -327,9 +328,11 @@ The Dismissal check judges a match as it does every dismissal, handed both findi
 the diff and the same names. An overturned one is fixed only when the verdict's `reason` names, by
 `path:line`, what the acceptance does not cover: another place, changed code, or a trigger, harm or line
 of the risk it left out. When the verifier only could not tell the two apart, the owner decides, not the
-Fixer: change no code, and record the finding `unfixed`, or as its chain's `next_fix` says. The ledger
+Fixer: change no code, and record the finding `unfixed`, whatever its chain's `next_fix` is. The ledger
 keeps the verdict's `reason`, which says so. The `pr` phase then asks the owner, and the pull request's first review posts one
-the local phase left, with that reason. One it agrees with is answered as `references/responding.md` says,
+the local phase left, with that reason. A match whose accepted finding a later pass decided otherwise is
+missing from `accepted_findings`: say so to the verifier, which overturns it, since the checker refuses to
+record an `agree` on it. One it agrees with is answered as `references/responding.md` says,
 with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does. The loop
 report lists it among the dismissals, with its own place and scenario, the reason, and the check's
 verdict.
@@ -796,8 +799,8 @@ next pass reviews those commits like any fix.
   own risk. On the `pr` phase it is also refused, which is no violation, when the file differs from the one
   the pass's `loop run` review read at the tip of the branch the change lands on. Only a dismissal with a `same_as`, which rests on the owner's record, and a finding outside the security
   categories whose `harm` is stated as `none` are exempt.
-- A finding worth fixing that lands on an earlier fix ends as its chain's `next_fix` says, and
-  `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
+- A finding worth fixing that lands on an earlier fix ends as its chain's `next_fix` says, except an
+  overturned `same_as` left `unfixed` for the owner, and `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
   violation.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit. On the `pr` phase, which another clone may record,

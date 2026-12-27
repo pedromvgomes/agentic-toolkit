@@ -1053,12 +1053,14 @@ func held(fp, name, value string, lock map[string]string, errs *[]string) {
 }
 
 // checkLocks is what a Dismissal check's verdicts fix when its report is
-// rejected: the first agree or overturn given on each fingerprint awaiting it.
-func checkLocks(rawVerdicts any, pending pendingChecks) reviewloop.Locks {
+// rejected: the first agree or overturn given on each fingerprint awaiting it. An
+// agree with a match whose acceptance is gone can never be recorded, so it fixes
+// nothing.
+func (c *checker) checkLocks(rawVerdicts any, pending pendingChecks) reviewloop.Locks {
 	locks := reviewloop.Locks{}
 	for _, v := range named(rawVerdicts) {
 		fp, verdict := ledgerdoc.AsString(v["fingerprint"]), ledgerdoc.AsString(v["verdict"])
-		if pending.byFP[fp] != nil && (verdict == "agree" || verdict == "overturn") {
+		if pending.byFP[fp] != nil && (verdict == "agree" && c.withdrawn(pending.byFP[fp]) == "" || verdict == "overturn") {
 			locks.Set(fp, reviewloop.LockVerdict, verdict)
 		}
 	}
@@ -1754,7 +1756,8 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	recorded := ledger.Entries()
 	awaiting := ledger.AwaitingCheck()
 	pending := byFingerprint(recorded, awaiting)
-	c.locks = checkLocks(rawVerdicts, pending)
+	c.ledger = ledger
+	c.locks = c.checkLocks(rawVerdicts, pending)
 	var errs []string
 	verdicts, okV := shaped(rawVerdicts, "verdicts", verdictFields, &errs)
 	entries, okE := shaped(rawEntries, "report entries", checkFixFields, &errs)
@@ -1765,10 +1768,19 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	got := matchVerdicts(verdicts, pending, &errs)
 	locks := ledger.Locks()
 	for _, fp := range got.order {
+		if same := c.withdrawn(pending.byFP[fp]); same != "" && got.byFP[fp]["verdict"] == "agree" {
+			c.form(&errs, "%s: agreed as the same risk as %s, which no longer stands accepted; overturn it and record this step again",
+				fp, ledgerdoc.Repr(same))
+		}
 		held(fp, reviewloop.LockVerdict, ledgerdoc.AsString(got.byFP[fp]["verdict"]), locks[fp], &errs)
 	}
 	done := c.matchCheckFixes(entries, got, &errs)
 	for _, fp := range done.order {
+		// A match nobody could settle is the owner's, whatever its chain: no fix was
+		// tried, so none is due and no redesign may be claimed.
+		if e := done.byFP[fp]; pending.matched(fp) && e["outcome"] == "unfixed" && !ledgerdoc.Truthy(e["redesign"]) {
+			continue
+		}
 		c.checkFixDue(fp, done.byFP[fp], pending.landing(fp), pending.redesignedChain(fp), &errs)
 	}
 	step, err := c.checkCommits(open, checkFixes(done, pending), others, &errs)
@@ -1815,6 +1827,25 @@ func (p pendingChecks) redesignedChain(fp string) string {
 	for _, e := range slices.Backward(p.byFP[fp]) {
 		if from := ledgerdoc.AsString(e["redesigned_chain"]); from != "" {
 			return from
+		}
+	}
+	return ""
+}
+
+// matched reports whether fp was last dismissed as an accepted finding's risk.
+func (p pendingChecks) matched(fp string) bool {
+	entries := p.byFP[fp]
+	return len(entries) > 0 && sameAs(entries[len(entries)-1]) != ""
+}
+
+// withdrawn is the first finding entries were dismissed as the risk of that no
+// longer stands accepted, and "" when there is none.
+func (c *checker) withdrawn(entries []obj) string {
+	for _, e := range entries {
+		if same := sameAs(e); same != "" {
+			if _, ok := c.ledger.StandingAcceptance(same); !ok {
+				return same
+			}
 		}
 	}
 	return ""

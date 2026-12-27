@@ -145,6 +145,42 @@ func TestAMatchRestsOnTheOwnersOwnAcceptance(t *testing.T) {
 	}
 }
 
+// A match the check could not settle is the owner's even where a redesign is due: no
+// fix was tried, so none is claimed and the chain keeps its redesign.
+func TestAnUnsettledMatchClaimsNoRedesign(t *testing.T) {
+	r, _, c2 := corrected(t, "local")
+	r.accept("fp-0")
+	sha := r.commitFile("doc.md", "title\n")
+	r.mustRecordPass([]any{finding("fp-0", "RED"), at("fp-5", "RED", 1)}, []any{acceptance("fp-0", "none"), fixedBy("fp-5", sha)})
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{finding("fp-3", "RED")}, []any{sameRisk("fp-3", "fp-0", "a.go:3")})
+	r.mustBegin("check")
+	left := obj{"fingerprint": "fp-3", "outcome": "unfixed"}
+	wantFailure(t, "a failed redesign left unfixed", r.recordCheck([]any{overturned("fp-3")}, []any{redesigned(left)}), refusedReport(needsRedesign(c2)))
+	out := mustHold(t, r.recordCheck([]any{overturned("fp-3")}, []any{left}))
+	wantFields(t, "the phase", out, map[string]any{"next": "stalled", "standing": []any{"fp-3"}})
+	if e := entry(t, r.ledger(), 4, "fp-3"); e["redesign"] != nil {
+		t.Errorf("the match records a redesign that never ran: %v", e)
+	}
+}
+
+// The check cannot agree with a match once a later pass withdrew what it rests on,
+// and a rejected report that agreed holds nobody to it.
+func TestTheCheckAgreesOnlyWithAMatchThatStillRestsOnAnAcceptance(t *testing.T) {
+	r := acceptedOnce(t, unpinned, unpinned+"more\n")
+	sha := r.commit("a.go", 3)
+	r.mustRecordPass([]any{at("fp-2", "AMBER", 2), finding("fp-3", "RED")}, []any{sameRisk("fp-2", "fp-1", "doc.md:2"), fixedBy("fp-3", sha)})
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{at("fp-1", "AMBER", 2)}, []any{dismissal("fp-1")})
+	r.mustBegin("check")
+	agree := func(fp string) obj { return obj{"fingerprint": fp, "verdict": "agree"} }
+	const gone = "fp-2: agreed as the same risk as 'fp-1', which no longer stands accepted; overturn it and record this step again"
+	both := []any{agree("fp-1"), agree("fp-2")}
+	r.wantRejected("an agreement beside a violation", r.recordCheck(both[1:], []any{}), "fp-1: received no verdict", gone)
+	wantFailure(t, "an agreement", r.recordCheck(both, []any{}), refusedReport(gone))
+	mustHold(t, r.recordCheck([]any{agree("fp-1"), overturned("fp-2")}, []any{obj{"fingerprint": "fp-2", "outcome": "unfixed"}}))
+}
+
 // An `accept` is the owner's alone: a same_as on one stands in for no record of theirs.
 func TestAMatchIsNeverAnAcceptance(t *testing.T) {
 	r := acceptedOnce(t, unpinned, unpinned+"more\n")

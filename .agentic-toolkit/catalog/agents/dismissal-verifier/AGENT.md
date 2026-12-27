@@ -82,7 +82,8 @@ Overturn when:
   the same party, with nobody new able to trigger it and nothing reached that the accepted finding did
   not name. Search the changed files for what reaches the accepted code, and count it as new unless the
   accepted finding's scenario names it. Then the owner's decision establishes the reason, and no code has to stop the scenario.
-  Overturn when you cannot tell: one line can carry two risks, and two like lines are two places. Your
+  Overturn when you cannot tell: one line can carry two risks, and two like lines are two places. Overturn
+  too when the diff names the file but shows no lines, or when you are told the acceptance no longer stands. Your
   `reason` says which it is: by `path:line`, what the acceptance does not cover, which is then fixed, or
   that you could not tell, which the owner then decides with no code changed;
 - it is a `no repro` dismissal and the code plainly shows the failure the attempt missed;
