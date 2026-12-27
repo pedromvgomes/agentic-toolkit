@@ -390,12 +390,19 @@
       "path": "source/toolkit/internal/reviewpost/question.go",
       "reason": "The review that carries an offer introduces it as an offer.",
       "severity": "GREEN"
-    }
-  ],
-  "max": 5,
-  "open": {
-    "findings": {
-      "452ee5cc4645": {
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_answers.go:130-134"
+      ],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "A pr phase is capped below ten passes with a standing prompt-injection finding. `ask` posts the injection question and labels the PR `agtk:needs-human`. The owner replies `agtk: cleared`. `agtk code-review answers --pr N --apply` saves the answer (codereview_answers.go:97), then the label DELETE fails with a 5xx or a token error, and the command exits 1. The operator or skill runs it again, as the comment at lines 164-166 says to. loadAsking now finds nothing else to ask and status `capped`, so askingOf adds capQuestion (codereview_ask.go:415). That question was never saved or posted, so saved.Thread is 0, no thread matches, 'not asked' is printed and waiting becomes true. Line 100 returns nil before unlabelNeedsHuman. The command exits 0 with the label still on, telling people the PR waits for its owner. At the origin base the second run had no questions and removed the label.",
         "fingerprint": "452ee5cc4645",
@@ -408,7 +415,49 @@
         "severity": "AMBER",
         "start_line": 1
       },
-      "d8819906f1f3": {
+      "fingerprint": "452ee5cc4645",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_answers.go",
+        "source/toolkit/internal/cli/codereview_answers_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "The owner: agtk:needs-human stays on when nothing waits for them, and the rerun meant to remove it exits 0.",
+      "needs": [
+        {
+          "condition": "Removing agtk:needs-human fails after the answer was saved to the ledger",
+          "line": "source/toolkit/internal/cli/codereview_answers.go:180"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/cli/codereview_answers.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:50",
+      "reason": "An offer on no thread counted as waited for, unlike one with a thread. What waits is now read once off the ledger, whatever its threads say.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnOfferOnNoThreadDoesNotKeepTheLabel",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:test-coverage",
+      "commit": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_answers.go:140-143"
+      ],
+      "finding": {
         "category": "correctness:test-coverage",
         "failure_scenario": "Someone restores `waiting = true` on this line. TestMoreAtTheCapGivesTwoPassesUpToTen always replies `agtk: more` before applying, so it never reaches the line. TestTheCapIsOfferedAndNeverWaitedFor calls only `ask` and checks Question.Waits() directly. Both still pass. In use, a PR still labelled from an earlier question and now holding only an unanswered cap offer would keep `agtk:needs-human` through every `answers --apply`.",
         "fingerprint": "d8819906f1f3",
@@ -420,47 +469,65 @@
         ],
         "severity": "AMBER",
         "start_line": 142
-      }
-    },
-    "head": "91edba5168cfaad94d26f07055e88998f5a65730",
-    "locks": {
-      "2cad501b3e35": {
-        "category": "correctness:stale-doc",
-        "finding": "yes",
-        "origin": "introduced",
-        "severity": "GREEN"
       },
-      "452ee5cc4645": {
-        "category": "correctness",
-        "finding": "yes",
-        "needs": "Removing agtk:needs-human fails after the answer was saved to the ledger (source/toolkit/internal/cli/codereview_answers.go:180)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
+      "fingerprint": "d8819906f1f3",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_answers.go",
+        "source/toolkit/internal/cli/codereview_answers_test.go",
+        "source/toolkit/internal/cli/codereview_ask.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+        "fingerprints": [
+          "d5d3d2f0f676",
+          "818043a1368e",
+          "7c5f38228eb2",
+          "c7922ac54210"
+        ]
       },
-      "d8819906f1f3": {
-        "category": "correctness:test-coverage",
-        "finding": "yes",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      }
+      "line": 142,
+      "loses": "Maintainers: answers could start waiting for the offer with every test passing.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/cli/codereview_answers.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_answers_test.go:204",
+      "reason": "The test named for the offer never ran answers, where waiting was tallied branch by branch. The tally is gone: what waits is derived once from the open questions, and the test runs answers.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheCapIsOfferedAndNeverWaitedFor",
+      "tracked": null
     },
-    "pass": 4,
-    "review_base": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
-    "started": "2026-12-27T08:38:00Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2026-12-27T09:04:21Z",
-        "errors": [
-          "commit 8f54c078ddab is in this step's range and neither a reported fix nor other_commits names it"
-        ],
-        "head": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5"
-      }
-    ]
-  },
+    {
+      "category": "correctness:stale-doc",
+      "commit": "8f54c078ddabd6b53e06346f09b6bdedd3082873",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "2cad501b3e35",
+      "fix_files": [
+        "source/toolkit/internal/cli/prwait.go"
+      ],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/cli/prwait.go",
+      "reason": "The help and the package comment say the offer counts as answered.",
+      "severity": "GREEN"
+    }
+  ],
+  "max": 5,
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -508,6 +575,23 @@
       "head_before": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
       "pass": 3,
       "recorded": "2026-12-27T08:33:53Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "8f54c078ddabd6b53e06346f09b6bdedd3082873",
+        "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5"
+      ],
+      "fingerprints": [
+        "452ee5cc4645",
+        "d8819906f1f3"
+      ],
+      "head_after": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+      "head_before": "91edba5168cfaad94d26f07055e88998f5a65730",
+      "pass": 4,
+      "recorded": "2026-12-27T09:04:34Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
