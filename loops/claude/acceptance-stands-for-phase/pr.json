@@ -2007,38 +2007,156 @@
       "severity": "AMBER",
       "test": "TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewloop/acceptance.go:155",
+        "source/toolkit/internal/reviewloop/open.go:225",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:868",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/responding.md:68-69"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 162,
+        "failure_scenario": "1. In the pr phase, the owner accepts fp-1, reported on a thread with reviewed_head A. The ledger entry stores A. 2. Commits change other lines of the risky block, so the block at B differs from A. The first quoted line stays the same, and so does the fingerprint. 3. A local phase runs in a clone whose local ledger has not handed fp-1 over to this pull request (another machine, or a new local ledger). It reports fp-1 and leaves it unfixed, so OpenFindings gives it reviewed_head B. 4. The next `agtk code-review run --pr` calls carryIn (codereview_pr.go:1042 and 1119). CarryIn (open.go:225-228) drops any older record and appends the one with reviewed_head B to the pr ledger that already holds the acceptance. 5. A pr pass reports fp-2 on the changed lines, and the triager answers `same_as: fp-1`. AcceptedHead returns B instead of A, so Unchanged(B, ...) is true and checkSameRisk accepts the match. `changed_lines` also omits the A to B change, so the Dismissal check is not shown it.",
+        "fingerprint": "22b13a7430d1",
+        "issue": "On the pr phase, AcceptedHead lets the current `carried_in` record override the `reviewed_head` stored with the accepted entry, without checking that the carry predates the acceptance. CarryIn replaces a fingerprint's `carried_in` record whenever a later local phase leaves that finding open. The accepted head can then move forward to a commit the owner never accepted. Code changed between the two commits passes the `unchanged since` check, and `accepted_findings` reports it as unchanged to the triager and the verifier. A finding about changed code can be dismissed silently on the owner's authority, which is what the comparison exists to prevent.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/acceptance.go",
+        "roots": [
+          5065915452
+        ],
+        "severity": "AMBER",
+        "start_line": 158,
+        "suggestion": "Fix the accepted commit when the acceptance is recorded: resolve the carried head once in passEntries and store it on the accepted entry. Alternatively, use the carried head only when it is an ancestor of the entry's own reviewed_head. Add a test that calls CarryIn with a newer head after the acceptance."
+      },
+      "fingerprint": "22b13a7430d1",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+        "fingerprints": [
+          "f8eb72772022"
+        ]
+      },
+      "line": 158,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "a local phase runs again on the branch after the owner accepted the finding on the pull request, though it belongs before the pull request",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:868"
+        },
+        {
+          "condition": "that local phase reports the accepted fingerprint and ends with it open, neither fixed nor accepted there",
+          "line": "source/toolkit/internal/reviewloop/open.go:129"
+        },
+        {
+          "condition": "the risky code changed between the two reviewed commits while the finding's path, category and quote stayed the same, so its fingerprint did too",
+          "line": "source/toolkit/internal/reviewrun/finding.go:288"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 8,
+      "path": "source/toolkit/internal/reviewloop/acceptance.go",
+      "reachable_by": null,
+      "reason": "The bug is real and needs all three at once. Its harm is limited: the match still goes through the Dismissal check, and its reply carries no false-positive marking, so its thread keeps waiting for a person.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/triagecheck/record.go:968",
+        "source/toolkit/internal/triagecheck/triagecheck.go:236"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "A pass report dismisses fp-2 with `same_as: fp-1` and `harm: security`, citing a line that changed since the accepted head, which is a form error. The same report dismisses fp-3 with evidence `a.go:999`, which is a violation. Because the errors are not all form errors, record calls reject, and passLocks stores harm=security for fp-2. As triage.md and the refusal text instruct, the Fixer dispatches review-triager again for fp-2 with no accepted findings, and it answers `harm: silent`. checkPassLocks then reports 'fp-2: harm is 'silent', and a rejected report gave 'security'; it stays as first given', which is a second violation. One more mismatch reaches MaxViolations (3), the phase ends rejected, and the owner has to step in.",
+        "fingerprint": "deebc6b8017c",
+        "issue": "A refused `same_as` is meant to cost nothing: the finding is triaged again from scratch and the same step is recorded again. But passLocks still locks the `harm` of the refused match when the same report also holds any real violation. The fresh triager run does not know about that lock. If it states another harm, the corrected report is itself a violation, and three violations reject the phase. The contract also contradicts itself here: 'Correcting a violation' says never to triage the findings again, while the `same_as` rule requires it.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5065915517
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Do not lock the harm of an entry whose `same_as` the checker refuses, since that decision is discarded and made again. Add a test with a refused match beside a violation, followed by a re-triaged decision with another harm. State in 'Correcting a violation' that a refused `same_as` is the exception to not triaging again."
+      },
+      "fingerprint": "deebc6b8017c",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "the triager gives a same_as the checker refuses, although it is handed what decides it",
+          "line": "source/toolkit/internal/triagecheck/record.go:1491"
+        },
+        {
+          "condition": "the same report also contradicts git or the contract on something else, since form errors alone lock nothing",
+          "line": "source/toolkit/internal/triagecheck/triagecheck.go:236"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 8,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": null,
+      "reason": "It needs both in one report, and then a fresh triage that judges another harm. The refusal names the value to restore, the step stays open and nothing false is recorded.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "7afe0da56eed",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 8,
+      "path": ".agentic-toolkit/catalog/skills/review-implementation/SKILL.md",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 8,
-  "open": {
-    "head": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
-    "opened_by": "run",
-    "pass": 8,
-    "review_base": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T11:05:18Z",
-      "available": true,
-      "cost_usd": 4.277229800000001,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "22b13a7430d1",
-        "deebc6b8017c"
-      ],
-      "head": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
-      "lands_on": {
-        "22b13a7430d1": {
-          "commit": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
-          "fingerprints": [
-            "f8eb72772022"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T11:01:30Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -2492,6 +2610,41 @@
       ],
       "pass": 7,
       "recorded": "2026-12-27T11:01:24Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "22b13a7430d1",
+        "deebc6b8017c"
+      ],
+      "head_after": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "head_before": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+      "pass": 8,
+      "recorded": "2026-12-27T11:06:41Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T11:05:18Z",
+        "available": true,
+        "cost_usd": 4.277229800000001,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "22b13a7430d1",
+          "deebc6b8017c"
+        ],
+        "head": "1a19fb0121dde98ba10cc69f0c22b8d4c1d00812",
+        "lands_on": {
+          "22b13a7430d1": {
+            "commit": "384d9f398bf32a1863a942e5c9a0e00323d3c8b8",
+            "fingerprints": [
+              "f8eb72772022"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
       "step": "pass",
       "unfixed": [],
       "warnings": []
