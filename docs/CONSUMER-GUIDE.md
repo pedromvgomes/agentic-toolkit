@@ -480,15 +480,27 @@ and a render would copy it into `CLAUDE.md`. The command fails naming the file, 
 file it leads to:
 
 ```text
-git does not track notes.md; run `git add` on it
-.agentic-toolkit/repo.md leads to .env, which git does not track; run `git add` on .env
+git does not track notes.md; `git add` it only if it is meant to be committed
+.agentic-toolkit/repo.md leads to .env, which git does not track; point it at a committed file
 ```
 
-The rule covers every command that resolves (`lock`, `sync`, `render`, `plan`, `status`); a bundle's
+If you did not write the file it names, look at what the branch changed before you stage anything: a
+staged file is read, and the next commit publishes it.
+
+The rule covers every command that resolves (`lock`, `sync`, `render`, `plan`, `status`,
+`bump check`, `workflow show`); a bundle's
 companion is read, and so checked, by the commands that compare or write rendered files. It does not
 cover the entry manifest, the lockfile or the memory store. Files a scan does not read, such as
 editor swap files beside your rules, are ignored as before, but every file inside a skill or agent
-bundle is part of it. A `--source` or `--with` tree is judged by its own repository. A project in no
+bundle is part of it. Refused as well:
+
+- a file marked `skip-worktree` or `assume-unchanged`, which may hold values you never committed;
+- the files of a submodule. Name the submodule's repository as a remote stack, or render from it with
+  `--source`;
+- a name git holds in another spelling: another letter case, or on macOS an accented name written
+  decomposed. Rename the file to the name `git ls-files` prints.
+
+An edit to a tracked file is read before you commit it. A `--source` or `--with` tree is judged by its own repository. A project in no
 git repository has no such rule; where there is a repository that git cannot list, the command fails
 with git's message.
 

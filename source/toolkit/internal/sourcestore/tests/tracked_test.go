@@ -40,7 +40,8 @@ func trackedDir(t *testing.T) string {
 }
 
 func TestATrackedGuardReadsTrackedFilesAndListsEverything(t *testing.T) {
-	tree, err := sourcestore.GuardTracked(trackedDir(t))
+	repo := trackedDir(t)
+	tree, err := sourcestore.GuardTracked(repo, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,13 +64,14 @@ func TestATrackedGuardReadsTrackedFilesAndListsEverything(t *testing.T) {
 }
 
 func TestATrackedGuardRefusesAFileGitDoesNotTrack(t *testing.T) {
-	tree, err := sourcestore.GuardTracked(trackedDir(t))
+	repo := trackedDir(t)
+	tree, err := sourcestore.GuardTracked(repo, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"private.md": "git does not track private.md; run `git add` on it",
-		"to-private": "to-private leads to private.md, which git does not track; run `git add` on private.md",
+		"private.md": "git does not track private.md; `git add` it only if it is meant to be committed",
+		"to-private": "to-private leads to private.md, which git does not track; point it at a committed file",
 	} {
 		if _, err := fs.ReadFile(tree, name); err == nil || err.Error() != "readfile "+name+": "+want {
 			t.Errorf("ReadFile(%q) = %v, want %q", name, err, want)
@@ -85,9 +87,26 @@ func TestATrackedGuardOutsideARepositoryFails(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
 
-	tree, err := sourcestore.GuardTracked(dir)
+	tree, err := sourcestore.GuardTracked(dir, dir)
 	if tree != nil || err == nil || !strings.HasPrefix(err.Error(), "cannot tell which files git tracks in "+dir+": git ") ||
 		!strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("GuardTracked = %v, %v; want git's own refusal", tree, err)
+	}
+}
+
+// A tree below the repository's top is served by its own names, and two guards
+// over it are equal, which is how a definition reached twice is told to be one.
+func TestATrackedGuardOverASubdirectory(t *testing.T) {
+	repo := trackedDir(t)
+	sub := filepath.Join(repo, "dir")
+	tree, err := sourcestore.GuardTracked(repo, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := fs.ReadFile(tree, "staged.md"); err != nil || string(raw) != "dir/staged.md" {
+		t.Errorf("ReadFile = %q, %v", raw, err)
+	}
+	if again, err := sourcestore.GuardTracked(repo, sub); err != nil || again != tree {
+		t.Errorf("a second guard over the tree differs (%v)", err)
 	}
 }

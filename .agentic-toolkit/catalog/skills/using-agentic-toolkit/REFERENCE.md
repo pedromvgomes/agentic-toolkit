@@ -526,7 +526,9 @@ directory you link elsewhere, and still replaces a link at a rendered file's own
 
 In a git repository, a local definition, context file, local stack or bundle companion is read only
 when git tracks it, `--source` and `--with` trees each by their own repository: `git add` a new one
-before rendering it, or the command fails with `git does not track <file>`. The entry manifest, the
+you wrote before rendering it, or the command fails with `git does not track <file>`. When it names a
+file you did not write, do not stage it: a branch can point a render at a private file. A submodule's
+files and those marked `skip-worktree` or `assume-unchanged` are refused too. The entry manifest, the
 lockfile and the memory store are not covered.
 
 The context file, local definitions and local stacks may be relative links to a regular file inside

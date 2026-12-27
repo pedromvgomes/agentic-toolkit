@@ -13,7 +13,7 @@ const (
 	skillDoc     = "---\nname: s\ndescription: d\n---\n\nDo it.\n"
 )
 
-// gitProject returns a git repository holding an entry manifest of the given
+// manifestRepo returns a git repository holding an entry manifest of the given
 // content, with nothing added to the index.
 func manifestRepo(t *testing.T, manifest string) string {
 	t.Helper()
@@ -32,11 +32,11 @@ func writeProjectFiles(t *testing.T, work string, files map[string]string) {
 }
 
 func untracked(name string) string {
-	return "git does not track " + name + "; run `git add` on it"
+	return "git does not track " + name + "; `git add` it only if it is meant to be committed"
 }
 
 func untrackedTarget(link, target string) string {
-	return link + " leads to " + target + ", which git does not track; run `git add` on " + target
+	return link + " leads to " + target + ", which git does not track; point it at a committed file"
 }
 
 // assertRefused fails unless the run failed saying every want, and neither
@@ -224,22 +224,59 @@ func TestWhatIsTrackedIsAskedOfTheRepositoryHoldingTheProject(t *testing.T) {
 	}
 }
 
-func TestDefinitionsInASubmoduleAreTrackedByTheSubmodule(t *testing.T) {
+// A branch maps a submodule the person has initialised onto a directory of
+// their own, and git lists that directory's files from the submodule's index.
+func TestASubmodulesIndexDoesNotVouchForAPrivateDirectory(t *testing.T) {
 	src := t.TempDir()
-	writeFile(t, filepath.Join(src, "rules", "a.md"), ruleDoc)
-	url, _ := fixtureRepoFromDir(t, src)
-	work := manifestRepo(t, "stacks: []\nroot: defs\n")
-	runGitOK(t, work, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "defs")
+	writeFile(t, filepath.Join(src, "config.yml"), "public\n")
+	url, sha := fixtureRepoFromDir(t, src)
+	work := manifestRepo(t, "stacks: []\ncontext: private/config.yml\n")
+	runGitOK(t, work, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "libs")
+	writeFile(t, filepath.Join(work, "private", "config.yml"), privateBytes)
 
-	if _, stderr, err := runCLI(t, work, "sync", "--cache", t.TempDir()); err != nil {
-		t.Fatalf("sync: %v\n%s", err, stderr)
+	runGitOK(t, work, "rm", "--quiet", "--cached", "libs")
+	writeFile(t, filepath.Join(work, ".gitmodules"), "[submodule \"libs\"]\n\tpath = private\n\turl = "+url+"\n")
+	runGitOK(t, work, "update-index", "--add", "--cacheinfo", "160000,"+sha+",private")
+
+	stdout, stderr, err := runCLI(t, work, "sync", "--cache", t.TempDir())
+	assertRefused(t, work, stdout, stderr, err, untracked("private/config.yml"))
+}
+
+// A committed file the person keeps private values in, and has told git not to
+// look at, is not what the branch committed.
+func TestAFileWhoseChangesGitIsToldToIgnoreIsNotRead(t *testing.T) {
+	for _, flag := range []string{"--skip-worktree", "--assume-unchanged"} {
+		t.Run(flag, func(t *testing.T) {
+			work := manifestRepo(t, "stacks: []\ncontext: local.env\n")
+			writeFile(t, filepath.Join(work, "local.env"), "KEY=\n")
+			runGitOK(t, work, "add", "local.env")
+			runGitOK(t, work, "update-index", flag, "local.env")
+			writeFile(t, filepath.Join(work, "local.env"), privateBytes)
+
+			stdout, stderr, err := runCLI(t, work, "sync", "--cache", t.TempDir())
+			assertRefused(t, work, stdout, stderr, err,
+				"git is told to ignore local changes to local.env (skip-worktree or assume-unchanged), so it may hold what was never committed")
+		})
 	}
-	assertRendered(t, filepath.Join(work, ".claude", "rules", "a.md"))
+}
 
-	writeFile(t, filepath.Join(work, "defs", "rules", "b.md"), ruleDoc)
-	_, _, err := runCLI(t, work, "sync", "--cache", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), untracked("defs/rules/b.md")) {
-		t.Errorf("err = %v, want the file the submodule does not track refused", err)
+// Applying the project's own stack again adds nothing, so nothing is reported
+// to run code.
+func TestAWithStackAlreadyAppliedAddsNothing(t *testing.T) {
+	work := manifestRepo(t, "stacks:\n  - ./.agentic-toolkit/catalog/stacks/a.yaml\n")
+	writeProjectFiles(t, work, map[string]string{
+		".agentic-toolkit/catalog/stacks/a.yaml":    "hooks:\n  - guard\n",
+		".agentic-toolkit/catalog/hooks/guard.yaml": "name: guard\ndescription: d\nevent: PreToolUse\nhandler:\n  type: command\n  command: echo hi\n",
+	})
+	runGitOK(t, work, "add", ".agentic-toolkit")
+	lockStackRenderable(t, work)
+
+	_, stderr, err := runCLI(t, work, "render", "--with", ".agentic-toolkit/catalog/stacks/a.yaml", "--cache", t.TempDir())
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, stderr)
+	}
+	if strings.Contains(stderr, "guard") {
+		t.Errorf("render reported the hook it already had:\n%s", stderr)
 	}
 }
 
@@ -288,13 +325,13 @@ func TestSyncFailsWhenGitCannotListTheRepository(t *testing.T) {
 			if evalErr != nil {
 				t.Fatal(evalErr)
 			}
-			assertRefused(t, work, stdout, stderr, err, "cannot tell which files git tracks in "+dir, "git -c safe.bareRepository=explicit ls-files", tc.want)
+			assertRefused(t, work, stdout, stderr, err, "cannot tell which files git tracks in "+dir, "git ls-files", tc.want)
 		})
 	}
 }
 
-// Without an explicit git directory, git takes a committed bare repository
-// layout for the repository and runs what its config names.
+// Run in a directory that holds the layout of a bare repository, git takes it
+// for the repository, runs what its config names and reads its index.
 func TestACommittedBareRepositoryIsNotAskedWhatIsTracked(t *testing.T) {
 	work := manifestRepo(t, "stacks: []\n")
 	ran := filepath.Join(t.TempDir(), "ran")
@@ -309,9 +346,8 @@ func TestACommittedBareRepositoryIsNotAskedWhatIsTracked(t *testing.T) {
 	runGitOK(t, work, "add", "bare")
 	lockStackRenderable(t, work)
 
-	_, _, err := runCLI(t, work, "render", "--with", "bare/s.yaml", "--cache", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "bare repository") {
-		t.Errorf("err = %v, want git to refuse the bare repository", err)
+	if _, stderr, err := runCLI(t, work, "render", "--with", "bare/s.yaml", "--cache", t.TempDir()); err != nil {
+		t.Errorf("render: %v\n%s", err, stderr)
 	}
 	if _, statErr := os.Lstat(ran); !os.IsNotExist(statErr) {
 		t.Errorf("the committed config's command ran (%v)", statErr)

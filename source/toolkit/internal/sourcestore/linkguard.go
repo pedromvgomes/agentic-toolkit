@@ -47,10 +47,10 @@ import (
 type linkGuard struct {
 	fsys   fs.FS
 	strict bool
-	// tracked, when set, is what Open and ReadFile serve: see GuardTracked.
-	// A pointer keeps the guard comparable, which telling one tree from
+	// index, when set, lists what Open and ReadFile serve: see indexUnder. A
+	// string keeps two guards over one tree equal, which telling one tree from
 	// another relies on.
-	tracked *map[string]bool
+	index string
 }
 
 // GuardLinks wraps fsys in a guard that dereferences in-tree links to

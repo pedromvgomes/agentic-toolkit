@@ -72,10 +72,11 @@ func projectTree(root string) (fs.FS, error) {
 	case err != nil:
 		return nil, err
 	}
-	if enclosingRepository(filepath.Join(dir, ".git")) == "" {
+	repo := enclosingRepository(filepath.Join(dir, ".git"))
+	if repo == "" {
 		return sourcestore.GuardLinks(os.DirFS(root)), nil
 	}
-	return sourcestore.GuardTracked(dir)
+	return sourcestore.GuardTracked(repo, dir)
 }
 
 // checkProjectPaths refuses an invocation whose entry manifest or lockfile is
