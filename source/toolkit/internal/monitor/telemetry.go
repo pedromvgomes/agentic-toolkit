@@ -24,6 +24,8 @@ const (
 	logsEndpointEnv    = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
 	logsIntervalEnv    = "OTEL_LOGS_EXPORT_INTERVAL"
 	logToolDetailsEnv  = "OTEL_LOG_TOOL_DETAILS"
+	tracesExporterEnv  = "OTEL_TRACES_EXPORTER"
+	metricsExporterEnv = "OTEL_METRICS_EXPORTER"
 )
 
 // ownEndpoint matches a logs endpoint that is the Collector's, on any port.
@@ -58,8 +60,11 @@ func SettingsDir() (string, error) {
 // setting keeps its value, and nothing is written when the variables already
 // hold theirs. It refuses, writing nothing, when the file or the environment
 // sends logs somewhere else. The Outcome is one line, which also names each
-// replaced variable that is not specific to agtk, with the value it had, and
-// says when agtk's render owns env in this file and so removes the variables.
+// variable not specific to agtk whose value in the file is replaced or whose
+// value in the environment is overridden, with that value; names each traces or
+// metrics exporter that is on, never its value, since the tool inputs
+// OTEL_LOG_TOOL_DETAILS adds go to it too; and says when agtk's render owns env
+// in this file and so removes the variables.
 func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	lookup := cfg.LookupEnv
 	if lookup == nil {
@@ -76,19 +81,21 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	}
 
 	// An empty value is an unset one, as OpenTelemetry reads it.
-	if name := foreignLogs(func(name string) (string, bool) {
+	fileVar := func(name string) (string, bool) {
 		v, ok := env[name]
 		s, isString := v.(string)
 		return s, ok && (!isString || s != "")
-	}); name != "" {
+	}
+	envVar := func(name string) (string, bool) {
+		v, ok := lookup(name)
+		return v, ok && v != ""
+	}
+	if name := foreignLogs(fileVar); name != "" {
 		return Outcome{}, fmt.Errorf("%s is set in %s and sends logs somewhere else; nothing was written", name, path)
 	}
 	// The settings file wins over the environment, so writing would redirect
 	// what the environment configures.
-	if name := foreignLogs(func(name string) (string, bool) {
-		v, ok := lookup(name)
-		return v, ok && v != ""
-	}); name != "" {
+	if name := foreignLogs(envVar); name != "" {
 		return Outcome{}, fmt.Errorf("%s is set in the environment and sends logs somewhere else; nothing was written", name)
 	}
 
@@ -106,18 +113,30 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		{logToolDetailsEnv, "1", true},
 	}
 	changed := false
-	var replaced []string
+	var replaced, overridden []string
+	// quoted is a value as JSON, which keeps the message on one line.
+	quoted := func(v any) (string, error) {
+		data, err := encodeJSON(v, "")
+		return strings.TrimSpace(string(data)), err
+	}
 	for _, w := range wanted {
 		old, had := env[w.name]
 		if old == any(w.value) {
 			continue
 		}
 		if had && w.shared {
-			was, err := encodeJSON(old, "")
+			was, err := quoted(old)
 			if err != nil {
 				return Outcome{}, err
 			}
-			replaced = append(replaced, w.name+" (was "+strings.TrimSpace(string(was))+")")
+			replaced = append(replaced, w.name+" (was "+was+")")
+		}
+		if v, set := envVar(w.name); !had && w.shared && set && v != w.value {
+			was, err := quoted(v)
+			if err != nil {
+				return Outcome{}, err
+			}
+			overridden = append(overridden, w.name+" (was "+was+" in the environment)")
 		}
 		env[w.name] = w.value
 		changed = true
@@ -138,6 +157,23 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	msg := fmt.Sprintf("telemetry %s %s: logs go to %s; running sessions keep their old settings", state, path, endpoint)
 	if len(replaced) > 0 {
 		msg += "; replaced " + strings.Join(replaced, ", ")
+	}
+	if len(overridden) > 0 {
+		msg += "; overrode " + strings.Join(overridden, ", ")
+	}
+	var exporting []string
+	for _, name := range []string{tracesExporterEnv, metricsExporterEnv} {
+		v, ok := fileVar(name)
+		// A variable in the file, even an empty one, hides the environment's.
+		if _, inFile := env[name]; !inFile {
+			v, ok = envVar(name)
+		}
+		if ok && v != "none" {
+			exporting = append(exporting, name)
+		}
+	}
+	if len(exporting) > 0 {
+		msg += "; telemetry is on for what " + strings.Join(exporting, " and ") + " exports too, and " + logToolDetailsEnv + "=1 adds tool inputs such as command text to it"
 	}
 	if rendersEnv(settings) {
 		msg += "; agtk's render owns env in this file and the next `agtk render --scope user` removes these variables, so run `agtk monitor init` again after it"

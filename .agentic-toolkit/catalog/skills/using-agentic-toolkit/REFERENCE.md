@@ -347,8 +347,11 @@ It writes nothing and exits 1 when the file's `env` or its own environment sets
 `OTEL_LOGS_EXPORTER`, the logs endpoint or the logs protocol while that source's logs endpoint is not
 `http://127.0.0.1:<any port>/v1/logs`, naming the variable and never its value; an empty value counts
 as unset. Another value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or
-`OTEL_LOG_TOOL_DETAILS` in the file is replaced and named with the value it had; these three also
-apply to metrics or traces exported elsewhere. Exit 0: set. 1: refused or failed. 2: usage error.
+`OTEL_LOG_TOOL_DETAILS` in the file is replaced and named with the value it had, as is an
+environment one the file overrides by setting a variable it did not have. These three also apply to
+metrics or traces exported elsewhere, which then receive tool inputs, the full text of Bash commands
+and any inline token included; the output names `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`,
+never their values, when set to other than empty or `none` (the file's value wins). Exit 0: set. 1: refused or failed. 2: usage error.
 
 `agtk session init <source> [id]` sets `AGTK_SESSION_ID` and registers the session. `<source>` is
 exactly `CLAUDE` (id from `session_id` of the session-start hook's stdin, written to

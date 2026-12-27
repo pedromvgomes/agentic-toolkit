@@ -30,9 +30,15 @@ const (
 		"nothing is written when the six already hold theirs. Running sessions keep\n" +
 		"their old settings. It needs no ingest token and starts no collector.\n" +
 		"It refuses, writing nothing, when the file or the environment already sends\n" +
-		"logs somewhere else. A replaced CLAUDE_CODE_ENABLE_TELEMETRY,\n" +
-		"OTEL_LOGS_EXPORT_INTERVAL or OTEL_LOG_TOOL_DETAILS is named in the output\n" +
-		"with the value it had.\n" +
+		"logs somewhere else. CLAUDE_CODE_ENABLE_TELEMETRY, OTEL_LOGS_EXPORT_INTERVAL\n" +
+		"and OTEL_LOG_TOOL_DETAILS are named in the output, with the value they had,\n" +
+		"when the file's is replaced, or when the file has none and the environment's\n" +
+		"is overridden.\n" +
+		"\n" +
+		"Telemetry is also on for traces and metrics you export yourself, and\n" +
+		"OTEL_LOG_TOOL_DETAILS=1 adds tool inputs, such as the full text of Bash\n" +
+		"commands and any token in it, to what they receive. The output names\n" +
+		"OTEL_TRACES_EXPORTER and OTEL_METRICS_EXPORTER when set to other than none.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +

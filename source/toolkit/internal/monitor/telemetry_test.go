@@ -185,6 +185,71 @@ func TestTelemetryNamesEachSharedVariableItReplaces(t *testing.T) {
 	}
 }
 
+func TestTelemetryNamesEachSharedVariableOfTheEnvironmentItOverrides(t *testing.T) {
+	dir, _ := settingsDirWith(t, `{"env":{"OTEL_LOG_TOOL_DETAILS":"1"}}`)
+	out, err := initIn(dir, map[string]string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+		"OTEL_LOGS_EXPORT_INTERVAL":    "1000",
+		"OTEL_LOG_TOOL_DETAILS":        "0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `; overrode CLAUDE_CODE_ENABLE_TELEMETRY (was "0" in the environment)`
+	if !strings.HasSuffix(out.Message, want) {
+		t.Errorf("message = %q, want suffix %q", out.Message, want)
+	}
+}
+
+func TestTelemetryNamesEachOtherExporterThatIsOn(t *testing.T) {
+	const (
+		traces  = "OTEL_TRACES_EXPORTER"
+		metrics = "OTEL_METRICS_EXPORTER"
+		secret  = "exporter-value"
+	)
+	cases := []struct {
+		name      string
+		file, env map[string]string
+		// named is what the notice names, "" when there is no notice.
+		named string
+	}{
+		{"traces in the file", map[string]string{traces: secret}, nil, traces},
+		{"traces in the environment", nil, map[string]string{traces: secret}, traces},
+		{"metrics", nil, map[string]string{metrics: secret}, metrics},
+		{"both, one set twice", map[string]string{traces: secret}, map[string]string{traces: secret, metrics: secret}, traces + " and " + metrics},
+		{"none", map[string]string{traces: "none"}, map[string]string{metrics: "none"}, ""},
+		{"empty", map[string]string{traces: ""}, map[string]string{metrics: ""}, ""},
+		{"the file's none hides the environment", map[string]string{traces: "none"}, map[string]string{traces: secret}, ""},
+		{"the file's empty hides the environment", map[string]string{traces: ""}, map[string]string{traces: secret}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(map[string]any{"env": tc.file})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content := string(data)
+			if tc.file == nil {
+				content = `{}`
+			}
+			dir, _ := settingsDirWith(t, content)
+			for _, state := range []string{"written to", "already set in"} {
+				out, err := initIn(dir, tc.env)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "; telemetry is on for what " + tc.named + " exports too, and OTEL_LOG_TOOL_DETAILS=1 adds tool inputs such as command text to it"
+				if tc.named == "" {
+					want = "; running sessions keep their old settings"
+				}
+				if !strings.Contains(out.Message, state) || !strings.HasSuffix(out.Message, want) || strings.Contains(out.Message, secret) {
+					t.Errorf("message = %q, want %q and suffix %q", out.Message, state, want)
+				}
+			}
+		})
+	}
+}
+
 func TestTelemetrySaysWhenARenderOwnsEnv(t *testing.T) {
 	const notice = "; agtk's render owns env in this file"
 	for managed, owned := range map[string]bool{`["env","hooks"]`: true, `["hooks"]`: false} {
