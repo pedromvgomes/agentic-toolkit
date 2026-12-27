@@ -1271,7 +1271,9 @@ measured, unless the terminal ran `eval "$(agtk session init SHELL)"`. The sessi
 child of the one in `AGTK_SESSION_ID`, with the directory `agtk` works in, `AGTK_PROJECT` when set and
 the monitoring environment, resolved as `agtk session init` resolves it. It asks to
 wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
-is a Claude Code session. A registered session exports its telemetry to the Collector. With no
+is a Claude Code session. A registered session exports its logs to the Collector, whatever
+`OTEL_EXPORTER_OTLP_*` the shell exports, and no metrics; a trace export the shell configures keeps
+its own endpoint, protocol and headers. With no
 Collector running, or a registration that fails or is not done within five seconds, the run goes ahead
 unregistered and nothing is printed. Codex runs are neither registered nor changed.
 

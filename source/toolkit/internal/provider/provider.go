@@ -125,32 +125,24 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 	inv.Args = append(inv.Args, "--session-id", p.session.ID)
 	inv.Env["AGTK_SESSION_ID"] = p.session.ID
 	if p.session.Registered {
+		// Only the logs signal is pointed at the collector, through the
+		// variables named for logs, which win over the generic ones. The
+		// generic endpoint and protocol also decide where the user's traces go,
+		// so they stay as inherited.
 		inv.Env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
-		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
 		inv.Env["OTEL_METRICS_EXPORTER"] = "none"
-		inv.Env["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/json"
-		inv.Env["OTEL_EXPORTER_OTLP_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d", p.session.CollectorPort)
-		// The logs variables win over the generic ones, so an inherited pair
-		// would send the run's events elsewhere. An endpoint named for one
-		// signal is used as given, path included.
+		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
+		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"] = "http/json"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d/v1/logs", p.session.CollectorPort)
-		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
-		// Inherited headers can hold the token of the user's own backend, which
-		// the collector has no use for. An empty value sends none.
-		inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"] = ""
-		// The user's traces backend falls back to the generic variables set
-		// above, so the inherited values are named for traces alone. Without a
-		// traces endpoint the traces go to the collector, which gets no header.
-		if os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != "" {
-			for _, name := range []string{"HEADERS", "PROTOCOL"} {
-				traces, generic := "OTEL_EXPORTER_OTLP_TRACES_"+name, os.Getenv("OTEL_EXPORTER_OTLP_"+name)
-				if os.Getenv(traces) == "" && generic != "" {
-					inv.Env[traces] = generic
-				}
-			}
-		}
+		// Claude Code merges the generic headers into every signal's, so the
+		// token of the user's own backend would reach the collector. Named for
+		// traces they reach only the traces. They come last because the generic
+		// value wins when both lists hold a key.
+		inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
+		inv.Env["OTEL_EXPORTER_OTLP_TRACES_HEADERS"] = strings.Trim(
+			os.Getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS")+","+os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), ",")
 	}
 	return inv, nil
 }

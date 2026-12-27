@@ -4,6 +4,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
@@ -16,16 +17,15 @@ import (
 const sessionID = "0b6f9a52-3c1e-4d7a-9f10-5a2b8c4d6e7f"
 
 var telemetry = map[string]string{
-	"CLAUDE_CODE_ENABLE_TELEMETRY":     "1",
-	"OTEL_LOGS_EXPORTER":               "otlp",
-	"OTEL_METRICS_EXPORTER":            "none",
-	"OTEL_EXPORTER_OTLP_PROTOCOL":      "http/json",
-	"OTEL_EXPORTER_OTLP_ENDPOINT":      "http://127.0.0.1:4318",
-	"OTEL_LOGS_EXPORT_INTERVAL":        "1000",
-	"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json",
-	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs",
-	"OTEL_EXPORTER_OTLP_HEADERS":       "",
-	"OTEL_EXPORTER_OTLP_LOGS_HEADERS":  "",
+	"CLAUDE_CODE_ENABLE_TELEMETRY":      "1",
+	"OTEL_LOGS_EXPORTER":                "otlp",
+	"OTEL_METRICS_EXPORTER":             "none",
+	"OTEL_LOGS_EXPORT_INTERVAL":         "1000",
+	"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL":  "http/json",
+	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":  "http://127.0.0.1:4318/v1/logs",
+	"OTEL_EXPORTER_OTLP_HEADERS":        "",
+	"OTEL_EXPORTER_OTLP_LOGS_HEADERS":   "",
+	"OTEL_EXPORTER_OTLP_TRACES_HEADERS": "",
 }
 
 var request = agentic.Request{Prompt: "x", AllowedTools: []string{"Read"}, DisallowedTools: []string{"Bash"}}
@@ -51,7 +51,8 @@ func command(t *testing.T, name string, session provider.Session) agentic.Invoca
 // child's is set on the invocation and this process keeps its own.
 func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 	t.Setenv("AGTK_SESSION_ID", "parent")
-	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "")
 	defer func() {
 		if got := os.Getenv("AGTK_SESSION_ID"); got != "parent" {
 			t.Errorf("this process's AGTK_SESSION_ID = %q", got)
@@ -78,39 +79,76 @@ func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 	}
 }
 
-// The generic headers and protocol a registered run sets reach every signal
-// that names none of its own, the user's traces backend included.
-func TestARegisteredRunKeepsTheTracesBackendsSettings(t *testing.T) {
-	const endpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
-	const headers, protocol = "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"
-	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer t")
-	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
-	for _, c := range []struct {
-		name, endpoint, set string
-		want                map[string]string
-	}{
-		{"inherited", "https://traces.example/v1/traces", "", map[string]string{headers: "Authorization=Bearer t", protocol: "grpc"}},
-		{"named for traces", "https://traces.example/v1/traces", "own", map[string]string{}},
-		{"no traces endpoint", "", "", map[string]string{}},
+// export is where Claude Code sends one signal, and with what.
+type export struct {
+	endpoint, protocol string
+	headers            map[string]string
+}
+
+// exportOf resolves a signal's settings as Claude Code does: the signal's own
+// endpoint and protocol win over the generic ones, a generic endpoint gets the
+// signal's path, and the headers of both are merged, the generic value winning.
+func exportOf(env map[string]string, signal string) export {
+	own := "OTEL_EXPORTER_OTLP_" + strings.ToUpper(signal) + "_"
+	e := export{env[own+"ENDPOINT"], env[own+"PROTOCOL"], map[string]string{}}
+	if generic := env["OTEL_EXPORTER_OTLP_ENDPOINT"]; e.endpoint == "" && generic != "" {
+		e.endpoint = generic + "/v1/" + signal
+	}
+	if e.protocol == "" {
+		e.protocol = env["OTEL_EXPORTER_OTLP_PROTOCOL"]
+	}
+	for _, list := range []string{env[own+"HEADERS"], env["OTEL_EXPORTER_OTLP_HEADERS"]} {
+		for _, pair := range strings.Split(list, ",") {
+			if k, v, ok := strings.Cut(pair, "="); ok {
+				e.headers[k] = v
+			}
+		}
+	}
+	return e
+}
+
+// Whatever the shell exports, a registered run's logs go to the collector
+// without the shell's headers, and its traces go where they would have gone.
+func TestARegisteredRunRedirectsItsLogsAndNothingElse(t *testing.T) {
+	const prefix = "OTEL_EXPORTER_OTLP_"
+	names := []string{prefix + "ENDPOINT", prefix + "PROTOCOL", prefix + "HEADERS"}
+	for _, signal := range []string{"LOGS_", "TRACES_"} {
+		names = append(names, prefix+signal+"ENDPOINT", prefix+signal+"PROTOCOL", prefix+signal+"HEADERS")
+	}
+	const token = "Authorization=Bearer t"
+	for name, shell := range map[string]map[string]string{
+		"nothing exported": {},
+		"logs backend": {
+			prefix + "HEADERS": token, prefix + "LOGS_HEADERS": "x-key=l",
+			prefix + "LOGS_ENDPOINT": "https://vendor.example/v1/logs", prefix + "LOGS_PROTOCOL": "grpc",
+		},
+		"traces endpoint, generic headers": {
+			prefix + "HEADERS": token, prefix + "PROTOCOL": "grpc", prefix + "TRACES_ENDPOINT": "https://traces.example/v1/traces",
+		},
+		"generic endpoint, traces headers":  {prefix + "ENDPOINT": "https://backend.example", prefix + "TRACES_HEADERS": token},
+		"generic endpoint, generic headers": {prefix + "ENDPOINT": "https://backend.example", prefix + "HEADERS": token},
+		"traces endpoint, no protocol":      {prefix + "TRACES_ENDPOINT": "https://traces.example/v1/traces"},
+		"both headers": {
+			prefix + "ENDPOINT": "https://backend.example",
+			prefix + "HEADERS":  token + ",x-key=generic", prefix + "TRACES_HEADERS": "x-key=traces,x-own=1",
+		},
 	} {
-		t.Setenv(endpoint, c.endpoint)
-		t.Setenv(headers, c.set)
-		t.Setenv(protocol, c.set)
-		env := command(t, "claudecode", provider.Session{ID: sessionID, Registered: true, CollectorPort: 4318}).Env
-		got := map[string]string{}
-		for _, k := range []string{headers, protocol} {
-			if v, ok := env[k]; ok {
-				got[k] = v
+		t.Run(name, func(t *testing.T) {
+			child := map[string]string{}
+			for _, k := range names {
+				t.Setenv(k, shell[k])
+				child[k] = shell[k]
 			}
-		}
-		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: traces variables = %v, want %v", c.name, got, c.want)
-		}
-		for _, k := range []string{"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"} {
-			if v, ok := env[k]; !ok || v != "" {
-				t.Errorf("%s: %s = %q, set=%v, want it blanked", c.name, k, v, ok)
+			for k, v := range command(t, "claudecode", provider.Session{ID: sessionID, Registered: true, CollectorPort: 4318}).Env {
+				child[k] = v
 			}
-		}
+			if got, want := exportOf(child, "logs"), (export{"http://127.0.0.1:4318/v1/logs", "http/json", map[string]string{}}); !reflect.DeepEqual(got, want) {
+				t.Errorf("logs = %v, want %v", got, want)
+			}
+			if got, want := exportOf(child, "traces"), exportOf(shell, "traces"); !reflect.DeepEqual(got, want) {
+				t.Errorf("traces = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
