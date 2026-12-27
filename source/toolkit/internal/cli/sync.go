@@ -67,9 +67,6 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 	}
 
 	if stale {
-		if err := checkProjectFile(writeRoot(env), lockPath); err != nil {
-			return err
-		}
 		fmt.Fprintln(env.Stdout, "sync: locking against the network")
 		plan, err := target.resolve(sourcestore.NewLiveProvider(cache))
 		if err != nil {
@@ -86,7 +83,7 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 		if err != nil {
 			return err
 		}
-		if err := writeProjectFile(writeRoot(env), lockPath, data); err != nil {
+		if err := writeProjectFile(lockPath, data); err != nil {
 			return err
 		}
 	}

@@ -249,6 +249,9 @@ func unusableBaseLockfile(err error, at string) error {
 // file.
 func machineLockfile(repo string) (*lockfile.Lockfile, error) {
 	path := filepath.Join(repo, filepath.FromSlash(LockFileName))
+	if err := checkProjectFile(repo, path); err != nil {
+		return nil, err
+	}
 	lock, err := lockfile.ParseFile(path)
 	switch {
 	case err == nil:

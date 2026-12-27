@@ -133,8 +133,8 @@ func (o Ops) BuildBundleOps(
 	// read by following it. fs.WalkDir follows a link at its root, so the
 	// root is checked with Lstat before the walk and refused when it is one.
 	// A link beneath it is resolved lexically in the repository and only the
-	// canonical file it names is read: a local bundle's RepoFS is a plain
-	// os.DirFS that would follow any link handed to it, wherever it points.
+	// canonical file it names is read, so the result does not depend on
+	// whether RepoFS itself follows links.
 	// Local and fetched bundles are resolved alike, so a publisher's render
 	// fails exactly where a consumer's would.
 	rootInfo, lerr := fs.Lstat(d.SourceFS, walkRoot)

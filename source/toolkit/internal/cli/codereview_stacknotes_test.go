@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -911,6 +912,24 @@ func TestAnUnparsableMachineLockfileFailsTheReview(t *testing.T) {
 	_, err := stackNotesAtBase(repo.dir, base)
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(repo.dir, filepath.FromSlash(LockFileName))) {
 		t.Errorf("an unparsable machine lockfile: %v", err)
+	}
+}
+
+func TestAMachineLockfileLinkedOutOfTheRepositoryIsNotRead(t *testing.T) {
+	repo := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "lock.yaml")
+	if err := os.WriteFile(outside, []byte("version: 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(repo, filepath.FromSlash(LockFileName))
+	if err := os.MkdirAll(filepath.Dir(link), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := machineLockfile(repo); !errors.Is(err, fsops.ErrOutsideProject) {
+		t.Errorf("machineLockfile = %v, %v; want ErrOutsideProject", lock, err)
 	}
 }
 

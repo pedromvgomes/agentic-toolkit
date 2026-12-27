@@ -55,7 +55,7 @@ func runInit(env *Env, stackURL string, force bool) error {
 			return fmt.Errorf("stat %s: %w", path, err)
 		}
 	}
-	if err := writeProjectFile(writeRoot(env), path, []byte(scaffold(stackURL))); err != nil {
+	if err := writeProjectFile(path, []byte(scaffold(stackURL))); err != nil {
 		return err
 	}
 	fmt.Fprintln(env.Stdout, "wrote", path)

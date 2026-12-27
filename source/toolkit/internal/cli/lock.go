@@ -56,12 +56,6 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	path := lockfilePath(env)
-	if !frozen {
-		if err := checkProjectFile(writeRoot(env), path); err != nil {
-			return err
-		}
-	}
 	cache, err := buildCache(cacheRoot)
 	if err != nil {
 		return err
@@ -83,12 +77,13 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
+	path := lockfilePath(env)
 
 	if frozen {
 		return runLockFrozen(env, path, data, resolved, jsonOut)
 	}
 
-	if err := writeProjectFile(writeRoot(env), path, data); err != nil {
+	if err := writeProjectFile(path, data); err != nil {
 		return err
 	}
 	if jsonOut {

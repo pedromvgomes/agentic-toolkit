@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -86,11 +87,11 @@ func TestSyncRefusesToReadThroughALinkThatLeaves(t *testing.T) {
 		},
 		{
 			"a rule", ".agentic-toolkit/definitions/rules/x.md", "../../../../outside/secret.md",
-			"resolve x.md: symbolic link .agentic-toolkit/definitions/rules/x.md points outside the tree (../../../../outside/secret.md)",
+			"resolve .agentic-toolkit/definitions/rules/x.md: symbolic link .agentic-toolkit/definitions/rules/x.md points outside the tree (../../../../outside/secret.md)",
 		},
 		{
 			"an instruction", ".agentic-toolkit/definitions/instructions/x.md", "../../../../outside/secret.md",
-			"resolve x.md: symbolic link .agentic-toolkit/definitions/instructions/x.md points outside the tree (../../../../outside/secret.md)",
+			"resolve .agentic-toolkit/definitions/instructions/x.md: symbolic link .agentic-toolkit/definitions/instructions/x.md points outside the tree (../../../../outside/secret.md)",
 		},
 		{
 			"the definitions directory", ".agentic-toolkit/definitions", "../../outside/defs",
@@ -244,8 +245,8 @@ func TestNoCommandWritesThroughALinkThatLeaves(t *testing.T) {
 
 			_, _, err := runCLI(t, work, cmd.args...)
 			want := linkRefusal(filepath.Join(work, filepath.FromSlash(cmd.file)))
-			if err == nil || err.Error() != want {
-				t.Errorf("%s = %v, want %q", cmd.name, err, want)
+			if err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), want) {
+				t.Errorf("%s = %v, want a line %q", cmd.name, err, want)
 			}
 			assertUnchanged(t, outside, before)
 		})
@@ -302,15 +303,102 @@ func TestSyncFromASourceRefusesALockfileLinkLeavingTheApplyDirectory(t *testing.
 	assertUnchanged(t, outside, before)
 }
 
-// --frozen writes nothing, so it compares a lockfile wherever a link puts it.
-func TestLockFrozenComparesALinkedLockfile(t *testing.T) {
-	work, outside := linkProject(t)
-	symlinkAt(t, work, ".agentic-toolkit/lock.yaml", "../../outside/secret.md")
-	before := snapshotFiles(t, outside)
+// Neither the entry manifest nor the lockfile is read through a link that
+// leaves the project: a parse error would quote the file it leads to, and a
+// device never ends.
+func TestNoCommandReadsAManifestOrLockfileThroughALinkThatLeaves(t *testing.T) {
+	for _, file := range []string{"manifest.yaml", "lock.yaml"} {
+		for _, args := range [][]string{
+			{"lock", "--frozen"}, {"plan"}, {"render"}, {"status"}, {"fetch"}, {"sync"}, {"memory", "stats"},
+		} {
+			t.Run(file+"/"+strings.Join(args, " "), func(t *testing.T) {
+				work, _ := linkProject(t)
+				symlinkAt(t, work, ".agentic-toolkit/"+file, "../../outside/secret.md")
 
-	_, _, err := runCLI(t, work, "lock", "--frozen", "--cache", t.TempDir())
-	if err == nil || !strings.HasPrefix(err.Error(), "--frozen: ") {
-		t.Errorf("lock --frozen = %v, want a drift report", err)
+				_, _, err := runCLI(t, work, args...)
+				want := linkRefusal(filepath.Join(work, ".agentic-toolkit", file))
+				if err == nil || err.Error() != want {
+					t.Errorf("err = %v, want %q", err, want)
+				}
+			})
+		}
 	}
-	assertUnchanged(t, outside, before)
+}
+
+// A --config directory below the working directory may itself be a committed
+// link, so it does not vouch for what is in it.
+func TestAConfigDirectoryThatIsALinkOutIsRefused(t *testing.T) {
+	for name, target := range map[string]string{"outside": "../outside/ns", "git": ".git/ns"} {
+		t.Run(name, func(t *testing.T) {
+			work, outside := linkProject(t)
+			writeFile(t, filepath.Join(outside, "ns", "ci.yaml"), "stacks: []\n")
+			writeFile(t, filepath.Join(work, ".git", "ns", "ci.yaml"), "stacks: []\n")
+			symlinkAt(t, work, "ci", target)
+			git := filepath.Join(work, ".git")
+			before, gitBefore := snapshotFiles(t, outside), snapshotFiles(t, git)
+
+			for _, args := range [][]string{{"init", "--force"}, {"lock"}} {
+				_, _, err := runCLI(t, work, append([]string{"--config", "ci/ci.yaml"}, args...)...)
+				want := linkRefusal(filepath.Join(work, "ci", "ci.yaml"))
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%v = %v, want a refusal saying %q", args, err, want)
+				}
+			}
+			assertUnchanged(t, outside, before)
+			assertUnchanged(t, git, gitBefore)
+		})
+	}
+}
+
+// A --config file outside the working directory is the user's own choice, and
+// one below it may sit under a link that stays inside.
+func TestAConfigFileElsewhereOrUnderALinkInsideWorks(t *testing.T) {
+	work, outside := linkProject(t)
+	writeFile(t, filepath.Join(outside, "ci.yaml"), "stacks: []\n")
+	writeFile(t, filepath.Join(work, "real", "ci.yaml"), "stacks: []\n")
+	symlinkAt(t, work, "ci", "real")
+
+	for _, config := range []string{"../outside/ci.yaml", "ci/ci.yaml"} {
+		if _, _, err := runCLI(t, work, "--config", config, "lock"); err != nil {
+			t.Errorf("lock --config %s: %v", config, err)
+		}
+	}
+	for _, lock := range []string{filepath.Join(outside, "ci.lock.yaml"), filepath.Join(work, "real", "ci.lock.yaml")} {
+		if got := readFile(t, lock); !strings.Contains(got, "version: 2") {
+			t.Errorf("%s = %q", lock, got)
+		}
+	}
+}
+
+// No definition goes missing without a word because a link stands for it.
+func TestSyncReportsALinkThatHidesADefinition(t *testing.T) {
+	const defs = ".agentic-toolkit/definitions/"
+	for _, tc := range []struct{ name, link, target, want string }{
+		{"a linked skill", defs + "skills/s", "../../../shared/s", "resolve " + defs + "skills/s: symbolic link resolves to shared/s, which is not a regular file (a directory)"},
+		{"a linked command group", defs + "commands/g", "../../../shared/s", "resolve " + defs + "commands/g: symbolic link resolves to shared/s, which is not a regular file (a directory)"},
+		{"a dangling context file", ".agentic-toolkit/repo.md", "../gone.md", "resolve .agentic-toolkit/repo.md: symbolic link leads to gone.md, which does not exist"},
+		{"a dangling definitions directory", ".agentic-toolkit/definitions", "../gone", "resolve " + defs + "rules: symbolic link leads to gone, which does not exist"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work, _ := linkProject(t)
+			writeFile(t, filepath.Join(work, "shared", "s", "SKILL.md"), outsideDoc)
+			symlinkAt(t, work, tc.link, tc.target)
+
+			_, _, err := runCLI(t, work, "sync", "--cache", t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("sync = %v, want an error saying %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// A link beside the definitions that leads to a file is no definition.
+func TestSyncIgnoresALinkedFileBesideTheSkills(t *testing.T) {
+	work, _ := linkProject(t)
+	writeFile(t, filepath.Join(work, "README.md"), "read me\n")
+	symlinkAt(t, work, ".agentic-toolkit/definitions/skills/README.md", "../../../README.md")
+
+	if _, _, err := runCLI(t, work, "sync", "--cache", t.TempDir()); err != nil {
+		t.Errorf("sync: %v", err)
+	}
 }

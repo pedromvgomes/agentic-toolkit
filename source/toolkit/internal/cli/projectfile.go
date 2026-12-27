@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,8 +10,8 @@ import (
 )
 
 // checkProjectFile refuses path when its links lead outside project or into a
-// .git directory: a repository can commit a link, and writing through one
-// overwrites or creates a file no branch can commit.
+// .git directory: a repository can commit a link, and following one reads or
+// overwrites a file no branch can commit.
 func checkProjectFile(project, path string) error {
 	if (fsops.Ops{}).Preflight(fsops.Paths{Project: project, Followed: []string{path}}) != nil {
 		return fmt.Errorf("%s %w; remove the symbolic link on that path", path, fsops.ErrOutsideProject)
@@ -18,12 +19,40 @@ func checkProjectFile(project, path string) error {
 	return nil
 }
 
-// writeProjectFile writes a committed file of project, creating its directory
-// first, once checkProjectFile accepts path.
-func writeProjectFile(project, path string, data []byte) error {
-	if err := checkProjectFile(project, path); err != nil {
-		return err
+// checkProjectPaths refuses an invocation whose entry manifest or lockfile is
+// a link that leads out of the project. Env runs it for every command that
+// takes the manifest flags, so none of them reads or writes either file first.
+func checkProjectPaths(env *Env) error {
+	apply, project := env.WorkDir, projectRoot(env)
+	if env.SourceDir == "" {
+		apply = project
 	}
+	return errors.Join(
+		checkProjectFile(project, configFilePath(env)),
+		checkProjectFile(apply, lockfilePath(env)),
+	)
+}
+
+// projectRoot returns the directory the entry manifest has to stay inside. A
+// --config path below the working directory is held to the working directory:
+// its own directory may be a committed link, and would vouch for itself.
+func projectRoot(env *Env) string {
+	if env.SourceDir != "" || env.ConfigPath == "" {
+		return stackDir(env)
+	}
+	work, err := filepath.Abs(env.WorkDir)
+	if err != nil {
+		return stackDir(env)
+	}
+	if rel, err := filepath.Rel(work, env.ConfigPath); err != nil || !filepath.IsLocal(rel) {
+		return stackDir(env)
+	}
+	return work
+}
+
+// writeProjectFile writes a committed file, creating its directory first. The
+// caller has checked path with checkProjectFile.
+func writeProjectFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- 0755: a directory of the user's repo
 		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
 	}

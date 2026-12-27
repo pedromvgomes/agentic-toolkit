@@ -98,7 +98,10 @@ func runCodeReviewInit(env *Env, force, dryRun bool) error {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	if err := writeProjectFile(root, path, review.DefaultManifestYAML()); err != nil {
+	if err := checkProjectFile(root, path); err != nil {
+		return err
+	}
+	if err := writeProjectFile(path, review.DefaultManifestYAML()); err != nil {
 		return err
 	}
 
