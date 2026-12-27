@@ -1,0 +1,18 @@
+{
+  "branch": "claude/zen-brown-vpv51o",
+  "created": "2026-12-27T05:28:16Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "f71a4ef88020d317541f4c84763eade5dd8f8ae4",
+    "opened_by": "run",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T05:28:16Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
