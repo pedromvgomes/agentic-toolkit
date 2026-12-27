@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 // registrations the returned function reads.
 func monitored(t *testing.T, dir string) (provider.Monitor, func() []sessionreg.RegistrationBody) {
 	t.Helper()
+	recentClaude(t)
 	var mu sync.Mutex
 	var got []sessionreg.RegistrationBody
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +52,18 @@ func monitored(t *testing.T, dir string) (provider.Monitor, func() []sessionreg.
 		defer mu.Unlock()
 		return got
 	}
+}
+
+// recentClaude puts a claude first on PATH that says it is recent enough to be
+// registered.
+func recentClaude(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	// #nosec G306 -- a script that must be executable, in a test temp dir
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '2.1.191 (Claude Code)'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestACurationRunIsLaunchedInTheSessionItWasRegisteredAs(t *testing.T) {

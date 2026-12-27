@@ -106,7 +106,7 @@ func (d driverInvoker) Limit(r review.Runner) (int, error) {
 }
 
 func (d driverInvoker) Invoke(ctx context.Context, r review.Runner, req agentic.Request) (agentic.Result, error) {
-	drv, err := d.build(r, req.Timeout, req.WorkDir, d.monitor.Session(ctx, r.Provider))
+	drv, err := d.build(r, req.Timeout, req.WorkDir, d.monitor.Session(ctx, r.Provider, req.WorkDir))
 	if err != nil {
 		return agentic.Result{}, err
 	}

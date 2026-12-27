@@ -31,9 +31,12 @@ func (c *collector) registered() []sessionreg.RegistrationBody {
 	return c.got
 }
 
+// newCollector serves a collector and puts a claude on PATH that is recent
+// enough for its runs to be registered.
 func newCollector(t *testing.T, register http.HandlerFunc) *collector {
 	t.Helper()
 	c := &collector{}
+	fakeClaude(t, "echo '2.1.191 (Claude Code)'")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/identity" {
 			_, _ = io.WriteString(w, `{"daemon":"`+sessionreg.IdentityName+`"}`)
@@ -98,7 +101,7 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 			dir := t.TempDir()
 			commandStart := time.Now().Add(-time.Hour)
 			m := NewMonitor(getenv(tc.vars), dir, c.port, commandStart)
-			first, second := m.Session(context.Background(), "claudecode"), m.Session(context.Background(), "claudecode")
+			first, second := m.Session(context.Background(), "claudecode", ""), m.Session(context.Background(), "claudecode", "")
 			if first.ID == second.ID {
 				t.Errorf("two runs share the id %q", first.ID)
 			}
@@ -137,12 +140,12 @@ func TestNothingIsRegisteredWithoutAParentSessionOrForCodex(t *testing.T) {
 		if m != (Monitor{}) {
 			t.Errorf("%s: monitor = %+v, want the zero value", name, m)
 		}
-		if got := m.Session(context.Background(), "claudecode"); got != (Session{}) {
+		if got := m.Session(context.Background(), "claudecode", ""); got != (Session{}) {
 			t.Errorf("%s: session = %+v, want none", name, got)
 		}
 	}
 	m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port, time.Now())
-	if got := m.Session(context.Background(), "codex"); got != (Session{}) {
+	if got := m.Session(context.Background(), "codex", ""); got != (Session{}) {
 		t.Errorf("codex: session = %+v, want none", got)
 	}
 	if got := c.registered(); len(got) != 0 {
@@ -153,7 +156,7 @@ func TestNothingIsRegisteredWithoutAParentSessionOrForCodex(t *testing.T) {
 func TestAFailedRegistrationStillGivesTheRunItsID(t *testing.T) {
 	c := newCollector(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
 	m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port, time.Now())
-	got := m.Session(context.Background(), "claudecode")
+	got := m.Session(context.Background(), "claudecode", "")
 	if got.ID == "" || got.Registered {
 		t.Errorf("session = %+v, want an id that is not registered", got)
 	}
@@ -163,7 +166,7 @@ func TestAFailedRegistrationStillGivesTheRunItsID(t *testing.T) {
 // answers either costs a run no more than it.
 func TestASlowCollectorDelaysARunByNoMoreThanTheBound(t *testing.T) {
 	old := registrationTimeout
-	registrationTimeout = 50 * time.Millisecond
+	registrationTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { registrationTimeout = old })
 
 	release := make(chan struct{})
@@ -179,7 +182,7 @@ func TestASlowCollectorDelaysARunByNoMoreThanTheBound(t *testing.T) {
 	} {
 		m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", port, time.Now())
 		start := time.Now()
-		got := m.Session(context.Background(), "claudecode")
+		got := m.Session(context.Background(), "claudecode", "")
 		if took := time.Since(start); took > time.Second {
 			t.Errorf("%s: registration took %v", name, took)
 		}
@@ -209,45 +212,40 @@ func fakeClaude(t *testing.T, script string) func() string {
 	}
 }
 
-// Registering turns the logs export on, so behind a proxy a run is registered
-// only when its Claude Code is known to export past the proxy.
-func TestBehindAProxyOnlyAClaudeThatExportsDirectlyIsRegistered(t *testing.T) {
-	const old, direct = "echo '2.1.190 (Claude Code)'", "echo '2.1.191 (Claude Code)'"
+// Registering turns the logs export on, so a run is registered only when its
+// Claude Code is known to export past any proxy.
+func TestOnlyAClaudeThatExportsDirectlyIsRegistered(t *testing.T) {
+	const direct = "echo '2.1.191 (Claude Code)'"
 	for _, tc := range []struct {
-		name, proxy, script string
-		registered          bool
+		name, script string
+		registered   bool
 	}{
-		{"older", "HTTPS_PROXY", old, false},
-		{"oldest that exports directly", "HTTPS_PROXY", direct, true},
-		{"a later minor version", "HTTPS_PROXY", "echo '2.10.0 (Claude Code)'", true},
-		{"not a version", "HTTPS_PROXY", "echo 'Claude Code'", false},
-		{"no output", "HTTPS_PROXY", "", false},
-		{"a failing command", "HTTPS_PROXY", direct + "; exit 1", false},
-		{"HTTP_PROXY", "HTTP_PROXY", old, false},
-		{"ALL_PROXY", "ALL_PROXY", old, false},
-		{"http_proxy", "http_proxy", old, false},
-		{"https_proxy", "https_proxy", old, false},
-		{"all_proxy", "all_proxy", old, false},
-		{"no proxy", "", old, true},
+		{"older", "echo '2.1.190 (Claude Code)'", false},
+		{"oldest that exports directly", direct, true},
+		{"a later minor version", "echo '2.10.0 (Claude Code)'", true},
+		{"not a version", "echo 'Claude Code'", false},
+		{"no output", "", false},
+		{"a failing command", direct + "; exit 1", false},
+		// A version manager's shim answers for the directory it is run in.
+		{"older where the run starts", "if [ -e old ]; then echo '2.1.190 (Claude Code)'; else " + direct + "; fi", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			calls := fakeClaude(t, tc.script)
 			c := newCollector(t, nil)
-			vars := map[string]string{"AGTK_SESSION_ID": "parent"}
-			want := ""
-			if tc.proxy != "" {
-				vars[tc.proxy] = "http://proxy.example:3128"
-				want = "--version"
+			calls := fakeClaude(t, tc.script)
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "old"), nil, 0o600); err != nil {
+				t.Fatal(err)
 			}
-			got := NewMonitor(getenv(vars), "", c.port, time.Now()).Session(context.Background(), "claudecode")
+			got := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port, time.Now()).
+				Session(context.Background(), "claudecode", dir)
 			if got.ID == "" || got != (Session{ID: got.ID, Registered: tc.registered, CollectorPort: c.port}) {
 				t.Errorf("session = %+v, want an id with registered = %v", got, tc.registered)
 			}
 			if n := len(c.registered()); (n == 1) != tc.registered || n > 1 {
 				t.Errorf("%d registrations reached the collector, want registered = %v", n, tc.registered)
 			}
-			if got := calls(); got != want {
-				t.Errorf("claude was called with %q, want %q", got, want)
+			if got := calls(); got != "--version" {
+				t.Errorf("claude was called with %q, want --version once", got)
 			}
 		})
 	}

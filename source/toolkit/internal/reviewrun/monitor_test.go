@@ -35,6 +35,7 @@ type monitorCollector struct {
 
 func newMonitorCollector(t *testing.T, log string) *monitorCollector {
 	t.Helper()
+	recentClaude(t)
 	c := &monitorCollector{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/identity" {
@@ -62,6 +63,18 @@ func (c *monitorCollector) registered() []sessionreg.RegistrationBody {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.got
+}
+
+// recentClaude puts a claude first on PATH that says it is recent enough to be
+// registered.
+func recentClaude(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	// #nosec G306 -- a script that must be executable, in a test temp dir
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '2.1.191 (Claude Code)'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func appendLine(t *testing.T, path, line string) {
@@ -231,7 +244,7 @@ func TestEveryRunOfAPanelIsRegisteredUnderItsOwnID(t *testing.T) {
 	// Found on PATH rather than pinned, so that codex is not found at all.
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
-	script := "#!/bin/sh\ncat >/dev/null\necho \"launch $AGTK_SESSION_ID\" >>'" + log + "'\n" +
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.191; exit; fi\ncat >/dev/null\necho \"launch $AGTK_SESSION_ID\" >>'" + log + "'\n" +
 		"printf '%s' '" + answer + "'\n"
 	// #nosec G306 -- a script that must be executable, in a test temp dir
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {

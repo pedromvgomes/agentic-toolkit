@@ -20,8 +20,10 @@ import (
 var registrationTimeout = 5 * time.Second
 
 // directExportVersion is the oldest Claude Code whose logs export reaches a
-// loopback endpoint directly where the environment sets a proxy. An older one
-// sends it through the proxy in clear text, account email included.
+// loopback endpoint directly when a proxy is set. An older one sends it through
+// the proxy in clear text, account email included. A proxy can be set in Claude
+// Code's managed settings, out of agtk's sight, so an older one is never
+// registered, whatever the environment says.
 const directExportVersion = "v2.1.191"
 
 // Monitor gives each model run its own session under the one that started agtk.
@@ -33,8 +35,6 @@ type Monitor struct {
 	project       string
 	environment   string
 	awaitParent   bool
-	// proxied says the environment sets a proxy, which every run inherits.
-	proxied bool
 	// startedAt places every run in the prompt and skill the parent was in when
 	// the command started. A later run of a panel launches minutes after that,
 	// when the parent may have moved on.
@@ -62,24 +62,16 @@ func NewMonitor(getenv func(string) string, dir string, collectorPort int, start
 		// its children's rows wait for. Waiting on any other parent holds rows
 		// back that a finished CI job then loses.
 		awaitParent: getenv("CLAUDE_CODE_SESSION_ID") == parent,
-		proxied:     setsProxy(getenv),
 		startedAt:   startedAt.UTC(),
 	}
 }
 
-func setsProxy(getenv func(string) string) bool {
-	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
-		if getenv(name) != "" || getenv(strings.ToLower(name)) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// exportsDirectly reports whether the claude on PATH is known to be at least
-// directExportVersion. It prints its version as "2.1.358 (Claude Code)".
-func exportsDirectly(ctx context.Context) bool {
+// exportsDirectly reports whether the claude a run in dir starts is known to be
+// at least directExportVersion. A version manager picks one by directory. It
+// prints its version as "2.1.358 (Claude Code)".
+func exportsDirectly(ctx context.Context, dir string) bool {
 	cmd := exec.CommandContext(ctx, "claude", "--version")
+	cmd.Dir = dir
 	// A grandchild that keeps stdout open would otherwise outlast the timeout.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
@@ -91,20 +83,20 @@ func exportsDirectly(ctx context.Context) bool {
 	return semver.Compare("v"+version, directExportVersion) >= 0
 }
 
-// Session makes the session of one run of the provider name and registers it
-// with the collector, so it is called once for every launch. Only a claudecode
-// run has one. A registration that fails leaves the session unregistered and is
-// reported nowhere: the run goes ahead either way. So does one whose export
-// would go through a proxy, which is never registered: registering is what turns
-// the export on.
-func (m Monitor) Session(ctx context.Context, name string) Session {
+// Session makes the session of one run of the provider name, started in dir, and
+// registers it with the collector, so it is called once for every launch. Only a
+// claudecode run has one. A registration that fails leaves the session
+// unregistered and is reported nowhere: the run goes ahead either way. So does
+// one whose Claude Code could export through a proxy, which is never registered:
+// registering is what turns the export on.
+func (m Monitor) Session(ctx context.Context, name, dir string) Session {
 	if m.parent == "" || name != "claudecode" {
 		return Session{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, registrationTimeout)
 	defer cancel()
 	id := uuid.New().String()
-	if m.proxied && !exportsDirectly(ctx) {
+	if !exportsDirectly(ctx, dir) {
 		return Session{ID: id, CollectorPort: m.collectorPort}
 	}
 	err := sessionreg.Register(ctx, m.collectorPort, sessionreg.RegistrationBody{

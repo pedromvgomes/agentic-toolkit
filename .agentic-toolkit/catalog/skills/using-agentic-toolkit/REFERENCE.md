@@ -355,8 +355,8 @@ without `AGTK_SESSION_ID`, or with no Collector running, keeps the shell's logs 
 metrics and traces are left as the shell has them when it already enables Claude Code telemetry, and
 stay off otherwise. The run gets no logs headers, and the headers exported for every signal only when
 the shell already enables that telemetry; they then also reach the Collector, on the same machine,
-which ignores them. Where the shell sets a proxy, a run is measured only with Claude Code 2.1.191 or
-later: an older one, or one whose version cannot be read, runs unregistered with the shell's own
+which ignores them. A run is measured only with Claude Code 2.1.191 or later, since older versions
+can send the logs through a proxy: an older one, or one whose version cannot be read, runs unregistered with the shell's own
 telemetry settings, and nothing is printed. A run gets its own session only when
 `agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The
 child's monitoring environment is resolved as `agtk session init` resolves it. With no Collector, or

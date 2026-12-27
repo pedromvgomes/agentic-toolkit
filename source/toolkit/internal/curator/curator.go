@@ -547,7 +547,7 @@ const permissionMode = ""
 func Run(ctx context.Context, opts Options) (Result, error) {
 	usagetoken.Withhold()
 	provider.WithholdCredentials()
-	provider, err := newProvider(opts.Provider, opts.Monitor.Session(ctx, opts.Provider))
+	provider, err := newProvider(opts.Provider, opts.Monitor.Session(ctx, opts.Provider, opts.WorkDir))
 	if err != nil {
 		return Result{}, err
 	}

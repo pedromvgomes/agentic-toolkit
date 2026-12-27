@@ -137,9 +137,9 @@ These are defects with an issue, so a change that relies on them or widens them 
 
 - Other people or programs on the same machine, and anyone already in control of the user's account.
 - A trusted party acting in bad faith.
-- Telemetry settings the user changes. `agtk` points the usage logs of the sessions it starts at the local
-  collector, and the consumer guide says to leave those settings alone. A user who sends telemetry to
-  another host owns the result. What `agtk` itself switches on or points somewhere is in scope.
+- Telemetry settings the user changes themselves; those a project ships are under "Accepted risks".
+  `agtk` points the usage logs of the sessions it starts at the local collector, and the consumer guide
+  says to leave those settings alone. A user who sends telemetry to another host owns the result. What `agtk` itself switches on or points somewhere is in scope.
 
 ## Judging a finding
 

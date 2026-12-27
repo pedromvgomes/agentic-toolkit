@@ -17,7 +17,7 @@ configuration check.
 
 ## Example
 
-Good: `provider.New(r.Provider, d.monitor.Session(ctx, r.Provider))` inside the call that runs it.
+Good: `provider.New(r.Provider, d.monitor.Session(ctx, r.Provider, req.WorkDir))` inside the call that runs it.
 
 Bad: `provider.New(r.Provider, provider.Session{})` for a provider that runs, or one session kept
 for a whole panel.

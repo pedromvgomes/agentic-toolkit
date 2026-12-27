@@ -1285,10 +1285,10 @@ metrics and traces need them. They then reach the Collector too, on the same mac
 them. Leave the variables `agtk` sets alone: telemetry
 you send to another host is yours to secure.
 
-Where the shell sets a proxy (`HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, in upper or lower case), a run
-is measured only with Claude Code 2.1.191 or later. Older versions send the logs through the proxy, your
-account email included, so `agtk` checks the version there. A run with an older version, or one that
-cannot be read, goes ahead unregistered with the shell's own telemetry settings, and nothing is printed.
+A run is measured only with Claude Code 2.1.191 or later. Older versions send the logs through a proxy,
+where one is set, your account email included, so `agtk` reads `claude --version` before each run, in the
+directory the run starts in. A run with an older version, or one that cannot be read, goes ahead
+unregistered with the shell's own telemetry settings, and nothing is printed.
 
 With no Collector running, or a registration that fails
 or is not done within five seconds, the run goes ahead unregistered and nothing is printed. Codex

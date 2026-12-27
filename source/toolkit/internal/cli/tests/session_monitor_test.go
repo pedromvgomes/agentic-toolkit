@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -18,8 +19,8 @@ import (
 )
 
 // monitoredSession puts the test inside a session whose collector is on the
-// configured port, and returns what is registered with it. No proxy is set, since
-// behind one a run is registered only when its claude reports a recent version.
+// configured port, and returns what is registered with it. The claude on PATH is
+// wrapped in one that reports a version recent enough to be registered.
 func monitoredSession(t *testing.T) func() []sessionreg.RegistrationBody {
 	t.Helper()
 	var mu sync.Mutex
@@ -40,9 +41,17 @@ func monitoredSession(t *testing.T) func() []sessionreg.RegistrationBody {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("AGTK_SESSION_ID", "parent")
-	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
-		t.Setenv(name, "")
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		t.Fatal(err)
 	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.191; exit; fi\nexec '" + claude + "' \"$@\"\n"
+	// #nosec G306 -- a script that must be executable, in a test temp dir
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("AGTK_USAGE_COLLECTOR_PORT", strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port))
 	return func() []sessionreg.RegistrationBody {
 		mu.Lock()

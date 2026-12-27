@@ -78,13 +78,13 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
 - `agtk usage login` and `logout` stay; the daemon is `agtk monitor`; the session is `agtk session
   init`.
 - Not established: cloud sessions, `grpc`, a hook-started daemon receiving a session's first
-  export, compaction against the session id, and the minimum Claude Code version
-  without a proxy.
-- Behind a proxy (`HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, in upper or lower case), a run is measured
-  only with Claude Code 2.1.191 or later. Up to 2.1.190 the logs export goes through the proxy, whatever
-  the loopback endpoint; `NO_PROXY` exempts it in 2.1.190 and not in 2.1.100. An older version, or one
-  that cannot be read, runs unregistered with the shell's own telemetry settings, and nothing is printed.
-  `agtk` checks the version only where a proxy is set, so other runs pay no extra command.
+  export, and compaction against the session id.
+- A run is measured only with Claude Code 2.1.191 or later. Up to 2.1.190 the logs export goes through a
+  proxy where one is set, whatever the loopback endpoint; `NO_PROXY` exempts it in 2.1.190 and not in
+  2.1.100. `agtk` reads the version before every run, in the directory the run starts in, because a
+  version manager can pick another one elsewhere and because Claude Code's managed settings can set a
+  proxy `agtk` does not see. An older version, or one that cannot be read, runs unregistered with the
+  shell's own telemetry settings, and nothing is printed.
 - A session `agtk` starts gets no headers for its logs, and `OTEL_EXPORTER_OTLP_HEADERS` only where the
   shell already enables Claude Code telemetry, whose metrics and traces need it. There Claude Code adds it
   to the logs too, even when `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is empty.
