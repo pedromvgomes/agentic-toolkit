@@ -3,6 +3,7 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -218,6 +219,36 @@ func TestTheDefaultStacksAgentsInheritTheSessionModelOnCodex(t *testing.T) {
 		}
 		if model, ok := agent["model"]; ok {
 			t.Errorf("%s pins model %v", filepath.Base(f), model)
+		}
+	}
+}
+
+// The penpot and context7 definitions hold variables Claude expands, so each
+// gives Codex a form that needs no expansion.
+func TestTheMCPStacksRenderForCodex(t *testing.T) {
+	for _, c := range []struct {
+		stack string
+		want  map[string]any
+	}{
+		{"penpot", map[string]any{"url": "http://localhost:4401/mcp"}},
+		{"context7", map[string]any{
+			"command":  "npx",
+			"args":     []any{"-y", "@upstash/context7-mcp"},
+			"env_vars": []any{"CONTEXT7_API_KEY"},
+		}},
+	} {
+		apply, stdout := renderStackOnCodex(t, c.stack)
+		var config struct {
+			Servers map[string]map[string]any `toml:"mcp_servers"`
+		}
+		if err := toml.Unmarshal([]byte(readFile(t, filepath.Join(apply, ".codex", "config.toml"))), &config); err != nil {
+			t.Fatalf("%s: %v", c.stack, err)
+		}
+		if got := config.Servers[c.stack]; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s = %#v, want %#v", c.stack, got, c.want)
+		}
+		if strings.Contains(stdout, "codex: mcp") {
+			t.Errorf("%s reported a skipped server: %q", c.stack, stdout)
 		}
 	}
 }

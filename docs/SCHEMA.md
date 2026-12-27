@@ -352,7 +352,7 @@ An MCP server definition declares one Model Context Protocol server. Canonical t
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `transport` | `Transport` | **yes** | One of stdio, http, sse. Codex has no sse client, so an sse server is reported and skipped when rendering for that platform. |
-| `command` | `string` | no | Executable for stdio transport. Supports ${VAR} expansion. |
+| `command` | `string` | no | Executable for stdio transport. Supports ${VAR} expansion on Claude; see Variable expansion for Codex. |
 | `args` | `[]string` | no | Arguments for stdio transport. |
 | `env` | `map[string]string` | no | Environment variables for stdio transport. |
 | `url` | `string` | no | Endpoint URL for http/sse transport. |
@@ -372,6 +372,8 @@ An MCP server definition declares one Model Context Protocol server. Canonical t
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `args` | `[]string` | no | Replaces the canonical args when Codex needs different ones — a server told which client it is talking to, say. Stdio transport only; omit to inherit the canonical args. |
+| `url` | `string` | no | Replaces the canonical url, say when that one holds a variable Codex does not expand. Http transport only; omit to inherit the canonical url. |
+| `env_vars` | `[]string` | no | Names of variables Codex copies from its environment into the server's, added to those the canonical env passes through. Stdio transport only. |
 | `enabled_tools` | `[]string` | no | Tool allowlist for this server (Codex-specific). |
 | `disabled_tools` | `[]string` | no | Tool denylist for this server (Codex-specific). |
 | `approval_mode` | `string` | no | Default tool-approval behaviour for this server, rendered as Codex's default_tools_approval_mode (Codex-specific). |
@@ -411,7 +413,13 @@ env:
 
 **Server scope** (local/project/user) is decided by the consumer at sync time via `.agentic-toolkit/manifest.yaml`, not by the definition. A single MCP definition can be installed at any scope.
 
-**Variable expansion.** Field values may use `${VAR}` and `${VAR:-default}` (canonical, matches Claude). Adapters translate to per-platform syntax (Cursor `${env:VAR}`, Copilot `${input:VAR}`/`${env:VAR}`).
+**Variable expansion.** Field values may use `${VAR}` and `${VAR:-default}` (canonical, matches Claude). Claude's `.mcp.json` carries them as written and Claude Code expands them. Codex expands none, so the codex adapter translates three forms to the key Codex reads the variable through:
+
+- an `env` entry `NAME: ${NAME}` (the same name) to `env_vars`
+- a header that is exactly `${VAR}` to `env_http_headers`
+- an `Authorization` header that is exactly `Bearer ${VAR}` to `bearer_token_env_var`
+
+A server with a reference in any other `command`, `args`, `env`, `url` or `headers` value, the default form `${VAR:-x}` included, is not written to `.codex/config.toml`, and the render names the server and the field. `extensions.codex` `args`, `url` and `env_vars` give such a server a form Codex takes. Codex passes a stdio server only a few variables of its own environment, so name in `env_vars` each one the server reads.
 
 ## Settings
 

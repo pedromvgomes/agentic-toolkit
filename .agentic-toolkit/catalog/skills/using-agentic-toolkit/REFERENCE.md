@@ -480,6 +480,12 @@ different refs are ambiguous and refused rather than guessed at.
 **An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
 inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.
 
+**Codex expands no `${VAR}` in an MCP server.** The adapter translates an `env` entry
+`NAME: ${NAME}`, a header that is exactly `${VAR}` and `Authorization: Bearer ${VAR}`. A server
+with a reference anywhere else is left out and named by the render; give it a form Codex takes with
+`extensions.codex` `args`, `url` or `env_vars`. Context7 reads `CONTEXT7_KEY` on Claude and
+`CONTEXT7_API_KEY` on Codex.
+
 **On the `codex` platform only, a skill and a command sharing a name collide.** Both resolve to
 `.agents/skills/<name>/SKILL.md`; the skill wins and the command is dropped from the Codex
 render, reported on stdout rather than raised as an error. Claude Code keeps `.claude/skills/`

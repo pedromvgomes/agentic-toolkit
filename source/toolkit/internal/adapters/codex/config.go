@@ -299,7 +299,8 @@ func clearManagedMarker(m map[string]any) {
 // name. Transport picks the shape: a stdio server is a command plus its
 // argv and environment, a streamable-http server is a url. Codex has no
 // sse client, so an sse definition is reported and skipped rather than
-// written as a url Codex would fail to connect to.
+// written as a url Codex would fail to connect to. So is a server holding
+// a variable reference Codex has no key for.
 //
 // Canonical OAuthConfig has no destination here: Codex authenticates a
 // remote server through `auth`/`bearer_token_env_var`, not through a
@@ -312,60 +313,56 @@ func collectMCPServers(plan *resolver.Plan) (map[string]any, []string) {
 			continue
 		}
 		m := d.Definition.(*definitions.MCPServer)
-		// A Codex args override replaces the canonical argv rather than
-		// extending it: the difference it exists for is one flag's value,
-		// and appending would leave both values on the command line.
-		args := m.Args
-		if ext := m.Extensions.Codex; ext != nil && len(ext.Args) > 0 {
-			args = ext.Args
+		var ext definitions.CodexMCPExt
+		if m.Extensions.Codex != nil {
+			ext = *m.Extensions.Codex
 		}
-		entry := map[string]any{}
+		var entry map[string]any
+		var skipped string
 		switch m.Transport {
 		case definitions.TransportStdio:
-			entry["command"] = m.Command
-			if len(args) > 0 {
-				entry["args"] = args
-			}
-			if len(m.Env) > 0 {
-				entry["env"] = m.Env
-			}
+			entry, skipped = stdioEntry(m, ext)
 		case definitions.TransportHTTP:
-			entry["url"] = m.URL
-			if len(m.Headers) > 0 {
-				entry["http_headers"] = m.Headers
-			}
+			entry, skipped = httpEntry(m, ext)
 		case definitions.TransportSSE:
-			notes = append(notes, fmt.Sprintf("codex: mcp %q not rendered: sse transport has no Codex equivalent (Codex speaks stdio and streamable http)", m.Name))
+			skipped = "sse transport has no Codex equivalent (Codex speaks stdio and streamable http)"
+		}
+		if skipped != "" {
+			notes = append(notes, fmt.Sprintf("codex: mcp %q not rendered: %s", m.Name, skipped))
 			continue
 		}
-		if ext := m.Extensions.Codex; ext != nil {
-			if len(ext.EnabledTools) > 0 {
-				entry["enabled_tools"] = ext.EnabledTools
-			}
-			if len(ext.DisabledTools) > 0 {
-				entry["disabled_tools"] = ext.DisabledTools
-			}
-			if ext.ApprovalMode != "" {
-				entry["default_tools_approval_mode"] = ext.ApprovalMode
-			}
-			if ext.StartupTimeoutSec > 0 {
-				// Codex reads this as a fractional number of seconds; a
-				// TOML integer is a different type and is rejected.
-				entry["startup_timeout_sec"] = float64(ext.StartupTimeoutSec)
-			}
-			if ext.Required {
-				entry["required"] = true
-			}
-			if ext.BearerTokenEnvVar != "" {
-				entry["bearer_token_env_var"] = ext.BearerTokenEnvVar
-			}
-		}
+		setServerOptions(entry, ext)
 		out[m.Name] = entry
 	}
 	if len(out) == 0 {
 		return nil, notes
 	}
 	return out, notes
+}
+
+// setServerOptions writes the Codex extension keys that apply whatever the
+// transport.
+func setServerOptions(entry map[string]any, ext definitions.CodexMCPExt) {
+	if len(ext.EnabledTools) > 0 {
+		entry["enabled_tools"] = ext.EnabledTools
+	}
+	if len(ext.DisabledTools) > 0 {
+		entry["disabled_tools"] = ext.DisabledTools
+	}
+	if ext.ApprovalMode != "" {
+		entry["default_tools_approval_mode"] = ext.ApprovalMode
+	}
+	if ext.StartupTimeoutSec > 0 {
+		// Codex reads this as a fractional number of seconds; a
+		// TOML integer is a different type and is rejected.
+		entry["startup_timeout_sec"] = float64(ext.StartupTimeoutSec)
+	}
+	if ext.Required {
+		entry["required"] = true
+	}
+	if ext.BearerTokenEnvVar != "" {
+		entry["bearer_token_env_var"] = ext.BearerTokenEnvVar
+	}
 }
 
 // collectHooks builds the `hooks` table: one array-of-tables per event,
