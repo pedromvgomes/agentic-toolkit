@@ -354,7 +354,9 @@ receives none of that run's log events; the Collector keeps only the usage field
 without `AGTK_SESSION_ID`, or with no Collector running, keeps the shell's logs settings. Its
 metrics and traces are left as the shell has them when it already enables Claude Code telemetry, and
 stay off otherwise. `agtk` changes no other OpenTelemetry setting, so headers exported for every
-signal also reach the Collector, on the same machine, which ignores them. This happens only when
+signal also reach the Collector, on the same machine, which ignores them. Where the shell sets a
+proxy, this needs Claude Code 2.1.191 or later: older versions send the logs and those headers through
+the proxy, and `agtk` does not check the version. This happens only when
 `agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The
 child's monitoring environment is resolved as `agtk session init` resolves it. With no Collector, or
 a registration that fails or exceeds five seconds, the run goes ahead and nothing is printed. Codex

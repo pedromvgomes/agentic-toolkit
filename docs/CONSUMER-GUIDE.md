@@ -1281,7 +1281,12 @@ keeps the shell's logs settings. Its metrics and traces are left as the shell ha
 already enables Claude Code telemetry, and stay off otherwise. `agtk` changes no other OpenTelemetry
 setting, so headers the shell exports for every signal (`OTEL_EXPORTER_OTLP_HEADERS`) also reach the
 Collector, on the same machine, which ignores them. Leave the variables `agtk` sets alone: telemetry
-you send to another host is yours to secure. With no Collector running, or a registration that fails
+you send to another host is yours to secure.
+
+Where the shell sets a proxy (`HTTP_PROXY` or `HTTPS_PROXY`), a registered session needs Claude Code
+2.1.191 or later. Up to 2.1.190 Claude Code sends the logs through the proxy, so the proxy receives them
+with any headers the shell exports for them, and the Collector may receive nothing. `agtk` does not check
+the version. With no Collector running, or a registration that fails
 or is not done within five seconds, the run goes ahead unregistered and nothing is printed. Codex
 runs are neither registered nor changed.
 

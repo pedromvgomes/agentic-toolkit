@@ -79,6 +79,10 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
   init`.
 - Not established: cloud sessions, `grpc`, a hook-started daemon receiving a session's first
   export, compaction against the session id, and the minimum Claude Code version
-  (2.1.348 is the only one measured).
+  without a proxy.
+- Behind a proxy (`HTTP_PROXY` or `HTTPS_PROXY`), a session `agtk` starts needs Claude Code 2.1.191 or
+  later. Up to 2.1.190 the logs export goes through the proxy, exported headers included, whatever the
+  loopback endpoint; `NO_PROXY` exempts it in 2.1.190 and not in 2.1.100. `agtk` states this and does not
+  check the version, which would cost a command for each run.
 - `/clear` gives a Claude Code session a new id and a new, empty `CLAUDE_ENV_FILE`, and no hook sees what
   an earlier hook wrote there; resuming keeps the id and the file. Measured on 2.1.358.
