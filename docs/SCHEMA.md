@@ -373,13 +373,13 @@ An MCP server definition declares one Model Context Protocol server. Canonical t
 |-------|------|----------|-------------|
 | `args` | `[]string` | no | Replaces the canonical args when Codex needs different ones — a server told which client it is talking to, say. Stdio transport only; omit to inherit the canonical args. |
 | `url` | `string` | no | Replaces the canonical url, say when that one holds a variable Codex does not expand. Http transport only; omit to inherit the canonical url. |
-| `env_vars` | `[]string` | no | Names of variables Codex copies from its environment into the server's, added to those the canonical env passes through. Stdio transport only. |
+| `env_vars` | `[]string` | no | Names of variables Codex copies from its environment into the server's, added to those the canonical env passes through. A name listed here replaces the canonical env entry of that name. Stdio transport only. |
 | `enabled_tools` | `[]string` | no | Tool allowlist for this server (Codex-specific). |
 | `disabled_tools` | `[]string` | no | Tool denylist for this server (Codex-specific). |
 | `approval_mode` | `string` | no | Default tool-approval behaviour for this server, rendered as Codex's default_tools_approval_mode (Codex-specific). |
 | `startup_timeout_sec` | `int` | no | Seconds to wait for the server to start (Codex-specific). |
 | `required` | `bool` | no | If true, Codex refuses to start without this server (Codex-specific). |
-| `bearer_token_env_var` | `string` | no | Env var holding a bearer token for this server (Codex-specific). Streamable http only. |
+| `bearer_token_env_var` | `string` | no | Env var holding a bearer token for this server (Codex-specific). Streamable http only. Replaces a canonical Authorization header. |
 
 ### `extensions.opencode` (OpenCodeMCPExt)
 
@@ -419,7 +419,7 @@ env:
 - a header that is exactly `${VAR}` to `env_http_headers`
 - an `Authorization` header that is exactly `Bearer ${VAR}` to `bearer_token_env_var`
 
-A server with a reference in any other `command`, `args`, `env`, `url` or `headers` value, the default form `${VAR:-x}` included, is not written to `.codex/config.toml`, and the render names the server and the field. `extensions.codex` `args`, `url` and `env_vars` give such a server a form Codex takes. Codex passes a stdio server only a few variables of its own environment, so name in `env_vars` each one the server reads.
+A server with a reference in any other `command`, `args`, `env`, `url` or `headers` value, the default form `${VAR:-x}` included, is not written to `.codex/config.toml`, and the render names the server and the field. `extensions.codex` `args`, `url`, `env_vars` and `bearer_token_env_var` give such a server a form Codex takes, each replacing the canonical value it stands for. Codex passes a stdio server only a few variables of its own environment, so name in `env_vars` each one the server reads.
 
 ## Settings
 

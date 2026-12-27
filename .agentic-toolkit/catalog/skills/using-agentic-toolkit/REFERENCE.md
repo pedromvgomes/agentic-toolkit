@@ -489,7 +489,8 @@ On `codex` an agent's `tools:` restricts nothing and the files beside its `AGENT
 **Codex expands no `${VAR}` in an MCP server.** The adapter translates an `env` entry
 `NAME: ${NAME}`, a header that is exactly `${VAR}` and `Authorization: Bearer ${VAR}`. A server
 with a reference anywhere else is left out and named by the render; give it a form Codex takes with
-`extensions.codex` `args`, `url` or `env_vars`. Context7 reads `CONTEXT7_KEY` on Claude and
+`extensions.codex` `args`, `url`, `env_vars` (replaces the `env` entries it names) or
+`bearer_token_env_var` (replaces `Authorization`). Context7 reads `CONTEXT7_KEY` on Claude and
 `CONTEXT7_API_KEY` on Codex.
 `extensions.codex.bearer_token_env_var` is written for a streamable http server only; on stdio the
 render leaves it out and says so.
@@ -527,7 +528,8 @@ The context file, local definitions and local stacks may be relative links to a 
 the project and outside `.git`; an absolute link, one that leaves it and a linked scanned directory
 fail the command, as do a dangling link and a skill, agent or command group that is a link to a
 directory. A linked lockfile or manifest is read and written only when it leads inside the project
-(for a lockfile under `--source`, the apply directory) and outside `.git`.
+(for a lockfile under `--source`, the apply directory) and outside `.git`. A `--config` or `--with`
+path elsewhere has to stay in the git repository it is written in.
 
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers

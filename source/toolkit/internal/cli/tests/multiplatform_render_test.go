@@ -233,7 +233,7 @@ func TestTheMCPStacksRenderForCodex(t *testing.T) {
 		{"penpot", map[string]any{"url": "http://localhost:4401/mcp"}},
 		{"context7", map[string]any{
 			"command":  "npx",
-			"args":     []any{"-y", "@upstash/context7-mcp"},
+			"args":     []any{"-y", "@upstash/context7-mcp@4.9.15"},
 			"env_vars": []any{"CONTEXT7_API_KEY"},
 		}},
 	} {

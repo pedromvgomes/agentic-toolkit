@@ -400,15 +400,19 @@ forms, and no other:
 
 A server with a reference anywhere else in `command`, `args`, `env`, `url`
 or `headers`, `${VAR:-default}` included, is left out, and the render names
-it and the field. `extensions.codex` `args`, `url` and `env_vars` give such
-a server a form Codex takes, which is how the catalog's two do it:
+it and the field. `extensions.codex` gives such a server a form Codex takes:
+`args` and `url` replace the canonical ones, a name in `env_vars` replaces
+the `env` entry of that name, and `bearer_token_env_var` replaces an
+`Authorization` header. The catalog's two do it this way:
 
 - **Context7** reads `CONTEXT7_KEY` on Claude and `CONTEXT7_API_KEY` on
   Codex. Export both to use one key on both.
 - **Penpot** reads `PENPOT_MCP_URL` on Claude. On Codex it is the local
   server, `http://localhost:4401/mcp`. A remote Penpot's URL carries your
   MCP key, so add it to `~/.codex/config.toml` under another server name,
-  where it is not committed.
+  where it is not committed. Don't do this if you render with `--scope
+  user`: agtk then owns `mcp_servers` in that file, and the next render
+  drops a server you added by hand.
 
 Codex takes `extensions.codex.bearer_token_env_var` on a streamable http
 server only; on a stdio server the render leaves it out and says so.
@@ -488,11 +492,12 @@ project.
 A link that agtk would otherwise pass over fails the command too: one whose target does not exist,
 and a skill, agent or command group that is a link to a directory.
 
-The entry manifest, the lockfile and the review manifest `agtk code-review init` writes may be a
+The entry manifest, the lockfile and the review manifest may be a
 link, or sit under one, as long as it leads to a place inside the project (for a lockfile under
 `--source`, the apply directory) and outside any `.git` directory. Otherwise every command that uses
-the file fails before it reads or writes it. A `--config` file below the working directory has to
-stay inside the working directory; one elsewhere is yours to choose.
+the file fails before it reads or writes it. A path you give with `--config` or `--with` has to stay
+inside the working directory or, when it is elsewhere, inside the git repository it is written in.
+Outside any repository it is yours to choose, links included.
 
 `--scope user` is exempt from the check on rendered paths: only you can place a link in your home
 directory, so a directory you link elsewhere is followed. A link at a rendered file's own name is
