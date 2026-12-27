@@ -289,7 +289,32 @@ func TestRender_SkillInvocationNotice(t *testing.T) {
 			if string(got) != c.want {
 				t.Errorf("SKILL.md = %q, want %q", got, c.want)
 			}
+			_, err = os.Stat(filepath.Join(tmp, ".agents/skills/foo/agents/openai.yaml"))
+			if written, want := err == nil, strings.HasPrefix(c.name, "disabled"); written != want {
+				t.Errorf("invocation policy written = %v, want %v", written, want)
+			}
 		})
+	}
+}
+
+// A skill's own metadata file is the author's, so agtk's policy does not
+// replace it, and the render says what is lost.
+func TestRender_ASkillsOwnMetadataFileIsKept(t *testing.T) {
+	tmp := t.TempDir()
+	d := pdSkill("foo", "d", "b\n", ".", "default", makeFS(map[string]string{"SKILL.md": "s", "agents/openai.yaml": "own"}))
+	d.EntryPath = "SKILL.md"
+	d.Definition.(*definitions.Skill).Extensions.Claude = &definitions.ClaudeSkillExt{DisableModelInvocation: true}
+	var out bytes.Buffer
+	if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(tmp, ".agents/skills/foo/agents/openai.yaml"))
+	if err != nil || string(got) != "own" {
+		t.Errorf("agents/openai.yaml = %q, %v; want the skill's own", got, err)
+	}
+	const note = "codex: skill \"foo\": disable_model_invocation only stated in its body: the skill ships its own agents/openai.yaml\n"
+	if !strings.Contains(out.String(), note) {
+		t.Errorf("output = %q, want %q", out.String(), note)
 	}
 }
 

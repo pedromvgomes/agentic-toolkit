@@ -93,8 +93,12 @@ func TestCommand_SiblingCommandsStayOutOfEachOthersBundles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		if len(entries) != 1 || entries[0].Name() != "SKILL.md" {
-			t.Errorf("%s bundle holds more than its own SKILL.md: %v", name, entries)
+		if len(entries) != 2 || entries[0].Name() != "SKILL.md" || entries[1].Name() != "agents" {
+			t.Errorf("%s bundle holds more than its own SKILL.md and policy: %v", name, entries)
+		}
+		policy, err := os.ReadFile(filepath.Join(tmp, ".agents/skills", name, "agents", "openai.yaml"))
+		if err != nil || string(policy) != "policy:\n  allow_implicit_invocation: false\n" {
+			t.Errorf("%s policy = %q, %v", name, policy, err)
 		}
 	}
 }

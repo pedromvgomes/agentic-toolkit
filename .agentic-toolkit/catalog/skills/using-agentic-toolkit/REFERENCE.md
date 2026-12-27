@@ -483,8 +483,8 @@ An agent's `extensions.codex.mcp_servers` names `mcp` definitions (an unknown na
 a server Codex cannot take is left out and reported), and `skills_config` is a list, written as
 `[[skills.config]]`.
 On `codex` an agent's `tools:` restricts nothing and the files beside its `AGENT.md` are not written
-(the render reports both, the first only without `extensions.codex.sandbox_mode`), and a skill with
-`disable_model_invocation` says so in its body only.
+(the render reports both, the first only without `extensions.codex.sandbox_mode`). A skill with
+`disable_model_invocation` and a converted command get an `agents/openai.yaml` that hides them from the model.
 
 **Codex expands no `${VAR}` in an MCP server.** The adapter translates an `env` entry
 `NAME: ${NAME}`, a header that is exactly `${VAR}` and `Authorization: Bearer ${VAR}`. A server

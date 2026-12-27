@@ -8,9 +8,9 @@ import (
 )
 
 // commandInvocationNotice opens the skill body of every converted command and
-// of every skill that sets disable_model_invocation. Codex has no frontmatter
-// flag matching it, so the restriction — a user runs it, the model does not
-// reach for it — is stated in the body.
+// of every skill that sets disable_model_invocation: a user runs it, the model
+// does not reach for it. invocationPolicyOp keeps such a skill off the list
+// the model picks from; this holds for a model that finds the file by itself.
 const commandInvocationNotice = "> Run this only when the user explicitly asks for it — do not invoke it on your own."
 
 // renderCommandAsSkill renders a command as a Codex skill. Codex retired

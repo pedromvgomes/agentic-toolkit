@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -68,6 +69,14 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 				return nil, err
 			}
 			ops = append(ops, copied...)
+			if modelMayNotInvoke(d.Definition.(*definitions.Skill)) {
+				policy := invocationPolicyOp(rts, d.Name)
+				if slices.ContainsFunc(append(built, copied...), func(op fsops.WholeOp) bool { return op.RelPath == policy.RelPath }) {
+					notes = append(notes, fmt.Sprintf("codex: skill %q: disable_model_invocation only stated in its body: the skill ships its own %s", d.Name, invocationPolicyFile))
+				} else {
+					ops = append(ops, policy)
+				}
+			}
 		case definitions.CategoryRule:
 			r := d.Definition.(*definitions.Rule)
 			rules = append(rules, r)
@@ -83,12 +92,13 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 			}
 			// A command is a single file, not a bundle directory, so
 			// there are no companion files to carry across — only the
-			// converted SKILL.md the skill directory is created for.
+			// converted SKILL.md the skill directory is created for, and
+			// its invocation policy.
 			content, err := renderCommandAsSkill(d.Definition)
 			if err != nil {
 				return nil, err
 			}
-			ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, ".agents/skills/"+d.Name, "SKILL.md", content))
+			ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, ".agents/skills/"+d.Name, "SKILL.md", content), invocationPolicyOp(rts, d.Name))
 		case definitions.CategoryAgent:
 			op, agentNotes, err := planAgent(d, rts, mcpNames, mcpServers)
 			if err != nil {
@@ -180,6 +190,21 @@ func companionFiles(d resolver.PlannedDefinition) ([]string, error) {
 	return names, err
 }
 
+// invocationPolicyFile is where Codex reads a skill's metadata, relative to
+// the skill's directory.
+const invocationPolicyFile = "agents/openai.yaml"
+
+// invocationPolicyOp plans the metadata file that keeps the skill called name
+// out of the list Codex gives the model, so only a user starts it.
+func invocationPolicyOp(rts roots, name string) fsops.WholeOp {
+	return fsops.SingleFileOp(rts.ProjectRoot, ".agents/skills/"+name, invocationPolicyFile, []byte("policy:\n  allow_implicit_invocation: false\n"))
+}
+
+// modelMayNotInvoke reports whether s is only for a user to start.
+func modelMayNotInvoke(s *definitions.Skill) bool {
+	return s.Extensions.Claude != nil && s.Extensions.Claude.DisableModelInvocation
+}
+
 // renderSkill renders a skill's SKILL.md. Codex's documented frontmatter
 // shape is just name and description — no allowed-tools or argument-hint
 // vocabulary the way Claude's skills have. A skill Claude's model may not
@@ -191,7 +216,7 @@ func renderSkill(def definitions.Definition) ([]byte, error) {
 		Description string `yaml:"description"`
 	}
 	body := s.Body
-	if ext := s.Extensions.Claude; ext != nil && ext.DisableModelInvocation {
+	if modelMayNotInvoke(s) {
 		body = strings.TrimSpace(commandInvocationNotice + "\n\n" + strings.TrimSpace(body))
 	}
 	return frontmatterPlusBody(fm{Name: s.Name, Description: s.Description}, body)
