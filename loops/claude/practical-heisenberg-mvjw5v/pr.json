@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "622e6cf5a0bb",
+      "head": "5254956a0619da769b2d20b420def0a83b43fc38",
+      "pass": 3,
+      "step": "pass",
+      "time": "2026-12-27T20:59:52Z"
+    }
+  ],
   "branch": "claude/practical-heisenberg-mvjw5v",
   "created": "2026-12-27T14:11:16Z",
   "entries": [
