@@ -439,13 +439,13 @@ type OpenCodeMCPExt struct {
 type CodexMCPExt struct {
 	Args              []string `yaml:"args,omitempty"                 agtkdoc:"Replaces the canonical args when Codex needs different ones — a server told which client it is talking to, say. Stdio transport only; omit to inherit the canonical args."`
 	URL               string   `yaml:"url,omitempty"                  agtkdoc:"Replaces the canonical url, say when that one holds a variable Codex does not expand. Http transport only; omit to inherit the canonical url."`
-	EnvVars           []string `yaml:"env_vars,omitempty"             agtkdoc:"Names of variables Codex copies from its environment into the server's, added to those the canonical env passes through. Stdio transport only."`
+	EnvVars           []string `yaml:"env_vars,omitempty"             agtkdoc:"Names of variables Codex copies from its environment into the server's, added to those the canonical env passes through. A name listed here replaces the canonical env entry of that name. Stdio transport only."`
 	EnabledTools      []string `yaml:"enabled_tools,omitempty"        agtkdoc:"Tool allowlist for this server (Codex-specific)."`
 	DisabledTools     []string `yaml:"disabled_tools,omitempty"       agtkdoc:"Tool denylist for this server (Codex-specific)."`
 	ApprovalMode      string   `yaml:"approval_mode,omitempty"        agtkdoc:"Default tool-approval behaviour for this server, rendered as Codex's default_tools_approval_mode (Codex-specific)."`
 	StartupTimeoutSec int      `yaml:"startup_timeout_sec,omitempty"  agtkdoc:"Seconds to wait for the server to start (Codex-specific)."`
 	Required          bool     `yaml:"required,omitempty"             agtkdoc:"If true, Codex refuses to start without this server (Codex-specific)."`
-	BearerTokenEnvVar string   `yaml:"bearer_token_env_var,omitempty" agtkdoc:"Env var holding a bearer token for this server (Codex-specific)."`
+	BearerTokenEnvVar string   `yaml:"bearer_token_env_var,omitempty" agtkdoc:"Env var holding a bearer token for this server (Codex-specific). Replaces a canonical Authorization header."`
 }
 
 func (m *MCPServer) GetCommon() *Common { return &m.Common }

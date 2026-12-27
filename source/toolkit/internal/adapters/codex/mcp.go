@@ -27,7 +27,8 @@ func unexpanded(field string) string {
 // stdioEntry builds the table of a stdio server, or returns the reason it
 // cannot be written. An env entry passing a variable through under its own
 // name becomes one of env_vars, the names Codex copies from its own
-// environment into the server's.
+// environment into the server's. A name the extension lists there replaces
+// the env entry of that name, whatever it holds.
 func stdioEntry(m *definitions.MCPServer, ext definitions.CodexMCPExt) (map[string]any, string) {
 	// A Codex args override replaces the canonical argv rather than
 	// extending it: the difference it exists for is one flag's value,
@@ -46,6 +47,7 @@ func stdioEntry(m *definitions.MCPServer, ext definitions.CodexMCPExt) (map[stri
 	passed := slices.Clone(ext.EnvVars)
 	for _, name := range slices.Sorted(maps.Keys(m.Env)) {
 		switch value := m.Env[name]; {
+		case slices.Contains(ext.EnvVars, name):
 		case value == "${"+name+"}":
 			passed = append(passed, name)
 		case variableReference.MatchString(value):
@@ -71,7 +73,8 @@ func stdioEntry(m *definitions.MCPServer, ext definitions.CodexMCPExt) (map[stri
 // httpEntry builds the table of a streamable-http server, or returns the
 // reason it cannot be written. A header that is exactly a variable, or a
 // bearer token taken from one in Authorization, names the variable for
-// Codex to read.
+// Codex to read. The extension's bearer_token_env_var replaces an
+// Authorization header, whatever it holds.
 func httpEntry(m *definitions.MCPServer, ext definitions.CodexMCPExt) (map[string]any, string) {
 	url := m.URL
 	if ext.URL != "" {
@@ -87,6 +90,7 @@ func httpEntry(m *definitions.MCPServer, ext definitions.CodexMCPExt) (map[strin
 		bearer := bearerVariable.FindStringSubmatch(value)
 		whole := wholeVariable.FindStringSubmatch(value)
 		switch {
+		case ext.BearerTokenEnvVar != "" && strings.EqualFold(name, "Authorization"):
 		case bearer != nil && strings.EqualFold(name, "Authorization"):
 			entry["bearer_token_env_var"] = bearer[1]
 		case whole != nil:

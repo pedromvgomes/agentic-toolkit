@@ -380,15 +380,19 @@ forms, and no other:
 
 A server with a reference anywhere else in `command`, `args`, `env`, `url`
 or `headers`, `${VAR:-default}` included, is left out, and the render names
-it and the field. `extensions.codex` `args`, `url` and `env_vars` give such
-a server a form Codex takes, which is how the catalog's two do it:
+it and the field. `extensions.codex` gives such a server a form Codex takes:
+`args` and `url` replace the canonical ones, a name in `env_vars` replaces
+the `env` entry of that name, and `bearer_token_env_var` replaces an
+`Authorization` header. The catalog's two do it this way:
 
 - **Context7** reads `CONTEXT7_KEY` on Claude and `CONTEXT7_API_KEY` on
   Codex. Export both to use one key on both.
 - **Penpot** reads `PENPOT_MCP_URL` on Claude. On Codex it is the local
   server, `http://localhost:4401/mcp`. A remote Penpot's URL carries your
   MCP key, so add it to `~/.codex/config.toml` under another server name,
-  where it is not committed.
+  where it is not committed. Don't do this if you render with `--scope
+  user`: agtk then owns `mcp_servers` in that file, and the next render
+  drops a server you added by hand.
 
 Three things to know before opting into `codex`:
 

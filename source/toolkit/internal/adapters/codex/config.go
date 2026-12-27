@@ -12,6 +12,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 // configPath returns the target path for the project-scoped config.toml.
@@ -183,7 +184,7 @@ func reportNotes(stdout io.Writer, notes []string) {
 		return
 	}
 	for _, n := range notes {
-		fmt.Fprintf(stdout, "%s\n", n)
+		fmt.Fprintln(stdout, termsafe.Visible(n))
 	}
 }
 
