@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +14,7 @@ import (
 // checkout that happens to write the manifest last re-locks against the
 // network on a repo whose committed lockfile was perfectly usable, and an
 // mtime-preserving restore renders from a lockfile that no longer matches.
-func TestLockIsStale_ComparesContentNotModTime(t *testing.T) {
+func TestFreshLock_ComparesContentNotModTime(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	lockPath := filepath.Join(dir, "lock.yaml")
@@ -27,16 +29,16 @@ func TestLockIsStale_ComparesContentNotModTime(t *testing.T) {
 	// that stale; content does not.
 	touch(t, cfgPath, time.Now().Add(time.Hour))
 
-	stale, err := lockIsStale(cfgPath, lockPath)
+	lock, err := freshLock(cfgPath, lockPath)
 	if err != nil {
-		t.Fatalf("lockIsStale: %v", err)
+		t.Fatalf("freshLock: %v", err)
 	}
-	if stale {
+	if lock == nil {
 		t.Error("an unchanged manifest was called stale, forcing a needless network re-lock")
 	}
 }
 
-func TestLockIsStale_EditedManifestIsStaleEvenWithAnOlderModTime(t *testing.T) {
+func TestFreshLock_EditedManifestIsStaleEvenWithAnOlderModTime(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	lockPath := filepath.Join(dir, "lock.yaml")
@@ -53,11 +55,11 @@ func TestLockIsStale_EditedManifestIsStaleEvenWithAnOlderModTime(t *testing.T) {
 	// than the lockfile it no longer matches.
 	touch(t, cfgPath, time.Now().Add(-time.Hour))
 
-	stale, err := lockIsStale(cfgPath, lockPath)
+	lock, err := freshLock(cfgPath, lockPath)
 	if err != nil {
-		t.Fatalf("lockIsStale: %v", err)
+		t.Fatalf("freshLock: %v", err)
 	}
-	if !stale {
+	if lock != nil {
 		t.Error("an edited manifest was called fresh; sync would render from a lockfile that does not match it")
 	}
 }
@@ -66,7 +68,7 @@ func TestLockIsStale_EditedManifestIsStaleEvenWithAnOlderModTime(t *testing.T) {
 // against. Treating that as fresh would carry the mtime-era ambiguity
 // forward indefinitely; treating it as stale costs one re-lock and then
 // converges.
-func TestLockIsStale_ALockfileWithNoDigestIsStale(t *testing.T) {
+func TestFreshLock_ALockfileWithNoDigestIsStale(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	lockPath := filepath.Join(dir, "lock.yaml")
@@ -78,27 +80,48 @@ func TestLockIsStale_ALockfileWithNoDigestIsStale(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stale, err := lockIsStale(cfgPath, lockPath)
+	lock, err := freshLock(cfgPath, lockPath)
 	if err != nil {
-		t.Fatalf("lockIsStale: %v", err)
+		t.Fatalf("freshLock: %v", err)
 	}
-	if !stale {
+	if lock != nil {
 		t.Error("a lockfile recording no manifest digest was called fresh")
 	}
 }
 
-func TestLockIsStale_MissingLockfileIsStale(t *testing.T) {
+func TestFreshLock_MissingLockfileIsStale(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(cfgPath, []byte("version: 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stale, err := lockIsStale(cfgPath, filepath.Join(dir, "absent.yaml"))
+	lock, err := freshLock(cfgPath, filepath.Join(dir, "absent.yaml"))
 	if err != nil {
-		t.Fatalf("lockIsStale: %v", err)
+		t.Fatalf("freshLock: %v", err)
 	}
-	if !stale {
+	if lock != nil {
 		t.Error("a missing lockfile is not stale")
+	}
+}
+
+// Neither an unreadable manifest nor a lockfile that does not parse is a
+// reason to lock over what is there.
+func TestFreshLock_ReportsWhatItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	lockPath := filepath.Join(dir, "lock.yaml")
+
+	if lock, err := freshLock(cfgPath, lockPath); !errors.Is(err, fs.ErrNotExist) || lock != nil {
+		t.Errorf("a missing manifest: %v, %v", lock, err)
+	}
+	if err := os.WriteFile(cfgPath, []byte("version: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPath, []byte("sources: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := freshLock(cfgPath, lockPath); err == nil || lock != nil {
+		t.Errorf("a lockfile that does not parse: %v, %v", lock, err)
 	}
 }
 
