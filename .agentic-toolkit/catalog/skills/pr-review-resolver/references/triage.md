@@ -99,8 +99,9 @@ the checker refuses it.
 When the change edits `docs/THREAT_MODEL.md`, the phase has no origin base, or the file has moved on at
 the tip of the branch the change lands on (in a stack, the one the stack lands on), no dismissal cites that
 file, whatever it rests on, since the change may have written the line. Cite evidence outside it that
-settles the scenario, or escalate. The one exception, never for a no-gain dismissal, is a finding outside
-the security categories whose `harm` is `none`, such as one about the document's wording.
+settles the scenario, or escalate. Two dismissals are excepted: one with a `same_as`, which rests on the
+owner's record and not on the document, and, never for a no-gain dismissal, a finding outside the security
+categories whose `harm` is `none`, such as one about the document's wording.
 
 A line of code cited as evidence has to stop the scenario on every path it can take. None of these
 does, and a dismissal resting on one is an escalation:
@@ -785,7 +786,8 @@ next pass reviews those commits like any fix.
 - No finding is dismissed on evidence in `docs/THREAT_MODEL.md` when that file changed between the
   origin base and HEAD, or when there is no origin base to compare against: a change cannot accept its
   own risk. On the `pr` phase it is also refused, which is no violation, when the file differs from the one
-  the pass's `loop run` review read at the tip of the branch the change lands on. Only a finding outside the security categories whose `harm` is stated as `none` is exempt.
+  the pass's `loop run` review read at the tip of the branch the change lands on. Only a dismissal with a `same_as`, which rests on the owner's record, and a finding outside the security
+  categories whose `harm` is stated as `none` are exempt.
 - A finding worth fixing that lands on an earlier fix ends as its chain's `next_fix` says, and
   `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
   violation.
