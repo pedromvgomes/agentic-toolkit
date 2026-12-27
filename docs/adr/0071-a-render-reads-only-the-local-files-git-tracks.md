@@ -33,7 +33,7 @@ repository git cannot list fails the command.
   it, so a branch can have the index of a submodule already checked out answer for the person's own
   directory.
 - **Refuse uncommitted edits too.** It would keep a definition being written from rendering until each
-  edit is staged. The edits of a tracked file stay readable, which the threat model lists as a gap.
+  edit is staged. The edits of a tracked file stay readable, a risk the threat model accepts.
 - **Accept the risk.** Rendering a branch to look at it is ordinary, and nothing about it says that a
   secret moves into every agent's context.
 

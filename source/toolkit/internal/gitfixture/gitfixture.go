@@ -25,7 +25,8 @@ type Repo struct {
 
 // New creates an empty repository whose default branch is main. It isolates
 // git from the host's configuration, hooks and signing setup, and from a
-// repository named in the environment, for the rest of the test. It fails the test when git is not installed: every caller needs it.
+// repository named in the environment, for the rest of the test. It fails the
+// test when git is not installed: every caller needs it.
 func New(t testing.TB) *Repo {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
