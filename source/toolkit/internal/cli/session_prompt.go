@@ -13,14 +13,14 @@ import (
 )
 
 const (
-	sessionPromptSummary = "Report to the collector that finished background work woke the session"
+	sessionPromptSummary = "Report a submitted prompt's ids to the collector"
 	sessionPromptLong    = "Run it as Claude Code's UserPromptSubmit hook, whose JSON it reads on stdin.\n" +
-		"A prompt that starts with <task-notification> and names a <tool-use-id> is\n" +
-		"one Claude Code wrote because work left in the background finished. Its\n" +
-		"session_id, prompt_id and that tool use id are sent to the collector on\n" +
-		"usage.collector_port, waiting at most one second. The prompt's text is not\n" +
-		"sent. Any other prompt or input sends nothing, and neither does a terminal on\n" +
-		"stdin, which is not read.\n" +
+		"The session_id and prompt_id of every prompt are sent to the collector on\n" +
+		"usage.collector_port, waiting at most one second. A prompt that starts with\n" +
+		"<task-notification> and names a <tool-use-id> is one Claude Code wrote\n" +
+		"because work left in the background finished, and that tool use id is sent\n" +
+		"with them. The prompt's text is not sent. Input without both ids sends\n" +
+		"nothing, and neither does a terminal on stdin, which is not read.\n" +
 		"\n" +
 		"It prints nothing, since a hook's output enters the session: a configuration\n" +
 		"that does not load, a collector that is not running and a failed send are\n" +
@@ -66,22 +66,21 @@ func runSessionPrompt(ctx context.Context, inv *spec.Invocation) error {
 	if inv.Env.IsTerminal(spec.Stdin) {
 		return nil
 	}
-	body, ok := wakeUpOf(inv.Env.Stdin)
+	body, ok := promptReportOf(inv.Env.Stdin)
 	if !ok {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, promptTimeout)
 	defer cancel()
 	if port, err := collectorPort(ctx, inv); err == nil {
-		_ = sessionreg.WakeUp(ctx, port, body)
+		_ = sessionreg.ReportPrompt(ctx, port, body)
 	}
 	return nil
 }
 
-// wakeUpOf reads a UserPromptSubmit hook's input. It reports false unless the
-// prompt is a task notification that names a tool use, under a session and a
-// prompt id. A notification quoted later in a prompt is the user's text.
-func wakeUpOf(stdin io.Reader) (sessionreg.PromptBody, bool) {
+// promptReportOf reads a UserPromptSubmit hook's input. It reports false unless
+// the input parses and holds a session id and a prompt id.
+func promptReportOf(stdin io.Reader) (sessionreg.PromptBody, bool) {
 	var input struct {
 		SessionID string `json:"session_id"`
 		PromptID  string `json:"prompt_id"`
@@ -91,15 +90,24 @@ func wakeUpOf(stdin io.Reader) (sessionreg.PromptBody, bool) {
 	if err != nil || json.Unmarshal(data, &input) != nil {
 		return sessionreg.PromptBody{}, false
 	}
-	rest, ok := strings.CutPrefix(input.Prompt, taskNotificationOpen)
+	body := sessionreg.PromptBody{SessionID: input.SessionID, PromptID: input.PromptID, ToolUseID: wakingToolUse(input.Prompt)}
+	return body, body.SessionID != "" && body.PromptID != ""
+}
+
+// wakingToolUse is the tool use a task notification names, and empty for any
+// other prompt. A notification quoted later in a prompt is the user's text.
+func wakingToolUse(prompt string) string {
+	rest, ok := strings.CutPrefix(prompt, taskNotificationOpen)
 	if !ok {
-		return sessionreg.PromptBody{}, false
+		return ""
 	}
 	_, rest, ok = strings.Cut(rest, toolUseIDOpen)
 	if !ok {
-		return sessionreg.PromptBody{}, false
+		return ""
 	}
 	id, _, ok := strings.Cut(rest, toolUseIDClose)
-	body := sessionreg.PromptBody{SessionID: input.SessionID, PromptID: input.PromptID, ToolUseID: id}
-	return body, ok && id != "" && body.SessionID != "" && body.PromptID != ""
+	if !ok {
+		return ""
+	}
+	return id
 }

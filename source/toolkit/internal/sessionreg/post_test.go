@@ -29,7 +29,7 @@ var endpoints = []struct {
 		path: "/v1/prompts",
 		want: `{"session_id":"s1","prompt_id":"q1","tool_use_id":"t1"}`,
 		send: func(ctx context.Context, port int) error {
-			return WakeUp(ctx, port, PromptBody{SessionID: "s1", PromptID: "q1", ToolUseID: "t1"})
+			return ReportPrompt(ctx, port, PromptBody{SessionID: "s1", PromptID: "q1", ToolUseID: "t1"})
 		},
 	},
 }

@@ -102,19 +102,34 @@ func TestSessionPromptPostsAWakeUpWithoutItsText(t *testing.T) {
 	}
 }
 
-func TestSessionPromptPostsNothingForAnythingElse(t *testing.T) {
+func TestSessionPromptPostsAnyOtherPromptWithoutAToolUseID(t *testing.T) {
+	config, posts := promptDaemon(t, false)
+	want := `/v1/prompts {"session_id":"s1","prompt_id":"q1","tool_use_id":""}`
+	for name, prompt := range map[string]string{
+		"typed":             "fix the build",
+		"quoted later":      "why does " + notification + " appear?",
+		"no tool use id":    "<task-notification><task-id>b1</task-id></task-notification>",
+		"empty tool use id": "<task-notification><tool-use-id></tool-use-id>",
+		"unclosed tool use": "<task-notification><tool-use-id>toolu_1",
+	} {
+		silentSuccess(t, name, sessionPrompt(t, config, promptInput(t, "s1", "q1", prompt), false))
+		if len(posts) != 1 {
+			t.Fatalf("%s: %d posts, want 1", name, len(posts))
+		}
+		if got := <-posts; got != want {
+			t.Errorf("%s: post = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestSessionPromptPostsNothingWithoutAUsableInput(t *testing.T) {
 	config, posts := promptDaemon(t, false)
 	for name, stdin := range map[string]string{
-		"typed":               promptInput(t, "s1", "q1", "fix the build"),
-		"quoted later":        promptInput(t, "s1", "q1", "why does "+notification+" appear?"),
-		"no tool use id":      promptInput(t, "s1", "q1", "<task-notification><task-id>b1</task-id></task-notification>"),
-		"empty tool use id":   promptInput(t, "s1", "q1", "<task-notification><tool-use-id></tool-use-id>"),
-		"unclosed tool use":   promptInput(t, "s1", "q1", "<task-notification><tool-use-id>toolu_1"),
 		"no session id":       promptInput(t, "", "q1", notification),
 		"no prompt id":        promptInput(t, "s1", "", notification),
 		"malformed":           `{"session_id":"s1","prompt":`,
 		"empty input":         "",
-		"mistyped session id": `{"session_id":1,"prompt_id":"q1","prompt":"<task-notification><tool-use-id>t</tool-use-id>"}`,
+		"mistyped session id": `{"session_id":1,"prompt_id":"q1","prompt":"fix"}`,
 	} {
 		silentSuccess(t, name, sessionPrompt(t, config, stdin, false))
 	}

@@ -34,9 +34,9 @@ func Register(ctx context.Context, port int, body RegistrationBody) error {
 	return post(ctx, baseURL(port), "/v1/sessions", body)
 }
 
-// WakeUp reports a submitted prompt to the Daemon, as Register does a session.
+// ReportPrompt reports a submitted prompt to the Daemon, as Register does a session.
 // The Daemon answers a session nobody registered the same as a registered one.
-func WakeUp(ctx context.Context, port int, body PromptBody) error {
+func ReportPrompt(ctx context.Context, port int, body PromptBody) error {
 	return post(ctx, baseURL(port), "/v1/prompts", body)
 }
 
