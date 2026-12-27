@@ -81,7 +81,7 @@ func monitorUnder(parent, dir string, port int) provider.Monitor {
 			return parent
 		}
 		return ""
-	}, dir, port)
+	}, dir, port, time.Now())
 }
 
 const monitoredAnswer = `{"type":"result","subtype":"success","is_error":false,"session_id":"s","result":"",` +

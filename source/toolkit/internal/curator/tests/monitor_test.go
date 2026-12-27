@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/curator"
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
@@ -42,7 +43,7 @@ func monitored(t *testing.T, dir string) (provider.Monitor, func() []sessionreg.
 		}
 		return ""
 	}
-	m := provider.NewMonitor(getenv, dir, srv.Listener.Addr().(*net.TCPAddr).Port)
+	m := provider.NewMonitor(getenv, dir, srv.Listener.Addr().(*net.TCPAddr).Port, time.Now())
 	return m, func() []sessionreg.RegistrationBody {
 		mu.Lock()
 		defer mu.Unlock()

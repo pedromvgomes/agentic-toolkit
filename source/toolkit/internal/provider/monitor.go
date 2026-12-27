@@ -32,9 +32,9 @@ type Monitor struct {
 }
 
 // NewMonitor is the Monitor of a command running in dir, "" being this
-// process's own directory. It is the zero value unless AGTK_SESSION_ID is set
-// and not blank.
-func NewMonitor(getenv func(string) string, dir string, collectorPort int) Monitor {
+// process's own directory, that started at startedAt. It is the zero value
+// unless AGTK_SESSION_ID is set and not blank.
+func NewMonitor(getenv func(string) string, dir string, collectorPort int, startedAt time.Time) Monitor {
 	parent := strings.TrimSpace(getenv(sessioninit.EnvSessionID))
 	if parent == "" {
 		return Monitor{}
@@ -52,7 +52,7 @@ func NewMonitor(getenv func(string) string, dir string, collectorPort int) Monit
 		// its children's rows wait for. Waiting on any other parent holds rows
 		// back that a finished CI job then loses.
 		awaitParent: getenv("CLAUDE_CODE_SESSION_ID") == parent,
-		startedAt:   time.Now().UTC(),
+		startedAt:   startedAt.UTC(),
 	}
 }
 

@@ -93,11 +93,8 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCollector(t, nil)
 			dir := t.TempDir()
-			before := time.Now()
-			m := NewMonitor(getenv(tc.vars), dir, c.port)
-			after := time.Now()
-			// A run launched later than the Monitor was made sends the Monitor's time.
-			time.Sleep(time.Millisecond)
+			commandStart := time.Now().Add(-time.Hour)
+			m := NewMonitor(getenv(tc.vars), dir, c.port, commandStart)
 			first, second := m.Session(context.Background(), "claudecode"), m.Session(context.Background(), "claudecode")
 			if first.ID == second.ID {
 				t.Errorf("two runs share the id %q", first.ID)
@@ -107,8 +104,8 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 				t.Fatalf("registrations = %+v, want two", got)
 			}
 			started := got[0].StartedAt
-			if started.Before(before.Round(0)) || started.After(after.Round(0)) {
-				t.Errorf("started_at = %v, want the time the Monitor was made, %v to %v", started, before, after)
+			if !started.Equal(commandStart) || started.Location() != time.UTC {
+				t.Errorf("started_at = %v, want the command's start %v in UTC", started, commandStart)
 			}
 			for i, s := range []Session{first, second} {
 				if _, err := uuid.Parse(s.ID); err != nil {
@@ -131,8 +128,8 @@ func TestNothingIsRegisteredWithoutAParentSessionOrForCodex(t *testing.T) {
 	c := newCollector(t, nil)
 	for name, m := range map[string]Monitor{
 		"zero":  {},
-		"unset": NewMonitor(getenv(map[string]string{"CLAUDE_CODE_SESSION_ID": "x"}), "", c.port),
-		"blank": NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": " \t"}), "", c.port),
+		"unset": NewMonitor(getenv(map[string]string{"CLAUDE_CODE_SESSION_ID": "x"}), "", c.port, time.Now()),
+		"blank": NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": " \t"}), "", c.port, time.Now()),
 	} {
 		if m != (Monitor{}) {
 			t.Errorf("%s: monitor = %+v, want the zero value", name, m)
@@ -141,7 +138,7 @@ func TestNothingIsRegisteredWithoutAParentSessionOrForCodex(t *testing.T) {
 			t.Errorf("%s: session = %+v, want none", name, got)
 		}
 	}
-	m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port)
+	m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port, time.Now())
 	if got := m.Session(context.Background(), "codex"); got != (Session{}) {
 		t.Errorf("codex: session = %+v, want none", got)
 	}
@@ -152,7 +149,7 @@ func TestNothingIsRegisteredWithoutAParentSessionOrForCodex(t *testing.T) {
 
 func TestAFailedRegistrationStillGivesTheRunItsID(t *testing.T) {
 	c := newCollector(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-	m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port)
+	m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", c.port, time.Now())
 	got := m.Session(context.Background(), "claudecode")
 	if got.ID == "" || got.Registered {
 		t.Errorf("session = %+v, want an id that is not registered", got)
@@ -177,7 +174,7 @@ func TestASlowCollectorDelaysARunByNoMoreThanTheBound(t *testing.T) {
 		"probe": identity.Listener.Addr().(*net.TCPAddr).Port,
 		"post":  post.port,
 	} {
-		m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", port)
+		m := NewMonitor(getenv(map[string]string{"AGTK_SESSION_ID": "parent"}), "", port, time.Now())
 		start := time.Now()
 		got := m.Session(context.Background(), "claudecode")
 		if took := time.Since(start); took > time.Second {
