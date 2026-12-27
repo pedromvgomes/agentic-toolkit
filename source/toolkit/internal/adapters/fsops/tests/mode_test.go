@@ -327,16 +327,24 @@ func TestPreflightNamesEveryEntryThatLeavesTheRootAndEachPathOnce(t *testing.T) 
 	project := t.TempDir()
 	root := filepath.Join(project, ".claude")
 	m := fsops.NewManifestState()
-	m.Files["../x"], m.Files["."], m.Files[".git/config"] = "h", "h", "h"
+	m.Files["../x"], m.Files["."], m.Files[".git/config"], m.Files["out/f"] = "h", "h", "h", "h"
 	op := fsops.WholeOp{AbsPath: filepath.Join(root, ".git", "config")}
+	linked := fsops.WholeOp{AbsPath: filepath.Join(root, "out", "f")}
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "out")); err != nil {
+		t.Fatal(err)
+	}
 
-	err := fsops.New("test").Preflight(fsops.Paths{Project: project, Root: root, Ops: []fsops.WholeOp{op, {AbsPath: filepath.Join(root, "z")}}, Manifest: m})
+	err := fsops.New("test").Preflight(fsops.Paths{Project: project, Root: root, Ops: []fsops.WholeOp{linked, op, {AbsPath: filepath.Join(root, "z")}}, Manifest: m})
 
 	sidecar := filepath.Join(root, fsops.ManifestFileName)
 	want := fmt.Sprintf("test: %s: entry %q leaves %s or names a .git directory; delete the entry\n", sidecar, ".", root) +
 		fmt.Sprintf("test: %s: entry %q leaves %s or names a .git directory; delete the entry\n", sidecar, "../x", root) +
 		fmt.Sprintf("test: %s: entry %q leaves %s or names a .git directory; delete the entry\n", sidecar, ".git/config", root) +
-		fmt.Sprintf("test: %s leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it", op.AbsPath)
+		fmt.Sprintf("test: %s leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it\n", op.AbsPath) +
+		fmt.Sprintf("test: %s leads outside the project or into a .git directory; remove the symbolic link on that path, or the .git folder from the definition that has it", linked.AbsPath)
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
