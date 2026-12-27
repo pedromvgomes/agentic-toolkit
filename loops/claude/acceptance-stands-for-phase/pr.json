@@ -1982,6 +1982,17 @@
       "pass": 4,
       "relay_run": 52083571611,
       "thread": 5065371607
+    },
+    {
+      "closed": false,
+      "finding": "c300c2cb32da",
+      "id": "pyd3hustddai",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 6
     }
   ],
   "raised": [
