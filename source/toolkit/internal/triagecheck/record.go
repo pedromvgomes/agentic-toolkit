@@ -1828,10 +1828,11 @@ func (p pendingChecks) redesignedChain(fp string) string {
 	return ""
 }
 
-// matched reports whether fp was last dismissed as an accepted finding's risk.
+// matched reports whether fp, which awaits the check, was last dismissed as an
+// accepted finding's risk.
 func (p pendingChecks) matched(fp string) bool {
 	entries := p.byFP[fp]
-	return len(entries) > 0 && sameAs(entries[len(entries)-1]) != ""
+	return sameAs(entries[len(entries)-1]) != ""
 }
 
 // byFingerprint is the entries at each index of awaiting, by fingerprint.
