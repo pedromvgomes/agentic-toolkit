@@ -21,6 +21,7 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
@@ -139,6 +140,17 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		// the collector has no use for. An empty value sends none.
 		inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"] = ""
+		// The user's traces backend falls back to the generic variables set
+		// above, so the inherited values are named for traces alone. Without a
+		// traces endpoint the traces go to the collector, which gets no header.
+		if os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != "" {
+			for _, name := range []string{"HEADERS", "PROTOCOL"} {
+				traces, generic := "OTEL_EXPORTER_OTLP_TRACES_"+name, os.Getenv("OTEL_EXPORTER_OTLP_"+name)
+				if os.Getenv(traces) == "" && generic != "" {
+					inv.Env[traces] = generic
+				}
+			}
+		}
 	}
 	return inv, nil
 }

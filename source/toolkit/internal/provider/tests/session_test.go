@@ -51,6 +51,7 @@ func command(t *testing.T, name string, session provider.Session) agentic.Invoca
 // child's is set on the invocation and this process keeps its own.
 func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 	t.Setenv("AGTK_SESSION_ID", "parent")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
 	defer func() {
 		if got := os.Getenv("AGTK_SESSION_ID"); got != "parent" {
 			t.Errorf("this process's AGTK_SESSION_ID = %q", got)
@@ -73,6 +74,42 @@ func TestAClaudeRunIsGivenItsSession(t *testing.T) {
 		}
 		if !reflect.DeepEqual(inv.Env, want) {
 			t.Errorf("registered=%v: env = %v, want %v", registered, inv.Env, want)
+		}
+	}
+}
+
+// The generic headers and protocol a registered run sets reach every signal
+// that names none of its own, the user's traces backend included.
+func TestARegisteredRunKeepsTheTracesBackendsSettings(t *testing.T) {
+	const endpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+	const headers, protocol = "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer t")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
+	for _, c := range []struct {
+		name, endpoint, set string
+		want                map[string]string
+	}{
+		{"inherited", "https://traces.example/v1/traces", "", map[string]string{headers: "Authorization=Bearer t", protocol: "grpc"}},
+		{"named for traces", "https://traces.example/v1/traces", "own", map[string]string{}},
+		{"no traces endpoint", "", "", map[string]string{}},
+	} {
+		t.Setenv(endpoint, c.endpoint)
+		t.Setenv(headers, c.set)
+		t.Setenv(protocol, c.set)
+		env := command(t, "claudecode", provider.Session{ID: sessionID, Registered: true, CollectorPort: 4318}).Env
+		got := map[string]string{}
+		for _, k := range []string{headers, protocol} {
+			if v, ok := env[k]; ok {
+				got[k] = v
+			}
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: traces variables = %v, want %v", c.name, got, c.want)
+		}
+		for _, k := range []string{"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"} {
+			if v, ok := env[k]; !ok || v != "" {
+				t.Errorf("%s: %s = %q, set=%v, want it blanked", c.name, k, v, ok)
+			}
 		}
 	}
 }
