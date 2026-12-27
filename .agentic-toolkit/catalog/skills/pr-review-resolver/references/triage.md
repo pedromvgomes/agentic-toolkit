@@ -691,7 +691,7 @@ overturned dismissal: one that lands on an earlier fix is fixed as "When a fix k
 findings" says.
 
 Either report may also carry `"other_commits": [{"commit": "<sha>", "reason": "…"}]` beside
-`entries`, for each commit of the step that no `fixed` entry names: a lydite mutant killed, a
+`entries`, for each commit of the step that no `fixed` entry names: a lydite finding fixed, a
 change another thread asked for, or a further commit of a finding fixed by several. `reason` says
 why the commit is there. The ledger keeps the list on the step, `loop report` prints it, and the
 next pass reviews those commits like any fix.

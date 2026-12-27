@@ -36,8 +36,8 @@ asked, so go on to the wait.
   - a failed check (a build, a test, a lint job, a scan) → read its log, and hand the fix to a
     fresh `task-implementer`, bounded to the files the failure names, as step 6 does;
   - a ❌ lydite row (a failed test, a scan finding, a coverage drop, a surviving mutant) → the
-    same. A surviving mutant is killed with a test, and its lydite comment is never replied to:
-    lydite removes it on its next run;
+    same. A surviving mutant is killed with a test, and no lydite comment is ever replied to:
+    lydite removes it on its next run once the finding is gone;
   - a waiting review thread → interactive, `pr-review-resolver`, whose plan the person approves
     before anything is committed; unattended,
     `pr-review-resolver <N> --unattended --checked-authors`, which acts only when every
