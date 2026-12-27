@@ -104,7 +104,7 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if err := a.ask(ctx); err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(asking.questions, func(q reviewpost.Question) bool { return savedQuestion(q).Waits() }) {
+	if !asking.waits() {
 		return nil
 	}
 	return labelNeedsHuman(ctx, env, t, seam)
@@ -343,13 +343,19 @@ type asking struct {
 	questions []reviewpost.Question
 }
 
-// waits reports whether the loop still waits for an answer to q.
-func (a asking) waits(q reviewloop.Question) bool {
+// waits reports whether the loop waits for its owner. A question counts whether or
+// not it is on a thread yet.
+func (a asking) waits() bool {
+	return slices.ContainsFunc(a.questions, func(q reviewpost.Question) bool { return savedQuestion(q).Waits() })
+}
+
+// holds reports whether q is still asked.
+func (a asking) holds(q reviewloop.Question) bool {
 	return slices.ContainsFunc(a.questions, func(o reviewpost.Question) bool { return savedQuestion(o).Subject() == q.Subject() })
 }
 
 // loadAsking reads the pr phase's ledger of the branch checked out in root and what
-// it leaves to the owner, and closes the questions it waits for no more. The caller
+// it leaves to the owner, and closes the questions it asks no more. The caller
 // saves and releases it.
 func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
@@ -364,7 +370,7 @@ func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 		ledger.Release()
 		return nil, asking{}, err
 	}
-	ledger.CloseQuestions(asks.waits)
+	ledger.CloseQuestions(asks.holds)
 	return ledger, asks, nil
 }
 

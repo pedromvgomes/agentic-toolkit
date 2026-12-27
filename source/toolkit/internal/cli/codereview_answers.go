@@ -90,23 +90,24 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 		return err
 	}
 	defer ledger.Release()
-	waiting, err := applyAnswers(ctx, env, ledger, asking, apply, read)
-	if err != nil || !apply {
+	if err := applyAnswers(ctx, env, ledger, asking, apply, read); err != nil || !apply {
 		return err
 	}
 	if err := ledger.Save(); err != nil {
 		return fmt.Errorf("no answer was applied: %w", err)
 	}
-	if waiting || len(ledger.Questions()) == 0 {
-		return nil
+	// What still waits is read off the ledger the answers were applied to, as the next
+	// run reads it, so both decide the same about the label.
+	left, err := askingOf(ledger)
+	if err != nil || left.waits() || len(ledger.Questions()) == 0 {
+		return err
 	}
 	return unlabelNeedsHuman(ctx, env, read, seam)
 }
 
-// applyAnswers says what the thread of each question decides, records it in ledger,
-// and reports whether a question still waits. The caller saves the ledger when the
-// answers are to be applied.
-func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking asking, apply bool, read unanchoredRead) (waiting bool, err error) {
+// applyAnswers says what the thread of each question decides and records it in
+// ledger. The caller saves the ledger when the answers are to be applied.
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking asking, apply bool, read unanchoredRead) error {
 	before := ledger.Answers()
 	for _, a := range before {
 		fmt.Fprintf(env.Stdout, "already applied: %s %s, by %s: %s\n", questionName(a.Question, cmp.Or(a.Finding, a.Step)), a.Option, a.By, a.URL)
@@ -115,11 +116,11 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		if len(before) == 0 {
 			fmt.Fprintln(env.Stdout, "Nothing to apply: the loop waits for no answer on this pull request.")
 		}
-		return false, nil
+		return nil
 	}
 	threads, err := read.reader.ReadCommentThreads(ctx, read.pr.Number)
 	if err != nil {
-		return waiting, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
+		return fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
 	}
 	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
 	perms := reviewpost.ReadPermissionsOnce(read.reader)
@@ -129,7 +130,6 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.ID == saved.Thread })
 		if n < 0 {
 			fmt.Fprintf(env.Stdout, "not asked: %s is on no thread: run `agtk code-review ask --pr %d`\n", subject, read.pr.Number)
-			waiting = waiting || savedQuestion(q).Waits()
 			continue
 		}
 		name := questionName(saved.ID, subject)
@@ -139,13 +139,12 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		}
 		if answer == nil {
 			fmt.Fprintf(env.Stdout, "no answer yet: %s\n", name)
-			waiting = waiting || saved.Waits()
 			continue
 		}
 		reply := answer.Reply
 		if err := ledger.ApplyAnswer(reviewloop.Answer{Question: saved.ID, Option: answer.Option, Finding: q.Finding, Step: q.Step,
 			How: answer.How, By: reply.Author, URL: reply.URL, At: reply.CreatedAt}); err != nil {
-			return waiting, err
+			return err
 		}
 		how := ""
 		if answer.How != "" {
@@ -155,10 +154,10 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		if answer.Option == reviewpost.OptionStop {
 			fmt.Fprintf(env.Stdout, "The owner stops the loop. Its backlog item, if it has one, is to be labelled %s; the pull request stays open.\n", backlog.LabelFailed)
 			// Its owner ended it, so whatever else was asked waits for nothing.
-			return false, nil
+			return nil
 		}
 	}
-	return waiting, nil
+	return nil
 }
 
 // unlabelNeedsHuman takes agtk:needs-human off the pull request, with a token:

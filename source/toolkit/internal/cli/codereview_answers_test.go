@@ -404,6 +404,22 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 	}
 }
 
+func TestEveryUnansweredQuestionButTheOfferKeepsTheLabel(t *testing.T) {
+	t.Parallel()
+	for name, a := range map[string]asked{"a bug": askedBug(t), "a rejected step": askedAfter(t, rejectedStep), "an injection": askedAfter(t, askedInjection)} {
+		if out := a.apply(); !strings.Contains(out, "no answer yet: ") {
+			t.Errorf("%s is not read as unanswered:\n%s", name, out)
+		}
+		a.threads[len(a.threads)-1].id = 999
+		if out := a.apply(); !strings.Contains(out, "not asked: ") {
+			t.Errorf("%s is not read as on no thread:\n%s", name, out)
+		}
+		if len(a.posts) != 0 {
+			t.Errorf("%s is waited for, and answers wrote %v", name, a.posts)
+		}
+	}
+}
+
 // Anybody can write any number of replies, so a command reads an account's access
 // once however many of them it wrote, and the next command reads it again.
 func TestAnswersReadsEachAccountsAccessOnce(t *testing.T) {
