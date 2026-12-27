@@ -1,0 +1,18 @@
+{
+  "branch": "claude/nice-cerf-k99qrd",
+  "created": "2026-12-27T05:56:02Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "23d3d1f75dfb9dcaef3069f40be978371e10b0be",
+    "opened_by": "run",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T05:56:02Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
