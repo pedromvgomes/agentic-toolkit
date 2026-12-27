@@ -42,10 +42,16 @@ cloud containers and CI jobs lost with the session; a larger bound holds rows ac
 and a restart. A full Outbox drops its oldest rows and counts them.
 
 **Monitoring is opt-in per repo.** Claude Code ignores the telemetry-enabling variables in a
-repository's settings, so telemetry is enabled once per machine at user scope, or by the environment
-of a container or job. The daemon forwards only events of sessions registered by `agtk session init`
-or by `agtk` starting a child, and counts the rest as dropped. Repo and project are resolved by the
-daemon from the working directory a session registers; the account comes from the events.
+repository's settings, and a hook's `CLAUDE_ENV_FILE` reaches its Bash commands and not Claude Code
+itself. Telemetry is therefore enabled by `agtk monitor init`, which writes only its own variables into
+the `env` of Claude Code's user settings file and is run before Claude Code starts, or by the
+environment of a container or job. It is a command and not a user-scope stack, because a render owns the
+whole `env` key, would delete the variables a person wrote there, and cannot read the configured port.
+It sets the destination of the logs signal only, so a person's own metrics or traces keep theirs, and it
+refuses to redirect logs that already go elsewhere. The daemon forwards only events of sessions
+registered by `agtk session init` or by `agtk` starting a child, and counts the rest as dropped. Repo
+and project are resolved by the daemon from the working directory a session registers; the account comes
+from the events.
 
 **A session has an id and an environment.** `agtk session init <source> [id]` sets `AGTK_SESSION_ID`
 in the session's own environment only, never in a file, because several sessions can share a clone.
@@ -77,8 +83,11 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
   inherits the parent's session id adopts the parent's transcript.
 - `agtk usage login` and `logout` stay; the daemon is `agtk monitor`; the session is `agtk session
   init`.
-- Not established: cloud sessions, `grpc`, a hook-started daemon receiving a session's first
-  export, compaction against the session id, and the minimum Claude Code version
-  (2.1.348 is the only one measured).
+- Not established: cloud sessions, `grpc`, compaction against the session id, and the minimum Claude
+  Code version (2.1.348 and 2.1.358 are the ones measured).
+- A receiver that a session-start hook starts gets the session's first request, because the first
+  prompt waits for the hook; `agtk` itself as that receiver is not measured. `env` in the user settings
+  file starts the export, also in the directory `CLAUDE_CONFIG_DIR` names. Measured on 2.1.358 with a
+  stub API and a stub receiver.
 - `/clear` gives a Claude Code session a new id and a new, empty `CLAUDE_ENV_FILE`, and no hook sees what
   an earlier hook wrote there; resuming keeps the id and the file. Measured on 2.1.358.
