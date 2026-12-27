@@ -246,8 +246,8 @@ RED included; never a GREEN remark or a prompt-injection finding, which is left 
 It stands for the rest of the review phase: a later pass's finding of the same risk, on the same
 unchanged lines and no more severe, is accepted with it, whatever fingerprint the review gave it. The owner records it by running `agtk code-review accept`, which is not
 pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
-own decision, and the checker refuses an acceptance with no such record. It names the risk that
-remains and an open issue tracking the fix, or none. It is not a **Triage** decision, a
+own decision, and the checker refuses an acceptance that rests on no such record. It names the risk that
+remains and an open issue tracking the fix, or none. **Triage** only matches a later finding to it. It is not a
 **Dismissal**, a **Deferral** or a **False positive**: its thread gets no false-positive marking,
 so one at or above the **Approval floor** keeps blocking **Approval**.
 _Avoid_: waiver, won't-fix, sign-off
@@ -539,14 +539,15 @@ the `pr-review-resolver` skill plays the fixer, so "resolver" names that skill a
 _Avoid_: remediator, author
 
 **Triage**:
-The **Fixer**'s decision on each **Finding**: fix, dismiss or escalate. One fresh Opus run per
+The **Fixer**'s decision on each **Finding**: fix, dismiss or escalate, or accept as the same risk as one the owner
+already accepted in the phase. One fresh Opus run per
 pass reads all of that pass's findings against the code. A dismissal needs cited code evidence; a
 finding it cannot settle with evidence is escalated, and an escalation is settled without a
 person: a small local fix is applied, otherwise a fresh run tries to reproduce the **Failure
 scenario**, and a finding it cannot reproduce is dismissed. The one exception is a
 `security:prompt-injection` finding, which is never dismissed or fixed but left for a person, and
 a phase is not clean while one stands. **Acceptance** by the owner is an outcome a person
-settles, never the **Fixer**: the Fixer records a finding as accepted only once the owner has.
+settles, never the **Fixer**: the Fixer records a risk as accepted only once the owner has accepted it.
 _Avoid_: judgement, verdict, validation
 
 **Worth fixing**:

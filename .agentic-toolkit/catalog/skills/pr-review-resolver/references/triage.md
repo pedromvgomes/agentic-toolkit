@@ -264,8 +264,8 @@ recorded afterwards does not reopen it. The Fixer records `accept` in the report
 The outcome is `accepted`. It is not `unfixed`, so it never stalls the phase. The Dismissal check
 does not judge it, because the owner's decision is not a claim about the code. Its thread gets a
 reply that starts `agtk: accepted by owner:` and then the risk and the tracked issue, and the
-thread stays open. The checker refuses an `accept` decision whose fingerprint has no acceptance
-record in the ledger: the step is not recorded and stays open, so it can be recorded again
+thread stays open. The checker refuses an `accept` decision with no `same_as` whose fingerprint has no
+acceptance record in the ledger: the step is not recorded and stays open, so it can be recorded again
 once the owner has run `agtk code-review accept` for that fingerprint. The refused claim is noted
 under `refused_acceptances` (fingerprint, head, time, pass), once per head however often the step
 is retried, and the refusal asks for the owner rather than naming a command to run.
@@ -295,7 +295,8 @@ fingerprint. The owner is not asked again about a risk they accepted earlier in 
 triager is handed every finding the owner accepted, as `status` lists them under
 `accepted_findings`, and answers `accept` with `same_as` naming one when all of this holds:
 
-- it is about the same lines of the same file, and those lines are unchanged, though they may have moved;
+- it lies within the same lines of the same file, and those lines are unchanged, though they may have
+  moved, and their text stands once in the file;
 - the same cause does the same harm to the same party, and nobody new can trigger it;
 - it is no more severe, and its scenario reaches nothing the accepted one did not. A new caller, job,
   credential or consequence is another risk, even on the same line.
@@ -307,7 +308,7 @@ The Fixer records `accept` with that `same_as` and the triager's `reason`, and n
 `risk` or `tracked`: the entry repeats the ones the owner's acceptance was recorded with. The Fixer
 never adds a `same_as` the triager did not give. The checker refuses one unless the owner accepted
 that finding itself, through `agtk code-review accept` and not through another `same_as`, in an earlier
-pass, it still stands accepted, the lines and severity are as above, and the issue it
+pass, it still stands accepted, the owner has answered nothing about the new finding since, the lines and severity are as above, and the issue it
 is tracked by, if any, is still open; ask the owner then. The
 thread's reply is an accepted finding's, and names the accepted finding's thread. The report lists
 each match, so the owner can see and correct one.
@@ -754,8 +755,8 @@ next pass reviews those commits like any fix.
   recorded again once the owner has accepted the finding. It quotes the owner in
   `accepted_by`, as information, and gives a `reason`, a `risk` and `tracked`: `none`, or an
   issue in the repository under review that `gh` finds open, read as a deferral's issue is but
-  with no label required. It cites no code. One with a `same_as` needs none of these: it is held to
-  "The same risk in a later pass" instead.
+  with no label required. It cites no code. One with a `same_as` needs only the
+  `reason`, and is held to "The same risk in a later pass" for the rest.
 - Every `fix`, `defer`, `local-fix` and `reproduced` has a `loses`, a `needs` list, empty or not, and
   a `reachable_by` that exists at HEAD or where the step began, as each `line` of `needs` does.
   `not_worth_fixing` is a reason only to `dismiss`, and has a `not_worth_because` or `needs`. A

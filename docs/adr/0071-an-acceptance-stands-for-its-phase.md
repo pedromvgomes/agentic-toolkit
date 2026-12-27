@@ -20,11 +20,12 @@ the review's own words, and names the one a new finding repeats in `same_as`. Th
 told nothing, so it cannot leave a finding out because a like one was accepted.
 
 **The checker holds the match to what git shows.** The owner accepted the named finding themselves, in
-an earlier pass, and it still stands accepted. The new finding is no more severe and lies on the lines
-they accepted, whose text is unchanged. A match never rests on another match. Anything else asks the
+an earlier pass, and it still stands accepted. They have answered nothing about the new finding since,
+and it is no more severe and lies within the lines they accepted, whose text is unchanged and stands
+once in the file. A match never rests on another match. Anything else asks the
 owner.
 
-**The owner sees every match.** The entry repeats the risk and words the owner's acceptance was
+**The owner sees every match.** The entry says why the two are one risk, and repeats the risk and words the owner's acceptance was
 recorded with, and the loop report names the finding it was matched to. An accepted finding still
 blocks approval, matched or not.
 

@@ -1,7 +1,7 @@
 ---
 name: review-triager
 description: Triages one review pass's findings against the code and answers fix, dismiss or escalate for each, with cited code evidence
-  for every dismissal. Read-only, and returns decisions, never edits. Dispatched once per pass, fresh, by the fixer step of
+  for every dismissal, or accept for a risk the owner already accepted in the phase. Read-only, and returns decisions, never edits. Dispatched once per pass, fresh, by the fixer step of
   review-implementation and the pull-request loop, under the contract in pr-review-resolver's references/triage.md.
 model: opus
 tools: [Read, Grep, Glob]

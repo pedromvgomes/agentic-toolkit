@@ -1409,6 +1409,9 @@ func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
 // acceptance cites no code: the owner's decision is not a claim about it.
 func (c *checker) checkAcceptance(fp string, e, f obj, errs *[]string) {
 	if same := sameAs(e); same != "" {
+		if strings.TrimSpace(ledgerdoc.AsString(e["reason"])) == "" {
+			c.form(errs, "%s: accepted as the same risk as %s with no reason: why the two are one risk", fp, ledgerdoc.Repr(same))
+		}
 		c.checkSameRisk(fp, same, f, errs)
 		return
 	}
@@ -1445,8 +1448,9 @@ func sameAs(e obj) string { return strings.TrimSpace(ledgerdoc.AsString(e["same_
 
 // checkSameRisk holds a finding accepted as the same risk as same to what git and
 // the ledger show: the owner accepted same itself in an earlier pass and it still
-// stands accepted, the finding is no more severe, it lies on the lines the owner
-// accepted, and those lines are unchanged. That the two describe one risk is the
+// stands accepted, the owner has answered nothing about the finding since, the finding is
+// no more severe, it lies within the lines the owner accepted, and those lines are
+// unchanged and stand once in the file. That the two describe one risk is the
 // triager's judgement: nothing here reads their words. One that fails asks the
 // owner, as any acceptance they never recorded does.
 func (c *checker) checkSameRisk(fp, same string, f obj, errs *[]string) {
@@ -1455,10 +1459,12 @@ func (c *checker) checkSameRisk(fp, same string, f obj, errs *[]string) {
 	switch {
 	case !ok:
 		problem = "which the owner did not accept in an earlier pass, or which no longer stands accepted"
+	case c.answeredSince(fp, accepted):
+		problem = "and the owner has answered about it since"
 	case severityRank(f) < severityRank(accepted.Entry):
 		problem = "which the owner accepted at a lower severity"
 	case !c.onAcceptedLines(f, accepted):
-		problem = "and it is not on the lines the owner accepted, or they have changed since"
+		problem = "and it is not within the lines the owner accepted, or they have changed since or stand more than once"
 	}
 	if problem != "" {
 		c.unrecordedAcceptances = append(c.unrecordedAcceptances, fp)
@@ -1471,6 +1477,13 @@ func (c *checker) checkSameRisk(fp, same string, f obj, errs *[]string) {
 	}
 }
 
+// answeredSince reports whether the owner answered a question about fp after the
+// pass they made the acceptance in: what they said of fp itself is what holds.
+func (c *checker) answeredSince(fp string, accepted reviewloop.StandingAcceptance) bool {
+	a, ok := c.ledger.OwnerAnswer(fp)
+	return ok && a.Passes >= ledgerdoc.AsInt(accepted.Entry["pass"])
+}
+
 // severityRank orders a finding's severity most serious first. One that is none
 // of the three counts as AMBER.
 func severityRank(f obj) int {
@@ -1481,9 +1494,11 @@ func severityRank(f obj) int {
 	return slices.Index(severities, "AMBER")
 }
 
-// onAcceptedLines reports whether f lies, where the step began, on the same text
-// the accepted finding's lines held where its review read them. The lines may
-// have moved. A finding with no path or no line lies on none.
+// onAcceptedLines reports whether f lies, where the step began, within the same
+// text the accepted finding's lines held where its review read them. The lines may
+// have moved. Text that stands more than once in the file, then or now, does not
+// say which copy the owner accepted, so no finding lies on it. A finding with no
+// path or no line lies on none.
 func (c *checker) onAcceptedLines(f obj, accepted reviewloop.StandingAcceptance) bool {
 	was, _ := accepted.Entry["finding"].(obj)
 	file := ledgerdoc.AsString(f["path"])
@@ -1496,17 +1511,23 @@ func (c *checker) onAcceptedLines(f obj, accepted reviewloop.StandingAcceptance)
 		return false
 	}
 	block := text[start-1 : end]
-	if strings.TrimSpace(strings.Join(block, "")) == "" {
+	now := occurrences(c.linesAt(c.open.Head, file), block)
+	if len(occurrences(text, block)) != 1 || len(now) != 1 {
 		return false
 	}
-	now := c.linesAt(c.open.Head, file)
 	from, to := lineRange(f)
-	for i := 0; from > 0 && i+len(block) <= len(now); i++ {
-		if int64(i+1) <= to && int64(i+len(block)) >= from && slices.Equal(now[i:i+len(block)], block) {
-			return true
+	return from >= now[0] && to < now[0]+int64(len(block))
+}
+
+// occurrences is the line block starts at in text, for each place it stands.
+func occurrences(text, block []string) []int64 {
+	var at []int64
+	for i := 0; i+len(block) <= len(text); i++ {
+		if slices.Equal(text[i:i+len(block)], block) {
+			at = append(at, int64(i+1))
 		}
 	}
-	return false
+	return at
 }
 
 func (c *checker) linesAt(commit, file string) []string {

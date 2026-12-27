@@ -74,7 +74,7 @@ the worktree. Each run:
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. Add each finding `status` lists under `answered`, from its own
    thread. That is this pass's review.
-3. Dispatch `review-triager` with its RED and AMBER findings, the `accepted_findings` that `status`
+3. Dispatch `review-triager` with its RED and AMBER findings, bar those `status` lists under `answered`, the `accepted_findings` that `status`
    lists, marked as accepted, and the names of the files the
    change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, **push the fix commits**, and
