@@ -1000,6 +1000,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 		return res, err
 	}
 	res.DocsBase = opts.DocsBase
+	opts.Monitor = sessionMonitor(ctx, env)
 	// Read where the rest of the rules are, never on the branch: a branch cannot
 	// choose the Stacks it is held to.
 	var warnings []string

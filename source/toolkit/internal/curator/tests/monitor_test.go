@@ -1,0 +1,85 @@
+package tests
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/curator"
+	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
+)
+
+// monitored is a Monitor under a parent session, against a collector whose
+// registrations the returned function reads.
+func monitored(t *testing.T, dir string) (provider.Monitor, func() []sessionreg.RegistrationBody) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []sessionreg.RegistrationBody
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/identity" {
+			_, _ = io.WriteString(w, `{"daemon":"`+sessionreg.IdentityName+`"}`)
+			return
+		}
+		var body sessionreg.RegistrationBody
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode the registration: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	getenv := func(key string) string {
+		if key == "AGTK_SESSION_ID" {
+			return "parent"
+		}
+		return ""
+	}
+	m := provider.NewMonitor(getenv, dir, srv.Listener.Addr().(*net.TCPAddr).Port)
+	return m, func() []sessionreg.RegistrationBody {
+		mu.Lock()
+		defer mu.Unlock()
+		return got
+	}
+}
+
+func TestACurationRunIsLaunchedInTheSessionItWasRegisteredAs(t *testing.T) {
+	dir := t.TempDir()
+	m, registered := monitored(t, dir)
+	fake, _, err := run(t, curatedEnvelope, curator.Options{Monitor: m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := registered()
+	if len(got) != 1 || got[0].Cwd != dir {
+		t.Fatalf("registrations = %+v, want one in %s", got, dir)
+	}
+	seen := fake.Recorded(t)
+	at := slices.Index(seen.Args, "--session-id")
+	if at < 0 || seen.Args[at+1] != got[0].SessionID || seen.Env["AGTK_SESSION_ID"] != got[0].SessionID {
+		t.Errorf("args = %q, AGTK_SESSION_ID = %q; want the registered id %q", seen.Args, seen.Env["AGTK_SESSION_ID"], got[0].SessionID)
+	}
+}
+
+func TestACheckRegistersNothing(t *testing.T) {
+	m, registered := monitored(t, t.TempDir())
+	fake, _, err := run(t, curatedEnvelope, curator.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := curator.Check(curator.Options{
+		Provider: "claudecode", Binary: fake.Path(), WorkDir: t.TempDir(), Monitor: m,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := registered(); len(got) != 0 {
+		t.Errorf("registered %+v, want nothing", got)
+	}
+}
