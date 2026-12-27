@@ -1,0 +1,18 @@
+{
+  "branch": "claude/acceptance-stands-for-phase",
+  "created": "2026-12-27T07:58:11Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "2080cbf7d79947c59a3aefed6591464ef6c202ab",
+    "opened_by": "run",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-27T07:58:12Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
