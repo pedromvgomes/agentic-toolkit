@@ -216,6 +216,29 @@ func TestTheCapIsOfferedAndNeverWaitedFor(t *testing.T) {
 	if got := storedQuestions(t, p.work); len(got) != 1 || got[0].Closed || got[0].Waits() {
 		t.Errorf("the offer is held as %+v, want one that stays open and is not waited for", got)
 	}
+	n.posts = nil
+	if out := (asked{n, ""}).apply(); !strings.Contains(out, "no answer yet: ") || !slices.Equal(n.posts, []string{unlabelled}) {
+		t.Errorf("an unanswered offer is waited for: answers wrote %v\n%s", n.posts, out)
+	}
+}
+
+func TestAnOfferOnNoThreadDoesNotKeepTheLabel(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		f, entry := injection()
+		p.pass(1, []reviewrun.Finding{f}, entry)
+		p.commit(1)
+		return f
+	})
+	a.reply("owner", "agtk: cleared", 1)
+	a.refused = []string{"DELETE /issues/7/labels"}
+	if out, err := a.answersWith(true, a.seam()); err == nil {
+		t.Fatalf("a label that stays on is not reported:\n%s", out)
+	}
+	a.refused, a.posts = nil, nil
+	if out := a.apply(); !strings.Contains(out, "not asked: ") || !slices.Equal(a.posts, []string{unlabelled}) {
+		t.Errorf("running it again wrote %v, want the label's removal alone\n%s", a.posts, out)
+	}
 }
 
 func askedInjection(p prPhase) reviewrun.Finding {

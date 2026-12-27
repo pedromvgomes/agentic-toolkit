@@ -756,6 +756,8 @@ type relayPosts struct {
 	silent     bool
 	dispatches int
 	handed     *relayedReview
+	// after runs once the relay took a dispatch.
+	after func()
 }
 
 func (r *relayPosts) Do(req *http.Request) (*http.Response, error) {
@@ -771,6 +773,9 @@ func (r *relayPosts) Do(req *http.Request) (*http.Response, error) {
 			r.n.t.Errorf("`code-review post` refuses the payload: %v", bad)
 		}
 		r.handed = &in
+		if r.after != nil {
+			r.after()
+		}
 		return res, err
 	case strings.Contains(req.URL.Path, "/actions/runs/") && r.status != 0:
 		return &http.Response{StatusCode: r.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
@@ -919,6 +924,28 @@ func TestAskAndAnswersStopWhenAnotherMachineMovedTheLoop(t *testing.T) {
 	}
 	a.wantUntouched("a loop that moved on", out)
 	a.apply()
+}
+
+// The run a dispatch started is saved before it is waited for, and a loop that moved
+// on meanwhile takes no save, so nothing more is handed over.
+func TestAskHandsTheRelayNothingMoreOnceTheLoopMovedOn(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	relays := relaysTo(newAskNet(p))
+	other := loopstate.Open(reviewgit.Repo{Dir: p.otherMachine()})
+	relays.after = func() {
+		data, _, err := other.Read("feature/x")
+		if err == nil {
+			err = other.Write("feature/x", append(data, '\n'))
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if out, err := relays.ask(); err == nil || !strings.Contains(err.Error(), "another machine moved this review loop on") || relays.dispatches != 1 {
+		t.Errorf("a loop that moved on gave %v after %d dispatches\n%s", err, relays.dispatches, out)
+	}
 }
 
 func TestAskAndAnswersRefuseWithNoLedger(t *testing.T) {

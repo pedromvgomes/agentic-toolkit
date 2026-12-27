@@ -129,7 +129,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.ID == saved.Thread })
 		if n < 0 {
 			fmt.Fprintf(env.Stdout, "not asked: %s is on no thread: run `agtk code-review ask --pr %d`\n", subject, read.pr.Number)
-			waiting = true
+			waiting = waiting || savedQuestion(q).Waits()
 			continue
 		}
 		name := questionName(saved.ID, subject)
