@@ -1728,6 +1728,63 @@
   "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
+  "questions": [
+    {
+      "closed": false,
+      "finding": "3049e2e139d4",
+      "id": "hunv4uypmm3p",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "1d2d752d1645",
+      "id": "a6eyukmrwpsd",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "749fcf833023",
+      "id": "dvwjqat5ghz2",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    },
+    {
+      "closed": false,
+      "finding": "9cb9b53d138c",
+      "id": "zu2hpgemi5ap",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    },
+    {
+      "closed": false,
+      "finding": "f9911af1f77e",
+      "id": "jnsagtdeyxiw",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    }
+  ],
   "steps": [
     {
       "commits": [
