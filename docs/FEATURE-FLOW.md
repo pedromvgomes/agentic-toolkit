@@ -326,7 +326,8 @@ five passes by default and ten at most. Every pass is the same three roles, each
   commit.
 - **The Dismissal check** re-reads every dismissal once, before the loop may call the branch
   clean, and before it ends capped or stalled. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
-  pass.
+  pass. One that repeats a risk the owner accepted goes to the owner instead when the check only could not
+  tell the two apart (ADR 0071).
 
 The run state lives in a **ledger** outside the worktree, one per phase, so it is never part of the
 change or shown to a reviewer, and it survives a session restart: a restarted run resumes where the
@@ -361,7 +362,8 @@ ledger of its own on the branch `agtk-state` of `origin`, so any clone can go on
 another machine got ahead of is refused, and one that cannot reach GitHub stops.
 `pr-review-resolver` plays the Fixer on every open thread — agtk's, bots' and
 people's — and replies on each: the commit that fixed it, a dismissal as `agtk: false positive:
-<reason>` once the Dismissal check has agreed with it, or a direct answer. Fixes are pushed before
+<reason>` once the Dismissal check has agreed with it (one that repeats a risk the owner accepted carries no
+such marking, so it still blocks approval), or a direct answer. Fixes are pushed before
 their pass is recorded, and the next pass reviews only what that push changed. An unattended `implement-backlog-item` run passes
 `--checked-authors` down through `open-pr` and `review-pull-request`, and the loop then works
 only threads whose every comment is from a checked author: the review App, an account with write

@@ -419,6 +419,9 @@ func findingQuestion(e map[string]any, entries []map[string]any, status map[stri
 	q.Issue, q.Trigger = ledgerdoc.AsString(finding["issue"]), ledgerdoc.AsString(finding["failure_scenario"])
 	q.ReachableBy, q.Loses = ledgerdoc.AsString(e["reachable_by"]), ledgerdoc.AsString(e["loses"])
 	switch {
+	case e["outcome"] == "unfixed" && e["same_as"] != nil && e["dismissal_check"] == "overturn":
+		q.Why = "It was taken for a risk you accepted earlier in this review, and the last check did not agree that it is the same one. " +
+			"No fix landed, so the review loop has stopped for you to decide."
 	case e["outcome"] == "unfixed":
 		q.Why = "The last review pass left it unfixed, so the review loop has stopped."
 	case ledgerdoc.Truthy(e["redesign"]):
@@ -474,8 +477,12 @@ func attemptOutcome(e map[string]any, commit string) string {
 		return how + " in " + commit
 	}
 	// A dismissal the Dismissal check overturned keeps the reason it was made
-	// for, which is not why its fix failed.
-	if reason := ledgerdoc.AsString(e["reason"]); reason != "" && e["dismissal_check"] != "overturn" {
+	// for, which is not why its fix failed: the check's is the one that stands.
+	if e["dismissal_check"] == "overturn" {
+		if said := ledgerdoc.AsString(e["check_reason"]); said != "" {
+			how += "; the check of its dismissal said: " + said
+		}
+	} else if reason := ledgerdoc.AsString(e["reason"]); reason != "" {
 		how += ": " + reason
 	}
 	return how

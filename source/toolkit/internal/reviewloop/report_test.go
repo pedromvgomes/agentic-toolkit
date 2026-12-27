@@ -705,6 +705,35 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 	}
 }
 
+// A finding matched to an accepted one is listed by its own place and scenario, with
+// the verdict on the match, one the check overturned included, and never as the
+// owner's. The finding it was matched to stands accepted all the while.
+func TestTheReportListsEachMatchToAnAcceptedFinding(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	accepted := finding(1, "fp-accept", "AMBER", "accept", "accepted")
+	accepted["risk"], accepted["tracked"] = "node is unpinned", "none"
+	match := func(fp, outcome string, words obj) obj {
+		e := finding(1, fp, "AMBER", "dismiss", outcome)
+		e["same_as"], e["reason"], e["finding"] = "fp-accept", "the same <node>", words
+		return e
+	}
+	overturned := match("fp-wrong", "fixed", obj{"issue": "the token leaks"})
+	overturned["dismissal_check"] = "overturn"
+	r.recordStep([]obj{accepted, overturned, match("fp-accept", "dismissed", obj{"failure_scenario": "a job runs <another> node", "issue": "unpinned"})}, nil, nil)
+	out := r.mustReport()
+	for _, want := range []string{
+		"### Dismissals\n\n" +
+			"- `fp-wrong` at `a.go:3` (pass 1), Dismissal check: overturn. Same risk as an accepted finding: fp-accept. Fails when: the token leaks. the same &lt;node>\n" +
+			"- `fp-accept` at `a.go:3` (pass 1), Dismissal check: unchecked. Same risk as an accepted finding: fp-accept. Fails when: a job runs &lt;another> node. the same &lt;node>\n",
+		"### Accepted by the owner\n\n- `fp-accept`, risk: node is unpinned, tracked: none\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not hold %q:\n%s", want, out)
+		}
+	}
+}
+
 // Each finding held worth fixing is listed with what reaches it and who loses
 // by it, whichever way it ended. A dismissed one is not, whatever its entry
 // carries: it was held not worth fixing.

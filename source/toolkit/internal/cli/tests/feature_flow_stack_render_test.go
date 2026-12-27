@@ -1397,7 +1397,7 @@ func TestPRReviewResolverUnderCheckedAuthorsStopsOnUncheckedThreadsAndLeavesOthe
 	if !strings.Contains(flat, "An empty one is an account nobody can check, and is not checked.") {
 		t.Error("pr-review-resolver may take a thread comment with no author as checked")
 	}
-	if !strings.Contains(section, `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body}'`) {
+	if !strings.Contains(section, `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body, original_commit_id}'`) {
 		t.Error("pr-review-resolver does not read a thread comment's text by its id once its author is checked")
 	}
 	if !strings.Contains(flat, "the run stops with **unchecked thread** here, before the text of any thread is read") {

@@ -133,7 +133,10 @@ type reportDismissal struct {
 	Ground  string `json:"ground,omitempty"`
 	Because string `json:"because,omitempty"`
 	// Gap is why a no-gain finding's gap was left open.
-	Gap      string   `json:"gap,omitempty"`
+	Gap string `json:"gap,omitempty"`
+	// Scenario is what the finding says fails, on one dismissed as the risk of
+	// an accepted finding: the owner compares it with the risk they accepted.
+	Scenario string   `json:"scenario,omitempty"`
 	Needs    []Need   `json:"needs,omitempty"`
 	Reason   string   `json:"reason"`
 	Evidence []string `json:"evidence"`
@@ -232,7 +235,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		WorthFixing:  []reportWorthFixing{},
 		Dismissals:   []reportDismissal{},
 		Deferrals:    []reportDeferral{},
-		Accepted:     reportAcceptances(l.doc, entries),
+		Accepted:     reportAcceptances(l.doc),
 		Redesigns:    []reportRedesign{},
 		Carried:      reportHandedOn(l.doc, entries, "carried"),
 		Asked:        reportHandedOn(l.doc, entries, "asked"),
@@ -285,7 +288,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
 		case e["outcome"] == "dismissed" || overturned:
 			ground, because := groundOf(e)
-			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because, Gap: ledgerdoc.AsString(e["gap_because"]), Needs: NeedsOf(e),
+			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because, Gap: ledgerdoc.AsString(e["gap_because"]), Scenario: matchedScenario(e), Needs: NeedsOf(e),
 				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
 		}
 	}
@@ -369,18 +372,10 @@ func outcomeKey(e obj) string {
 
 // reportAcceptances is every finding that stands accepted, with the risk and
 // tracked issue of the entry that accepted it last.
-func reportAcceptances(ledger obj, entries []obj) []reportAcceptance {
+func reportAcceptances(ledger obj) []reportAcceptance {
 	out := []reportAcceptance{}
-	for _, raw := range standingAcceptances(ledger) {
-		a := raw.(obj)
-		fp := ledgerdoc.AsString(a["fingerprint"])
-		var risk string
-		for _, e := range entries {
-			if !Remark(e) && e["fingerprint"] == fp && e["outcome"] == "accepted" {
-				risk = ledgerdoc.AsString(e["risk"])
-			}
-		}
-		out = append(out, reportAcceptance{Fingerprint: fp, Risk: risk, Tracked: issueText(a["tracked"])})
+	for _, e := range standingAcceptances(ledger) {
+		out = append(out, reportAcceptance{Fingerprint: ledgerdoc.AsString(e["fingerprint"]), Risk: ledgerdoc.AsString(e["risk"]), Tracked: issueText(e["tracked"])})
 	}
 	return out
 }
@@ -419,6 +414,7 @@ func findingOf(e obj) reportFinding {
 // the checker records none.
 func groundOf(e obj) (ground, because string) {
 	for _, g := range []struct{ flag, because, name string }{
+		{"same_as", "same_as", "Same risk as an accepted finding"},
 		{"not_worth_fixing", "not_worth_because", "Not worth fixing"},
 		{"no_gain", "no_gain_because", "No gain"},
 		{"improbable", "improbable_because", "Improbable"},
@@ -428,6 +424,19 @@ func groundOf(e obj) (ground, because string) {
 		}
 	}
 	return "", ""
+}
+
+// matchedScenario is the failure scenario of a finding dismissed as the risk of an
+// accepted one, or its issue when it has none, and "" for any other.
+func matchedScenario(e obj) string {
+	f, _ := e["finding"].(obj)
+	if e["same_as"] == nil {
+		return ""
+	}
+	if scenario := strings.TrimSpace(ledgerdoc.AsString(f["failure_scenario"])); scenario != "" {
+		return scenario
+	}
+	return ledgerdoc.AsString(f["issue"])
 }
 
 // needsText is a finding's unlikely conditions as the report prints them, each
@@ -538,6 +547,9 @@ func (r report) markdown(rows int) string {
 			}
 			if d.Because != "" {
 				line += ": " + mdText(d.Because)
+			}
+			if d.Scenario != "" {
+				line += ". Fails when: " + mdText(d.Scenario)
 			}
 			if d.Gap != "" {
 				line += ". Gap stays: " + mdText(d.Gap)
