@@ -36,14 +36,15 @@
 // A report the triage checker rejects leaves its step open: the step keeps the
 // violations, the HEAD each was found at and what the report validly judged
 // (its locks), and the next report is held to those locks. The phase is
-// rejected, and takes no step, once MaxViolations reports were rejected or
-// commits one of them covered have left the branch's history. A ledger whose
+// rejected, and takes no step, once MaxViolations reports were rejected,
+// commits one of them covered have left the branch's history, or the open step
+// began at a commit that has and `loop run` cannot restart it. A ledger whose
 // step is marked unreliable, which nothing writes, reads as that step open
 // again with nothing locked.
 //
-// A ledger that cannot be read, has the wrong shape, or whose last recorded
-// head left the branch's history is lost: status says why, and begin starts
-// again. The local ledger is set aside in a file beside it; the state branch's
+// A ledger that cannot be read or has the wrong shape is lost, and so is one the
+// branch's history moved out from under (rewritten), unless its owner stopped
+// it: status says why, and begin starts again. The local ledger is set aside in a file beside it; the state branch's
 // history keeps the pr one. Commands that only read the ledger never write it.
 //
 // Exit status: 0 the command succeeded, 1 it refused.
@@ -320,14 +321,15 @@ func (lp *loop) resumeStep(b BeginOptions, ledger *Ledger, extra obj) error {
 		return err
 	}
 	if start != head {
+		// state rejects every other step whose start is gone.
+		if !lp.git.IsAncestor(start, head) {
+			return ledgerdoc.Refuse("a %s step is open, and the commit it %s: `agtk code-review loop run` restarts it at HEAD",
+				step, beganOutside(start))
+		}
 		if !b.Resume {
 			return ledgerdoc.Refuse("a %s step is open and HEAD has moved since it began at %s: "+
 				"begin --step %s --resume to keep its start, so the commits made since "+
 				"are accounted for when it is recorded", step, ledgerdoc.Prefix(start, 12), step)
-		}
-		if !lp.git.IsAncestor(start, head) {
-			return ledgerdoc.Refuse("the open %s step began at %s, which is not in this branch's history; "+
-				"the commits it made cannot be accounted for", step, ledgerdoc.Prefix(start, 12))
 		}
 	}
 	// Resuming keeps the step's start and the untracked files that existed

@@ -91,8 +91,6 @@ func TestContinuableRefusesAnOpenStepAReviewCannotRunIn(t *testing.T) {
 	r := newRepo(t)
 	start := r.head()
 	moved := r.commit("a.go", 1)
-	lp := newLoop(Options{Dir: r.dir})
-	other := r.git("commit-tree", "-m", "orphan", "HEAD^{tree}")
 
 	for _, c := range []struct {
 		name string
@@ -111,12 +109,9 @@ func TestContinuableRefusesAnOpenStepAReviewCannotRunIn(t *testing.T) {
 				"its start is kept so the commits since count as its fixes. Continue it with " +
 				"`agtk code-review loop begin --phase local --step pass --resume` and record it with " +
 				"`agtk code-review triage record --phase local`"},
-		{"a pass whose start is not in HEAD's history", obj{"step": "pass", "head": other, openedByKey: openedByRun}, moved,
-			"the open pass began at " + other[:12] + " and HEAD has moved since: its review would read commits " +
-				"the pass then counts as its fixes"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			continued, err := lp.continuable("local", c.open, c.head)
+			continued, err := continuable("local", c.open, c.head)
 			if continued {
 				t.Errorf("the pass was continued")
 			}
@@ -128,13 +123,13 @@ func TestContinuableRefusesAnOpenStepAReviewCannotRunIn(t *testing.T) {
 	}
 
 	t.Run("a pass still at its start", func(t *testing.T) {
-		continued, err := lp.continuable("local", obj{"step": "pass", "head": moved}, moved)
+		continued, err := continuable("local", obj{"step": "pass", "head": moved}, moved)
 		if continued || err != nil {
 			t.Errorf("continuable = %v, %v; want false and no error", continued, err)
 		}
 	})
 	t.Run("a pass opened by loop run that HEAD moved past", func(t *testing.T) {
-		continued, err := lp.continuable("local", obj{"step": "pass", "head": start, openedByKey: openedByRun}, moved)
+		continued, err := continuable("local", obj{"step": "pass", "head": start, openedByKey: openedByRun}, moved)
 		if !continued || err != nil {
 			t.Errorf("continuable = %v, %v; want true and no error", continued, err)
 		}

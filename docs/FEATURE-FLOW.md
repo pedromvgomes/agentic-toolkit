@@ -400,7 +400,7 @@ Reply on the question's thread, from any account that can push, with one of the 
 |---|---|---|
 | `agtk: defer` | a bug | an issue is opened for it, the commits that tried to fix it stay, and the loop goes on |
 | `agtk: direct <how>` | a bug, while two of the ten passes are left | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
-| `agtk: more` | a refused step | the step is tried again |
+| `agtk: more` | a refused step | the step is tried again; one whose start a rewrite of the branch removed is dropped |
 | `agtk: more` | a loop that used all its passes | up to two more, never past ten: one reviews the commits no review has read, one what that changes |
 | `agtk: cleared` | text addressed to the reviewer | it is recorded as harmless |
 | `agtk: stop` | any | the loop ends, the pull request stays open and the item is labelled `agtk:failed` |
@@ -415,7 +415,7 @@ there too and posts the choice as the reply.
 Only the newest question about a bug takes an answer, and it takes what the loop can still do when you
 reply: once no pass is left for a direction, `agtk: direct` is refused and you are asked again with
 what is left. When the branch's history is rewritten the review starts over, and answers from before
-that are not used again. The loop does not run on a pull request from a fork.
+that are not used again, except `agtk: stop`, which stands. The loop does not run on a pull request from a fork.
 
 **To approve after `agtk: defer` or `agtk: cleared`:** wait until the finding's own thread names the
 issue (for `cleared` there is none to wait for), resolve that thread and the question's, then run

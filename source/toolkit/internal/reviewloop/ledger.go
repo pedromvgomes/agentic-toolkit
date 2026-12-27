@@ -494,7 +494,8 @@ func load(git reviewgit.Repo, h home) (*Ledger, string, error) {
 }
 
 // readStored is load's document. One that is lost because the branch was rewritten
-// is returned beside the reason, for what in it outlives that history.
+// is returned beside the reason, for what in it outlives that history. A ledger
+// its owner stopped is not lost that way: the stop is final.
 func readStored(git reviewgit.Repo, h home) (obj, string, error) {
 	data, lost, err := h.read()
 	if data == nil {
@@ -508,16 +509,51 @@ func readStored(git reviewgit.Repo, h home) (obj, string, error) {
 		return nil, "unreadable: " + err.Error(), nil
 	}
 	ledger := doc.(obj)
-	if last := lastRecorded(ledger); last != "" {
+	if stopped(ledger) == nil {
 		head, err := h.head()
 		if err != nil {
 			return nil, "", err
 		}
-		if !git.IsAncestor(last, head) {
-			return ledger, fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12)), nil
+		if why := rewritten(git, ledger, head); why != "" {
+			return ledger, why, nil
 		}
 	}
 	return ledger, "", reopenUnreliable(git, ledger, h.head)
+}
+
+// rewritten is why ledger is lost to a rewrite of the branch, whose head is head,
+// and "" when it is not. With no step recorded, the open step stands for the history, unless it
+// holds a rejected report or is marked unreliable: such a step is rejected, and
+// only its owner drops it.
+func rewritten(git reviewgit.Repo, ledger obj, head string) string {
+	last := lastRecorded(ledger)
+	if last == "" {
+		open, _ := ledger["open"].(obj)
+		if open["violations"] != nil || ledgerdoc.Truthy(ledger["unreliable"]) {
+			return ""
+		}
+		return firstStartLost(git, ledger, head)
+	}
+	if git.IsAncestor(last, head) {
+		return ""
+	}
+	return fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12))
+}
+
+// firstStartLost is why a ledger with no recorded step is not one of head's
+// history, and "" when it records a step, holds none open, or its open step
+// began in that history.
+func firstStartLost(git reviewgit.Repo, ledger obj, head string) string {
+	open := openStepOf(ledger)
+	if lastRecorded(ledger) != "" || open.Head == "" || git.IsAncestor(open.Head, head) {
+		return ""
+	}
+	return "its open step " + beganOutside(open.Head)
+}
+
+// beganOutside says that a step's start has left the branch's history.
+func beganOutside(start string) string {
+	return "began at " + ledgerdoc.Prefix(start, 12) + ", which is not in this branch's history"
 }
 
 // lastRecorded is the commit ledger's last step was recorded at, and "" when it

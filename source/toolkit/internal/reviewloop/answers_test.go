@@ -119,9 +119,14 @@ func TestALedgerWhoseAnswerMissesAKeyIsUnreadable(t *testing.T) {
 func TestMoreDropsAStepOfAnotherHistory(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
+	r.onPhase(func(l *Ledger) {
+		l.RejectReport([]string{"wrong"}, r.head(), nil, nil)
+		if err := l.Save(); err != nil {
+			t.Fatal(err)
+		}
+	})
 	r.git("commit", "--quiet", "--amend", "-m", "reworded")
 	r.onPhase(func(l *Ledger) {
-		l.doc["open"].(obj)["violations"] = []any{}
 		if err := l.ApplyAnswer(Answer{Question: "q", Option: AnswerMore, Step: "pass"}); err != nil {
 			t.Fatal(err)
 		}

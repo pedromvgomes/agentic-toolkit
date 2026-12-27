@@ -30,7 +30,7 @@ const (
 	AskBug = "bug"
 	// AskInjection is a standing prompt-injection finding.
 	AskInjection = "injection"
-	// AskRejected is a step of the loop whose reports were rejected.
+	// AskRejected is a step of the loop that takes no further report.
 	AskRejected = "rejected"
 	// AskCap is a phase that took every pass its cap allows.
 	AskCap = "cap"
@@ -74,7 +74,8 @@ type Question struct {
 	// pull request.
 	Redesigned string
 	Tried      []Attempt
-	// Errors is why the reports of a rejected step were refused.
+	// Errors is why the reports of a rejected step were refused, and empty when
+	// none was.
 	Errors []string
 }
 
@@ -170,6 +171,10 @@ func capMoreEffect(taken int64) string {
 		"You are asked again if fixes are still unreviewed after them."
 }
 
+// droppedMoreEffect is what OptionMore does on an AskRejected with no refused
+// report: the step's start left the history, so no report of it can be judged.
+const droppedMoreEffect = "the step is dropped, and the loop goes on from the last one it recorded."
+
 // questionErrors is the most refusals a rejected step's question lists.
 const questionErrors = 10
 
@@ -241,8 +246,12 @@ func QuestionBody(q Question) string {
 			reply += " <how>"
 		}
 		effect := optionEffects[o]
-		if q.About == AskCap && o == OptionMore {
+		switch {
+		case o != OptionMore:
+		case q.About == AskCap:
 			effect = capMoreEffect(q.Pass)
+		case q.About == AskRejected && len(q.Errors) == 0:
+			effect = droppedMoreEffect
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", reply, effect)
 	}

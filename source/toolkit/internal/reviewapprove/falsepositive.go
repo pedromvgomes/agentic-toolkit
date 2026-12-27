@@ -9,7 +9,9 @@
 package reviewapprove
 
 import (
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
@@ -30,6 +32,12 @@ type FalsePositive struct {
 	Reason string
 }
 
+// separators is what may stand between Marking and its reason.
+const separators = " \t:.,-–—"
+
+// codeFence matches the run that opens or closes a fenced code block.
+var codeFence = regexp.MustCompile("^(?:`{3,}|~{3,})")
+
 // markFalsePositive reads a reply as a marking, or reports that it is not one.
 //
 // Written and read here, in the package that acts on it, for the reason the
@@ -37,24 +45,51 @@ type FalsePositive struct {
 // to type and the syntax approval accepts are one format, and two definitions
 // of it drift into a gate nobody can pass.
 //
-// The marking opens a line, so a reply quoting the syntax while arguing
-// against it does not clear anything. What follows on that line is the reason,
-// and where the line carries none the rest of the reply is.
+// The marking opens a line and is followed by the end of it or a separator, so
+// neither a reply quoting the syntax while arguing against it nor a question
+// about it clears anything. A line of a code block, fenced or indented by four
+// spaces or a tab, is an example and not a marking. What follows on the line is
+// the reason, and where the line carries none the rest of the reply is; a reason
+// holds a letter or a digit.
+//
+// Only a fence that opens its own line is seen: one opened after a list marker
+// is not.
 func markFalsePositive(body string) (FalsePositive, bool) {
 	lines := strings.Split(body, "\n")
+	fence := "" // the run that opened the fenced block this line is in
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if len(trimmed) < len(Marking) || !strings.EqualFold(trimmed[:len(Marking)], Marking) {
+		text := strings.TrimLeft(line, " ")
+		if len(line)-len(text) > 3 || strings.HasPrefix(text, "\t") {
 			continue
 		}
-		reason := strings.TrimSpace(strings.TrimLeft(trimmed[len(Marking):], " \t:.,-–—"))
+		text = strings.TrimSpace(text)
+		run := codeFence.FindString(text)
+		if fence != "" {
+			if run == text && strings.HasPrefix(run, fence) {
+				fence = ""
+			}
+			continue
+		}
+		// A backtick run followed by another backtick is inline code.
+		if run != "" && (run[0] == '~' || !strings.Contains(text[len(run):], "`")) {
+			fence = run
+			continue
+		}
+		if len(text) < len(Marking) || !strings.EqualFold(text[:len(Marking)], Marking) {
+			continue
+		}
+		tail := text[len(Marking):]
+		reason := strings.TrimLeft(tail, separators)
+		if tail != "" && reason == tail {
+			continue
+		}
+		reason = strings.TrimSpace(reason)
 		if reason == "" {
 			reason = strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
 		}
-		if reason == "" {
-			return FalsePositive{}, false
+		if strings.ContainsFunc(reason, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			return FalsePositive{Reason: reason}, true
 		}
-		return FalsePositive{Reason: reason}, true
 	}
 	return FalsePositive{}, false
 }

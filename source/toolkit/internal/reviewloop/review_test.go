@@ -376,26 +376,6 @@ func TestOpenReviewRecordsTheUntrackedFilesPresentWhenAPassContinuesAtAMovedHEAD
 	}
 }
 
-// A pass whose start is not in HEAD's history, after a rebase or a reset, is
-// refused whether or not it holds a review, and the ledger is left as it was.
-func TestOpenReviewRefusesAReviewlessPassWhoseStartHEADNoLongerHolds(t *testing.T) {
-	r := newRepo(t)
-	r.commit("a.go", 1)
-	p := r.mustOpenReview()
-	r.git("reset", "--quiet", "--hard", "HEAD~1")
-	r.commit("a.go", 2)
-	before, err := os.ReadFile(r.ledgerFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, res := r.openReview(nil)
-	wantFailure(t, "a review after HEAD was rewritten", res, "refused: the open pass began at "+p.Head[:12]+
-		" and HEAD has moved since: its review would read commits the pass then counts as its fixes\n")
-	if after, _ := os.ReadFile(r.ledgerFile()); string(after) != string(before) {
-		t.Errorf("a refused review changed the ledger:\n%s", after)
-	}
-}
-
 // A pass that holds its review is triaged and recorded where it is; a review
 // at a HEAD that moved on is refused rather than taking the pass's place.
 func TestOpenReviewRefusesAPassHoldingItsReviewAfterHEADMoved(t *testing.T) {
