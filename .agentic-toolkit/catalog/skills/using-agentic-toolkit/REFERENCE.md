@@ -93,7 +93,7 @@ Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins.
 
 URL entries must contain `.git/` as the boundary between the repo URL and the in-repo path, and
 the in-repo path points at the *file* for a file-shaped category and at the *bundle directory*
-for a skill or an agent. `@ref` is optional; see the gotcha on empty refs below.
+for a skill or an agent. `@ref` is optional; see the gotchas on empty refs and pins below.
 
 A repo that publishes a catalog also has a short form, `owner/repo.git#<name>[@ref]`, which expands
 to `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>` with the category directory taken
@@ -473,9 +473,20 @@ must agree with it — except a skill imported by URL, which renders under the n
 strings, with no canonicalization — adding or dropping a `https://` prefix, a trailing slash or
 a `www.` is a different source, so re-spelling a locked URL always means another `agtk lock`.
 
-**An empty `ref:` resolves only when the URL has exactly one pin.** Omitting `@ref` makes the
-lookup fall back to the unique lockfile pin for that URL; two pins for the same URL under
-different refs are ambiguous and refused rather than guessed at.
+**An empty `ref:` is answered by the URL's only pin, or by the one marked `default: true`.**
+`agtk lock` writes the mark, on the default branch's row, when a URL has more than one. A
+lockfile with several unmarked rows for a URL referenced without a ref is refused with
+`the repository is pinned at several refs`: run `agtk lock`. `agtk` older than the mark refuses
+a lockfile that carries it.
+
+**A ref is a branch, a tag or a full commit SHA.** A name is matched whole, as `git fetch` does:
+a tag wins over a branch of the same name. An abbreviated SHA is not a ref.
+
+**A pin outlives its ref.** When a locked ref has moved, or the remote says it has no such ref,
+the pinned commit is fetched by SHA, or else found in history, and the verified commit is always
+the pin. `agtk lock` then fails for a manifest that still names the gone ref, and
+`agtk bump check` reports its pin as an error. Any other fetch failure, such as an unreachable
+host, is reported at once.
 
 **An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
 inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.

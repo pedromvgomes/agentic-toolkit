@@ -276,7 +276,7 @@ func (s *traversalState) loadEphemeral(index int, e EphemeralStack) {
 		ctx.SourceRef = src.Ref
 		ctx.SourceSHA = src.SHA
 		ctx.SourceLive = src.Live
-		s.sources.add(src.URL, ResolvedRef{Ref: src.Ref, SHA: src.SHA, Live: src.Live}, SourceStack)
+		s.sources.add(src.URL, src.Ref, ResolvedRef{Ref: src.Ref, SHA: src.SHA, Live: src.Live}, SourceStack)
 	}
 	orderStart := len(s.order)
 	if err := s.loadStack(st, ctx); err != nil {
@@ -689,7 +689,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 		if err != nil {
 			return fmt.Errorf("provider: %w", err)
 		}
-		if s.sources.add(repoURL, rr, SourceStack) {
+		if s.sources.add(repoURL, ext.Ref, rr, SourceStack) {
 			s.diags = append(s.diags, Diagnostic{
 				Kind:      DiagImplicitSource,
 				Message:   fmt.Sprintf("source %s pulled in via stack extends from %q", repoURL, displayID(parent.Identifier)),
@@ -815,7 +815,7 @@ func (s *traversalState) resolveURL(entry stack.EntryRef, cat definitions.Catego
 	if err != nil {
 		return nil, fmt.Errorf("provider: %w", err)
 	}
-	if s.sources.add(repoURL, rr, SourceDefinition) {
+	if s.sources.add(repoURL, entry.Ref, rr, SourceDefinition) {
 		s.diags = append(s.diags, Diagnostic{
 			Kind:      DiagImplicitSource,
 			Message:   fmt.Sprintf("source %s pulled in via %s entry from stack %q", repoURL, cat.CategoryDir(), displayID(ctx.Identifier)),

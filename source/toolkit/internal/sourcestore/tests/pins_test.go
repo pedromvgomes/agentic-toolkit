@@ -322,3 +322,17 @@ func TestFetchingASourceIgnoresTheRepositoryAHookNames(t *testing.T) {
 		t.Errorf("the repository GIT_DIR named changed:\n%s\nwas:\n%s", after, before)
 	}
 }
+
+func TestDateCommitReadsTheCommittersDate(t *testing.T) {
+	r, older, _ := twoCommits(t)
+	p := sourcestore.NewProber(sourcestore.NewCache(t.TempDir()))
+
+	if got, err := p.DateCommit(r.URL(), older); err != nil || !got.Equal(pinEpoch) {
+		t.Errorf("DateCommit = %v, %v; want %v", got, err, pinEpoch)
+	}
+	absent := strings.Repeat("a", 40)
+	if got, err := p.DateCommit(r.URL(), absent); err == nil || !got.IsZero() ||
+		!strings.HasPrefix(err.Error(), "fetch "+r.URL()+" ref \""+absent+"\": ") {
+		t.Errorf("DateCommit of no commit = %v, %v; want no date and the fetch error", got, err)
+	}
+}

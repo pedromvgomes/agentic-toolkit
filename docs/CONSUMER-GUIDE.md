@@ -151,7 +151,8 @@ Entries in a stack's `extends:` and per-category lists, and in an entry
 manifest's `stacks:`, are strings the parser disambiguates by shape:
 
 - **External URL** — contains `.git/` as the boundary between repo URL
-  and in-repo path. Optional `@<ref>` selects a git ref. The resolver
+  and in-repo path. Optional `@<ref>` selects a git ref: a branch, a tag
+  or a full commit SHA (see [Refs and pins](#refs-and-pins)). The resolver
   fetches the repo and locates the bundle/file at the in-repo path.
   Example: `github.com/owner/repo.git/.agentic-toolkit/catalog/skills/foo@main`.
 - **Catalog reference** — `owner/repo.git#<name>[@<ref>]`, a short form of
@@ -300,6 +301,26 @@ Other commands:
 
 Re-run `agtk lock` (or `agtk sync`) whenever you change the entry manifest,
 want to bump pinned refs to current heads, or pin a new ref.
+
+### Refs and pins
+
+A ref is a branch, a tag or a full commit SHA (40 or 64 hex digits; an abbreviated one is not a
+ref). A name is matched whole, in the order `git fetch` looks it up, so a tag wins over a branch
+of the same name. `agtk lock` records each commit SHA; a commit pin is its own ref, and `agtk bump
+check` reports it `unmanaged`, since a commit has no newer version.
+
+An entry without `@<ref>` follows the remote's default branch, and the lockfile records that
+branch's name. When one repository has several rows, the row that also answers the entries naming
+no ref is marked `default: true`. A lockfile with several rows and no mark, where such an entry
+exists, is refused: `the repository is pinned at several refs`; run `agtk lock`. An `agtk` older
+than the mark refuses a lockfile that carries it, so every user of that lockfile needs to upgrade.
+
+A locked commit is served even when its ref has moved past it, or has been renamed or deleted
+upstream: it is fetched by SHA, or, from a server that does not serve a commit nobody
+advertises, found in the history of the remaining refs. The verified commit is always the pinned
+one. This does not repin: `agtk lock` fails for an entry that still names a gone ref, and `agtk
+bump check` reports its pin as an error. A fetch that fails for any other reason, such as an
+unreachable host, is reported at once.
 
 ## Rendering targets
 

@@ -48,8 +48,13 @@ func Digest(raw []byte) string {
 
 // ResolvedSource is a fully-pinned source entry. url+ref are what the
 // resolver was asked to fetch; sha is the commit it actually resolved to.
+//
+// Default is written only when url has more than one row: without it every row
+// is answered for unambiguously, and the parser refuses fields it does not
+// know.
 type ResolvedSource struct {
-	URL string `yaml:"url" agtkdoc:"required;Repository URL (e.g. github.com/owner/repo)."`
-	Ref string `yaml:"ref" agtkdoc:"required;Git ref the resolver was asked to fetch (branch, tag, or sha). The resolver records the default-branch name here when the consumer config left ref empty."`
-	SHA string `yaml:"sha" agtkdoc:"required;Concrete commit sha the ref pointed to at resolution time."`
+	URL     string `yaml:"url" agtkdoc:"required;Repository URL (e.g. github.com/owner/repo)."`
+	Ref     string `yaml:"ref" agtkdoc:"required;Git ref the resolver was asked to fetch (branch, tag, or sha). The resolver records the default-branch name here when the consumer config left ref empty."`
+	SHA     string `yaml:"sha" agtkdoc:"required;Concrete commit sha the ref pointed to at resolution time."`
+	Default bool   `yaml:"default,omitempty" agtkdoc:"Set on the row that also answers a reference naming no ref. Written only when the url has more than one row."`
 }

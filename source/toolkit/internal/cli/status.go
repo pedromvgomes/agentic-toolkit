@@ -208,29 +208,17 @@ func diffSourcesVsLockfile(refs []stack.ExtendsRef, lock *lockfile.Lockfile, loc
 		}
 		return []string{fmt.Sprintf("lockfile: %v", lockErr)}
 	}
-	byKey := map[string]string{} // url@ref -> sha
-	for _, s := range lock.Sources {
-		byKey[s.URL+"@"+s.Ref] = s.SHA
-	}
-	byURL := map[string][]string{}
-	for _, s := range lock.Sources {
-		byURL[s.URL] = append(byURL[s.URL], s.Ref)
-	}
-
 	var drift []string
 	check := func(url, ref string) {
 		if url == "" {
 			return
 		}
-		if _, ok := byKey[url+"@"+ref]; ok {
-			return
+		switch _, err := lock.Lookup(url, ref); {
+		case errors.Is(err, lockfile.ErrNotPinned):
+			drift = append(drift, fmt.Sprintf("source %s@%s not pinned in lockfile", url, displayRef(ref)))
+		case err != nil:
+			drift = append(drift, fmt.Sprintf("source %s@%s: %v", url, displayRef(ref), err))
 		}
-		if ref == "" {
-			if pins := byURL[url]; len(pins) == 1 {
-				return
-			}
-		}
-		drift = append(drift, fmt.Sprintf("source %s@%s not pinned in lockfile", url, displayRef(ref)))
 	}
 
 	for _, ref := range refs {

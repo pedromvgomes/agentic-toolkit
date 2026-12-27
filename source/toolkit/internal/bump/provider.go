@@ -197,8 +197,7 @@ type Provider struct {
 	frozen resolver.SourceProvider
 	live   *Live
 	move   *Move
-	rows   map[srcKey]lockfile.ResolvedSource
-	byURL  map[string][]lockfile.ResolvedSource
+	lock   *lockfile.Lockfile
 
 	// requested maps what the resolver asked for to the key it resolved to,
 	// resolved maps that key to its filesystem, and liveKeys lists the keys
@@ -218,19 +217,12 @@ func NewProvider(frozen resolver.SourceProvider, lock *lockfile.Lockfile, live *
 		frozen:    frozen,
 		live:      live,
 		move:      move,
-		rows:      map[srcKey]lockfile.ResolvedSource{},
-		byURL:     map[string][]lockfile.ResolvedSource{},
+		lock:      lock,
 		requested: map[srcKey]srcKey{},
 		resolved:  map[srcKey]fs.FS{},
 		liveKeys:  map[srcKey]bool{},
 
 		lockedRows: map[srcKey]lockfile.ResolvedSource{},
-	}
-	if lock != nil {
-		for _, s := range lock.Sources {
-			p.rows[srcKey{URL: s.URL, Ref: s.Ref}] = s
-			p.byURL[s.URL] = append(p.byURL[s.URL], s)
-		}
 	}
 	return p
 }
@@ -247,14 +239,15 @@ func (p *Provider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, err
 	p.resolved[key] = fsys
 	if isLive {
 		p.liveKeys[key] = true
-	} else if row, ok := p.lookup(s); ok {
+	} else if row, err := p.lock.Lookup(s.URL, s.Ref); err == nil {
 		p.lockedRows[srcKey{URL: row.URL, Ref: row.Ref}] = row
 	}
 	return fsys, rr, nil
 }
 
 func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, bool, error) {
-	row, locked := p.lookup(s)
+	row, err := p.lock.Lookup(s.URL, s.Ref)
+	locked := err == nil
 	if locked && p.move != nil && row.URL == p.move.URL && row.Ref == p.move.Ref {
 		fsys, err := p.live.prober.Fetch(s.URL, p.move.CandidateRef, p.move.CandidateSHA)
 		if err != nil {
@@ -288,12 +281,7 @@ func (p *Provider) pinnedOrigin(url string) bool {
 	if _, ok := originOf(url); !ok {
 		return false
 	}
-	for _, row := range p.rows {
-		if row.URL == url {
-			return true
-		}
-	}
-	return false
+	return p.lock != nil && slices.ContainsFunc(p.lock.Sources, func(row lockfile.ResolvedSource) bool { return row.URL == url })
 }
 
 // originOf returns the lower-cased scheme and host of a source url as
@@ -356,18 +344,6 @@ func scpOrigin(url string) (string, bool) {
 		return "", false
 	}
 	return "ssh://" + strings.ToLower(host), true
-}
-
-// lookup finds s's lock row the way the frozen provider does: by exact
-// (url, ref), or, for a source written without a ref, by the url's only row.
-func (p *Provider) lookup(s sourceref.Source) (lockfile.ResolvedSource, bool) {
-	if row, ok := p.rows[srcKey{URL: s.URL, Ref: s.Ref}]; ok {
-		return row, true
-	}
-	if s.Ref == "" && len(p.byURL[s.URL]) == 1 {
-		return p.byURL[s.URL][0], true
-	}
-	return lockfile.ResolvedSource{}, false
 }
 
 // Reached returns the sources this provider resolved live, sorted by url
