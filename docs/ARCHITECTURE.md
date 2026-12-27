@@ -60,7 +60,7 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)
 - **Invariant:** `relay` and the usage packages cannot import `githubapp`.
   (`TestTheRelayCannotReachTheCredential`, `TestTheIngestTokenPackagesCannotReachTheCredential`)
-- **Invariant:** `sessionreg` cannot depend on `githubapp`, `monitor` or `collector`.
+- **Invariant:** `sessionreg` cannot depend on `githubapp`, `usagetoken`, `usageingest`, `monitor` or `collector`.
   (`TestTheSessionRegistrationClientCannotReachACredentialHolder`)
 - **Invariant:** a client holding the user's token has no method that posts, and the one that writes,
   writes labels only. (ADRs 0019 and 0034, `TestATokenClientReadsAndNothingElse`)

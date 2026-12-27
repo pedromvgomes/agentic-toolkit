@@ -793,7 +793,7 @@ func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 // use the ingest token, out of its dependencies makes reaching one a matter of
 // adding an import rather than forgetting to remove one.
 func TestTheSessionRegistrationClientCannotReachACredentialHolder(t *testing.T) {
-	forbidden := []string{credentialPackage, monitorImportPath, collectorImportPath}
+	forbidden := []string{credentialPackage, usageTokenImportPath, usageIngestImportPath, monitorImportPath, collectorImportPath}
 	for _, pkg := range forbidden {
 		mustResolve(t, pkg)
 	}
