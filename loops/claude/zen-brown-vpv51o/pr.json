@@ -4234,9 +4234,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "The finding asks for the owner's confirmation and names no program failure. Its scenario does not happen at HEAD: a shell with telemetry on and OTEL_EXPORTER_OTLP_HEADERS set gets no registered run (source/toolkit/internal/provider/monitor.go:69 and :114), and a registered run has both header variables blanked (source/toolkit/internal/provider/provider.go:146-147), so the bearer header goes only where the user already sends it. The entry itself keeps what agtk switches on or points somewhere in scope. I could not verify the owner's statement in the session, and I did not rely on it or on docs/THREAT_MODEL.md as an accepted risk.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/review-notes/threat-model.md:10",
@@ -4438,9 +4439,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "Both conditions hold at their lines and are independent. The version check (source/toolkit/internal/provider/monitor.go:86-97) must take over about 2 seconds on a version new enough to be registered. The collector's lookup must also run to about its 3-second bound (source/toolkit/internal/collector/sessions.go:25), and that lookup is one local `git config --get` (source/toolkit/internal/gitremote/gitremote.go:67) run by a different, already running process. With only one of them, registration fits in the five seconds. The harm is an unmeasured run, which is silent, not data loss. The repeated check costs a short process start before a whole model run.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/monitor.go:104-109",
@@ -4701,9 +4703,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
-      "commit": null,
+      "check_reason": "Fewer than two conditions hold, because a notification without a tool-use-id is normal use. ADR 0070:11-13 measured only the notifications of finished background work. The Claude Code installed here (/opt/claude-code/bin/claude) matches its own notifications with `(?:\\n<tool-use-id>[^<]*</tool-use-id>)?`, so the element is optional. It also matches Monitor events as `<\task-notification>\\n<task-id>...</task-id>\\n<summary>Monitor event: \"...\"</summary>\\n<event>...</event>`, with no such element. I did not run a Monitor event through the hook. That leaves one unlikely condition, a quoted <tool-use-id> pair in the summary, event or result, and one alone is fixed. source/toolkit/internal/cli/session_prompt.go:104 searches the whole body, so quoted text is posted as the id, and source/toolkit/internal/collector/labels.go:196-198 makes it final. To close it: accept the element only in the header, before <summary>, <event> or <result>, and only when it has the shape of an id. Add a test with the pair only in the body.",
+      "commit": "3e214d49c7a85b4864278d656d39e4ff63914fb7",
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/session_prompt.go:99-112",
@@ -4748,23 +4751,24 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 9,
       "path": "source/toolkit/internal/cli/session_prompt.go",
       "reachable_by": null,
       "reason": "The first <tool-use-id> pair is taken, so the notification's own element, which stands in its header, wins whenever there is one. The scenario therefore needs two independent unlikely conditions: a prompt opening with <\task-notification> that has no tool use id of its own, and text in that same prompt that quotes a complete <tool-use-id> pair. ADR 0070 records that a wake-up's text names the tool_use_id that started the work, and the finding says it did not confirm any real notification without one. The harm is a silently mislabelled usage row: the value is held in the local Collector's memory and used only as a lookup key, and a value matching no known call changes nothing (labels.go:305-309). A pasted notification that opens a typed prompt needs the same two conditions to reach the quoted-text case.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "TestSessionPromptPostsAnyOtherPromptWithoutAToolUseID",
       "tracked": null
     },
     {
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
-      "commit": null,
+      "check_reason": "Same missed path as f2eb239a2574. The first condition is normal use: the installed Claude Code (/opt/claude-code/bin/claude) treats <tool-use-id> as optional in its notifications, and its Monitor event notifications go from <task-id> straight to <summary> and <event> without one. ADR 0070:11-13 covers only finished background work. Only the quoted pair is left as an unlikely condition, so the two-condition ground fails. source/toolkit/internal/cli/session_prompt.go:104-112 then sends any text between the quoted tags to /v1/prompts, which breaks the rule that the prompt's text is never sent, and source/toolkit/internal/collector/prompts.go:29 stores it unvalidated. One change closes both findings: read the element only from the notification's header and require the shape of an id, else return an empty string.",
+      "commit": "3e214d49c7a85b4864278d656d39e4ff63914fb7",
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/session_prompt.go:99-112",
@@ -4809,23 +4813,24 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 9,
       "path": "source/toolkit/internal/cli/session_prompt.go",
       "reachable_by": null,
       "reason": "Prompt text is sent as tool_use_id only when two independent unlikely conditions meet: the notification has no tool use id of its own (ADR 0070 records that a wake-up's text names it, and the finding marks the opposite as unconfirmed), and its summary or result quotes a complete <tool-use-id> pair. With its own element present, that one comes first and is what is sent. When both conditions meet, no other party gains the text: it goes to the user's own loopback Collector, stays in memory as a map value (labels.go:192-198) and is used only to look up a call (labels.go:305), never put in a row. What remains is a silent mislabel when the text happens to be the id of a real call in that session, and a stated rule missed in that case only.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "TestSessionPromptPostsAnyOtherPromptWithoutAToolUseID",
       "tracked": null
     },
     {
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "The order is as the finding says, but nobody loses by it. The only non-test callers, source/toolkit/internal/reviewrun/invoke.go:109 and source/toolkit/internal/curator/curator.go:550, call Session once, directly before launching a whole model run of the same CLI. With no collector the version check adds one short process start, bounded by source/toolkit/internal/provider/monitor.go:20, and changes no result. A slow version-manager shim delays the model run it precedes as well.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/monitor.go:92-101",
@@ -5268,9 +5273,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The shared five-second bound is real (source/toolkit/internal/provider/monitor.go:111), but the loss needs two independent slow events in one run: the version check and probe using over about 2 seconds, and the collector's single local `git config --get` (source/toolkit/internal/gitremote/gitremote.go:67) stalling to about its 3-second bound (source/toolkit/internal/collector/sessions.go:25). The scenario itself names two separate causes, a cold CLI start and a slow repository filesystem, and neither follows from the other. With either one alone the post still completes. The harm is silent, not data or security.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/provider/monitor.go:110-116",
@@ -5394,13 +5400,7 @@
     }
   ],
   "max": 10,
-  "open": {
-    "head": "a2f94a38c1678dae2b64fa005082e572a0852653",
-    "pass": 10,
-    "review_base": null,
-    "started": "2026-12-27T13:05:02Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -6169,6 +6169,26 @@
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "3e214d49c7a85b4864278d656d39e4ff63914fb7"
+      ],
+      "fingerprints": [
+        "0925282021ac",
+        "0a032f0ab83a",
+        "7b96332fdd0e",
+        "c0f91621f1e1",
+        "e08c3a455e62",
+        "f2eb239a2574"
+      ],
+      "head_after": "3e214d49c7a85b4864278d656d39e4ff63914fb7",
+      "head_before": "a2f94a38c1678dae2b64fa005082e572a0852653",
+      "pass": 10,
+      "recorded": "2026-12-27T13:10:13Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
