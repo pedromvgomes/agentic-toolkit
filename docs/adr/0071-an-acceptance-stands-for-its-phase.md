@@ -15,25 +15,28 @@ comes back as a new finding each time. An owner asked the same question on every
 fingerprint. The local phase and the pull request's keep separate ledgers, so neither's acceptances
 reach the other.
 
-**The triager says that two findings are one risk.** It is handed the findings the owner accepted, in
-the review's own words, and names the one a new finding repeats in `same_as`. The reviewer is still
-told nothing, so it cannot leave a finding out because a like one was accepted.
+**A finding that repeats an accepted risk is dismissed on that ground.** Only a finding the owner accepted
+themselves is ever recorded `accepted`, with their words and their record. A later one is the Fixer's
+decision not to act, which is what a dismissal is, so what holds a dismissal holds it: it cites code, the
+Dismissal check judges it, an overturned one is fixed, the loop report lists it, an owner's answer about the
+finding comes first, and a rejected step cannot turn a finding held worth fixing into one. Two things are
+its own. Its reply carries no false-positive marking, so it blocks approval as the accepted finding does.
+And it leaves the acceptance standing, for the next pass to rest on.
 
-**The checker holds the match to what git shows.** The owner accepted the named finding themselves, in
-an earlier pass, and it still stands accepted. They have answered nothing about the new finding since,
-and it is no more severe and lies within the lines they accepted, whose text is unchanged and stands
-once in the file. A match never rests on another match. A match the
-checker refuses is no question for the owner: the finding is triaged again as if nothing had been
+**The triager says that two findings are one risk.** It is handed the findings the owner accepted, in
+the review's own words, with what changed in each one's file since, and names the one a new finding repeats
+in `same_as`. The reviewer is still told nothing, so it cannot leave a finding out because a like one was
 accepted.
 
-**The Dismissal check judges every match.** The owner's decision is no claim about the code, but that a
-finding they never saw is the risk they accepted is one. A second reader compares the two findings, and
-one it overturns is fixed.
+**The code a match rests on is its evidence, and git says whether that changed.** The checker requires
+that the owner accepted the named finding in an earlier pass and it still stands, that the new one is no
+more severe and in the same file, and that the evidence cites that file and only lines unchanged since the
+commit the owner accepted at. It never reads where a review said either finding is: those lines are a
+model's, numbered at whatever head it read, and a posted comment does not always carry them all. A refused
+match is no question for the owner: the finding is triaged again as if nothing had been accepted.
 
-**The owner sees every match.** The entry says why the two are one risk, and repeats the risk and
-words the owner's acceptance was recorded with. The loop report prints the new finding's own place and
-scenario beside the risk it was matched to, with that reason and the check's verdict. An accepted finding
-still blocks approval, matched or not.
+**The owner's own acceptance ends an unchecked dismissal of the same finding**, as a fix does, so no
+check can overturn it into a change of code they decided to leave.
 
 ## Considered options
 
@@ -41,15 +44,22 @@ still blocks approval, matched or not.
   is the usual case. Rejected.
 - **Hold it for every finding on the same lines.** One line can carry two risks, such as two exceptions
   in one row of a threat model, and accepting one would silence the other. Rejected.
+- **Record the later finding as accepted too.** It puts the owner's name on a finding they never saw, and
+  every rule that trusts an acceptance because a person made it (no check, no evidence, over any
+  answer) then needs an exception for one that a model made. Rejected.
+- **Compare the lines the two reviews gave.** They are numbered at different heads, reach the ledger
+  through a comment anyone's text can sit in, and say nothing about a second copy of the same line.
+  Rejected.
 - **Loosen the fingerprint.** It is what tells two defects on one line apart, and what a posted thread
   is matched by. Rejected.
 - **Show the reviewer what was accepted.** A finding it leaves out is one nobody can check. Rejected.
 
 ## Consequences
 
-- A wider risk is accepted for the owner only when the triager and the check both misread it. The report
-  shows the match, and approval still waits for a person.
-- A finding on accepted lines that changed is triaged afresh, even when the change alters nothing about
+- That a match is at the accepted place, and that its evidence covers the whole risk, is judged by the
+  triager and the Dismissal check, as for any dismissal. A wider risk is passed over only when both misread
+  it, the report shows it, and on a pull request approval still waits for a person.
+- A finding in accepted code that changed is triaged afresh, even when the change alters nothing about
   the risk, and may come back to the owner.
 - A forged acceptance in the ledger holds for the whole phase, not one pass. ADR 0051 already calls the
   record trust-based.

@@ -210,9 +210,6 @@ func TestAMultiLineCommentIsAskedForOnlyWhenTheWholeSpanIsOnTheDiff(t *testing.T
 	if c.StartLine != nil {
 		t.Errorf("a span reaching across unchanged code was sent as multi-line: %+v", c)
 	}
-	if !strings.Contains(c.Body, "Covers lines 9-11.") {
-		t.Errorf("the comment stands on the last line and does not say which it covers:\n%s", c.Body)
-	}
 	if c.Line != 11 {
 		t.Errorf("the comment anchored at %d, want the end of the region", c.Line)
 	}

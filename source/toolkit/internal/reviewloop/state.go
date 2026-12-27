@@ -20,8 +20,8 @@ func passes(ledger obj) int64 {
 	return n
 }
 
-// awaitingCheck is how many dismissals, deferrals and matches to an acceptance no
-// Dismissal check has judged. It reads each entry's dismissal_check as recorded: a dismissal a
+// awaitingCheck is how many dismissals and deferrals no Dismissal check has
+// judged. It reads each entry's dismissal_check as recorded: a dismissal a
 // later fix superseded is marked so when the fix is recorded.
 func awaitingCheck(ledger obj) int {
 	n := 0

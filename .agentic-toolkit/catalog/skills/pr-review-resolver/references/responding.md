@@ -65,8 +65,18 @@ Dismissal check: agreed
   the entry's `gap_because`, so the owner can see a known gap and disagree.
 - **No repro.** The reason is `no repro: <what was tried>`, and `Exercised:` replaces
   `Impossible because:`, naming the `path:line` the attempt ran and how.
+- **Same risk as an accepted finding.** The entry has a `same_as`. Nothing says the finding is false, so
+  the reply carries no marking, and the thread keeps blocking approval as the accepted finding's does:
 
-The first line keeps this exact format — the marking opening the line, then the reason on the
+  ```
+  agtk: same risk as an accepted finding: <reason>
+
+  Scenario: <the Fails-when inputs or state, restated>
+  Accepted in: <the link of the accepted finding's thread>
+  Dismissal check: agreed
+  ```
+
+The first line of any other keeps this exact format — the marking opening the line, then the reason on the
 same line: `agtk code-review approve` reads it, and counts it only from an account that can push
 to the repository. A dismissal with no `path:line` that supports it is not a dismissal: the
 checker refuses it, and the finding is fixed or escalated instead.

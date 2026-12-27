@@ -76,7 +76,7 @@ func TestARemarkNeitherReplacesNorStandsAsAnAcceptance(t *testing.T) {
 	accepted := obj{"fingerprint": "fp-1", "severity": "RED", "decision": "accept", "outcome": "accepted", "tracked": "none"}
 	remark := obj{"fingerprint": "fp-1", "severity": "GREEN", "outcome": "left"}
 	got := standingAcceptances(obj{"entries": []any{accepted, remark}})
-	if len(got) != 1 || got[0].(obj)["fingerprint"] != "fp-1" {
+	if len(got) != 1 || got[0]["fingerprint"] != "fp-1" {
 		t.Errorf("a remark after an acceptance left %v standing, want fp-1", got)
 	}
 	triaged := obj{"fingerprint": "fp-1", "severity": "GREEN", "decision": "escalate", "outcome": "left"}

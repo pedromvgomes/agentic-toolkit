@@ -243,11 +243,11 @@ _Avoid_: postponement, won't-fix, waiver
 **Acceptance**:
 A RED or AMBER **Finding** its owner has decided to live with, of either **Origin**, an introduced
 RED included; never a GREEN remark or a prompt-injection finding, which is left for a person.
-It stands for the rest of the review phase: a later pass's finding of the same risk, on the same
-unchanged lines and no more severe, is accepted with it, whatever fingerprint the review gave it. The owner records it by running `agtk code-review accept`, which is not
+It stands for the rest of the review phase: a later pass's finding of the same risk, in the same
+unchanged code and no more severe, is a **Dismissal** on that ground, whatever fingerprint the review gave it. The owner records it by running `agtk code-review accept`, which is not
 pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
-own decision, and the checker refuses an acceptance that rests on no such record. It names the risk that
-remains and an open issue tracking the fix, or none. **Triage** only matches a later finding to it, and the **Dismissal check** judges that match. It is not a
+own decision, and the checker refuses an acceptance with no such record. It names the risk that
+remains and an open issue tracking the fix, or none. It is not a **Triage** decision, a
 **Dismissal**, a **Deferral** or a **False positive**: its thread gets no false-positive marking,
 so one at or above the **Approval floor** keeps blocking **Approval**.
 _Avoid_: waiver, won't-fix, sign-off
@@ -539,15 +539,14 @@ the `pr-review-resolver` skill plays the fixer, so "resolver" names that skill a
 _Avoid_: remediator, author
 
 **Triage**:
-The **Fixer**'s decision on each **Finding**: fix, dismiss or escalate, or accept as the same risk as one the owner
-already accepted in the phase. One fresh Opus run per
+The **Fixer**'s decision on each **Finding**: fix, dismiss or escalate. One fresh Opus run per
 pass reads all of that pass's findings against the code. A dismissal needs cited code evidence; a
 finding it cannot settle with evidence is escalated, and an escalation is settled without a
 person: a small local fix is applied, otherwise a fresh run tries to reproduce the **Failure
 scenario**, and a finding it cannot reproduce is dismissed. The one exception is a
 `security:prompt-injection` finding, which is never dismissed or fixed but left for a person, and
 a phase is not clean while one stands. **Acceptance** by the owner is an outcome a person
-settles, never the **Fixer**: the Fixer records a risk as accepted only once the owner has accepted it.
+settles, never the **Fixer**: the Fixer records a finding as accepted only once the owner has.
 _Avoid_: judgement, verdict, validation
 
 **Worth fixing**:
@@ -578,7 +577,8 @@ that is not **Worth fixing** is dismissed with its callers cited as evidence, wh
 scenario** would damage if it could happen, or, when something reaches it, with the unlikely
 conditions it needs as the reason; one that is reachable and leaks, corrupts or bypasses
 access is never dismissed on that ground. One whose whole harm the **Threat model** accepts is dismissed
-on that entry, unless the change edits the document. A `security:prompt-injection` finding is never dismissed at
+on that entry, unless the change edits the document, and one that repeats a risk under **Acceptance** is
+dismissed as that risk. A `security:prompt-injection` finding is never dismissed at
 all. A finding dismissed for yielding nothing needs a cited line showing who can write its hostile input,
 that writer already holding at least what the failure would give them, on the same axis, and a reason
 why the gap it comes from is not worth closing where it starts. A change
@@ -586,13 +586,14 @@ that removes the behaviour a finding concerns is never its fix, unless the findi
 that the code should not exist.
 Never handed to a **Reviewer**. On a pull request a dismissal is
 published as a **False positive** marking, an `agtk: false positive` reply on the finding's
-**Comment thread**, which is what clears it for **Approval**; a local one lives in a run-state
+**Comment thread**, which is what clears it for **Approval**, except one dismissed as an accepted risk
+of the phase, which keeps blocking it as the accepted **Finding** does; a local one lives in a run-state
 ledger outside the reviewed tree. The **Dismissal check** reads them from there.
 _Avoid_: rejection, suppression
 
 **Dismissal check**:
-The one run, before a review phase ends, that re-reads only the **Dismissal**s, and the findings matched
-to an earlier **Acceptance**, against the code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
+The one run, before a review phase ends, that re-reads only the **Dismissal**s against the
+code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
 left unanswered because the passes ran out. Its verdict is final: a dismissal it overturns goes
 back to the **Fixer** as a fix, and the fix is covered by the next review of the fix commits but
 is not itself checked again; at the cap, that fix is a commit no review has read.

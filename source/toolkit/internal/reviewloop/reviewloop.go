@@ -83,10 +83,9 @@ var Steps = []string{"pass", "check"}
 
 // checked are the outcomes the Dismissal check judges: a deferral is a
 // decision that a finding is not fixed here, and is as open to being wrong as
-// a dismissal. A finding the owner accepted is not judged, and neither is a
-// deferral they chose: the owner's decision to live with a finding is not a claim
-// about the code. That a finding is the risk they accepted is one, so awaits
-// selects a match too.
+// a dismissal. An accepted finding is not judged, and neither is a deferral the
+// owner chose (awaits): the owner's decision to live with a finding is not a
+// claim about the code.
 var checked = []string{"dismissed", "deferred"}
 
 type obj = ledgerdoc.Obj

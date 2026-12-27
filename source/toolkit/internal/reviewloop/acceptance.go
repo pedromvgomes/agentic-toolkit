@@ -2,7 +2,6 @@ package reviewloop
 
 import (
 	"maps"
-	"slices"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
@@ -101,16 +100,17 @@ func (l *Ledger) NoteRefusedAcceptances(fingerprints []string, head string, pass
 	return added
 }
 
-// standingAcceptances is each fingerprint whose latest entry ends accepted,
-// once, in the order each was first recorded, with that entry's tracked. A
-// fingerprint a later pass fixed, or decided otherwise, is not accepted. A
-// remark decides nothing, so it neither replaces an acceptance nor stands as one.
-func standingAcceptances(ledger obj) []any {
+// standingAcceptances is the entry each finding that stands accepted was accepted
+// in, in the order each fingerprint was first recorded. A fingerprint a later pass
+// fixed, or decided otherwise, is not accepted. A remark decides nothing, so it
+// neither replaces an acceptance nor stands as one, and a dismissal as the risk of
+// an accepted finding rests on the owner's decision, so it leaves it standing.
+func standingAcceptances(ledger obj) []obj {
 	var order []string
 	latest := map[string]obj{}
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
 		e := raw.(obj)
-		if Remark(e) {
+		if Remark(e) || (e["outcome"] == "dismissed" && e["same_as"] != nil) {
 			continue
 		}
 		fp := ledgerdoc.AsString(e["fingerprint"])
@@ -119,61 +119,30 @@ func standingAcceptances(ledger obj) []any {
 		}
 		latest[fp] = e
 	}
-	var out []any
+	var out []obj
 	for _, fp := range order {
 		if e := latest[fp]; e["outcome"] == "accepted" {
-			a := obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]}
-			if same := ledgerdoc.AsString(e["same_as"]); same != "" {
-				a["same_as"] = same
-			}
-			out = append(out, a)
+			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// StandingAcceptance is a finding the owner accepted in an earlier pass and that
-// stands accepted, which a later finding of the same risk can rest on.
-type StandingAcceptance struct {
-	// Entry is the ledger entry of the pass the owner accepted it in.
-	Entry obj
-	// Head is the head that pass's review read, which the finding's lines are
-	// numbered at.
-	Head string
-}
-
-// StandingAcceptance is the acceptance fingerprint stands under, and false when it
-// does not stand accepted or the owner accepted it only as the same risk as another
-// finding: a match rests on what the owner accepted, never on another match, so a
-// row of them cannot drift from it.
-func (l *Ledger) StandingAcceptance(fingerprint string) (StandingAcceptance, bool) {
-	a, ok := standingOwnerAcceptances(l.doc)[fingerprint]
-	return a, ok
-}
-
-func standingOwnerAcceptances(ledger obj) map[string]StandingAcceptance {
-	heads := map[int64]string{}
-	for _, raw := range ledgerdoc.AsList(ledger["steps"]) {
-		if s := raw.(obj); s["step"] == "pass" {
-			heads[ledgerdoc.AsInt(s["pass"])] = ledgerdoc.AsString(s["head_before"])
+// StandingAcceptance is the entry fingerprint stands accepted in, and false when it
+// does not.
+func (l *Ledger) StandingAcceptance(fingerprint string) (obj, bool) {
+	for _, e := range standingAcceptances(l.doc) {
+		if e["fingerprint"] == fingerprint {
+			return e, true
 		}
 	}
-	out := map[string]StandingAcceptance{}
-	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
-		e := raw.(obj)
-		if Remark(e) {
-			continue
-		}
-		fp := ledgerdoc.AsString(e["fingerprint"])
-		if e["outcome"] != "accepted" {
-			delete(out, fp)
-			continue
-		}
-		if _, byOwner := e["acceptance"].(obj); byOwner && ledgerdoc.AsString(e["same_as"]) == "" {
-			out[fp] = StandingAcceptance{Entry: e, Head: heads[ledgerdoc.AsInt(e["pass"])]}
-		}
-	}
-	return out
+	return nil, false
+}
+
+// AcceptedHead is HEAD when the owner accepted the finding of an accepted entry.
+func AcceptedHead(accepted obj) string {
+	a, _ := accepted["acceptance"].(obj)
+	return ledgerdoc.AsString(a["head"])
 }
 
 // acceptanceSummary adds to out what status prints of the owner's
@@ -181,17 +150,20 @@ func standingOwnerAcceptances(ledger obj) map[string]StandingAcceptance {
 // recorded and whether it covers the open step, and every acceptance a pass
 // claimed that the owner had not recorded.
 func acceptanceSummary(ledger, out obj) {
-	if accepted := standingAcceptances(ledger); len(accepted) > 0 {
-		out["accepted"] = accepted
-	}
-	// What the triager is handed to tell a finding of an accepted risk by: the
-	// review's own words, and none of the triage's.
-	standing := standingOwnerAcceptances(ledger)
-	var findings []any
-	for _, fp := range slices.Sorted(maps.Keys(standing)) {
-		if f, ok := standing[fp].Entry["finding"].(obj); ok {
+	// accepted_findings is what the triager is handed to tell a finding of an
+	// accepted risk by: the review's own words, none of the triage's, and the head
+	// the code is compared with.
+	var accepted, findings []any
+	for _, e := range standingAcceptances(ledger) {
+		accepted = append(accepted, obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]})
+		if f, ok := e["finding"].(obj); ok {
+			f = maps.Clone(f)
+			f["accepted_head"] = AcceptedHead(e)
 			findings = append(findings, f)
 		}
+	}
+	if len(accepted) > 0 {
+		out["accepted"] = accepted
 	}
 	if len(findings) > 0 {
 		out["accepted_findings"] = findings

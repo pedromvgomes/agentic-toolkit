@@ -74,8 +74,7 @@ the worktree. Each run:
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. Add each finding `status` lists under `answered`, from its own
    thread. That is this pass's review.
-3. Dispatch `review-triager` with its RED and AMBER findings, bar those `status` lists under `answered`, the `accepted_findings` that `status`
-   lists, marked as accepted, and the names of the files the
+3. Dispatch `review-triager` with its RED and AMBER findings, bar those `status` lists under `answered`, the accepted findings and the names of the files the
    change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, **push the fix commits**, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
@@ -87,7 +86,7 @@ the worktree. Each run:
    `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
    quotes the record as `accepted_by`, as `triage.md` says. A refused
    `same_as` is triaged again without the accepted findings, as that bullet says, and stops nothing. For an
-   `accept` with no `same_as`, nobody is there to ask for an acceptance the owner
+   `accept`, nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing further, post no reply, and report the fingerprint as waiting on the
    owner's `agtk code-review accept`.
 4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now, with or
@@ -110,10 +109,11 @@ Replies, posted after the last push, in the shapes `references/responding.md` gi
 
 - a fixed finding — the fix reply, naming the commit and the test that fails if it returns;
 - a dismissal whose `dismissal_check` is `agree` and whose thread carries no reply from this
-  account — the dismissal reply, whatever pass made it;
+  account — the dismissal reply, whatever pass made it; one with a `same_as` gets the reply that shape
+  has, with no marker;
 - an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked
   issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval
-  at or above the floor; one with a `same_as` gets it only once its `dismissal_check` is `agree`;
+  at or above the floor;
 - a dismissal still unchecked — no reply yet: its thread stays waiting. That happens only while
   a check is still due or the phase ended `rejected`: a phase that ends `capped` or `stalled`
   has been through the check first, so every dismissal there has its verdict and its reply;
@@ -137,7 +137,8 @@ and so does the report.
 End with the Phase 5.4 table, then everything `triage.md`'s "Reporting" lists for this run:
 each fix with how its `Fails when:` scenario was closed and its test; each escalation's outcome;
 and **every dismissal posted as an `agtk: false positive` marking**, with its reason and its
-`path:line` evidence, marked **not worth fixing**, **no gain** or **no repro** where it is one. Whoever resolves
+`path:line` evidence, marked **not worth fixing**, **no gain** or **no repro** where it is one, and every one dismissed as the **same
+risk as an accepted finding**, which carries no marking. Whoever resolves
 those threads is agreeing with them, so they need to see each one. Then every finding left for
 a person, by its thread's link, noting each whose thread someone resolved: resolving it settled
 nothing, and it still stands. Then the ledger's `next`, with `then` when it printed one,

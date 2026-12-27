@@ -173,26 +173,20 @@ func anchorLine(f reviewrun.Finding) int {
 //
 // A multi-line comment is asked for only when every line between the two ends
 // is also on the diff. GitHub validates the whole span, so a region reaching
-// back across unchanged code is refused — and one refusal costs the batch. Such a
-// comment is on the region's last line, and its body says which lines it covers.
+// back across unchanged code is refused — and one refusal costs the batch.
 func comment(f reviewrun.Finding, added AddedLines) githubapp.ReviewComment {
 	line := anchorLine(f)
 	out := githubapp.ReviewComment{
 		Path: f.Path,
 		Line: line,
 		Side: githubapp.SideRight,
+		Body: CommentBody(f),
 	}
-	region := ""
-	if start := *f.StartLine; start < line {
-		if spanIsAdded(f.Path, start, line, added) {
-			side := githubapp.SideRight
-			out.StartLine = &start
-			out.StartSide = &side
-		} else {
-			region = fmt.Sprintf("Covers lines %d-%d.", start, line)
-		}
+	if start := *f.StartLine; start < line && spanIsAdded(f.Path, start, line, added) {
+		side := githubapp.SideRight
+		out.StartLine = &start
+		out.StartSide = &side
 	}
-	out.Body = commentBody(f, region)
 	return out
 }
 
@@ -211,15 +205,9 @@ func spanIsAdded(path string, start, end int, added AddedLines) bool {
 // The failure scenario is stated beside the claim, because it is what a reply
 // dismissing the finding has to answer: a finding is not disproved by
 // assertion.
-func CommentBody(f reviewrun.Finding) string { return commentBody(f, "") }
-
-// commentBody is CommentBody with region, when it is not empty, below the claim.
-func commentBody(f reviewrun.Finding, region string) string {
+func CommentBody(f reviewrun.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n%s\n", findingHeading(f), prose(f.Issue))
-	if region != "" {
-		fmt.Fprintf(&b, "\n%s\n", region)
-	}
 	writeDetail(&b, f, -1)
 	writeCarried(&b, f, carriedField)
 	fmt.Fprintf(&b, "\n%s\n", attribution(f))

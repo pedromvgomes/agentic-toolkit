@@ -1556,10 +1556,12 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 		"A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED included, is **accepted**.",
 		"An acceptance never covers a GREEN remark, which is not triaged, or a prompt-injection finding, which is only ever left for a person.",
 		"An acceptance stands for the rest of the phase",
-		"answers `accept` with `same_as` naming one when all of this holds",
+		"The triager answers `dismiss` with `same_as` naming one when all of this holds",
+		"Only a finding the owner accepted themselves is ever `accepted`",
 		"When in doubt, the triager decides the finding as if nothing had been accepted.",
 		"dispatch `review-triager` again for that finding alone, with no accepted finding handed to it",
-		"it goes through the Dismissal check like a dismissal.",
+		"The Dismissal check judges a match as it does every dismissal, handed both findings",
+		"with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does.",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("%s does not say %q", rel, want)

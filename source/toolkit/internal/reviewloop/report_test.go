@@ -192,7 +192,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "fixed"), finding(1, "fp-amber", "AMBER", "dismiss", "dismissed")}, nil, nil)
 		}, []string{
 			"## Review loop (local): check, then capped\n\n" +
-				"The phase is not clean: dismissals, deferrals or matches to an acceptance await the Dismissal check, and once it is recorded the phase is capped.\n",
+				"The phase is not clean: dismissals or deferrals await the Dismissal check, and once it is recorded the phase is capped.\n",
 			"- `fp-amber` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
 			"### Unreviewed commits\n",
 			"`agtk code-review loop raise --phase local --max 2`",
@@ -245,17 +245,11 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			deferred["issue"] = "#12"
 			accepted := finding(1, "fp-accept", "RED", "accept", "accepted")
 			accepted["risk"], accepted["tracked"] = "it fails", "none"
-			matched := finding(1, "fp-again", "RED", "accept", "accepted")
-			matched["risk"], matched["tracked"], matched["same_as"] = "it fails", "none", "fp-accept"
-			matched["severity"], matched["category"], matched["reason"] = "AMBER", "security", "the same call"
-			matched["finding"] = obj{"failure_scenario": "a job reads the token"}
-			r.recordStep([]obj{deferred, accepted, matched}, nil, nil)
+			r.recordStep([]obj{deferred, accepted}, nil, nil)
 		}, []string{
 			"## Review loop (local): check\n",
 			"### Deferrals\n\n- `fp-defer` at `a.go:3` (pass 1), issue: #12, Dismissal check: unchecked\n",
-			"### Accepted by the owner\n\n- `fp-accept`, risk: it fails, tracked: none\n" +
-				"- `fp-again` at `a.go:3` (pass 1), AMBER security: a job reads the token. Matched by the triage to `fp-accept`, " +
-				"accepted with risk: it fails, tracked: none. Why: the same call. Dismissal check: unchecked\n",
+			"### Accepted by the owner\n\n- `fp-accept`, risk: it fails, tracked: none\n",
 		}},
 		{"at the ceiling", func(r *repo) {
 			r.begin(BeginOptions{Max: Cap})
@@ -707,6 +701,35 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 	for _, key := range []string{"ground", "because"} {
 		if got, ok := dismissals[3].(map[string]any)[key]; ok {
 			t.Errorf("the plain dismissal names a %s: %v", key, got)
+		}
+	}
+}
+
+// A finding matched to an accepted one is listed by its own place and scenario, with
+// the verdict on the match, one the check overturned included, and never as the
+// owner's. The finding it was matched to stands accepted all the while.
+func TestTheReportListsEachMatchToAnAcceptedFinding(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	accepted := finding(1, "fp-accept", "AMBER", "accept", "accepted")
+	accepted["risk"], accepted["tracked"] = "node is unpinned", "none"
+	match := func(fp, outcome string, words obj) obj {
+		e := finding(1, fp, "AMBER", "dismiss", outcome)
+		e["same_as"], e["reason"], e["finding"] = "fp-accept", "the same <node>", words
+		return e
+	}
+	overturned := match("fp-wrong", "fixed", obj{"issue": "the token leaks"})
+	overturned["dismissal_check"] = "overturn"
+	r.recordStep([]obj{accepted, overturned, match("fp-accept", "dismissed", obj{"failure_scenario": "a job runs <another> node", "issue": "unpinned"})}, nil, nil)
+	out := r.mustReport()
+	for _, want := range []string{
+		"### Dismissals\n\n" +
+			"- `fp-wrong` at `a.go:3` (pass 1), Dismissal check: overturn. Same risk as an accepted finding: fp-accept. Fails when: the token leaks. the same &lt;node>\n" +
+			"- `fp-accept` at `a.go:3` (pass 1), Dismissal check: unchecked. Same risk as an accepted finding: fp-accept. Fails when: a job runs &lt;another> node. the same &lt;node>\n",
+		"### Accepted by the owner\n\n- `fp-accept`, risk: node is unpinned, tracked: none\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not hold %q:\n%s", want, out)
 		}
 	}
 }

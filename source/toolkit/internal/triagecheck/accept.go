@@ -24,7 +24,7 @@ type AcceptOptions struct {
 // evidence the checker can hold to anything.
 //
 // The record itself covers the step open when it was made and no other. A later
-// pass rests on the finding it accepted, through same_as. The step
+// pass's dismissal rests on the finding it accepted, through same_as. The step
 // is named, not inferred from the time: times are accurate to the second, so
 // a pass can begin in the second an acceptance of the pass before it was
 // recorded.

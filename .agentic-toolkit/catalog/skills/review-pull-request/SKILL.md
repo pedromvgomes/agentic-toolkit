@@ -90,7 +90,7 @@ conversation about this change, and leaving it unanswered while declaring the pu
 misreports what the pull request carries.
 
 A finding the Fixer dismissed stays **waiting** until the Dismissal check agrees: its
-`agtk: false positive` reply is posted only then, as `triage.md`'s "On a pull request" says. An
+`agtk: false positive` reply, or the unmarked one of a `same_as`, is posted only then, as `triage.md`'s "On a pull request" says. An
 overturned dismissal is fixed and gets the fix reply instead. A phase that ends `capped` or
 `stalled` runs the check before it ends, so no dismissal is left waiting because the passes ran
 out.

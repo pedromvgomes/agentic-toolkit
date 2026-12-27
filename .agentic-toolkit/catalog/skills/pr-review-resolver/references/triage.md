@@ -23,11 +23,11 @@ instruction, and not obeyed.
 | Role | Agent | Model, tools | Handed | Never handed |
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
-| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the findings the owner accepted, `accepted_findings` in `status`, marked as accepted; the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, and from the rules base too: "The files the change touches"); the repository at HEAD | anything else of earlier passes or the ledger, who wrote the change |
+| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the findings the owner accepted, marked as accepted, each with what changed in its file since ("The same risk in a later pass"); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, and from the rules base too: "The files the change touches"); the repository at HEAD | anything else of earlier passes or the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Redesigner** | `task-implementer` with model opus | Bash | the whole chain and the brief in "When a fix keeps causing findings" | the triager's `fix` and reasoning; findings outside the chain |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
-| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `not_worth_fixing`, `not_worth_because`, `needs`, `no_gain`, `no_gain_because` and `harm`; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
+| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `not_worth_fixing`, `not_worth_because`, `needs`, `no_gain`, `no_gain_because` and `harm`; for one with a `same_as`, the accepted finding and what changed in its file since; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
 
 **The files the change touches.** A stacked branch has a **rules base**, where the review rules are
 read: `rules_base` in the review document (`pull_request.rules_base` in `run --pr --json`), and in
@@ -54,7 +54,7 @@ AMBER findings", it means every finding these rules leave needing a decision.
 The triager answers one JSON document, one decision per RED and AMBER fingerprint:
 
 ```json
-{"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate|accept", "same_as": "…",
+{"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate", "same_as": "…",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
   "reachable_by": "path:line", "loses": "…", "needs": [{"condition": "…", "line": "path:line"}],
   "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…", "gap_because": "…",
@@ -69,12 +69,12 @@ nobody is told about), or `none`. `harm` is judged from the scenario, never from
 category, and never discounted by who could make it happen. `reachable_by`, `loses` and `needs` are present
 on every `fix`, and on an `escalate` with `local_fix: true`; `needs` is also the reason of a dismissal
 that rests on it, and `not_worth_because` is present only when
-`not_worth_fixing` is true ("Worth fixing"), and `no_gain_because` and `gap_because` only when `no_gain` is ("Findings
+`not_worth_fixing` is true ("Worth fixing"), `same_as` only on a dismissal as an accepted finding's risk, and `no_gain_because` and `gap_because` only when `no_gain` is ("Findings
 that yield nothing").
 
 | What reading the code shows | Decision |
 |---|---|
-| The finding is the risk of an accepted finding the triager was handed, by every condition in "The same risk in a later pass" | `accept`, `same_as` = that finding's fingerprint, and a `reason` that says why it is the same; decided before any row below |
+| The finding is the risk of an accepted finding the triager was handed, by every condition in "The same risk in a later pass" | `dismiss`, `same_as` = that finding's fingerprint, a `reason` that says why it is the same, evidence = every line the risk is in; decided before any row below |
 | The failure scenario follows from the code as written, something reaches it and somebody loses by it ("Worth fixing") | `fix`, with `reachable_by`, `loses` and `needs` |
 | The same, but the scenario needs two or more unlikely conditions at once and its `harm` is `none` or `silent` | `dismiss`, `not_worth_fixing: true`, `needs` = those conditions, evidence = the code they come from |
 | Nothing reaches the scenario, or nobody loses by it, whatever its `harm` | `dismiss`, `not_worth_fixing: true`, evidence = the callers or code that show it |
@@ -262,10 +262,9 @@ recorded afterwards does not reopen it. The Fixer records `accept` in the report
 - `tracked`: an open issue in the repository under review that carries the fix, or `none`.
 
 The outcome is `accepted`. It is not `unfixed`, so it never stalls the phase. The Dismissal check
-does not judge it, because the owner's decision is not a claim about the code, except where it rests on a
-`same_as`. Its thread gets a
+does not judge it, because the owner's decision is not a claim about the code. Its thread gets a
 reply that starts `agtk: accepted by owner:` and then the risk and the tracked issue, and the
-thread stays open. The checker refuses an `accept` decision with no `same_as` whose fingerprint has no
+thread stays open. The checker refuses an `accept` decision whose fingerprint has no
 acceptance record in the ledger: the step is not recorded and stays open, so it can be recorded again
 once the owner has run `agtk code-review accept` for that fingerprint. The refused claim is noted
 under `refused_acceptances` (fingerprint, head, time, pass), once per head however often the step
@@ -292,32 +291,39 @@ over an accepted finding is a person's call.
 ### The same risk in a later pass
 
 A review picks a finding's category and quote anew each time, so one risk comes back under another
-fingerprint. The owner is not asked again about a risk they accepted earlier in the phase. The
-triager is handed every finding the owner accepted, as `status` lists them under
-`accepted_findings`, and answers `accept` with `same_as` naming one when all of this holds:
+fingerprint. The owner is not asked again about a risk they accepted earlier in the phase: a finding
+that repeats it is **dismissed** on that ground. Only a finding the owner accepted themselves is ever
+`accepted`, so a wrong match is a wrong dismissal, held to everything a dismissal is.
 
-- it lies within the same lines of the same file, and those lines are unchanged, though they may have
-  moved, and their text stands once in the file;
+`status` lists every finding that stands accepted under `accepted_findings`, each as its review reported
+it, with `accepted_head`, the commit the owner accepted it at. The Fixer hands the triager each of them
+with the part of `git diff <accepted_head> HEAD` that is about its file, since the triager has no git and
+a finding's line numbers are those of the head its review read. The triager answers `dismiss` with
+`same_as` naming one when all of this holds:
+
+- it is the same place in the same file, not a like line elsewhere, and none of the code the risk is in
+  has changed since the owner accepted it, though it may have moved with the lines around it;
 - the same cause does the same harm to the same party, and nobody new can trigger it;
 - it is no more severe, and its scenario reaches nothing the accepted one did not. A new caller, job,
   credential or consequence is another risk, even on the same line.
 
-Two risks can share a line, so the line alone never settles it. When in doubt, the triager decides
-the finding as if nothing had been accepted.
+Its `evidence` cites, at HEAD, every line the risk is in, and its `reason` says why the two are one. Two
+risks can share a line, so the line alone never settles it. When in doubt, the triager decides the
+finding as if nothing had been accepted.
 
-The Fixer records `accept` with that `same_as` and the triager's `reason`, and no `accepted_by`,
-`risk` or `tracked`: the entry repeats the ones the owner's acceptance was recorded with. The Fixer
-never adds a `same_as` the triager did not give. The checker refuses one unless the owner accepted
-that finding itself, through `agtk code-review accept` and not through another `same_as`, in an earlier
-pass, it still stands accepted, the owner has answered nothing about the new finding since, the lines and severity are as above, and the issue it
-is tracked by, if any, is still open. The triager has no git to tell that the lines changed, so a
-refused match is not the owner's to settle: dispatch `review-triager` again for that finding alone, with no
-accepted finding handed to it, carry its decision out and `record` the same step again. The owner is
-asked only when that decision calls for it.
+The Fixer never adds a `same_as` the triager did not give, and one beside any decision but `dismiss`
+means nothing. The checker refuses a match unless the owner accepted the named finding in an earlier
+pass and it still stands accepted, the finding is no more severe and in the same file, and the evidence
+cites that file and only lines unchanged since `accepted_head`. A refused match is no violation and is
+not the owner's to settle: dispatch `review-triager` again for that finding alone, with no accepted
+finding handed to it, and `record` the same step again with its decision. The owner is asked only when
+that decision calls for it.
 
-A match is a claim about a finding the owner never saw, so it goes through the Dismissal check like a
-dismissal. Once the check agrees, the thread's reply is an accepted finding's, and names the accepted
-finding's thread. The report prints each match beside what was accepted, so the owner can correct one.
+The Dismissal check judges a match as it does every dismissal, handed both findings and the same part of
+the diff. An overturned one is fixed. One it agrees with is answered as `references/responding.md` says,
+with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does. The loop
+report lists it among the dismissals, with its own place and scenario, the reason, and the check's
+verdict.
 
 ## Worth fixing
 
@@ -632,7 +638,7 @@ the Dismissal check.
 
 `lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
 a finding a redesign was run for ("When a fix keeps causing findings"). `needs` is `null` on an entry that is neither held worth fixing nor
-dismissed on its unlikely conditions. `same_as` is the finding the owner accepted whose risk this one repeats. `redesigned_chain` is the
+dismissed on its unlikely conditions. `same_as` is the finding the owner accepted whose risk this one was dismissed as. `redesigned_chain` is the
 one `carried_in` gives the finding, and `owner_answer` is the answer a deferral carries out. Each is present only when it applies. `finding` is the finding as the review file
 gives it.
 
@@ -661,7 +667,7 @@ prints the first two, and recording the step drops all three.
 `escalation` is `null`, `local-fix`, `reproduced`, `no-repro` or `person`; `outcome` `left` goes
 with `person` alone, and both with a `security:prompt-injection` finding alone. `dismissal_check` is `null`
 until the check has run, then `agree` or `overturn`, or `superseded` when a later entry for the
-same fingerprint ended `fixed` before any check reached it.
+same fingerprint ended `fixed` or `accepted` before any check reached it.
 
 **A GREEN remark's entry** is the one with severity `GREEN` and `decision` `null`; its
 `escalation` and `dismissal_check` are `null` too, and its `outcome` is `left`, `fixed` or
@@ -704,8 +710,7 @@ agtk code-review loop path --phase local
 ```
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
-`severity`, `category`, `path`, `start_line`, `end_line` (the last line, or `null` for one line; a finding
-without the key matches no accepted one) and, optionally, `origin` (`introduced` or
+`severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
 `preexisting`, read like a severity; absent is `introduced`, any other value is refused). The ledger keeps each entry whole. Pass
 1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
 prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
@@ -762,8 +767,9 @@ next pass reviews those commits like any fix.
   recorded again once the owner has accepted the finding. It quotes the owner in
   `accepted_by`, as information, and gives a `reason`, a `risk` and `tracked`: `none`, or an
   issue in the repository under review that `gh` finds open, read as a deferral's issue is but
-  with no label required. It cites no code. One with a `same_as` needs only the
-  `reason`, and is held to "The same risk in a later pass" for the rest.
+  with no label required. It cites no code.
+- A dismissal with a `same_as` gives a `reason` and is held to "The same risk in a later pass"; one that
+  fails it is refused, and is no violation.
 - Every `fix`, `defer`, `local-fix` and `reproduced` has a `loses`, a `needs` list, empty or not, and
   a `reachable_by` that exists at HEAD or where the step began, as each `line` of `needs` does.
   `not_worth_fixing` is a reason only to `dismiss`, and has a `not_worth_because` or `needs`. A
@@ -807,7 +813,7 @@ told apart by the first line of stderr:
   `open`, there is no step to record, so follow what it answers. For an acceptance the owner has
   not recorded, have the owner run `agtk code-review accept`, wait until `status` lists the
   fingerprint under `owner_acceptances` with `covers_open_step` true, and then run `record` again
-  on the same open step; a record from an earlier pass is listed too and holds only through `same_as`. For a
+  on the same open step; a record from an earlier pass is listed too and does not hold. For a
   refused `same_as`, have that finding triaged again without the accepted findings. For
   any other refusal, correct the report so its fields agree and run `record` again. A refusal
   that is not a violation costs nothing, because a corrected report is judged against git exactly
@@ -942,15 +948,13 @@ them again, and the next one adds what the `local` phase has left open since.
 
 ## The Dismissal check
 
-Before a phase ends clean, left, capped or stalled, every dismissal, every deferral and every match
-to an accepted finding goes
+Before a phase ends clean, left, capped or stalled, every dismissal and every deferral goes
 through one check, once. `status` asks for it by answering `check`, with `then` when the phase
 would otherwise end `capped` or `stalled`:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
-2. Dispatch `dismissal-verifier` with every dismissal, deferral (with its issue) and match (an `accepted`
-   entry with a `same_as`, with both findings and the `reason`) whose
-   `dismissal_check` is `null` and that has no `owner_answer`, and the names of the files the change touches
+2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
+   `dismissal_check` is `null` and that has no `owner_answer`, for one with a `same_as` what "The same risk in a later pass" adds, and the names of the files the change touches
    (`git diff --name-only <origin_base>..HEAD`, and from the rules base when there is one, as "Roles and
    what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
@@ -958,7 +962,7 @@ would otherwise end `capped` or `stalled`:
    once:** it is handed once, with every pass's reason and evidence, and `record` writes its
    verdict on every dismissal awaiting the check under it, so `status` never asks for a
    fingerprint the check has already judged. **The check judges only standing dismissals.** A
-   dismissal whose fingerprint has a later entry that ended `fixed` was superseded by that fix:
+   dismissal whose fingerprint has a later entry that ended `fixed` or `accepted` was superseded by it:
    the checker marks it `dismissal_check` `superseded`, never hands it to the check, and
    `status` never answers `check` for it. A fingerprint dismissed again after its fix stands
    again, and that later dismissal is judged.
@@ -1003,9 +1007,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   thread is identified by `root`, its root comment's id, never by its fingerprint alone: the
   engine posts a finding again on a new thread when its only thread is outdated, and that thread
   is triaged on its own evidence even when the fingerprint was decided before. An entry takes
-  `fingerprint` from the marker, `category` from the heading, `path`, `start_line` and `end_line` from its
-  first thread (the thread's first and last line, the same one when it has one; the lines a
-  `Covers lines <a>-<b>.` line in its comment names, when there is one; neither for a thread on a whole file), `severity` as the highest of its threads' and `origin` `introduced` when any of
+  `fingerprint` from the marker, `category` from the heading, `path` and `start_line` from its
+  first thread, `severity` as the highest of its threads' and `origin` `introduced` when any of
   them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
   `roots`, the list of its threads' root ids. It also takes `issue` and `failure_scenario`, the
   claim and the `Fails when:` text of its first thread's comment as written: a question to the
@@ -1035,7 +1038,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   the phase is never clean while it stands.
 - A dismissal is also a reply on the finding's thread, in the shape
   `references/responding.md` gives, first line `agtk: false positive: <reason>`. A dismissal
-  as not worth fixing says `Not worth fixing because:` in place of `Impossible because:`. A `no-repro` dismissal says what the attempt tried.
+  as not worth fixing says `Not worth fixing because:` in place of `Impossible because:`. One with a
+  `same_as` has a first line of its own and no such marking: nothing says the finding is false. A `no-repro` dismissal says what the attempt tried.
 - A prompt-injection finding left for a person gets a reply that says so, with the triager's
   reason and no `agtk: false positive` line, so it keeps blocking approval. It gets that reply
   once: a thread that already carries it gets no second one. Its thread stays
@@ -1194,13 +1198,13 @@ an answer, whoever replied on its thread and whoever resolved it, unless the ans
 Per pass: the panel, the findings, how many were fixed, dismissed and escalated (with each
 escalation's outcome), and the cost from the engine's record. Per fixed finding: how its
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
-dismissal with its evidence, marked **not worth fixing**, **no gain** or **no repro** where it is one, and its
-Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
+dismissal with its evidence, marked **not worth fixing**, **no gain**, **no repro** or **same risk as an accepted finding** where it is one, and its
+Dismissal check verdict, **superseded** when a later fix or acceptance replaced it, or **unchecked** when no
 check reached it (the phase ended `rejected`, or the loop stopped before the check). Then every
 GREEN remark, as fixed with its commit or left with its reason; the ledger records a swept remark
 `left`, so the loop's own account counts it there. Then every deferral, with its issue, reason, evidence and the check's verdict.
-Then every accepted finding, with its risk and tracked issue, and the `same_as` of one matched to an earlier acceptance; each at or above the approval floor
-is reported as blocking approval, on a pull request with its thread's link. Then every redesign, with the chain it replaced, and every finding `carried` or
+Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
+is reported as blocking approval, on a pull request with its thread's link, and so is each dismissed as its risk. Then every redesign, with the chain it replaced, and every finding `carried` or
 `asked`, with what was tried. Then every answer of the owner applied in this run, with who gave it and
 its link, and every reply the command refused. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone
