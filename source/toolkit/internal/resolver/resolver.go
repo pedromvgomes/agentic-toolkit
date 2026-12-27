@@ -24,7 +24,7 @@ import (
 // resolves from projectFS's root, wherever in it the manifest itself sits. A
 // stack reached through `stacks:` resolves its own refs relative to its own
 // file. Tests can pass arbitrary fs.FS values; the CLI passes
-// os.DirFS(<project root>).
+// the project root behind sourcestore.GuardLinks.
 //
 // On any failure during DAG traversal or definition resolution, errors
 // are joined and no Plan is returned. A failure to provide a source is
@@ -984,11 +984,14 @@ func isBundleCategory(cat definitions.Category) bool {
 
 // pickYAMLOrYML returns "name.yaml" if it exists in dir, else "name.yml"
 // if that exists, else "name.yaml" as a default (so the downstream parse
-// produces a clean "no such file" rather than a missing-extension one).
+// produces a clean "no such file" rather than a missing-extension one). A
+// name that cannot be stat'ed for any other reason, a refused link among
+// them, is the one returned, so the parse reports it and no other file
+// stands in for it.
 func pickYAMLOrYML(fsys fs.FS, dir, name string) string {
 	for _, ext := range []string{".yaml", ".yml"} {
 		p := path.Join(dir, name+ext)
-		if _, err := fs.Stat(fsys, p); err == nil {
+		if _, err := fs.Stat(fsys, p); !errors.Is(err, fs.ErrNotExist) {
 			return name + ext
 		}
 	}

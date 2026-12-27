@@ -266,7 +266,7 @@ func localEphemeralStack(arg withArg) (resolver.EphemeralStack, error) {
 	if err != nil {
 		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
 	}
-	return resolver.EphemeralStack{FS: os.DirFS(root), Path: filepath.ToSlash(rel)}, nil
+	return resolver.EphemeralStack{FS: sourcestore.GuardLinks(os.DirFS(root)), Path: filepath.ToSlash(rel)}, nil
 }
 
 // isEntryManifestBytes reports whether raw, read from name, fails to parse

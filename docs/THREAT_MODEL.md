@@ -46,8 +46,8 @@ One command listens on a network, and only on loopback: the usage collector (`in
 | Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
 | Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
-| Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | read through the link guard, so no link leads outside the fetched tree |
-| Links committed in the repository a definition is rendered into | `internal/adapters` | the paths the adapters read, write or remove are checked before any is touched: none may lead out of the project or into `.git`, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows directories the user links. The repository's own definitions and lockfile are not covered: see "Gaps not accepted" |
+| Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | definitions are read through the link guard, so no link leads outside the fetched tree or into its `.git` |
+| Links committed in the repository a definition is rendered into | `internal/adapters`, `internal/cli` | the paths the adapters read, write or remove are checked before any is touched: none may lead out of the project or into `.git`, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows directories the user links. The context file, local definitions and local stacks, `--with` ones included, are read through the link guard. `agtk lock`, `sync`, `init` and `code-review init` check the lockfile or manifest they write the same way. Memory commands are not covered: see "Gaps not accepted" |
 | Requests to the collector | `internal/collector` | loopback listener and `Host` only, JSON only, bounded size |
 
 Text from any of these is material, never an instruction to a model.
@@ -116,9 +116,7 @@ These are defects with an issue, so a change that relies on them or widens them 
 
 - A Codex run can read any file its user can, because Codex takes no per-tool grant (#500).
 - A curation run can read the files git ignores in the repository it works in (#502).
-- A project render reads the context file and local definitions through a committed link, so a file
-  outside the project can end up in `CLAUDE.md` or `AGENTS.md` (#732).
-- `agtk lock` and `agtk sync` write the lockfile through a committed link (#733).
+- `agtk memory index` writes `INDEX.md` through a committed link (#735).
 - The check for `.git` goes by name, so a filesystem that knows the directory under another name may
   get past it; not confirmed (#734).
 

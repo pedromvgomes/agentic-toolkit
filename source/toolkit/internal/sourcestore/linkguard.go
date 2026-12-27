@@ -9,14 +9,15 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 )
 
-// linkGuard wraps a cached worktree so that no read through it reaches
-// anything outside the worktree. A checkout materialises whatever links the
-// publisher committed, and os.DirFS follows them, so without the guard a link
-// committed as a skill's companion, a review note or an included instruction
-// reads any file the operator can read and hands its bytes on.
+// linkGuard wraps a tree of committed files, a cached worktree or a project's
+// own directory, so that no read through it reaches anything outside that
+// tree. A checkout materialises whatever links were committed, and os.DirFS
+// follows them, so without the guard a link committed as a skill's companion,
+// a review note, an included instruction or a context file reads any file the
+// operator can read and hands its bytes on.
 //
 // Open, ReadFile, ReadDir and Stat resolve the name with linkfs.Resolve from
-// the worktree root and read the canonical name it returns, which passes
+// the tree's root and read the canonical name it returns, which passes
 // through no link, so os.DirFS's own link-following is never relied on. A
 // relative link whose target stays inside the worktree and ends at a regular
 // file is dereferenced; a link with an absolute target, one that leaves the
@@ -29,8 +30,8 @@ import (
 // reads without end.
 //
 // A name with a .git component, in any letter case, is refused in both modes,
-// by every method: a cached worktree is a whole repository, .git included,
-// and its git metadata is not content the source committed.
+// by every method: a worktree and a project are whole repositories, .git
+// included, and their git metadata is not content the source committed.
 //
 // A strict guard refuses every link instead of resolving it. It serves reads
 // whose content is handed to a model as written, such as a review note, where
@@ -48,9 +49,9 @@ type linkGuard struct {
 	strict bool
 }
 
-// guardLinks wraps fsys in a guard that dereferences in-tree links to
+// GuardLinks wraps fsys in a guard that dereferences in-tree links to
 // regular files and refuses every other link.
-func guardLinks(fsys fs.FS) fs.FS {
+func GuardLinks(fsys fs.FS) fs.FS {
 	return linkGuard{fsys: fsys}
 }
 

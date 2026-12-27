@@ -92,7 +92,7 @@ func (c *Cache) scratchDir() (string, error) {
 // may reach anywhere in the worktree but never past it.
 func (c *Cache) open(repoURL, sha, subPath string) (fs.FS, error) {
 	dir := c.shaDir(repoURL, sha)
-	root := guardLinks(os.DirFS(dir))
+	root := GuardLinks(os.DirFS(dir))
 	if subPath == "" {
 		return root, nil
 	}

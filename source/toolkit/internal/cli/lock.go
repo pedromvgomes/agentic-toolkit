@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/goccy/go-yaml"
 	"go.vipengele.org/cli/spec"
@@ -57,6 +56,12 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
+	path := lockfilePath(env)
+	if !frozen {
+		if err := checkProjectFile(writeRoot(env), path); err != nil {
+			return err
+		}
+	}
 	cache, err := buildCache(cacheRoot)
 	if err != nil {
 		return err
@@ -78,13 +83,12 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	path := lockfilePath(env)
 
 	if frozen {
 		return runLockFrozen(env, path, data, resolved, jsonOut)
 	}
 
-	if err := writeLockfile(path, data); err != nil {
+	if err := writeProjectFile(writeRoot(env), path, data); err != nil {
 		return err
 	}
 	if jsonOut {
@@ -96,19 +100,6 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 		})
 	}
 	fmt.Fprintln(env.Stdout, "wrote", path)
-	return nil
-}
-
-// writeLockfile writes a lockfile, creating its directory first: the Toolkit
-// namespace need not exist in a fresh apply directory, nor beside a manifest
-// the invocation names.
-func writeLockfile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- 0755: the Toolkit namespace in the user's repo
-		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil { // #nosec G306 -- 0644: the lockfile in the user's repo, meant to be committed
-		return fmt.Errorf("write %s: %w", path, err)
-	}
 	return nil
 }
 
@@ -176,7 +167,9 @@ type resolveInput struct {
 // includes the path; we propagate it as-is to avoid duplicating the path in
 // the rendered message.
 func loadResolveInput(env *Env) (*resolveInput, error) {
-	fsys := os.DirFS(stackDir(env))
+	// The tree is whatever branch is checked out, so no link in it may lead
+	// a read outside the project.
+	fsys := sourcestore.GuardLinks(os.DirFS(stackDir(env)))
 	name := entryRelPath(env)
 	if env.StackName != "" {
 		st, err := stack.ParseInFS(fsys, name)

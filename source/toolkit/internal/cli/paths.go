@@ -71,6 +71,16 @@ func stackDir(env *Env) string {
 	return env.WorkDir
 }
 
+// writeRoot returns the directory a command's manifest or lockfile has to stay
+// inside: the apply directory under --source, whose lockfile lands there, and
+// the project root otherwise.
+func writeRoot(env *Env) string {
+	if env.SourceDir != "" {
+		return env.WorkDir
+	}
+	return stackDir(env)
+}
+
 // entryRelPath returns the manifest's slash-separated path relative to
 // stackDir, i.e. where it sits within the resolver's fs.FS: `<stack.StacksDir>/<stack>
 // .yaml` under --source --stack, ConfigFileName under --source or by
