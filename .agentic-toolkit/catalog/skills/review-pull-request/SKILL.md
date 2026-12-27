@@ -245,8 +245,9 @@ then stop and name the standing findings and waiting threads.
 
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
-printed with a thread still waiting. Finish the phase, then stop and name them. The resolver
-has asked the owner there whether to go on. With a `--max` above the `max` `status` printed, the report
+printed with a thread still waiting. Finish the phase, then stop and name them. On
+`next` `capped` with fewer than ten passes taken, the resolver has asked the owner there whether to go
+on, unless they already answered `agtk: keep`. With a `--max` above the `max` `status` printed, the report
 asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises
 the cap itself.
 
@@ -315,7 +316,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   other threads were answered, and the cost. Take the cost from the engine's record; never
   estimate it.
 - The outcome, whether the ledger was lost, and the total spent across every pass. On any
-  outcome but clean, the link to the loop-report comment, and on capped the question's.
+  outcome but clean, the link to the loop-report comment, and the question's when one was asked.
 - **Every dismissal**, with its finding, its `path:line` evidence, its reason and its reply's
   link, marked **not worth fixing**, **no gain** or **no repro** where it is one, with the Dismissal check's
   verdict. These are the agent's own judgements that a finding is not a defect, and whoever
