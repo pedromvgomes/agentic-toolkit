@@ -103,47 +103,13 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	}
 
 	settings, env := file.settings, file.env
-
 	// An empty value is an unset one, as OpenTelemetry reads it.
-	fileVar := func(name string) (string, bool) {
-		v, ok := env[name]
-		s, isString := v.(string)
-		return s, ok && (!isString || s != "")
-	}
 	envVar := func(name string) (string, bool) {
 		v, ok := lookup(name)
 		return v, ok && v != ""
 	}
-	if name := foreignLogs(fileVar); name != "" {
-		return Outcome{}, fmt.Errorf("%s is set in %s, whose logs endpoint is not the collector's; nothing was written", name, path)
-	}
-	// The settings file wins over the environment, so writing would redirect
-	// what the environment configures.
-	if name := foreignLogs(envVar); name != "" {
-		return Outcome{}, fmt.Errorf("%s is set in the environment, whose logs endpoint is not the collector's; nothing was written", name)
-	}
-
-	for _, name := range []string{headersEnv, logsHeadersEnv} {
-		where := ""
-		if _, ok := fileVar(name); ok {
-			where = path
-		} else if _, ok := envVar(name); ok {
-			where = "the environment"
-		}
-		if where != "" {
-			// The value is a credential and stays out of the message.
-			return Outcome{}, fmt.Errorf("%s is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", name, where)
-		}
-	}
-
-	details, where := any(nil), ""
-	if _, ok := fileVar(logToolDetailsEnv); ok {
-		details, where = env[logToolDetailsEnv], path
-	} else if v, ok := envVar(logToolDetailsEnv); ok {
-		details, where = v, "the environment"
-	}
-	if where != "" && !isOn(details) {
-		return Outcome{}, fmt.Errorf("%s is set in %s and is not on; nothing was written; remove it or set it to 1", logToolDetailsEnv, where)
+	if err := refusal(path, env, envVar); err != nil {
+		return Outcome{}, err
 	}
 
 	endpoint := "http://127.0.0.1:" + strconv.Itoa(cfg.Port) + "/v1/logs"
@@ -208,6 +174,49 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		msg += "; agtk's render owns env in this file and the next `agtk render --scope user` removes these variables, so run `agtk monitor init` again after it"
 	}
 	return Outcome{Message: msg}, nil
+}
+
+// refusal is why InitTelemetry must write nothing, or nil. path is the settings
+// file, env its env object, and envVar reads a non-empty variable of the
+// environment.
+func refusal(path string, env map[string]any, envVar func(name string) (string, bool)) error {
+	fileVar := func(name string) (string, bool) {
+		v, ok := env[name]
+		s, isString := v.(string)
+		return s, ok && (!isString || s != "")
+	}
+	if name := foreignLogs(fileVar); name != "" {
+		return fmt.Errorf("%s is set in %s, whose logs endpoint is not the collector's; nothing was written", name, path)
+	}
+	// The settings file wins over the environment, so writing would redirect
+	// what the environment configures.
+	if name := foreignLogs(envVar); name != "" {
+		return fmt.Errorf("%s is set in the environment, whose logs endpoint is not the collector's; nothing was written", name)
+	}
+
+	for _, name := range []string{headersEnv, logsHeadersEnv} {
+		where := ""
+		if _, ok := fileVar(name); ok {
+			where = path
+		} else if _, ok := envVar(name); ok {
+			where = "the environment"
+		}
+		if where != "" {
+			// The value is a credential and stays out of the message.
+			return fmt.Errorf("%s is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", name, where)
+		}
+	}
+
+	details, where := any(nil), ""
+	if _, ok := fileVar(logToolDetailsEnv); ok {
+		details, where = env[logToolDetailsEnv], path
+	} else if v, ok := envVar(logToolDetailsEnv); ok {
+		details, where = v, "the environment"
+	}
+	if where != "" && !isOn(details) {
+		return fmt.Errorf("%s is set in %s and is not on; nothing was written; remove it or set it to 1", logToolDetailsEnv, where)
+	}
+	return nil
 }
 
 // isOn reports whether a variable's value switches it on: 1, true, yes or on in
