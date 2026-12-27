@@ -41,13 +41,10 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 	var rules []*definitions.Rule
 	var notes []string
 
-	skillNames, mcpNames := map[string]bool{}, map[string]bool{}
+	skillNames := map[string]bool{}
 	for _, d := range plan.Definitions {
 		if d.Category == definitions.CategorySkill {
 			skillNames[d.Name] = true
-		}
-		if d.Category == definitions.CategoryMCP {
-			mcpNames[d.Name] = true
 		}
 	}
 	// The notes on these servers are reported with config.toml.
@@ -57,6 +54,9 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 		switch d.Category {
 		case definitions.CategorySkill:
 			for _, kv := range d.Definition.(*definitions.Skill).Foreign {
+				if kv.Key == foreignUserOnly && kv.Value == true {
+					continue
+				}
 				notes = append(notes, fmt.Sprintf("codex: skill %q: frontmatter key %q not rendered: Codex documents only name and description", d.Name, fmt.Sprint(kv.Key)))
 			}
 			built, err := wholeOps.BuildBundleOps(d, rts.ProjectRoot, ".agents/skills", "SKILL.md", renderSkill)
@@ -100,7 +100,7 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 			}
 			ops = append(ops, fsops.SingleFileOp(rts.ProjectRoot, ".agents/skills/"+d.Name, "SKILL.md", content), invocationPolicyOp(rts, d.Name))
 		case definitions.CategoryAgent:
-			op, agentNotes, err := planAgent(d, rts, mcpNames, mcpServers)
+			op, agentNotes, err := planAgent(d, rts, mcpServers)
 			if err != nil {
 				return nil, err
 			}
@@ -143,13 +143,10 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 }
 
 // planAgent builds the one file of a subagent and the notes on what it leaves
-// out. declared and servers are what grantedServers takes.
-func planAgent(d resolver.PlannedDefinition, rts roots, declared map[string]bool, servers map[string]any) (fsops.WholeOp, []string, error) {
+// out. servers holds the table of every MCP server rendered for Codex.
+func planAgent(d resolver.PlannedDefinition, rts roots, servers map[string]any) (fsops.WholeOp, []string, error) {
 	a := d.Definition.(*definitions.Agent)
-	granted, notes, err := grantedServers(a, declared, servers)
-	if err != nil {
-		return fsops.WholeOp{}, nil, err
-	}
+	granted, notes := grantedServers(a, servers)
 	content, err := renderAgent(a, granted)
 	if err != nil {
 		return fsops.WholeOp{}, nil, err
@@ -200,9 +197,18 @@ func invocationPolicyOp(rts roots, name string) fsops.WholeOp {
 	return fsops.SingleFileOp(rts.ProjectRoot, ".agents/skills/"+name, invocationPolicyFile, []byte("policy:\n  allow_implicit_invocation: false\n"))
 }
 
+// foreignUserOnly is Claude's own key for the restriction, which a skill
+// imported by URL carries as written.
+const foreignUserOnly = "disable-model-invocation"
+
 // modelMayNotInvoke reports whether s is only for a user to start.
 func modelMayNotInvoke(s *definitions.Skill) bool {
-	return s.Extensions.Claude != nil && s.Extensions.Claude.DisableModelInvocation
+	if s.Extensions.Claude != nil && s.Extensions.Claude.DisableModelInvocation {
+		return true
+	}
+	return slices.ContainsFunc(s.Foreign, func(kv yaml.MapItem) bool {
+		return kv.Key == foreignUserOnly && kv.Value == true
+	})
 }
 
 // renderSkill renders a skill's SKILL.md. Codex's documented frontmatter

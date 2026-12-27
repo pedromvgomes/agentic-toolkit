@@ -377,8 +377,9 @@ Codex. The subagent inherits the session's model, and the render says so
 for each agent that names one; `extensions.codex.model` pins a Codex model
 instead. An agent's `extensions.codex.mcp_servers` names `mcp`
 definitions, and each is written into the agent's file as `.codex/config.toml`
-holds it: a name the render has no definition of fails it, and a server Codex
-cannot take is left out and reported. `extensions.codex.skills_config` is a
+holds it: a name with no server rendered for Codex, because nothing has it, it
+is narrowed to another platform or Codex cannot take it, is left out and
+reported. `extensions.codex.skills_config` is a
 list, written as `[[skills.config]]`.
 
 Some of what Claude renders has no Codex form. An agent's `tools:` does

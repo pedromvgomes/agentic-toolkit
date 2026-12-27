@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"go.vipengele.org/cli/spec"
 
@@ -125,9 +126,13 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, w
 // not a silent no-op — it may be a perfectly valid narrowing value on a
 // definition's own platforms: allowlist, just not one this render dispatch
 // recognizes as a target.
+//
+// Claude renders before Codex whatever order the manifest has: where CLAUDE.md
+// is a link to AGENTS.md, Claude writes its region into the file Codex owns
+// whole, and Codex has to have the last word on it.
 func renderPlatforms(plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, force bool) error {
 	var errs []error
-	for _, p := range plan.EffectivePlatforms() {
+	for _, p := range slices.Sorted(slices.Values(plan.EffectivePlatforms())) {
 		plan := narrowToPlatform(plan, p)
 		switch p {
 		case definitions.PlatformClaude:
