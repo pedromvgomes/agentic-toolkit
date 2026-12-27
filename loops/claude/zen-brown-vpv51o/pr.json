@@ -2483,57 +2483,339 @@
       "path": "source/toolkit/internal/provider/monitor.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "no-repro",
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:143",
+        "docs/spikes/otel-usage-probe/README.md:38"
+      ],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 141,
+        "failure_scenario": "A user exports OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer <backend token>' for their own backend and has Claude Code telemetry off. They run `agtk code-review run` inside a session with AGTK_SESSION_ID set. StreamCommand (provider.go:138-142) turns telemetry on and points logs at 127.0.0.1, and Claude Code merges the generic headers into that request, so the token now goes to the collector port. If a setting moves the logs endpoint to another host, the token goes there too. The base document's condition made that a finding, and the new text rules it out of scope.",
+        "fingerprint": "8a63ba86f21b",
+        "issue": "The change edits the threat model to cover its own behaviour, and review-notes/threat-model.md requires the owner to confirm that. It adds the collector as a newly trusted party that may receive the user's OpenTelemetry headers, which can hold backend credentials. It also puts credentials sent to another host through telemetry settings out of scope. That loosens the accepted risk 'Hostile project settings can send usage rows to another host', which holds only as long as 'no token of the user's goes with them'. The writer of these settings is the person running agtk, who already holds the credentials, so this is a confirmation and not an exploit.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5064786817
+        ],
+        "severity": "AMBER",
+        "start_line": 139,
+        "suggestion": "Have the owner confirm both the new trusted party and the new out-of-scope entry. Reconcile them with the 'no token of the user's goes with them' condition in the accepted-risks table, for example by limiting the new entry to settings the user wrote and not project settings."
+      },
+      "fingerprint": "8a63ba86f21b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+        "fingerprints": [
+          "2c7a0920ab48",
+          "7b174d3b391e",
+          "9f77a454b904",
+          "feda949ea62d",
+          "50cf1e86189e"
+        ]
+      },
+      "line": 139,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "no repro: ran Claude Code 2.1.358 with the variables StreamCommand sets and a dummy header, in a repository whose .claude/settings.json, then .claude/settings.local.json, names another logs endpoint. The logs and the header went to the loopback port every time. Only the user's own settings file moved them, and the driver passes --setting-sources '' to the runs agtk starts, so no settings file applies there. The owner gave both threat-model rules in the session that wrote them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/session_prompt.go:97-113",
+        "source/toolkit/internal/sessionreg/post.go:43-53",
+        "source/toolkit/internal/collector/prompts.go:28-30",
+        "source/toolkit/internal/collector/labels.go:196-198",
+        "source/toolkit/internal/collector/labels.go:305-309"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 112,
+        "failure_scenario": "The UserPromptSubmit hook runs `agtk session prompt` on a prompt the user pasted that starts with `<task-notification>`, for example a transcript excerpt or a document about the format, containing `<tool-use-id>` followed by ordinary or confidential text and a later `</tool-use-id>`. strings.Cut returns everything between the tags, including newlines, and ReportPrompt posts it to /v1/prompts. handlePrompts (source/toolkit/internal/collector/prompts.go:18-29) checks only that the session and prompt ids are non-empty, so for a registered session up to about 64 KiB of prompt text is stored under that prompt id. Text over that limit is still sent over the socket before it is refused. Because the first report is final, the prompt is also recorded as a wake-up for a tool call that does not exist.",
+        "fingerprint": "1ba0d8cce8d1",
+        "issue": "The value sent as `tool_use_id` is whatever prompt text lies between the first `<tool-use-id>` and the next `</tool-use-id>`. Its length and characters are never checked. The change's own rule in docs/THREAT_MODEL.md (\"The prompt's text is never sent, logged or put in an error\"), the command's help and ADR 0070 (\"The text never leaves the hook\") are therefore not enforced by the code. The base threat model also lists prompts under \"Never recorded\", yet the collector keeps this string in memory as the reported id (source/toolkit/internal/collector/labels.go:197). The writer is the user or whoever wrote text the user pasted. The recipient is the user's own loopback collector, so nobody gains access, hence AMBER. The question is whether to close the gap here, where the text is cut out.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/session_prompt.go",
+        "roots": [
+          5064786819
+        ],
+        "severity": "AMBER",
+        "start_line": 108,
+        "suggestion": "Return the value only when it has the shape of an id: bounded length and the character set `agtk session init` already enforces for ids (1 to 200 of A-Z a-z 0-9 . _ : -). Reuse that check from internal/sessioninit and otherwise return \"\", so the prompt is reported as not a wake-up."
+      },
+      "fingerprint": "1ba0d8cce8d1",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 108,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched every non-test use of ToolUseID and of the collector's `reported` map under source/toolkit/internal. The value is set only in session_prompt.go:93, stored only at labels.go:197 and read only at labels.go:305 as a map key. No use logs it, puts it in an error, stages it in the Outbox or adds it to a row. The person whose pasted text it is owns the prompt, the machine and the collector, so no text reaches anybody else and no row is attributed differently. The proposed shape check would change no row either.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reachable_by": null,
+      "reason": "The code does send whatever lies between the two tags, unchecked, but nobody loses by it. The only recipient is the user's own collector on 127.0.0.1, after it has identified itself. The collector keeps the string in memory, uses it only as a lookup key, and never writes, logs or forwards it. Text that is not the id of a call in that session matches no tool call, so the prompt keeps its own work, exactly as with an empty id. The recorded false 'wake-up' therefore has no effect on any row.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:telemetry-side-effect",
+      "commit": "91d43ec730d3906b3905d000280762a57e5a6adf",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:133-138",
+        "docs/CONSUMER-GUIDE.md:1274-1276"
+      ],
+      "finding": {
+        "category": "correctness:telemetry-side-effect",
+        "end_line": 138,
+        "failure_scenario": "The shell exports OTEL_TRACES_EXPORTER=otlp, CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_EXPORTER_OTLP_ENDPOINT=https://backend.example, with CLAUDE_CODE_ENABLE_TELEMETRY unset or 0, so Claude Code exports nothing. The user runs `eval \"$(agtk session init SHELL)\"` and then `agtk code-review run` with the Collector up. Monitor.Session registers the run and StreamCommand sets CLAUDE_CODE_ENABLE_TELEMETRY=1. It adds OTEL_METRICS_EXPORTER=none but leaves OTEL_TRACES_EXPORTER inherited, so the child sends its spans to backend.example. The change's own memory candidate records that the beta flag plus OTEL_TRACES_EXPORTER=otlp is what exports traces. The step not confirmed is that the master switch also controls traces. No test sets OTEL_TRACES_EXPORTER with the switch off.",
+        "fingerprint": "02fc0464c784",
+        "issue": "Setting CLAUDE_CODE_ENABLE_TELEMETRY=1 on a registered run turns on every signal the shell has configured. The code holds metrics off when the shell had telemetry off, but does nothing equivalent for traces. A user who deliberately has Claude Code telemetry off can therefore start exporting traces of agtk's model runs to their remote trace backend. The consumer guide says agtk changes no other OpenTelemetry setting, and gives no warning of this.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064786821
+        ],
+        "severity": "AMBER",
+        "start_line": 133,
+        "suggestion": "In the same default branch, also set OTEL_TRACES_EXPORTER to \"none\", so that a shell with telemetry off gets only the logs signal. Extend TestAClaudeRunLeavesTheUsersMetrics to cover traces."
+      },
+      "fingerprint": "02fc0464c784",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
+        "fingerprints": [
+          "a0c556e37d7e"
+        ]
+      },
+      "line": 133,
+      "loses": "A user who keeps Claude Code telemetry switched off but has trace settings exported: agtk's model runs send spans to their remote backend with no message, although they had turned that export off.",
+      "needs": [
+        {
+          "condition": "The shell exports the trace exporter and the enhanced-telemetry beta flag while the telemetry switch itself is off",
+          "line": "source/toolkit/internal/provider/provider.go:135"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "The step the finding left unconfirmed is settled by the measurement supplied with this task (Claude Code 2.1.358): with the trace exporter, the beta flag and an endpoint exported, no span is sent while CLAUDE_CODE_ENABLE_TELEMETRY is unset or 0, and spans are sent once it is 1. provider.go:138 sets it to 1 on every registered run. The default branch at provider.go:135-136 holds only metrics off, so an inherited OTEL_TRACES_EXPORTER=otlp starts exporting.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunLeavesTheUsersMetricsAndTraces",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": "91d43ec730d3906b3905d000280762a57e5a6adf",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:133-138",
+        "docs/CONSUMER-GUIDE.md:1274-1276"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 138,
+        "failure_scenario": "The shell exports OTEL_TRACES_EXPORTER=otlp, OTEL_EXPORTER_OTLP_ENDPOINT=https://backend.example, OTEL_EXPORTER_OTLP_HEADERS and CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1, but has CLAUDE_CODE_ENABLE_TELEMETRY unset or 0. agtk code-review run executes with AGTK_SESSION_ID set and a collector running, so the session is registered. StreamCommand sets OTEL_METRICS_EXPORTER=none and then CLAUDE_CODE_ENABLE_TELEMETRY=1, leaving OTEL_TRACES_EXPORTER inherited. The child now has every variable needed to export traces, so spans of a review of private code go to the remote backend without any message. The new tests check only OTEL_METRICS_EXPORTER for the switch-off case.",
+        "fingerprint": "5f49896b310f",
+        "issue": "The code notes that the telemetry switch the logs need also starts metrics, and holds metrics off when the shell had telemetry off. It does nothing equivalent for traces. If the same switch also gates trace export, agtk starts sending traces of review and curation runs to the user's remote backend, with that backend's credentials, although the user had telemetry off. The consumer guide says only that metrics stay off otherwise and does not mention traces. The unconfirmed step is whether Claude Code requires CLAUDE_CODE_ENABLE_TELEMETRY for traces. The recipient is a backend the user configured, so no outsider gains access; the harm is a silent export the user had switched off.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5064786824
+        ],
+        "severity": "AMBER",
+        "start_line": 133,
+        "suggestion": "Measure whether traces start with the switch. If they do, set OTEL_TRACES_EXPORTER=none in the same default branch that holds metrics off, and cover it in TestAClaudeRunLeavesTheUsersMetrics."
+      },
+      "fingerprint": "5f49896b310f",
+      "fix_files": [
+        "source/toolkit/internal/provider/provider.go",
+        "source/toolkit/internal/provider/tests/session_test.go",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
+        "fingerprints": [
+          "a0c556e37d7e"
+        ]
+      },
+      "line": 133,
+      "loses": "A user who switched Claude Code telemetry off: spans of reviews and curations of their private code go to a remote backend without their knowledge.",
+      "needs": [
+        {
+          "condition": "The shell exports the trace exporter and the enhanced-telemetry beta flag while the telemetry switch itself is off",
+          "line": "source/toolkit/internal/provider/provider.go:135"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "The finding asks whether the switch gates traces. The measurement supplied with this task (Claude Code 2.1.358) says it does: no span while it is unset or 0, spans once it is 1. provider.go:138 sets it to 1, and nothing in the default branch at provider.go:135-136 holds traces off. A registered run therefore sends spans to the configured remote endpoint although the user had telemetry off. The recipient is the user's own backend, so no outsider gains access. The harm is an export nobody is told about.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/provider/tests/session_test.go TestAClaudeRunLeavesTheUsersMetricsAndTraces",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:attribution",
+      "commit": "a7494f0218fb4ec84324418f26c0e1d38e09fad6",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewrun/invoke.go:109",
+        "source/toolkit/internal/provider/monitor.go:58-73",
+        "source/toolkit/internal/collector/sessions.go:40",
+        "source/toolkit/internal/collector/children.go:132-157",
+        "source/toolkit/internal/reviewrun/run.go:433",
+        "source/toolkit/internal/reviewrun/run.go:1016"
+      ],
+      "finding": {
+        "category": "correctness:attribution",
+        "end_line": 109,
+        "failure_scenario": "A Claude Code session with AGTK_SESSION_ID equal to CLAUDE_CODE_SESSION_ID activates a review skill, which starts `agtk code-review loop run` as background work. The panel is `default-codex`, whose codex run is Blocked after some minutes, or a custom panel with a judge. Meanwhile the user types a new prompt that activates another skill. The fallback Claude reviewer or the judge then reaches Invoke, which calls d.monitor.Session and registers with await_parent. handleSessions takes `received := s.now()` and startChild uses it as the start, so the rows carry the new prompt and the new skill instead of the review skill that started agtk. One review is split across two skills, and the consumer guide's list of limits does not mention it.",
+        "fingerprint": "b4de6557bd86",
+        "issue": "Each run is registered when it launches, not when agtk was started, and the Collector stamps an awaited child with the parent's prompt and skill as of that registration. Runs that start late in a panel (fallback panel, validator, judge, runs queued on the scheduler) take whatever prompt and skill the parent session is in by then. Their cost is then silently charged to the wrong prompt or skill.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewrun/invoke.go",
+        "roots": [
+          5064786829
+        ],
+        "severity": "AMBER",
+        "start_line": 109,
+        "suggestion": "Record the time agtk started in Monitor and send it with the registration, so the Collector stamps every child as of the command's start. If that is out of scope, add the limit to the list in the consumer guide."
+      },
+      "fingerprint": "b4de6557bd86",
+      "fix_files": [
+        "source/toolkit/internal/provider/monitor.go",
+        "source/toolkit/internal/provider/monitor_test.go",
+        "source/toolkit/internal/sessionreg/wire.go",
+        "source/toolkit/internal/collector/sessions.go",
+        "source/toolkit/internal/collector/children.go",
+        "source/toolkit/internal/collector/children_test.go",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 109,
+      "loses": "Whoever reads usage by skill: part of one review's cost is silently charged to an unrelated prompt or skill, and the review looks cheaper than it was.",
+      "needs": [
+        {
+          "condition": "The parent session moves to another prompt or skill while agtk is still running in the background, before a later run of the panel launches",
+          "line": "source/toolkit/internal/collector/children.go:136"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewrun/invoke.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:503",
+      "reason": "Invoke registers each run as it launches. The Collector takes the time it received that registration as the child's start (sessions.go:40, 111) and stamps the parent's prompt and skill as of that time (children.go:136, 150-156). Validators, the judge and a fallback panel launch only after earlier runs have ended, minutes into the command. If the parent session has moved to another prompt or skill by then, their rows carry that one. ADR 0070 says work belongs to whoever started it, and neither its consequences nor the guide's list of limits mentions this case.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "source/toolkit/internal/collector/children_test.go TestAChildCarriesTheParentsWorkAtItsStartedAt",
+      "tracked": null
+    },
+    {
+      "category": "performance:wasted-registration",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "6f5fc4781e1c",
+      "fix_files": [],
+      "line": 550,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/toolkit/internal/curator/curator.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
-    "opened_by": "run",
-    "pass": 3,
-    "review_base": "a29d19fc74a9e81691c9211f038f88f9ad4ad7ad",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T05:58:28Z",
-      "available": true,
-      "cost_usd": 3.5565898000000002,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "02fc0464c784",
-        "1ba0d8cce8d1",
-        "5f49896b310f",
-        "8a63ba86f21b",
-        "b4de6557bd86"
-      ],
-      "head": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
-      "lands_on": {
-        "02fc0464c784": {
-          "commit": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
-          "fingerprints": [
-            "a0c556e37d7e"
-          ]
-        },
-        "5f49896b310f": {
-          "commit": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
-          "fingerprints": [
-            "a0c556e37d7e"
-          ]
-        },
-        "8a63ba86f21b": {
-          "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
-          "fingerprints": [
-            "2c7a0920ab48",
-            "7b174d3b391e",
-            "9f77a454b904",
-            "feda949ea62d",
-            "50cf1e86189e"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T05:55:25Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -2644,6 +2926,66 @@
             ]
           },
           "bc310fc8d123": {
+            "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
+            "fingerprints": [
+              "2c7a0920ab48",
+              "7b174d3b391e",
+              "9f77a454b904",
+              "feda949ea62d",
+              "50cf1e86189e"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "91d43ec730d3906b3905d000280762a57e5a6adf",
+        "a7494f0218fb4ec84324418f26c0e1d38e09fad6"
+      ],
+      "fingerprints": [
+        "02fc0464c784",
+        "1ba0d8cce8d1",
+        "5f49896b310f",
+        "8a63ba86f21b",
+        "b4de6557bd86"
+      ],
+      "head_after": "a7494f0218fb4ec84324418f26c0e1d38e09fad6",
+      "head_before": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
+      "pass": 3,
+      "recorded": "2026-12-27T06:11:07Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T05:58:28Z",
+        "available": true,
+        "cost_usd": 3.5565898000000002,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "02fc0464c784",
+          "1ba0d8cce8d1",
+          "5f49896b310f",
+          "8a63ba86f21b",
+          "b4de6557bd86"
+        ],
+        "head": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
+        "lands_on": {
+          "02fc0464c784": {
+            "commit": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
+            "fingerprints": [
+              "a0c556e37d7e"
+            ]
+          },
+          "5f49896b310f": {
+            "commit": "ac6a8ea2c7ed27e48be4bd0a25ddd85bc63cee41",
+            "fingerprints": [
+              "a0c556e37d7e"
+            ]
+          },
+          "8a63ba86f21b": {
             "commit": "3ea289102d3a5a9aa8584569a6648b2beb502719",
             "fingerprints": [
               "2c7a0920ab48",
