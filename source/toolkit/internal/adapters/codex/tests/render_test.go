@@ -167,7 +167,7 @@ func TestRender_AgentModel(t *testing.T) {
 			}
 			var notes string
 			for _, line := range strings.SplitAfter(out.String(), "\n") {
-				if strings.HasPrefix(line, "codex:") {
+				if !strings.HasPrefix(line, "wrote ") {
 					notes += line
 				}
 			}
