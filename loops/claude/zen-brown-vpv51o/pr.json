@@ -3506,7 +3506,14 @@
     }
   ],
   "max": 7,
-  "open": null,
+  "open": {
+    "head": "acda8a55371564b99c998cd49b0624cfb0f6f8ed",
+    "opened_by": "run",
+    "pass": 6,
+    "review_base": "04403fee080672efd24bc6492f6b065f5a69cdef",
+    "started": "2026-12-27T07:57:32Z",
+    "step": "pass"
+  },
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
