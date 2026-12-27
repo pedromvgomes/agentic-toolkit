@@ -1155,70 +1155,257 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c9b74a026ac34a3e7ab8d21e03f0ef556ca60eb2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1475,
+        "failure_scenario": "Pass 1 accepts fp-1. The pass 2 review reports fp-1 again and also fp-2 on the same line. The triager answers fp-2 with `dismiss`, same_as fp-1, and fp-1 with a plain `dismiss`, or with a fix made in another file so that fp-2's cited lines are unchanged. checkSameRisk calls StandingAcceptance on the pre-pass ledger, finds fp-1 accepted, and the step is recorded. standingAcceptances then takes fp-1's pass 2 entry as the latest and omits it. When `status` answers `check`, accepted_findings no longer holds fp-1, so the Fixer cannot hand the verifier the accepted finding or its diff from `status`, and the verifier has to judge a match against a finding it was not given. TestAMatchRestsOnTheOwnersOwnAcceptance records exactly this report (fp-2 same_as fp-1 beside `dismissal(\"fp-1\")`) and expects it to be taken.",
+        "fingerprint": "dd5d12c07b90",
+        "issue": "A match is checked only against the ledger as it stood before the pass, never against what the same report decides about the accepted finding. One report can therefore dismiss fp-2 as the risk of fp-1 while deciding fp-1 as fixed, or as dismissed on another ground. Once recorded, fp-1 no longer stands accepted, yet fp-2's dismissal still rests on it. This contradicts the stated rule that the named finding 'still stands accepted'. It also removes the Dismissal check's input: `status` drops fp-1 from accepted_findings, the documented source of the accepted finding and accepted_head that the verifier must be handed. The loop report then lists fp-2 as 'Same risk as an accepted finding: fp-1' with no fp-1 under 'Accepted by the owner'.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064921022
+        ],
+        "severity": "AMBER",
+        "start_line": 1470,
+        "suggestion": "In checkSameRisk, also look up the report's own decision for `same`. Refuse the match, as the same form error, when that decision is anything other than an accept or a dismissal that itself carries a same_as. Change the test to expect the refusal."
+      },
+      "fingerprint": "dd5d12c07b90",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1470,
+      "loses": "The owner and the Dismissal check: a dismissal stands on an acceptance the same step withdrew",
+      "needs": [
+        {
+          "condition": "one report matches a finding to an accepted one while deciding that accepted finding on another ground",
+          "line": "source/toolkit/internal/triagecheck/record.go:1477"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": "source/toolkit/internal/triagecheck/record.go:1177",
+      "reason": "The checker refuses a match to a finding the same report decides otherwise.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAMatchRestsOnTheOwnersOwnAcceptance",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:trust-boundary",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:trust-boundary",
+        "end_line": 301,
+        "failure_scenario": "In pass 1 the owner accepts an AMBER finding that a helper in a.go puts its argument into a shell command, when only operator config reaches it. A later fix commit in the same phase adds a call to that helper in b.go that passes a request field. In pass 2 the review reports the helper line again at AMBER under a new fingerprint, with a scenario naming a hostile argument but not the new caller. The Fixer hands over the diff for a.go, which is empty. The triager sees no change and answers same_as with evidence a.go:N. checkSameRisk finds the same file, no higher severity and unchanged cited lines, so it accepts. The Dismissal check gets the same a.go-only diff. It can find the b.go caller by searching but has nothing showing that the caller postdates the acceptance. The unconfirmed step is whether both models miss the caller by comparing the two scenarios.",
+        "fingerprint": "3049e2e139d4",
+        "issue": "A match requires that nobody new can trigger the accepted risk and that there is no new caller, but the triager and the Dismissal check are handed only the diff of the accepted finding's own file. Neither has git. A caller added in another file since the acceptance is not shown to them as new, and the checker compares only the cited lines. An acceptance given for a trusted-input-only risk can therefore cover the same code after untrusted input starts reaching it. The local phase can then end clean with a newly exposed flaw recorded as the owner's accepted risk. On a pull request the thread still blocks approval.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        "roots": [
+          5064921011
+        ],
+        "severity": "AMBER",
+        "start_line": 299,
+        "suggestion": "Also hand both agents the names of every file changed since accepted_head (`git diff --name-only <accepted_head> HEAD`), with the diff of any that reach the accepted code. State in triage.md and in both agent definitions that a caller in one of those files counts as new and defeats the match."
+      },
+      "fingerprint": "3049e2e139d4",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+        "fingerprints": [
+          "0ca8e437bce8",
+          "6ca2255e3ee2",
+          "e77508f0b1ed",
+          "406c6a39c697",
+          "d6cda4c9fc55",
+          "6989ed8d8877",
+          "1eab9cecf7b7"
+        ]
+      },
+      "line": 299,
+      "loses": "The owner: their acceptance of a risk only trusted input reached dismisses the same code once untrusted input reaches it",
+      "needs": [
+        {
+          "condition": "a commit made in the same phase after the acceptance adds, in another file, a new trigger of the unchanged accepted code",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:307"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 4,
+      "path": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:300",
+      "reason": "Lands on the redesign, so no further fix is tried without the owner. Handing both agents the names of every file changed since the acceptance, and saying a caller there counts as new, would close it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 239,
+        "failure_scenario": "The `triage record` command passes the process's working directory straight through (codereview_loop.go:115, `reviewloop.Options{Dir: env.WorkDir, ...}`) and newChecker uses it as the git Dir (triagecheck.go:223), without resolving the root as other code-review commands do with review.RepoRoot. In pass 1 the owner accepts fp-1 on docs/x.md:2, and a later commit rewrites that line. In pass 2 a session whose shell is still in source/toolkit, this repo's Go module directory, runs `agtk code-review triage record --phase local` with absolute document paths and a dismissal of fp-2 with same_as fp-1 and evidence docs/x.md:2. citationProblem passes, because `git show HEAD:docs/x.md` is root-relative. Unchanged runs `git diff ... -- docs/x.md` in source/toolkit, which looks for source/toolkit/docs/x.md, prints nothing and returns true. The match is recorded although the cited line changed. From the root the same report is refused.",
+        "fingerprint": "1d2d752d1645",
+        "issue": "Unchanged fails open when the checker runs from a subdirectory of the repository. A `git diff -- <path>` pathspec is relative to git's working directory, while the evidence path is repo-relative and is validated with `git show HEAD:<path>`, which reads from the root. From a subdirectory the pathspec matches nothing, git exits 0 with empty output, and Unchanged returns true. The only mechanical check that an accepted risk's code has not changed is then skipped silently, and a finding about code changed since the owner's acceptance is recorded as dismissed on that acceptance. The Dismissal check, a model reading, is all that remains. triage.md says the checker runs from the repository root, but nothing enforces it and nothing else in the pass refuses, so the skipped check is invisible.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5064921015
+        ],
+        "severity": "AMBER",
+        "start_line": 234,
+        "suggestion": "Make the comparison independent of the working directory: resolve the top level once and run the diff there, or build the checker's Repo from review.RepoRoot as the sibling commands do. Alternatively compare the blobs `<base>:<path>` and `HEAD:<path>`, which are root-relative and fail when the path is missing. Add a test case with Repo.Dir set to a subdirectory."
+      },
+      "fingerprint": "1d2d752d1645",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+        "fingerprints": [
+          "0ca8e437bce8",
+          "6ca2255e3ee2",
+          "e77508f0b1ed",
+          "406c6a39c697",
+          "d6cda4c9fc55",
+          "6989ed8d8877",
+          "1eab9cecf7b7"
+        ]
+      },
+      "line": 234,
+      "loses": "The owner: a finding in code rewritten since their acceptance is dismissed on that acceptance, with no sign that the check compared nothing",
+      "needs": [
+        {
+          "condition": "record is run from a subdirectory, though the contract says to run it from the repository root",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:10"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 4,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_loop.go:115",
+      "reason": "Lands on the redesign, so no further fix is tried without the owner. Unchanged's pathspec is relative to the working directory, so from a subdirectory it compares nothing. Comparing the blobs <base>:<path> and HEAD:<path> would close it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:fail-open-check",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:fail-open-check",
+        "end_line": 239,
+        "failure_scenario": "The owner accepts fp-1 on docs/x.md:2 in pass 1. A later commit rewrites docs/x.md:2. In pass 2 the session's shell is in source/toolkit, where this module's go.mod lives, and it runs `agtk code-review triage record --phase local ...` with fp-2 dismissed, `same_as: fp-1`, evidence `docs/x.md:2`. ledgerSubcommand passes `Dir: env.WorkDir` (source/toolkit/internal/cli/codereview_loop.go:115), not the repository's top level, and newChecker uses it as the git directory (triagecheck/triagecheck.go:223). citationProblem passes because `git show HEAD:docs/x.md` is root-relative. Unchanged runs `git diff <accepted_head>^{commit}..HEAD -- docs/x.md` from source/toolkit, which looks for source/toolkit/docs/x.md, prints nothing and exits 0. No hunk is found, so it returns true and checkSameRisk accepts the match on changed code. From the repository root the same report is refused. triage.md only tells the session to run from the root; no code enforces it.",
+        "fingerprint": "749fcf833023",
+        "issue": "Unchanged passes the cited path to `git diff ... -- path`, and git resolves a pathspec against the current directory. Everything else in the citation check is relative to the repository root: FileAt uses `git show HEAD:path`. When the checker runs in a subdirectory, the pathspec matches nothing, git exits 0 with empty output, and Unchanged returns true for every line. The only deterministic check that accepted code has not changed then passes silently. Code rewritten after the owner's acceptance can be recorded as dismissed under that acceptance. The session running the command can already edit the ledger (an accepted risk in docs/THREAT_MODEL.md), so nobody gains access. The harm is a silent failure of the control, with no hostile input needed. The remaining layers are the model-run Dismissal check and, on a pull request, the unmarked thread.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5064921019
+        ],
+        "severity": "AMBER",
+        "start_line": 234,
+        "suggestion": "Make the comparison independent of the working directory. For example, diff the two blobs by object name (`base:path` and `HEAD:path`), which are root-relative like FileAt and fail when the path is absent. Alternatively, run the diff from `git rev-parse --show-toplevel` and pass `--no-relative`. Add a case to TestUnchangedIsWhatNoCommitTouched with Repo.Dir set to a subdirectory."
+      },
+      "fingerprint": "749fcf833023",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+        "fingerprints": [
+          "0ca8e437bce8",
+          "6ca2255e3ee2",
+          "e77508f0b1ed",
+          "406c6a39c697",
+          "d6cda4c9fc55",
+          "6989ed8d8877",
+          "1eab9cecf7b7"
+        ]
+      },
+      "line": 234,
+      "loses": "The owner: a finding in code rewritten since their acceptance is dismissed on that acceptance, with no sign that the check compared nothing",
+      "needs": [
+        {
+          "condition": "record is run from a subdirectory, though the contract says to run it from the repository root",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:10"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 4,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_loop.go:115",
+      "reason": "Lands on the redesign, so no further fix is tried without the owner. Unchanged's pathspec is relative to the working directory, so from a subdirectory it compares nothing. Comparing the blobs <base>:<path> and HEAD:<path> would close it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
-    "opened_by": "run",
-    "pass": 4,
-    "review_base": "594b89670d584c07536da6b5da944607d3664f9d",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T06:40:00Z",
-      "available": true,
-      "cost_usd": 3.9380909999999996,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "1d2d752d1645",
-        "3049e2e139d4",
-        "749fcf833023",
-        "dd5d12c07b90"
-      ],
-      "head": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
-      "lands_on": {
-        "1d2d752d1645": {
-          "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
-          "fingerprints": [
-            "0ca8e437bce8",
-            "6ca2255e3ee2",
-            "e77508f0b1ed",
-            "406c6a39c697",
-            "d6cda4c9fc55",
-            "6989ed8d8877",
-            "1eab9cecf7b7"
-          ]
-        },
-        "3049e2e139d4": {
-          "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
-          "fingerprints": [
-            "0ca8e437bce8",
-            "6ca2255e3ee2",
-            "e77508f0b1ed",
-            "406c6a39c697",
-            "d6cda4c9fc55",
-            "6989ed8d8877",
-            "1eab9cecf7b7"
-          ]
-        },
-        "749fcf833023": {
-          "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
-          "fingerprints": [
-            "0ca8e437bce8",
-            "6ca2255e3ee2",
-            "e77508f0b1ed",
-            "406c6a39c697",
-            "d6cda4c9fc55",
-            "6989ed8d8877",
-            "1eab9cecf7b7"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T06:36:54Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -1397,6 +1584,77 @@
               "ff11e368660a",
               "bab86fc3f071",
               "7b90185654d1"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "c9b74a026ac34a3e7ab8d21e03f0ef556ca60eb2"
+      ],
+      "fingerprints": [
+        "1d2d752d1645",
+        "3049e2e139d4",
+        "749fcf833023",
+        "dd5d12c07b90"
+      ],
+      "head_after": "c9b74a026ac34a3e7ab8d21e03f0ef556ca60eb2",
+      "head_before": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+      "pass": 4,
+      "recorded": "2026-12-27T06:44:50Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T06:40:00Z",
+        "available": true,
+        "cost_usd": 3.9380909999999996,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "1d2d752d1645",
+          "3049e2e139d4",
+          "749fcf833023",
+          "dd5d12c07b90"
+        ],
+        "head": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+        "lands_on": {
+          "1d2d752d1645": {
+            "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+            "fingerprints": [
+              "0ca8e437bce8",
+              "6ca2255e3ee2",
+              "e77508f0b1ed",
+              "406c6a39c697",
+              "d6cda4c9fc55",
+              "6989ed8d8877",
+              "1eab9cecf7b7"
+            ]
+          },
+          "3049e2e139d4": {
+            "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+            "fingerprints": [
+              "0ca8e437bce8",
+              "6ca2255e3ee2",
+              "e77508f0b1ed",
+              "406c6a39c697",
+              "d6cda4c9fc55",
+              "6989ed8d8877",
+              "1eab9cecf7b7"
+            ]
+          },
+          "749fcf833023": {
+            "commit": "558226c3e031fc4dc676e2a137c55dbd3e1a2686",
+            "fingerprints": [
+              "0ca8e437bce8",
+              "6ca2255e3ee2",
+              "e77508f0b1ed",
+              "406c6a39c697",
+              "d6cda4c9fc55",
+              "6989ed8d8877",
+              "1eab9cecf7b7"
             ]
           }
         },
