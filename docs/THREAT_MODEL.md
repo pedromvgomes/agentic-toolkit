@@ -32,10 +32,6 @@ One command listens on a network, and only on loopback: the usage collector (`in
   repository's collaborators, to make the App post a review (ADR 0020). This does not extend to the
   content of a change under review: that is untrusted whoever wrote it, a collaborator or an agent
   session included.
-- **The collector**, with the user's own data. It is `agtk` itself, running as a daemon on the same
-  machine and reachable only over loopback. `agtk` withholds the OpenTelemetry headers the user exports
-  from the sessions it starts, except where the shell already enables Claude Code telemetry, whose own
-  exporters need them. Those headers then reach the collector too, which is no exposure.
 - **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
 - **The owner's own release tools**, `gt` and `toleo`.
 - **A dependency, once added.** Adding one means vetting it. After that it is trusted in every job, its
@@ -74,6 +70,10 @@ prompt's text is never sent, logged or put in an error (`internal/cli/session_pr
 
 Both posts go through `internal/sessionreg`, which sends no credential, uses no proxy, follows no
 redirect and posts only after the listener on the port identified itself as the collector.
+
+`agtk` withholds the OpenTelemetry headers the user exports from the sessions it registers, except where
+the shell already enables Claude Code telemetry. There they also go to the collector's port on the same
+machine, and the collector, which is `agtk` itself, reads none of them.
 
 ## Logs, output and usage rows
 
@@ -116,7 +116,6 @@ address, a name or another contact detail as an ID is the caller's error.
 | The collector does not authenticate its callers, so any of them can relabel a session's rows with another prompt or skill | the machine has one user (ADR 0058) | it listens on loopback only |
 | A Codex run can read the ingest token file, because Codex has no per-tool deny list | the token only writes usage rows and can be revoked | the token gains no other power |
 | Hostile project settings can send usage rows to another host | whoever sets the environment can already replace `PATH` (ADR 0042) | no token of the user's goes with them |
-| Behind a proxy, Claude Code up to 2.1.190 sends the usage logs of a session `agtk` starts through it, the account email included, and also the headers in `OTEL_EXPORTER_OTLP_HEADERS` where the shell already enables Claude Code telemetry | 2.1.191 sends them straight to the collector, and checking the version would cost a command for each run (ADR 0058) | the consumer guide names 2.1.191 as the oldest version for such a session behind a proxy, and `agtk` blanks the headers where the shell has that telemetry off |
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |
 | The session that fixes findings can edit the review ledger, its acceptances and its pass cap | the ledger is a record, not a control (ADRs 0051 and 0052) | nothing treats the ledger as proof to a third party |
 | A session started with `--stack-on` runs a pull request's unmerged work with its own credentials, whether or not a review has read it or flagged it | whoever starts the session names the pull request, so running its work, flagged or steered by injected text included, is their decision (ADR 0069) | `agtk backlog stack` refuses a fork's branch, and a flagged pull request stays unmerged with its finding open |
@@ -140,8 +139,7 @@ These are defects with an issue, so a change that relies on them or widens them 
 - A trusted party acting in bad faith.
 - Telemetry settings the user changes. `agtk` points the usage logs of the sessions it starts at the local
   collector, and the consumer guide says to leave those settings alone. A user who sends telemetry to
-  another host owns the result, credentials in its headers included. What `agtk` itself switches on or
-  points somewhere is in scope.
+  another host owns the result. What `agtk` itself switches on or points somewhere is in scope.
 
 ## Judging a finding
 

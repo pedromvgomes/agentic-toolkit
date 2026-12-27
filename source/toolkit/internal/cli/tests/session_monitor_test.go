@@ -18,7 +18,8 @@ import (
 )
 
 // monitoredSession puts the test inside a session whose collector is on the
-// configured port, and returns what is registered with it.
+// configured port, and returns what is registered with it. No proxy is set, since
+// behind one a run is registered only when its claude reports a recent version.
 func monitoredSession(t *testing.T) func() []sessionreg.RegistrationBody {
 	t.Helper()
 	var mu sync.Mutex
@@ -39,6 +40,9 @@ func monitoredSession(t *testing.T) func() []sessionreg.RegistrationBody {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("AGTK_SESSION_ID", "parent")
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("AGTK_USAGE_COLLECTOR_PORT", strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port))
 	return func() []sessionreg.RegistrationBody {
 		mu.Lock()

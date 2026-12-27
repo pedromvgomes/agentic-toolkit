@@ -1285,11 +1285,12 @@ metrics and traces need them. They then reach the Collector too, on the same mac
 them. Leave the variables `agtk` sets alone: telemetry
 you send to another host is yours to secure.
 
-Where the shell sets a proxy (`HTTP_PROXY` or `HTTPS_PROXY`), a registered session needs Claude Code
-2.1.191 or later. Up to 2.1.190 Claude Code sends the logs through the proxy, so the proxy receives them,
-your account email included, and the Collector may receive nothing. Where the shell already enables
-Claude Code telemetry, the proxy also receives the headers in `OTEL_EXPORTER_OTLP_HEADERS`. `agtk` does
-not check the version. With no Collector running, or a registration that fails
+Where the shell sets a proxy (`HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, in upper or lower case), a run
+is measured only with Claude Code 2.1.191 or later. Older versions send the logs through the proxy, your
+account email included, so `agtk` checks the version there. A run with an older version, or one that
+cannot be read, goes ahead unregistered with the shell's own telemetry settings, and nothing is printed.
+
+With no Collector running, or a registration that fails
 or is not done within five seconds, the run goes ahead unregistered and nothing is printed. Codex
 runs are neither registered nor changed.
 

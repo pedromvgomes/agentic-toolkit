@@ -132,9 +132,8 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		// exporters apply. No variable saying where traces go is set.
 		//
 		// The collector reads no header, so the run is given none that only the
-		// logs would carry: a Claude Code up to 2.1.190 sends them to a proxy in
-		// clear text. The generic headers stay where the user's own exporters
-		// need them, and then go with the logs too.
+		// logs would carry. The generic headers stay where the user's own
+		// exporters need them, and then go with the logs too.
 		switch strings.ToLower(strings.TrimSpace(os.Getenv("CLAUDE_CODE_ENABLE_TELEMETRY"))) {
 		case "1", "true", "yes", "on":
 		default:

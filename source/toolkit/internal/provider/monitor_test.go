@@ -7,6 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -183,5 +186,69 @@ func TestASlowCollectorDelaysARunByNoMoreThanTheBound(t *testing.T) {
 		if got.ID == "" || got.Registered {
 			t.Errorf("%s: session = %+v, want an id that is not registered", name, got)
 		}
+	}
+}
+
+// fakeClaude puts a claude first on PATH that runs script, and returns what
+// its calls were given, a line each.
+func fakeClaude(t *testing.T, script string) func() string {
+	t.Helper()
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	// #nosec G306 -- a script that must be executable, in a test temp dir
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho \"$*\" >>'"+log+"'\n"+script+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() string {
+		raw, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+}
+
+// Registering turns the logs export on, so behind a proxy a run is registered
+// only when its Claude Code is known to export past the proxy.
+func TestBehindAProxyOnlyAClaudeThatExportsDirectlyIsRegistered(t *testing.T) {
+	const old, direct = "echo '2.1.190 (Claude Code)'", "echo '2.1.191 (Claude Code)'"
+	for _, tc := range []struct {
+		name, proxy, script string
+		registered          bool
+	}{
+		{"older", "HTTPS_PROXY", old, false},
+		{"oldest that exports directly", "HTTPS_PROXY", direct, true},
+		{"a later minor version", "HTTPS_PROXY", "echo '2.10.0 (Claude Code)'", true},
+		{"not a version", "HTTPS_PROXY", "echo 'Claude Code'", false},
+		{"no output", "HTTPS_PROXY", "", false},
+		{"a failing command", "HTTPS_PROXY", direct + "; exit 1", false},
+		{"HTTP_PROXY", "HTTP_PROXY", old, false},
+		{"ALL_PROXY", "ALL_PROXY", old, false},
+		{"http_proxy", "http_proxy", old, false},
+		{"https_proxy", "https_proxy", old, false},
+		{"all_proxy", "all_proxy", old, false},
+		{"no proxy", "", old, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := fakeClaude(t, tc.script)
+			c := newCollector(t, nil)
+			vars := map[string]string{"AGTK_SESSION_ID": "parent"}
+			want := ""
+			if tc.proxy != "" {
+				vars[tc.proxy] = "http://proxy.example:3128"
+				want = "--version"
+			}
+			got := NewMonitor(getenv(vars), "", c.port, time.Now()).Session(context.Background(), "claudecode")
+			if got.ID == "" || got != (Session{ID: got.ID, Registered: tc.registered, CollectorPort: c.port}) {
+				t.Errorf("session = %+v, want an id with registered = %v", got, tc.registered)
+			}
+			if n := len(c.registered()); (n == 1) != tc.registered || n > 1 {
+				t.Errorf("%d registrations reached the collector, want registered = %v", n, tc.registered)
+			}
+			if got := calls(); got != want {
+				t.Errorf("claude was called with %q, want %q", got, want)
+			}
+		})
 	}
 }
