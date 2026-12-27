@@ -4635,57 +4635,457 @@
       "path": "source/toolkit/internal/cli/session_prompt.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:137-149"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 142,
+        "failure_scenario": "A user has CLAUDE_CODE_ENABLE_TELEMETRY=1 and OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer \u2026' exported for their own backend and runs `agtk code-review run` inside a registered session. claudeProvider.StreamCommand (source/toolkit/internal/provider/provider.go:137-143) leaves the generic header in place and points the logs at 127.0.0.1, so every logs export carries the backend's bearer token to the collector port. Later reviews that raise this, or usage data reaching another host through user settings, are dismissed on the strength of text this change added.",
+        "fingerprint": "afb3eea125ca",
+        "issue": "The change edits the threat model to put a new class of risk out of scope, and review-notes/threat-model.md requires the owner to confirm that. The new entry stops treating telemetry that leaves the machine through user-changed settings as a concern, although those exports carry account email and session ids. The same edit (lines 74-76) records that the user's generic OTLP headers, which usually hold a backend bearer token, are sent to the unauthenticated collector port when the shell already enables telemetry. The base document had neither statement. Whoever changes these settings is the person running agtk, who already controls their own environment, so nobody gains access. The open question is whether the owner accepts the looser scope.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5065941217
+        ],
+        "severity": "AMBER",
+        "start_line": 140,
+        "suggestion": "Have the owner explicitly confirm both the new out-of-scope entry and the header exception. If accepted, record the header case as a row under \"Accepted risks\" with the condition it holds under (loopback only, the collector reads no header)."
+      },
+      "fingerprint": "afb3eea125ca",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+        "fingerprints": [
+          "2f87c3565b37",
+          "8a63ba86f21b"
+        ]
+      },
+      "line": 140,
+      "loses": "A user with telemetry on: their backend's token, to a local program that takes the collector's port during a run.",
+      "needs": [
+        {
+          "condition": "Another local program takes the port during a run",
+          "line": "source/toolkit/internal/sessionreg/post.go:48"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 9,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "Reproduced with Claude Code 2.1.358: with telemetry on, the logs request to the loopback port carries OTEL_EXPORTER_OTLP_HEADERS even when the logs headers are empty.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/session_prompt.go:99-112",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md:11-13",
+        "source/toolkit/internal/collector/labels.go:192-198",
+        "source/toolkit/internal/collector/labels.go:305-310"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 112,
+        "failure_scenario": "Claude Code runs `agtk session prompt` as its UserPromptSubmit hook. The stdin prompt is a notification with no tool-use-id element of its own, a shape the change's own test 'no tool use id' covers. Its result text quotes one, for example a background agent reporting on this file or on another notification: `<task-notification><task-id>b1</task-id><result>saw <tool-use-id>toolu_OLD</tool-use-id></result></task-notification>`. CutPrefix succeeds, the first Cut lands inside <result>, and toolu_OLD is posted. reportPrompt stores it as final, and startedBy follows s.tools[\"toolu_OLD\"], so the wake-up's rows go to an unrelated prompt and skill. If the quoted tags enclose prose, that prose is sent as the id. A user prompt that begins with a pasted notification takes the same path. I did not confirm which real Claude Code notifications omit the element.",
+        "fingerprint": "f2eb239a2574",
+        "issue": "wakingToolUse takes the first <tool-use-id>\u2026</tool-use-id> found anywhere after the opening tag, including inside the notification's summary or result, and sends whatever is between the tags without checking that it looks like an id. When the notification has no tool-use-id of its own, text from the prompt body is posted as tool_use_id. This breaks the rule in docs/THREAT_MODEL.md that the prompt's text is never sent. Because the Collector treats the first report of a prompt id as final, a quoted id that names a real call also moves the wake-up's cost to the wrong prompt and skill for good. The text only reaches the local Collector's memory, so the harm is wrong attribution and a broken stated rule, not an outside leak.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/session_prompt.go",
+        "roots": [
+          5065941221
+        ],
+        "severity": "AMBER",
+        "start_line": 104,
+        "suggestion": "Accept the element only in the notification's header, before any <summary> or <result>, and only when the value has the shape of an id (for example [A-Za-z0-9_-]+ with a length limit). Otherwise report an empty tool_use_id. Add a test where the tag appears only inside the result text."
+      },
+      "fingerprint": "f2eb239a2574",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 104,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The prompt opens with <\task-notification> but has no tool-use-id element of its own, although a wake-up's text is measured to name one",
+          "line": "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md:11"
+        },
+        {
+          "condition": "The summary or result of that same notification quotes a complete <tool-use-id>...</tool-use-id> pair, so the search finds one in quoted text",
+          "line": "source/toolkit/internal/cli/session_prompt.go:104"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 9,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reachable_by": null,
+      "reason": "The first <tool-use-id> pair is taken, so the notification's own element, which stands in its header, wins whenever there is one. The scenario therefore needs two independent unlikely conditions: a prompt opening with <\task-notification> that has no tool use id of its own, and text in that same prompt that quotes a complete <tool-use-id> pair. ADR 0070 records that a wake-up's text names the tool_use_id that started the work, and the finding says it did not confirm any real notification without one. The harm is a silently mislabelled usage row: the value is held in the local Collector's memory and used only as a lookup key, and a value matching no known call changes nothing (labels.go:305-309). A pasted notification that opens a typed prompt needs the same two conditions to reach the quoted-text case.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/session_prompt.go:99-112",
+        "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md:11-13",
+        "source/toolkit/internal/collector/labels.go:192-198",
+        "source/toolkit/internal/collector/labels.go:305-310"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 112,
+        "failure_scenario": "Claude Code's UserPromptSubmit hook runs `agtk session prompt` (stdin read at session_prompt.go, promptReportOf). The prompt is a task notification with no tool-use-id element of its own, a shape the change's own test covers (\"no tool use id\"). Its summary or result quotes tagged text, for example a background agent that read this repository's session_prompt_test.go or a hostile file: `<task-notification><task-id>b1</task-id><result>... <tool-use-id>any prompt or file text</tool-use-id> ...</result>`. strings.Cut finds the tag inside the result, and the enclosed text is posted to /v1/prompts as tool_use_id. If that text is the id of a real earlier tool call in the session, the collector also attributes the prompt's rows to that call's prompt and skill. Unconfirmed step: that a real Claude Code notification can lack the element while carrying a result.",
+        "fingerprint": "e08c3a455e62",
+        "issue": "wakingToolUse takes whatever lies between the first `<tool-use-id>` and the next `</tool-use-id>` anywhere after the opening tag. It does not check that this looks like an id, or that the tag is in the notification's header and not in its summary or result. Text from the prompt can therefore be sent as tool_use_id. This breaks the rule the change itself states in docs/THREAT_MODEL.md (\"The prompt's text is never sent, logged or put in an error\") and the base rule that prompts are never recorded. The text goes only to the loopback collector, which keeps it in memory (labels.reportPrompt) and does not validate it. The writer is whoever influences background work output. They gain at most a mislabelled usage row, so the harm is a silently broken privacy rule and not a leak to an attacker.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/session_prompt.go",
+        "roots": [
+          5065941227
+        ],
+        "severity": "AMBER",
+        "start_line": 104,
+        "suggestion": "Accept the value only when it has the shape of a tool use id (short, only letters, digits, `_` and `-`), and otherwise return \"\". Optionally stop the search at the first `<summary>` or `<result>`."
+      },
+      "fingerprint": "e08c3a455e62",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 104,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The prompt opens with <\task-notification> but has no tool-use-id element of its own, although a wake-up's text is measured to name one",
+          "line": "docs/adr/0070-the-collector-relabels-rows-the-harness-left-without-their-skill.md:11"
+        },
+        {
+          "condition": "The summary or result of that same notification quotes a complete <tool-use-id>...</tool-use-id> pair around other text",
+          "line": "source/toolkit/internal/cli/session_prompt.go:104"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 9,
+      "path": "source/toolkit/internal/cli/session_prompt.go",
+      "reachable_by": null,
+      "reason": "Prompt text is sent as tool_use_id only when two independent unlikely conditions meet: the notification has no tool use id of its own (ADR 0070 records that a wake-up's text names it, and the finding marks the opposite as unconfirmed), and its summary or result quotes a complete <tool-use-id> pair. With its own element present, that one comes first and is what is sent. When both conditions meet, no other party gains the text: it goes to the user's own loopback Collector, stays in memory as a map value (labels.go:192-198) and is used only to look up a call (labels.go:305), never put in a row. What remains is a silent mislabel when the text happens to be the id of a real call in that session, and a stated rule missed in that case only.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:92-101",
+        "source/toolkit/internal/reviewrun/invoke.go:108-119",
+        "source/toolkit/internal/curator/curator.go:550"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 102,
+        "failure_scenario": "A user's session-start hook runs `agtk session init CLAUDE`, so AGTK_SESSION_ID is set, but no collector is running, a state the docs describe as normal. They run `agtk code-review run` with a custom panel of several reviewers, a quorum, validators and a judge. driverInvoker.Invoke (source/toolkit/internal/reviewrun/invoke.go:109) calls Session for each run. Each call starts `claude --version`, waits up to the five-second bound if a version manager's shim is slow, and then Register returns ErrNoCollector. Every run is delayed and an extra process started for nothing.",
+        "fingerprint": "7b96332fdd0e",
+        "issue": "Session starts a full `claude --version` process before every claudecode run, and only then asks the loopback port whether a collector is listening. When no collector runs, the version answer is never used, yet each reviewer, validator and judge run still pays for the extra CLI start. Validators run once per finding, so the number of wasted processes grows with the findings. The loopback probe that would rule the work out costs almost nothing when the port is closed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5065941231
+        ],
+        "severity": "AMBER",
+        "start_line": 99,
+        "suggestion": "Call sessionreg.Probe first and return the unregistered Session when it does not find the Daemon. Run the version check only when a collector answered."
+      },
+      "fingerprint": "7b96332fdd0e",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+        "fingerprints": [
+          "2f87c3565b37",
+          "8a63ba86f21b"
+        ]
+      },
+      "line": 99,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Session has two non-test callers, reviewrun/invoke.go:109 and curator/curator.go:550, and each calls it once, directly before launching a whole model run. The version check was measured at about 10 ms on Claude Code 2.1.358 and at most 700 ms on the old versions measured, against a model run that reads a change and answers, and the review and curation results are the same. The work per finding grows only alongside a full validator run per finding. A shim slow enough to approach the five-second bound (monitor.go:20) also delays the model run it precedes. Probing first would add a second identity probe to every measured run to save this.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 9,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": null,
+      "reason": "The order is as the finding says and the state is an ordinary one, but nobody loses anything by it. The extra process is one short `claude --version` immediately before a full model run of the same CLI, and its result changes nothing when no Collector listens.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": null,
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/toolkit/internal/provider/provider.go:137-149",
+        "source/toolkit/internal/provider/monitor.go:102",
+        "source/toolkit/internal/sessionreg/post.go:48"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 149,
+        "failure_scenario": "The user exports CLAUDE_CODE_ENABLE_TELEMETRY=1 and OTEL_EXPORTER_OTLP_HEADERS='authorization=Bearer <backend token>', has AGTK_SESSION_ID set and a collector running, then runs `agtk code-review run`. The identity check happens once, in Monitor.Session before launch. The run then exports logs every second for minutes. If the collector stops or is replaced during the run and another process binds the port, that process receives the backend token on the next export, with no further identity check. Before this change these runs never sent the header to the loopback port.",
+        "fingerprint": "33332dde7a58",
+        "issue": "When the shell already enables Claude Code telemetry, a registered run keeps OTEL_EXPORTER_OTLP_HEADERS, which normally holds the bearer token of the user's telemetry backend, while its logs endpoint is pointed at the collector's loopback port. That token is then sent in clear HTTP to that port with every logs export. Everything else in this change treats the port as one that must receive no credential: sessionreg sends none, and its credential-surface test says any process on the machine can hold the port. The change also edits docs/THREAT_MODEL.md (lines 74-76) to allow this, which loosens the rule and needs the owner's confirmation. The threat model puts other programs on the machine out of scope, and a process able to take the port generally runs with the user's own access, so the question is whether to close the gap at its source.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/provider.go",
+        "roots": [
+          5065941235
+        ],
+        "severity": "AMBER",
+        "start_line": 137,
+        "suggestion": "Ask the owner to confirm the THREAT_MODEL.md wording. To close the gap at its source, blank OTEL_EXPORTER_OTLP_HEADERS in both cases when it is set and accept that the run's metrics and traces go without it, or leave such a run unregistered."
+      },
+      "fingerprint": "33332dde7a58",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+        "fingerprints": [
+          "ec63b755a260",
+          "49b84f4f66ea",
+          "bc310fc8d123"
+        ]
+      },
+      "line": 137,
+      "loses": "A user with telemetry on: their backend's token, to a local program that takes the collector's port during a run.",
+      "needs": [
+        {
+          "condition": "Another local program takes the port during a run",
+          "line": "source/toolkit/internal/sessionreg/post.go:48"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 9,
+      "path": "source/toolkit/internal/provider/provider.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "Reproduced with Claude Code 2.1.358: with telemetry on, the logs request to the loopback port carries OTEL_EXPORTER_OTLP_HEADERS even when the logs headers are empty.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:70-77",
+        "source/toolkit/internal/provider/monitor.go:107",
+        "docs/spikes/otel-usage-probe/README.md:38-39"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 76,
+        "failure_scenario": "An administrator sets HTTPS_PROXY in the `env` of Claude Code's managed settings and Claude Code is 2.1.190 or older. In a plain terminal without proxy variables the user runs `eval \"$(agtk session init SHELL)\"` and then `agtk memory curate`. setsProxy returns false, Session registers the run without calling exportsDirectly, and StreamCommand enables the logs export to http://127.0.0.1:<port>. Claude Code applies its settings proxy and sends the OTLP logs through it in clear text, with user.email in every event.",
+        "fingerprint": "1cc6aea28946",
+        "issue": "The guard that keeps an older Claude Code from sending its logs, account email included, through a proxy looks only at agtk's own process environment. Claude Code also takes environment variables from the `env` block of its settings, and ADR 0058 records that those override the process environment. A proxy configured there is not seen, so agtk skips the version check, registers the run and switches the logs export on. The person who sets that proxy is the user or their administrator, who already holds that access. The exposure is the clear-text export the guard was written to prevent. Whether the launched run loads the settings file that holds the proxy was not confirmed, because the driver's arguments could not be read.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5065887131
+        ],
+        "severity": "AMBER",
+        "start_line": 69,
+        "suggestion": "Check the Claude Code version whatever the environment says, once per command, and leave older versions unregistered. Otherwise state in the consumer guide that a proxy set in Claude Code's settings is not detected."
+      },
+      "fingerprint": "1cc6aea28946",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+        "fingerprints": [
+          "2f87c3565b37",
+          "8a63ba86f21b"
+        ]
+      },
+      "line": 69,
+      "loses": "A user whose administrator sets a proxy in managed settings: account email, log events and any generic headers reach the proxy.",
+      "needs": [
+        {
+          "condition": "Claude Code older than 2.1.191",
+          "line": "source/toolkit/internal/provider/monitor.go:27"
+        },
+        {
+          "condition": "The proxy is set in managed settings only",
+          "line": "source/toolkit/internal/provider/monitor.go:24"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 9,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": "source/toolkit/internal/reviewrun/invoke.go:109",
+      "reason": "The owner answered agtk: direct: https://github.com/pedromvgomes/agentic-toolkit/pull/743#discussion_r5065926825. The commit before this pass reads the version before every run, in its directory; the commit named here names managed settings in the guide.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestOnlyAClaudeThatExportsDirectlyIsRegistered",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:check-bypass",
+      "commit": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/provider/monitor.go:82",
+        "source/toolkit/internal/reviewrun/invoke.go:80",
+        "source/toolkit/internal/reviewrun/invoke.go:109",
+        "source/toolkit/internal/reviewrun/tree.go:102-109"
+      ],
+      "finding": {
+        "category": "security:check-bypass",
+        "end_line": 82,
+        "failure_scenario": "HTTP_PROXY is set, AGTK_SESSION_ID is set and a collector is running. `claude` is an asdf or mise shim. The checkout's committed .tool-versions selects a toolchain whose claude is 2.1.358, while the user's global default is 2.1.150. `agtk code-review run` calls Monitor.Session, and `claude --version` runs in the checkout and prints 2.1.358, so the session is registered and telemetry is switched on. The reviewer then starts in the temporary review workdir, where the shim picks 2.1.150. That version sends http://127.0.0.1:<port>/v1/logs through the proxy, so the proxy receives the usage events with the account email.",
+        "fingerprint": "ce2bcfe0a57e",
+        "issue": "The proxy guard checks the version of `claude` in a different directory from the one the run is launched in. exportsDirectly sets no cmd.Dir, so it runs in agtk's own working directory, the user's checkout. Review runs are launched in the empty review workdir (invoke.go:80, `agentic.WithWorkDir(workDir)`). If `claude` or its `node` resolves through a directory-sensitive version manager (asdf, mise, volta), the two can be different versions. The check can then approve a run whose Claude Code sends the logs export, account email included, through the proxy in clear text. That is the leak the guard exists to stop, and nothing is printed. The version file can come from the repository, but whoever writes it gains nothing directly: the data goes to the proxy the user configured. The unconfirmed step is that the user's `claude` is such a shim.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/provider/monitor.go",
+        "roots": [
+          5065887134
+        ],
+        "severity": "AMBER",
+        "start_line": 82,
+        "suggestion": "Run the check as the run itself will be launched: pass the run's WorkDir (and its pinned binary, when there is one) into Monitor.Session and set cmd.Dir and the executable from them."
+      },
+      "fingerprint": "ce2bcfe0a57e",
+      "fix_files": [
+        "source/toolkit/internal/provider/monitor.go",
+        "source/toolkit/internal/provider/monitor_test.go",
+        "source/toolkit/internal/reviewrun/invoke.go",
+        "source/toolkit/internal/curator/curator.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+        "fingerprints": [
+          "49b84f4f66ea",
+          "122f56d512d0",
+          "cd1c049da918",
+          "a97f5b1e4b6c"
+        ]
+      },
+      "line": 82,
+      "loses": "The person running a review behind a proxy: their account email and usage events go to the proxy in clear text, although the guide tells them the version check prevents it.",
+      "needs": [
+        {
+          "condition": "claude on PATH is a version-manager shim that picks a different version in the checkout than in the temporary review directory",
+          "line": "source/toolkit/internal/provider/monitor.go:82"
+        },
+        {
+          "condition": "the version picked outside the checkout is older than 2.1.191 while the checkout's is not",
+          "line": "source/toolkit/internal/provider/monitor.go:25"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 9,
+      "path": "source/toolkit/internal/provider/monitor.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1288",
+      "reason": "The owner answered agtk: direct: https://github.com/pedromvgomes/agentic-toolkit/pull/743#discussion_r5065926889. The commit before this pass reads the version before every run, in its directory; the commit named here adds the test of the review path.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheVersionIsReadInTheDirectoryAReviewRunsIn",
+      "tracked": null
     }
   ],
   "max": 10,
-  "open": {
-    "head": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-    "opened_by": "run",
-    "pass": 9,
-    "review_base": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T11:11:59Z",
-      "available": true,
-      "cost_usd": 3.6821992,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
-      "fingerprints": [
-        "33332dde7a58",
-        "7b96332fdd0e",
-        "afb3eea125ca",
-        "e08c3a455e62",
-        "f2eb239a2574"
-      ],
-      "head": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-      "lands_on": {
-        "33332dde7a58": {
-          "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
-          "fingerprints": [
-            "ec63b755a260",
-            "49b84f4f66ea",
-            "bc310fc8d123"
-          ]
-        },
-        "7b96332fdd0e": {
-          "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-          "fingerprints": [
-            "2f87c3565b37",
-            "8a63ba86f21b"
-          ]
-        },
-        "afb3eea125ca": {
-          "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
-          "fingerprints": [
-            "2f87c3565b37",
-            "8a63ba86f21b"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T11:08:36Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -5316,6 +5716,67 @@
               "122f56d512d0",
               "cd1c049da918",
               "a97f5b1e4b6c"
+            ]
+          }
+        },
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "e28ee35cd44af9c269b0586901c9eb16c9904b8f"
+      ],
+      "fingerprints": [
+        "1cc6aea28946",
+        "33332dde7a58",
+        "7b96332fdd0e",
+        "afb3eea125ca",
+        "ce2bcfe0a57e",
+        "e08c3a455e62",
+        "f2eb239a2574"
+      ],
+      "head_after": "e28ee35cd44af9c269b0586901c9eb16c9904b8f",
+      "head_before": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+      "pass": 9,
+      "recorded": "2026-12-27T12:53:38Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T11:11:59Z",
+        "available": true,
+        "cost_usd": 3.6821992,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "33332dde7a58",
+          "7b96332fdd0e",
+          "afb3eea125ca",
+          "e08c3a455e62",
+          "f2eb239a2574"
+        ],
+        "head": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+        "lands_on": {
+          "33332dde7a58": {
+            "commit": "723196d986e9444a58841b39cef8eeaebb294e91",
+            "fingerprints": [
+              "ec63b755a260",
+              "49b84f4f66ea",
+              "bc310fc8d123"
+            ]
+          },
+          "7b96332fdd0e": {
+            "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+            "fingerprints": [
+              "2f87c3565b37",
+              "8a63ba86f21b"
+            ]
+          },
+          "afb3eea125ca": {
+            "commit": "b1be2a802b83580ea699ab70ee3b6ae31ed63143",
+            "fingerprints": [
+              "2f87c3565b37",
+              "8a63ba86f21b"
             ]
           }
         },
