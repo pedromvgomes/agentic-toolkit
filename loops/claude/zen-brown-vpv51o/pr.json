@@ -4210,7 +4210,14 @@
     }
   ],
   "max": 9,
-  "open": null,
+  "open": {
+    "head": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+    "opened_by": "run",
+    "pass": 8,
+    "review_base": "723196d986e9444a58841b39cef8eeaebb294e91",
+    "started": "2026-12-27T10:54:37Z",
+    "step": "pass"
+  },
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
