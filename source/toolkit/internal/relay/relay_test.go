@@ -14,6 +14,22 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
+func TestFitsCountsTheInputsWithTheirEscapes(t *testing.T) {
+	request := func(payload string) Request {
+		return Request{Repo: "acme/widgets", PR: 7, Action: ActionRun, Payload: payload}
+	}
+	room := maxInputs - len(`{"action":"run","payload":"","pr":"7","repo":"acme/widgets"}`)
+	for payload, fits := range map[string]bool{
+		strings.Repeat("x", room):     true,
+		strings.Repeat("x", room+1):   false,
+		strings.Repeat(`"`, room/2+1): false,
+	} {
+		if got := request(payload).Fits(); got != fits {
+			t.Errorf("a payload of %d %q fits: %v", len(payload), payload[:1], got)
+		}
+	}
+}
+
 // exchange is one scripted request and the answer it gets.
 type exchange struct {
 	method string
