@@ -185,6 +185,22 @@ func TestTelemetryNamesEachSharedVariableItReplaces(t *testing.T) {
 	}
 }
 
+func TestTelemetrySaysWhenARenderOwnsEnv(t *testing.T) {
+	const notice = "; agtk's render owns env in this file"
+	for managed, owned := range map[string]bool{`["env","hooks"]`: true, `["hooks"]`: false} {
+		dir, _ := settingsDirWith(t, `{"_meta":{"agtk":{"managed":`+managed+`}}}`)
+		for _, state := range []string{"written to", "already set in"} {
+			out, err := initIn(dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.Message, state) || strings.Contains(out.Message, notice) != owned {
+				t.Errorf("managed %s: message = %q, want %q, notice %t", managed, out.Message, state, owned)
+			}
+		}
+	}
+}
+
 func TestTelemetryClassesEachSource(t *testing.T) {
 	const (
 		exporter = "OTEL_LOGS_EXPORTER"

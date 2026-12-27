@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -57,7 +58,8 @@ func SettingsDir() (string, error) {
 // setting keeps its value, and nothing is written when the variables already
 // hold theirs. It refuses, writing nothing, when the file or the environment
 // sends logs somewhere else. The Outcome is one line, which also names each
-// replaced variable that is not specific to agtk, with the value it had.
+// replaced variable that is not specific to agtk, with the value it had, and
+// says when agtk's render owns env in this file and so removes the variables.
 func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	lookup := cfg.LookupEnv
 	if lookup == nil {
@@ -137,7 +139,20 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	if len(replaced) > 0 {
 		msg += "; replaced " + strings.Join(replaced, ", ")
 	}
+	if rendersEnv(settings) {
+		msg += "; agtk's render owns env in this file and the next `agtk render --scope user` removes these variables, so run `agtk monitor init` again after it"
+	}
 	return Outcome{Message: msg}, nil
+}
+
+// rendersEnv reports whether _meta.agtk.managed lists env: a render deletes
+// each key listed there as a whole. A missing or oddly shaped marker lists
+// nothing.
+func rendersEnv(settings map[string]any) bool {
+	meta, _ := settings["_meta"].(map[string]any)
+	agtk, _ := meta["agtk"].(map[string]any)
+	managed, _ := agtk["managed"].([]any)
+	return slices.Contains(managed, any("env"))
 }
 
 // foreignLogs names the variable by which one source sends logs somewhere
