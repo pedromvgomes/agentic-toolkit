@@ -1249,6 +1249,13 @@ lost.
   add tool inputs, such as command text, to those traces. The command writes nothing and exits 1,
   naming the variable and where it is set, never its value. An empty value counts as unset. Set
   `OTEL_LOG_TOOL_DETAILS` to `1` to proceed.
+- **Detailed beta tracing you already have on** stops the command until you opt in. When neither
+  sets `OTEL_LOG_TOOL_DETAILS`, `ENABLE_BETA_TRACING_DETAILED` is `1`, `true`, `yes` or `on` (any
+  case) and `BETA_TRACING_ENDPOINT` is set, each the file's value or else the environment's, turning
+  tool details on would send tool inputs, such as command text, to that endpoint, even with
+  `OTEL_TRACES_EXPORTER=none`. The command writes nothing and exits 1, naming
+  `BETA_TRACING_ENDPOINT` and where it is set, never its value. Set `OTEL_LOG_TOOL_DETAILS` to `1`
+  to proceed.
 - **A loopback endpoint on another port** is not left alone. An
   `http://127.0.0.1:<any port>/v1/logs` endpoint is replaced, with the exporter and protocol beside
   it, even when it is an OpenTelemetry collector of your own, which then receives no more logs.
@@ -1266,8 +1273,9 @@ lost.
   `ENABLE_BETA_TRACING_DETAILED` is on and that endpoint is set.
 
 The output says on every run that telemetry is on for your own traces and metrics, that logs and
-traces carry tool inputs, and that detailed beta tracing moves the logs. The command does not detect
-metrics exporters or beta tracing, so check those against your own setup.
+traces carry tool inputs, and that detailed beta tracing moves the logs, which it still does when the
+command succeeds with beta tracing on because you set `OTEL_LOG_TOOL_DETAILS` to `1`. The command
+does not detect metrics exporters, so check those against your own setup.
 
 Every other setting keeps its value, and nothing is written when the six already hold theirs. A write
 sorts the keys and indents the file anew, so the first one can show as a whole-file diff where the

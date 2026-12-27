@@ -359,7 +359,10 @@ settings file only. It does the same when
 `1`, `true`, `yes` or `on` (any case); removing it or setting it to `1` lets it proceed. When neither
 sets it, it also writes nothing and exits 1 if `OTEL_TRACES_EXPORTER`, the file's value or else the
 environment's, is non-empty and not `none` (any case), because tool inputs, such as command text,
-would be added to those traces; setting `OTEL_LOG_TOOL_DETAILS` to `1` lets it proceed. Another
+would be added to those traces; setting `OTEL_LOG_TOOL_DETAILS` to `1` lets it proceed. It does
+the same when `ENABLE_BETA_TRACING_DETAILED` is `1`, `true`, `yes` or `on` (any case) and
+`BETA_TRACING_ENDPOINT` is non-empty, each the file's value or else the environment's, even with
+`OTEL_TRACES_EXPORTER=none`, because tool inputs would be sent to that endpoint. Another
 value of any of the six in the file that is not refused is replaced and named with the value it had,
 as is an environment one the file overrides by setting a variable it did not have. That includes an
 `http://127.0.0.1:<any port>/v1/logs` endpoint on another port, with its exporter and protocol, even
@@ -368,8 +371,9 @@ Once it succeeds, telemetry is also on for traces and metrics exported elsewhere
 inputs, the full text of Bash commands and any inline token included, and metrics only get real
 agent, skill, plugin and MCP names in place of placeholders. While Claude Code's detailed beta
 tracing is active (`ENABLE_BETA_TRACING_DETAILED` on and `BETA_TRACING_ENDPOINT` set), logs go to
-that endpoint and the Collector gets none. The output states this on every run. Metrics exporters and
-beta tracing are not detected. Exit 0: set. 1: refused or failed. 2: usage error.
+that endpoint and the Collector gets none, also when the command succeeds because
+`OTEL_LOG_TOOL_DETAILS` is already on. The output states this on every run. Metrics exporters are
+not detected. Exit 0: set. 1: refused or failed. 2: usage error.
 
 `agtk session init <source> [id]` sets `AGTK_SESSION_ID` and registers the session. `<source>` is
 exactly `CLAUDE` (id from `session_id` of the session-start hook's stdin, written to

@@ -253,14 +253,11 @@ func TestTelemetrySaysTheSameWhateverElseIsConfigured(t *testing.T) {
 		remote  = "https://otel.example.com"
 	)
 	for name, tc := range map[string]struct{ file, env map[string]string }{
-		"metrics in the file":                 {file: map[string]string{metrics: "otlp"}},
-		"metrics in the environment":          {env: map[string]string{metrics: "otlp"}},
-		"beta endpoint alone in the file":     {file: map[string]string{beta: remote}},
-		"beta endpoint alone in environment":  {env: map[string]string{beta: remote}},
-		"beta endpoint switched off":          {env: map[string]string{beta: remote, betaOn: "0"}},
-		"beta tracing on in the file":         {file: map[string]string{beta: remote, betaOn: "1"}},
-		"beta tracing on in the environment":  {env: map[string]string{beta: remote, betaOn: "1"}},
-		"beta tracing split over the sources": {file: map[string]string{betaOn: "1"}, env: map[string]string{beta: remote}},
+		"metrics in the file":                {file: map[string]string{metrics: "otlp"}},
+		"metrics in the environment":         {env: map[string]string{metrics: "otlp"}},
+		"beta endpoint alone in the file":    {file: map[string]string{beta: remote}},
+		"beta endpoint alone in environment": {env: map[string]string{beta: remote}},
+		"beta endpoint switched off":         {env: map[string]string{beta: remote, betaOn: "0"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tc.file == nil {
@@ -515,14 +512,37 @@ func TestTelemetryRefusesToolDetailsThatAreOff(t *testing.T) {
 }
 
 func TestTelemetryRefusesToAddToolDetailsToExportedTraces(t *testing.T) {
+	const (
+		traces = "OTEL_TRACES_EXPORTER"
+		beta   = "BETA_TRACING_ENDPOINT"
+		remote = "https://otel.example.com"
+		both   = `{"env":{"ENABLE_BETA_TRACING_DETAILED":"1","BETA_TRACING_ENDPOINT":"` + remote + `"}}`
+	)
+	betaEnv := map[string]string{"ENABLE_BETA_TRACING_DETAILED": "true", beta: remote}
 	for name, tc := range map[string]struct {
 		content string
 		env     map[string]string
+		// named is the variable the refusal names.
+		named string
 		// inFile says the refusal names the file, else the environment.
 		inFile bool
 	}{
-		"file":        {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp"}}`, inFile: true},
-		"environment": {content: `{}`, env: map[string]string{"OTEL_TRACES_EXPORTER": "otlp"}},
+		"file":                      {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp"}}`, named: traces, inFile: true},
+		"environment":               {content: `{}`, env: map[string]string{traces: "otlp"}, named: traces},
+		"beta tracing in the file":  {content: both, named: beta, inFile: true},
+		"beta tracing, environment": {content: `{}`, env: betaEnv, named: beta},
+		"beta switch in the file": {
+			content: `{"env":{"ENABLE_BETA_TRACING_DETAILED":1}}`,
+			env:     map[string]string{beta: remote}, named: beta,
+		},
+		"beta endpoint in the file": {
+			content: `{"env":{"BETA_TRACING_ENDPOINT":"` + remote + `"}}`,
+			env:     map[string]string{"ENABLE_BETA_TRACING_DETAILED": "on"}, named: beta, inFile: true,
+		},
+		"beta tracing with traces none": {
+			content: `{"env":{"OTEL_TRACES_EXPORTER":"none"}}`,
+			env:     betaEnv, named: beta,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, path := settingsDirWith(t, tc.content)
@@ -531,7 +551,11 @@ func TestTelemetryRefusesToAddToolDetailsToExportedTraces(t *testing.T) {
 				where = path
 			}
 			// The whole message, so that it carries no value.
-			want := "OTEL_TRACES_EXPORTER is set in " + where + ", and tool inputs, such as command text, would be added to those traces; nothing was written; set OTEL_LOG_TOOL_DETAILS to 1 to proceed"
+			effect := ", and tool inputs, such as command text, would be added to those traces"
+			if tc.named == beta {
+				effect = " with detailed beta tracing on, and tool inputs, such as command text, would be sent there"
+			}
+			want := tc.named + " is set in " + where + effect + "; nothing was written; set OTEL_LOG_TOOL_DETAILS to 1 to proceed"
 			if _, err := initIn(dir, tc.env); err == nil || err.Error() != want {
 				t.Fatalf("err = %v, want %q", err, want)
 			}
@@ -555,6 +579,12 @@ func TestTelemetryAcceptsTracesThatGetNoNewToolDetails(t *testing.T) {
 		"empty":                 {content: `{"env":{"OTEL_TRACES_EXPORTER":""}}`, env: map[string]string{"OTEL_TRACES_EXPORTER": ""}},
 		"opted in, in the file": {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp","OTEL_LOG_TOOL_DETAILS":"1"}}`},
 		"opted in, environment": {content: `{"env":{"OTEL_TRACES_EXPORTER":"otlp"}}`, env: map[string]string{"OTEL_LOG_TOOL_DETAILS": "1"}},
+		"opted in, beta tracing": {content: `{"env":{"OTEL_LOG_TOOL_DETAILS":"1","ENABLE_BETA_TRACING_DETAILED":"1",` +
+			`"BETA_TRACING_ENDPOINT":"https://otel.example.com"}}`},
+		"beta switch off in the file over on": {
+			content: `{"env":{"ENABLE_BETA_TRACING_DETAILED":"0","BETA_TRACING_ENDPOINT":"https://otel.example.com"}}`,
+			env:     map[string]string{"ENABLE_BETA_TRACING_DETAILED": "1"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, path := settingsDirWith(t, tc.content)

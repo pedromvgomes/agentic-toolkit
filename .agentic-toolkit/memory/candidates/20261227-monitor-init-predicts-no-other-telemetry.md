@@ -1,5 +1,5 @@
 ---
-about: "agtk monitor init: why it detects no metrics exporter or beta tracing, and what was tried"
+about: "agtk monitor init: why it detects no metrics exporter, when it refuses over beta tracing, and what was tried"
 saw:
   - source/toolkit/internal/monitor/telemetry.go
   - source/toolkit/internal/monitor/telemetry_test.go
@@ -13,14 +13,17 @@ not `none`, since turning tool details on adds command text to the person's own 
 the generic `OTEL_EXPORTER_OTLP_HEADERS` to the logs endpoint too, and setting
 `OTEL_EXPORTER_OTLP_LOGS_HEADERS` does not remove it.
 
+Under the same no-opt-in condition it refuses when `ENABLE_BETA_TRACING_DETAILED` is on and
+`BETA_TRACING_ENDPOINT` is non-empty, even with `OTEL_TRACES_EXPORTER=none`: measured on Claude Code
+2.1.358, command text reaches that endpoint only once `OTEL_LOG_TOOL_DETAILS=1`.
+
 It also refuses over a non-empty `otelHeadersHelper` setting, read from the user settings file only:
 Claude Code 2.1.358 sends the headers that script prints to the logs endpoint.
 
-It does not read `OTEL_METRICS_EXPORTER`,
-`BETA_TRACING_ENDPOINT` or `ENABLE_BETA_TRACING_DETAILED`; its one output line states, on every
-run, the conditions under which data goes elsewhere.
+It does not read `OTEL_METRICS_EXPORTER`; its
+one output line states, on every run, the conditions under which data goes elsewhere.
 
-Tried and replaced: detecting those variables to warn or refuse. Each version was wrong for some
+Tried and replaced: a warning or refusal per variable set. Each version was wrong for some
 setup. Tool inputs reach logs and trace spans but never metrics, and `BETA_TRACING_ENDPOINT` diverts
 logs only while `ENABLE_BETA_TRACING_DETAILED` is on, so refusing on the endpoint alone breaks
 `agtk sync && agtk monitor init` for nothing. What a session exports also depends on Claude Code's

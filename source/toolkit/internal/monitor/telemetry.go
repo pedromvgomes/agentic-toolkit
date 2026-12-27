@@ -26,6 +26,8 @@ const (
 	logsIntervalEnv    = "OTEL_LOGS_EXPORT_INTERVAL"
 	logToolDetailsEnv  = "OTEL_LOG_TOOL_DETAILS"
 	tracesExporterEnv  = "OTEL_TRACES_EXPORTER"
+	betaTracingEnv     = "ENABLE_BETA_TRACING_DETAILED"
+	betaEndpointEnv    = "BETA_TRACING_ENDPOINT"
 	headersEnv         = "OTEL_EXPORTER_OTLP_HEADERS"
 	logsHeadersEnv     = "OTEL_EXPORTER_OTLP_LOGS_HEADERS"
 )
@@ -65,8 +67,7 @@ func SettingsDir() (string, error) {
 // non-empty in the file or the environment and the logs endpoint of that same
 // source is not http://127.0.0.1:<any port>/v1/logs. A loopback endpoint on
 // another port is replaced, with the exporter and protocol beside it, though it
-// may be a collector of the person's own. Detailed beta tracing, which also
-// moves the logs, is accepted and only stated in the Outcome.
+// may be a collector of the person's own.
 //
 // It also refuses when OTEL_EXPORTER_OTLP_HEADERS or
 // OTEL_EXPORTER_OTLP_LOGS_HEADERS is set non-empty in the file or the
@@ -80,7 +81,11 @@ func SettingsDir() (string, error) {
 // every destination of a person who switched it off. When neither sets it, it
 // refuses if OTEL_TRACES_EXPORTER, the file's value or else the environment's,
 // is set and is not none: turning it on would add command text to traces the
-// person already exports.
+// person already exports. It also refuses then if detailed beta tracing is on
+// (ENABLE_BETA_TRACING_DETAILED) and BETA_TRACING_ENDPOINT is set, each the
+// file's value or else the environment's: turning it on would send command text
+// to that endpoint. With OTEL_LOG_TOOL_DETAILS on, beta tracing is accepted
+// though it moves the logs, which the Outcome states.
 //
 // The Outcome is one line, which also names each variable whose value in the
 // file is replaced or whose value in the environment is overridden, with that
@@ -89,9 +94,8 @@ func SettingsDir() (string, error) {
 //
 // What else the variables reach depends on Claude Code's version, its other
 // variables and the account. The line states that in full on every run, as
-// conditions that hold for any configuration. Metrics exporters and beta
-// tracing are not detected: a guess at what a session will export makes the
-// line false or the refusal wrong.
+// conditions that hold for any configuration: a line guessing at what a session
+// will export is false for some setup. Metrics exporters are not detected.
 //
 // Managed settings are not read. They outrank these variables, and a logs
 // destination they set receives the tool details too.
@@ -198,14 +202,20 @@ func refusal(path string, env map[string]any, helper any, envVar func(name strin
 		return fmt.Errorf("%s is set in the environment, whose logs endpoint is not the collector's; nothing was written", name)
 	}
 
-	for _, name := range []string{headersEnv, logsHeadersEnv} {
-		where := ""
+	// effective is the value of a variable, the file's or else the
+	// environment's, and where it is set, "" when neither sets it.
+	effective := func(name string) (value any, where string) {
 		if _, ok := fileVar(name); ok {
-			where = path
-		} else if _, ok := envVar(name); ok {
-			where = "the environment"
+			return env[name], path
 		}
-		if where != "" {
+		if v, ok := envVar(name); ok {
+			return v, "the environment"
+		}
+		return nil, ""
+	}
+
+	for _, name := range []string{headersEnv, logsHeadersEnv} {
+		if _, where := effective(name); where != "" {
 			// The value is a credential and stays out of the message.
 			return fmt.Errorf("%s is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", name, where)
 		}
@@ -215,14 +225,9 @@ func refusal(path string, env map[string]any, helper any, envVar func(name strin
 		return fmt.Errorf("otelHeadersHelper is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", path)
 	}
 
-	details, where := any(nil), ""
-	if _, ok := fileVar(logToolDetailsEnv); ok {
-		details, where = env[logToolDetailsEnv], path
-	} else if v, ok := envVar(logToolDetailsEnv); ok {
-		details, where = v, "the environment"
-	}
+	details, where := effective(logToolDetailsEnv)
 	if where == "" {
-		return tracesRefusal(path, fileVar, envVar)
+		return tracesRefusal(effective)
 	}
 	if !isOn(details) {
 		return fmt.Errorf("%s is set in %s and is not on; nothing was written; remove it or set it to 1", logToolDetailsEnv, where)
@@ -232,19 +237,19 @@ func refusal(path string, env map[string]any, helper any, envVar func(name strin
 
 // tracesRefusal is why OTEL_LOG_TOOL_DETAILS, which neither source sets, must
 // not be turned on, or nil: it adds tool inputs to the spans of a traces
-// exporter. path is the settings file, and fileVar and envVar read a variable
-// that source sets.
-func tracesRefusal(path string, fileVar, envVar func(name string) (string, bool)) error {
-	exporter, ok := fileVar(tracesExporterEnv)
-	where := path
-	if !ok {
-		exporter, ok = envVar(tracesExporterEnv)
-		where = "the environment"
+// exporter, and to what detailed beta tracing sends to BETA_TRACING_ENDPOINT,
+// whatever OTEL_TRACES_EXPORTER says. effective reads a variable and names
+// where it is set, "" when nowhere.
+func tracesRefusal(effective func(name string) (any, string)) error {
+	exporter, where := effective(tracesExporterEnv)
+	if where != "" && !strings.EqualFold(strings.TrimSpace(fmt.Sprint(exporter)), "none") {
+		return fmt.Errorf("%s is set in %s, and tool inputs, such as command text, would be added to those traces; nothing was written; set %s to 1 to proceed", tracesExporterEnv, where, logToolDetailsEnv)
 	}
-	if !ok || strings.EqualFold(strings.TrimSpace(exporter), "none") {
-		return nil
+	beta, _ := effective(betaTracingEnv)
+	if _, where := effective(betaEndpointEnv); where != "" && isOn(beta) {
+		return fmt.Errorf("%s is set in %s with detailed beta tracing on, and tool inputs, such as command text, would be sent there; nothing was written; set %s to 1 to proceed", betaEndpointEnv, where, logToolDetailsEnv)
 	}
-	return fmt.Errorf("%s is set in %s, and tool inputs, such as command text, would be added to those traces; nothing was written; set %s to 1 to proceed", tracesExporterEnv, where, logToolDetailsEnv)
+	return nil
 }
 
 // isOn reports whether a variable's value switches it on: 1, true, yes or on in

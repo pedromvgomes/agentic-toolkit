@@ -38,8 +38,7 @@ const (
 		"included), and the logs endpoint of that same source is not\n" +
 		"http://127.0.0.1:<any port>/v1/logs. An empty value counts as unset. Such an\n" +
 		"endpoint on another port, a collector of your own included, is replaced, with\n" +
-		"the exporter and protocol beside it. Detailed beta tracing is not a reason to\n" +
-		"refuse.\n" +
+		"the exporter and protocol beside it.\n" +
 		"It also refuses, writing nothing, when OTEL_EXPORTER_OTLP_HEADERS or\n" +
 		"OTEL_EXPORTER_OTLP_LOGS_HEADERS is set in the file or the environment: the\n" +
 		"headers, which can hold a credential, would be sent to the collector's port\n" +
@@ -52,6 +51,9 @@ const (
 		"When neither sets it, it refuses, writing nothing, if OTEL_TRACES_EXPORTER,\n" +
 		"the file's or else the environment's, is set and is not none: tool inputs\n" +
 		"would be added to those traces. Set OTEL_LOG_TOOL_DETAILS to 1 to proceed.\n" +
+		"The same holds when ENABLE_BETA_TRACING_DETAILED is 1, true, yes or on and\n" +
+		"BETA_TRACING_ENDPOINT is set, each the file's or else the environment's,\n" +
+		"whatever OTEL_TRACES_EXPORTER says: tool inputs would be sent there.\n" +
 		"The output names each of the six, with the value it had, when the file's is\n" +
 		"replaced, or when the file has none and the environment's is overridden.\n" +
 		"\n" +
@@ -61,16 +63,18 @@ const (
 		"metrics it only puts real agent, skill, plugin and MCP names in place of\n" +
 		"placeholders. While Claude Code's detailed beta tracing is active, logs go to\n" +
 		"BETA_TRACING_ENDPOINT and the collector gets none. The output says so on every\n" +
-		"run, whether or not you use any of these. Metrics exporters and beta tracing\n" +
-		"are not detected.\n" +
+		"run, whether or not you use any of these, so also when the command succeeds\n" +
+		"with beta tracing on because OTEL_LOG_TOOL_DETAILS is already on.\n" +
+		"Metrics exporters are not detected.\n" +
 		"\n" +
 		"Managed settings are not read. They outrank these variables, and a logs\n" +
 		"destination they set receives the tool details too.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
-		"  1  refused over a logs variable, OTLP headers, OTEL_LOG_TOOL_DETAILS or a\n" +
-		"     traces exporter, or the settings file could not be read or written\n" +
+		"  1  refused over a logs variable, OTLP headers, OTEL_LOG_TOOL_DETAILS, a\n" +
+		"     traces exporter or beta tracing, or the settings file could not be read\n" +
+		"     or written\n" +
 		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"
