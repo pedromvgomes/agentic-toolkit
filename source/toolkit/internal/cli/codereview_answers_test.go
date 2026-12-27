@@ -217,8 +217,15 @@ func TestTheCapIsOfferedAndNeverWaitedFor(t *testing.T) {
 		t.Errorf("the offer is held as %+v, want one that stays open and is not waited for", got)
 	}
 	n.posts = nil
-	if out := (asked{n, ""}).apply(); !strings.Contains(out, "no answer yet: ") || !slices.Equal(n.posts, []string{unlabelled}) {
-		t.Errorf("an unanswered offer is waited for: answers wrote %v\n%s", n.posts, out)
+	a := asked{n, n.questions()[0].ID}
+	seam := a.seam()
+	seam.getenv, seam.ghToken = environment(nil), func(context.Context) (string, error) { return "", errors.New("no gh") }
+	n.perms = map[string]string{"owner": "admin"}
+	for _, want := range []string{"no answer yet: ", "applied: "} {
+		if out, err := a.answersWith(true, seam); err != nil || !strings.Contains(out, want) || len(n.posts) != 0 {
+			t.Errorf("an offer that never labelled the pull request wrote %v with no token: %v, want %q\n%s", n.posts, err, want, out)
+		}
+		a.reply("owner", "agtk: more", 1)
 	}
 }
 

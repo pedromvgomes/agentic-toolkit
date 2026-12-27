@@ -99,10 +99,17 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	// What still waits is read off the ledger the answers were applied to, as the next
 	// run reads it, so both decide the same about the label.
 	left, err := askingOf(ledger)
-	if err != nil || left.waits() || len(ledger.Questions()) == 0 {
+	if err != nil || left.waits() || !slices.ContainsFunc(ledger.Questions(), labelled) {
 		return err
 	}
 	return unlabelNeedsHuman(ctx, env, read, seam)
+}
+
+// labelled reports whether asking q put agtk:needs-human on the pull request, closed
+// since or not: a removal that failed is tried again. The offer of more passes never
+// labels it.
+func labelled(q reviewloop.Question) bool {
+	return q.Step != reviewloop.StepCap
 }
 
 // applyAnswers says what the thread of each question decides and records it in
