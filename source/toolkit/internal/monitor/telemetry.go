@@ -171,6 +171,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	msg := fmt.Sprintf("telemetry %s %s: logs go to %s, or to BETA_TRACING_ENDPOINT instead while Claude Code's detailed beta tracing is active"+
 		"; telemetry is also on for traces and metrics you export yourself"+
 		"; logs and traces carry tool inputs such as command text wherever they go"+
+		"; Claude Code older than 2.1.113 sends the logs through HTTPS_PROXY or HTTP_PROXY when one is set, whatever NO_PROXY says, so use 2.1.113 or newer"+
 		"; managed settings can override all of this; running sessions keep their old settings", state, path, endpoint)
 	if len(replaced) > 0 {
 		msg += "; replaced " + strings.Join(replaced, ", ")

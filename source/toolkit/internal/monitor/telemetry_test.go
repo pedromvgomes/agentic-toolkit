@@ -19,6 +19,7 @@ const testEndpoint = "http://127.0.0.1:43180/v1/logs"
 const reach = ": logs go to " + testEndpoint + ", or to BETA_TRACING_ENDPOINT instead while Claude Code's detailed beta tracing is active" +
 	"; telemetry is also on for traces and metrics you export yourself" +
 	"; logs and traces carry tool inputs such as command text wherever they go" +
+	"; Claude Code older than 2.1.113 sends the logs through HTTPS_PROXY or HTTP_PROXY when one is set, whatever NO_PROXY says, so use 2.1.113 or newer" +
 	"; managed settings can override all of this; running sessions keep their old settings"
 
 func envOf(vars map[string]string) func(string) (string, bool) {

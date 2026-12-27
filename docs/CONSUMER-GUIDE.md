@@ -1198,7 +1198,8 @@ send its log events to the Collector. Run it after `agtk sync` and before Claude
 running keeps its old settings. The command needs no ingest token and no Collector, and starts
 neither.
 
-It needs **Claude Code 2.1.113 or newer**, and does not check the version. An older one sends the
+It needs **Claude Code 2.1.113 or newer**, and does not check the version; its output says so on every
+run. An older one sends the
 events through the proxy when `HTTPS_PROXY` or `HTTP_PROXY` is set, even with `127.0.0.1` in
 `NO_PROXY`, so the full text of commands, any token written inline included, reaches the proxy and
 the Collector gets nothing. From 2.1.113 on, the events go straight to the loopback endpoint.
