@@ -100,7 +100,8 @@ func TestSyncRefusesToReadThroughALinkThatLeaves(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			work, outside := linkProject(t)
-			writeFile(t, filepath.Join(work, ".git", "config"), outsideDoc)
+			setupGitEnv(t)
+			runGitOK(t, work, "init", "--quiet")
 			symlinkAt(t, work, tc.link, tc.target)
 			before := snapshotFiles(t, outside)
 
@@ -422,8 +423,9 @@ func TestMemoryFromASourceRefusesAProjectManifestLinkedOut(t *testing.T) {
 // the repository the path is given, and even when it leads into a repository.
 func TestAPathGivenThroughALinkOutOfTheRepositoryIsRefused(t *testing.T) {
 	work, outside := linkProject(t)
+	setupGitEnv(t)
 	for _, repo := range []string{work, outside} {
-		writeFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+		runGitOK(t, repo, "init", "--quiet")
 	}
 	writeFile(t, filepath.Join(outside, ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
 	writeFile(t, filepath.Join(outside, ".agentic-toolkit", "s.yaml"), "description: d\n")

@@ -9,7 +9,8 @@ description: |
 
 `agtk render` and `agtk sync` write `.claude/`, `CLAUDE.md`, `.agents/`, `AGENTS.md`, `.codex/` and
 `.mcp.json` into the repo. An edit to one is overwritten by the next render, and a committed one
-puts a rendered diff in every unrelated PR. So change the source and render:
+puts a rendered diff in every unrelated PR. So change the source and render. `git add` a new source
+file before rendering it, since `agtk` reads no local file git does not track:
 
 - A new instruction is a markdown file in `.agentic-toolkit/definitions/instructions/` (or the
   manifest's `root:` equivalent); `agtk render` is enough for locally authored files, and

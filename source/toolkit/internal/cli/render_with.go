@@ -269,7 +269,11 @@ func localEphemeralStack(workDir string, arg withArg) (resolver.EphemeralStack, 
 	if err != nil {
 		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
 	}
-	return resolver.EphemeralStack{FS: sourcestore.GuardLinks(os.DirFS(root)), Path: filepath.ToSlash(rel)}, nil
+	fsys, err := projectTree(root)
+	if err != nil {
+		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
+	}
+	return resolver.EphemeralStack{FS: fsys, Path: filepath.ToSlash(rel)}, nil
 }
 
 // isEntryManifestBytes reports whether raw, read from name, fails to parse

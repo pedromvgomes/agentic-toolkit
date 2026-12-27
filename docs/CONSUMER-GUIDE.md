@@ -470,6 +470,27 @@ This applies to `--scope user` too, where the files in your home directory are u
 version control, so nothing restores them. Claude Code's user scope writes no MCP servers; Codex's
 does.
 
+### Local files have to be tracked by git
+
+In a git repository, `agtk` reads a local definition, context file, local stack or bundle companion
+only when git tracks it, so `git add` a new one before rendering it (staging is enough). Without
+this, a branch could name a file you never commit, such as `.env`, as its context file or link to it,
+and a render would copy it into `CLAUDE.md`. The command fails naming the file, and for a link the
+file it leads to:
+
+```text
+git does not track notes.md; run `git add` on it
+.agentic-toolkit/repo.md leads to .env, which git does not track; run `git add` on .env
+```
+
+The rule covers every command that resolves (`lock`, `sync`, `render`, `plan`, `status`); a bundle's
+companion is read, and so checked, by the commands that compare or write rendered files. It does not
+cover the entry manifest, the lockfile or the memory store. Files a scan does not read, such as
+editor swap files beside your rules, are ignored as before, but every file inside a skill or agent
+bundle is part of it. A `--source` or `--with` tree is judged by its own repository. A project in no
+git repository has no such rule; where there is a repository that git cannot list, the command fails
+with git's message.
+
 ### Symbolic links in a project
 
 A rendered file is replaced by rename, never written through: a link at its name becomes a regular

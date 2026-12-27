@@ -162,9 +162,12 @@ type resolveInput struct {
 // includes the path; we propagate it as-is to avoid duplicating the path in
 // the rendered message.
 func loadResolveInput(env *Env) (*resolveInput, error) {
-	// The tree is whatever branch is checked out, so no link in it may lead
-	// a read outside the project.
-	fsys := sourcestore.GuardLinks(os.DirFS(stackDir(env)))
+	// The tree is whatever branch is checked out, so what it may have read
+	// is limited to the project's own files.
+	fsys, err := projectTree(stackDir(env))
+	if err != nil {
+		return nil, err
+	}
 	name := entryRelPath(env)
 	if env.StackName != "" {
 		st, err := stack.ParseInFS(fsys, name)

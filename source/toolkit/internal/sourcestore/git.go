@@ -235,7 +235,7 @@ func gitTimeout() time.Duration {
 func runGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitFetchTimeout())
 	defer cancel()
-	return runGitContext(ctx, dir, args...)
+	return runGitContext(ctx, dir, nil, args...)
 }
 
 // runProbeGit is runGit under the probe deadline (gitTimeout), so a remote
@@ -244,16 +244,17 @@ func runGit(dir string, args ...string) (string, error) {
 func runProbeGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
 	defer cancel()
-	return runGitContext(ctx, dir, args...)
+	return runGitContext(ctx, dir, nil, args...)
 }
 
 // runGitContext invokes `git <args...>` under ctx. Stdout is returned
 // (untrimmed); on failure stderr is wrapped as its own layer (via
 // errors.Join) so the multi-line CLI renderer surfaces it on its own row
-// instead of folding it into the wrapper's line.
-func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
+// instead of folding it into the wrapper's line. A nil env is this process's own.
+func runGitContext(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
 	cmd.WaitDelay = time.Second
+	cmd.Env = env
 	if dir != "" {
 		cmd.Dir = dir
 	}

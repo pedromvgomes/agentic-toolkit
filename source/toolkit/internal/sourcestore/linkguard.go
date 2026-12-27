@@ -47,6 +47,10 @@ import (
 type linkGuard struct {
 	fsys   fs.FS
 	strict bool
+	// tracked, when set, is what Open and ReadFile serve: see GuardTracked.
+	// A pointer keeps the guard comparable, which telling one tree from
+	// another relies on.
+	tracked *map[string]bool
 }
 
 // GuardLinks wraps fsys in a guard that dereferences in-tree links to
@@ -121,7 +125,7 @@ func (g linkGuard) resolve(op, name string) (string, fs.FileInfo, error) {
 }
 
 // resolveReadable refuses what resolve refuses, and an entry that is neither
-// a regular file nor a directory.
+// a regular file nor a directory, and a file checkTracked refuses.
 func (g linkGuard) resolveReadable(op, name string) (string, error) {
 	canonical, info, err := g.resolve(op, name)
 	if err != nil {
@@ -129,6 +133,11 @@ func (g linkGuard) resolveReadable(op, name string) (string, error) {
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return "", &fs.PathError{Op: op, Path: name, Err: fmt.Errorf("not a regular file or directory (%s)", info.Mode().Type())}
+	}
+	if !info.IsDir() {
+		if err := g.checkTracked(op, name, canonical); err != nil {
+			return "", err
+		}
 	}
 	return canonical, nil
 }

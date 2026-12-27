@@ -24,6 +24,9 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"    agents/ + <workdir>/AGENTS.md\n" +
 	"  - user:              the same layouts under the home directory\n" +
 	"\n" +
+	"In a git repository, a local definition, context file or stack is read only\n" +
+	"when git tracks it: `git add` a new one before rendering it.\n" +
+	"\n" +
 	"Whole-owned files (skills, agents, commands, rules) are tracked in a\n" +
 	"sidecar .agtk-manifest.json per platform. Existing files not in the\n" +
 	"manifest cause a refusal — pass --force to overwrite. In CLAUDE.md agtk\n" +

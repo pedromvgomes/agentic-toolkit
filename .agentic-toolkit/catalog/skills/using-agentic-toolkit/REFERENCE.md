@@ -524,6 +524,11 @@ repository say, remove the link and render again. A sidecar entry that climbs ou
 `..` fails the same way until it is deleted. `--scope user` is exempt: it follows a
 directory you link elsewhere, and still replaces a link at a rendered file's own name.
 
+In a git repository, a local definition, context file, local stack or bundle companion is read only
+when git tracks it, `--source` and `--with` trees each by their own repository: `git add` a new one
+before rendering it, or the command fails with `git does not track <file>`. The entry manifest, the
+lockfile and the memory store are not covered.
+
 The context file, local definitions and local stacks may be relative links to a regular file inside
 the project and outside `.git`; an absolute link, one that leaves it and a linked scanned directory
 fail the command, as do a dangling link and a skill, agent or command group that is a link to a

@@ -19,6 +19,9 @@ const syncLong = "Convenience wrapper around `agtk lock`, `agtk fetch`, and\n" +
 	"hydrates the cache from the lockfile and renders the resolved\n" +
 	"plan to disk under the chosen scope.\n" +
 	"\n" +
+	"In a git repository, a local definition, context file or stack is read only\n" +
+	"when git tracks it: `git add` a new one before rendering it.\n" +
+	"\n" +
 	"Use the individual subcommands (lock / fetch / render) when you\n" +
 	"need to run them separately, e.g. in CI where lock and fetch run\n" +
 	"in different jobs."

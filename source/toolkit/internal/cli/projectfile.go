@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
 
 // checkProjectFile refuses path when its links lead outside the directory it
@@ -57,6 +58,29 @@ func enclosingRepository(path string) string {
 		}
 	}
 	return repo
+}
+
+// projectTree returns the filesystem a resolve reads local content from,
+// rooted at root. No link in it leads a read outside root, and where root lies
+// in a git repository a file git does not track is not read.
+func projectTree(root string) (fs.FS, error) {
+	dir, err := filepath.Abs(root)
+	if err == nil {
+		// A link on the way to root can lead into a repository, which git
+		// finds from the directory behind it.
+		dir, err = filepath.EvalSymlinks(dir)
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Nothing is there to read; the caller reports what it looked for.
+		return sourcestore.GuardLinks(os.DirFS(root)), nil
+	case err != nil:
+		return nil, err
+	}
+	if enclosingRepository(filepath.Join(dir, ".git")) == "" {
+		return sourcestore.GuardLinks(os.DirFS(root)), nil
+	}
+	return sourcestore.GuardTracked(dir)
 }
 
 // checkProjectPaths refuses an invocation whose entry manifest or lockfile is
