@@ -24,6 +24,8 @@ var telemetry = map[string]string{
 	"OTEL_LOGS_EXPORT_INTERVAL":        "1000",
 	"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json",
 	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs",
+	"OTEL_EXPORTER_OTLP_HEADERS":       "",
+	"OTEL_EXPORTER_OTLP_LOGS_HEADERS":  "",
 }
 
 var request = agentic.Request{Prompt: "x", AllowedTools: []string{"Read"}, DisallowedTools: []string{"Bash"}}

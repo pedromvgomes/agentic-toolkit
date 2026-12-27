@@ -135,6 +135,10 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"] = "http/json"
 		inv.Env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = fmt.Sprintf("http://127.0.0.1:%d/v1/logs", p.session.CollectorPort)
 		inv.Env["OTEL_LOGS_EXPORT_INTERVAL"] = "1000"
+		// Inherited headers can hold the token of the user's own backend, which
+		// the collector has no use for. An empty value sends none.
+		inv.Env["OTEL_EXPORTER_OTLP_HEADERS"] = ""
+		inv.Env["OTEL_EXPORTER_OTLP_LOGS_HEADERS"] = ""
 	}
 	return inv, nil
 }
