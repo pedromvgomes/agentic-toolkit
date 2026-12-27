@@ -175,12 +175,12 @@ func buildInstructionsRegion(instructions []*definitions.Instruction) string {
 
 // markerLines finds the lines of content that are a marker: order has a "B" for
 // each BEGIN and an "E" for each END, first to last, and at the offset of each.
-// A marker is one only when nothing but trailing whitespace shares its line,
-// after any byte order mark: named in a sentence or a code span it is prose.
+// A marker is one only when nothing but whitespace or a byte order mark shares
+// its line: named in a sentence or a code span it is prose.
 func markerLines(content string) (order string, at []int) {
 	offset := 0
 	for _, line := range strings.SplitAfter(content, "\n") {
-		text := strings.TrimPrefix(line, "\ufeff")
+		text := strings.TrimLeft(line, "\ufeff \t")
 		start := offset + len(line) - len(text)
 		switch strings.TrimRight(text, " \t\r\n") {
 		case instructionsBeginMarker:
@@ -211,7 +211,7 @@ func managedRegion(content string) (region []int, err error) {
 // removeRegion cuts the lines of the region at content[start:end], and the
 // blank line before them that separates an appended block.
 func removeRegion(content string, start, end int) string {
-	before := content[:start]
+	before := strings.TrimRight(content[:start], " \t")
 	rest := strings.TrimSuffix(strings.TrimSuffix(before, "\n"), "\r")
 	if rest == "" || strings.HasSuffix(rest, "\n") {
 		before = rest

@@ -487,7 +487,8 @@ followed by one END is refused and left as it is, as is an instruction body with
 
 A file that no `.agtk-manifest.json` records makes a render refuse until you pass `--force`. A
 directory where a render writes a file is replaced when it holds only recorded files or none;
-`--force` does not remove your files, so move them out first.
+`--force` does not remove your files, so move them out first. The same goes for a file of yours
+where a render needs a directory.
 
 ### Before your first render
 

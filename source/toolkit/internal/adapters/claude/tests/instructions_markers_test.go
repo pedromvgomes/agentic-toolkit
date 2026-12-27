@@ -135,7 +135,7 @@ func TestARenderWithNothingToDoSaysNothingAboutCLAUDEmd(t *testing.T) {
 	}
 }
 
-func TestMarkerLinesWithTrailingWhitespaceBoundTheRegion(t *testing.T) {
+func TestMarkerLinesWithWhitespaceAroundThemBoundTheRegion(t *testing.T) {
 	for name, tc := range map[string]struct{ content, want string }{
 		"crlf": {
 			"top\r\n\r\n" + beginLine + "\r\nold\r\n" + endLine + "\r\nbottom\r\n",
@@ -144,6 +144,10 @@ func TestMarkerLinesWithTrailingWhitespaceBoundTheRegion(t *testing.T) {
 		"spaces and tabs": {
 			beginLine + " \t\nold\n" + endLine + " \t\nbottom\n",
 			beginLine + "\nnew\n" + endLine + " \t\nbottom\n",
+		},
+		"indented": {
+			"- agtk:\n  " + beginLine + "\n  old\n\t" + endLine + "\nbottom\n",
+			"- agtk:\n  " + beginLine + "\nnew\n" + endLine + "\nbottom\n",
 		},
 		"byte order mark": {
 			"\ufeff" + beginLine + "\nold\n" + endLine + "\n",
@@ -170,6 +174,7 @@ func TestRemovingTheRegionTakesItsLinesAndTheBlankLineBeforeItOnly(t *testing.T)
 		"blank first line":   {"\n" + region + "\n", ""},
 		"crlf":               {"top\r\n\r\n" + region + "\r\nbottom\r\n", "top\r\nbottom\r\n"},
 		"no final newline":   {"top\n\n" + region, "top\n"},
+		"indented":           {"- agtk:\n\n  " + beginLine + "\n  body\n\t" + endLine + "\nbottom\n", "- agtk:\nbottom\n"},
 		"trailing spaces":    {region + "  \nbottom\n", "bottom\n"},
 		"mixed line ends":    {"top\n\n\r\n" + region + "\n", "top\n\n"},
 		"inline mention too": {"see `" + beginLine + "`\n\n" + region + "\n", "see `" + beginLine + "`\n"},

@@ -524,7 +524,8 @@ with `exists and is not tracked by agtk; rerun with --force to overwrite`. Delet
 does not reset anything — it escalates every previously-rendered file to untracked, so the next
 render refuses on all of them. A directory where a render writes a file is replaced when it holds
 nothing but files the sidecar records, or no file; otherwise the render refuses, `--force` or not,
-until you move your files out of it.
+until you move your files out of it. A file of yours where a render needs a directory is refused
+the same way.
 
 The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
 the execute bit of its source, differs from that record; it does not read the mode on disk, so

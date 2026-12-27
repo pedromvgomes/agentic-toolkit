@@ -355,11 +355,17 @@ func SingleFileOp(root, dirName, name string, content []byte) WholeOp {
 // existing file manifest does not track, unless force is set, and, force or
 // not, a directory holding anything but directories and files manifest tracks.
 // A directory of those alone is no collision: RemoveStale empties it of its
-// files and ApplyWholeOp removes what is left.
+// files and ApplyWholeOp removes what is left. An untracked file where a target
+// needs a directory is an error with or without force, as no write replaces it.
 func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState, force bool) []error {
 	var errs []error
 	for _, op := range ops {
 		info, err := os.Lstat(op.AbsPath)
+		if errors.Is(err, syscall.ENOTDIR) {
+			if file, key := fileAbove(op); manifest.Files[key] == "" {
+				errs = append(errs, fmt.Errorf("%s: cannot write %s: %s is a file agtk did not write; move it elsewhere and render again", o.Prefix, op.AbsPath, file))
+			}
+		}
 		if err != nil {
 			continue
 		}
@@ -374,6 +380,18 @@ func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState, force bool)
 		}
 	}
 	return errs
+}
+
+// fileAbove returns the path and manifest key of the file that stands where op
+// needs a directory. The caller has seen ENOTDIR for op, so there is one.
+func fileAbove(op WholeOp) (file, key string) {
+	file, key = filepath.Dir(op.AbsPath), path.Dir(op.RelPath)
+	for {
+		if _, err := os.Stat(file); err == nil {
+			return file, key
+		}
+		file, key = filepath.Dir(file), path.Dir(key)
+	}
 }
 
 // onlyTracked fails on the first thing below the directory at op's path that is

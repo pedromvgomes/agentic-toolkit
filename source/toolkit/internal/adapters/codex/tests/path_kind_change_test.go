@@ -128,3 +128,30 @@ func TestADirectoryHoldingTheUsersFileIsRefusedEvenWithForce(t *testing.T) {
 		}
 	}
 }
+
+func TestAUsersFileWhereADirectoryBelongsIsRefusedBeforeAnythingIsWritten(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		for _, dry := range []bool{false, true} {
+			dir := t.TempDir()
+			if err := renderSkill(dir, false, false, "old.md"); err != nil {
+				t.Fatalf("first render: %v", err)
+			}
+			skill := filepath.Join(dir, ".agents", "skills", "s")
+			mine := filepath.Join(skill, "ref")
+			if err := os.WriteFile(mine, []byte("mine"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := renderSkill(dir, force, dry, "ref/x/a.md")
+			want := "codex: cannot write " + filepath.Join(mine, "x", "a.md") + ": " + mine + " is a file agtk did not write; move it elsewhere and render again"
+			if err == nil || err.Error() != want {
+				t.Errorf("force=%v dry=%v: error = %v, want %q", force, dry, err, want)
+			}
+			if got := skillFiles(t, dir); got != "SKILL.md old.md ref" {
+				t.Errorf("force=%v dry=%v: a refused render changed the skill: %q", force, dry, got)
+			}
+			if got, err := os.ReadFile(mine); err != nil || string(got) != "mine" {
+				t.Errorf("force=%v dry=%v: the user's file = %q, %v", force, dry, got, err)
+			}
+		}
+	}
+}
