@@ -35,9 +35,11 @@
 //
 // A RED or AMBER finding the owner has decided to live with, of either origin,
 // is accepted. A GREEN remark is not triaged and a prompt-injection finding is
-// only ever left for a person, so neither is accepted. An acceptance covers the
-// pass it was recorded in; a later pass that reports the same fingerprint needs
-// the owner's acceptance again. The owner records the acceptance with `agtk code-review accept`,
+// only ever left for a person, so neither is accepted. An acceptance is recorded
+// in the pass that decides the finding and stands for the rest of the phase: a
+// later pass's finding of the same risk, under any fingerprint, is dismissed by
+// naming the accepted one in same_as, while the code its evidence cites is
+// unchanged since and the finding is no more severe. The owner records the acceptance with `agtk code-review accept`,
 // which is not pre-approved and so prompts; a pass's accept decision for a
 // fingerprint the ledger holds no such acceptance of is refused, recording
 // nothing, and the step can be recorded again once the owner has accepted it.
@@ -68,8 +70,8 @@
 // prints it, so a later pass that reviews only fix commits judges origin
 // against the same base.
 //
-// A dismissal a later fix of its fingerprint replaced is marked superseded
-// when the step that records the fix is recorded, so the ledger as stored says
+// A dismissal that a later fix of its fingerprint, or the owner's acceptance of it,
+// replaced is marked superseded when that step is recorded, so the ledger as stored says
 // which dismissals stand and nothing that only reads it has to work that out.
 //
 // A report whose fields do not agree with each other (a decision the outcome
@@ -193,6 +195,8 @@ type checker struct {
 	// open is the step a pass is recorded into; an acceptance recorded before
 	// it started does not hold for it.
 	open reviewloop.OpenStep
+	// decided is what the pass being recorded decides, by fingerprint.
+	decided map[string]obj
 	// unrecordedAcceptances is each fingerprint a pass claimed accepted that
 	// the ledger holds no owner's acceptance of recorded while the step was
 	// open, in the order it was judged.
@@ -285,27 +289,28 @@ func (c *checker) readObj(path string) (obj, error) {
 }
 
 // supersede marks superseded every dismissal awaiting the check whose
-// fingerprint has a later triaged entry that ends fixed: a remark swept under
-// the same fingerprint closes no dismissed finding. The fix replaced it, so it no
-// longer stands: a check of it would judge a decision nothing acts on, and an
-// overturn would ask for a fix that has already landed. Every step that
+// fingerprint has a later triaged entry that ends fixed or accepted: a remark swept
+// under the same fingerprint closes no dismissed finding. Neither leaves the
+// dismissal standing: a check of it would judge a decision nothing acts on, and an
+// overturn would ask for a fix that has already landed, or for one of code the
+// owner decided to leave. Every step that
 // records runs it, so the stored ledger holds the marking.
 func supersede(ledger *reviewloop.Ledger) {
 	entries := ledger.Entries()
 	updates := map[int]obj{}
 	for _, n := range ledger.AwaitingCheck() {
-		if fixedLater(entries[n+1:], entries[n]["fingerprint"]) {
+		if settledLater(entries[n+1:], entries[n]["fingerprint"]) {
 			updates[n] = obj{"dismissal_check": "superseded"}
 		}
 	}
 	ledger.ApplyVerdicts(updates)
 }
 
-// fixedLater reports whether a triaged entry of later ends fixed under
-// fingerprint.
-func fixedLater(later []obj, fingerprint any) bool {
+// settledLater reports whether a triaged entry of later ends fixed, or accepted by
+// the owner, under fingerprint.
+func settledLater(later []obj, fingerprint any) bool {
 	for _, l := range later {
-		if l["fingerprint"] == fingerprint && l["outcome"] == "fixed" && !reviewloop.Remark(l) {
+		if l["fingerprint"] == fingerprint && (l["outcome"] == "fixed" || l["outcome"] == "accepted") && !reviewloop.Remark(l) {
 			return true
 		}
 	}

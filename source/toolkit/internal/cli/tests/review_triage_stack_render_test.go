@@ -1544,7 +1544,7 @@ func TestTheTriageContractSaysAnAcceptedFindingKeepsApprovalWaiting(t *testing.T
 }
 
 // The checker takes `accept` only for a RED or AMBER finding that is not a
-// prompt injection, and only for the pass it was recorded in. A contract that
+// prompt injection, and one acceptance stands for the phase. A contract that
 // offers acceptance for any severity sends the owner to record a GREEN or
 // prompt-injection fingerprint no pass can ever accept.
 func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.T) {
@@ -1555,11 +1555,35 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 	for _, want := range []string{
 		"A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED included, is **accepted**.",
 		"An acceptance never covers a GREEN remark, which is not triaged, or a prompt-injection finding, which is only ever left for a person.",
-		"An acceptance covers the pass it was recorded in: a later pass that reports the same fingerprint needs the owner's acceptance again.",
+		"An acceptance stands for the rest of the phase",
+		"The triager answers `dismiss` with `same_as` naming one when all of this holds",
+		"Only a finding the owner accepted themselves is ever `accepted`",
+		"When in doubt, the triager decides the finding as if nothing had been accepted.",
+		"dispatch `review-triager` again for that finding alone, with no accepted finding handed to it",
+		"The Dismissal check judges a match as it does every dismissal, handed both findings",
+		"The Fixer hands the triager each one whose `stands` is true, as listed.",
+		"When the code has changed since and the scenario can no longer happen, a fix of the accepted finding included, the verifier agrees",
+		"When the verifier only could not tell the two apart, the owner decides, not the Fixer: change no code",
+		"it takes `reviewed_head`, the `original_commit_id` of the oldest of its threads' root comments",
+		"with no `agtk: false positive` line, so it keeps blocking approval as the accepted finding does.",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("%s does not say %q", rel, want)
 		}
+	}
+	// The review file takes reviewed_head from a thread's root comment, so each read of
+	// one prints it: without it no later finding is matched to an accepted one.
+	for file, read := range map[string]string{
+		"SKILL.md":                      `pages 'repos/{owner}/{repo}/pulls/<N>/comments?' | jq '{id, login: .user.login, body, url: .html_url, original_commit_id}'`,
+		"references/checked-authors.md": `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body, original_commit_id}'`,
+	} {
+		if !strings.Contains(readRendered(t, apply, ".claude/skills/pr-review-resolver/"+file), read) {
+			t.Errorf("%s reads a thread comment without the commit its review read", file)
+		}
+	}
+	// A git command an agent types honours the change's own .gitattributes and .gitmodules.
+	if strings.Contains(contract, "<accepted_head> HEAD") {
+		t.Errorf("%s has an agent compare the accepted code itself", rel)
 	}
 	if strings.Contains(contract, "whatever its severity or origin, is **accepted**") {
 		t.Errorf("%s says a finding of any severity may be accepted", rel)
@@ -1687,9 +1711,9 @@ func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *test
 // with a refusal, no instruction and no ask of the owner.
 func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T) {
 	apply := renderDefaultStack(t)
-	for rel, phase := range map[string]string{
-		".claude/skills/review-implementation/SKILL.md": "local",
-		".claude/skills/review-pull-request/SKILL.md":   "pr",
+	for rel, raise := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "runs `agtk code-review loop raise --phase local --max <n>`: ask the owner to, and never run it yourself.",
+		".claude/skills/review-pull-request/SKILL.md":   "answers `agtk: more` on the question `agtk code-review ask --pr <N>` posts, or runs `loop raise`: never do either for them.",
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
@@ -1700,7 +1724,7 @@ func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T)
 		after, _, _ = strings.Cut(after, "Work by hand never ends with")
 		for _, want := range []string{
 			"what the ledger still takes is decided by what `status` prints as `next` after each commit made by hand, whatever the stop:",
-			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review loop raise --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
+			"- `capped`: `begin` opens no pass until the owner " + raise,
 			"Until then, list each commit made by hand under \"Unreviewed commits\"",
 			"A `max` already at 10 cannot be raised",
 		} {

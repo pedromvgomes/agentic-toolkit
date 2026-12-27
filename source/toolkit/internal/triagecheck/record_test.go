@@ -1605,7 +1605,7 @@ func TestStatusOmitsAcceptanceListsTheLedgerHoldsNoneOf(t *testing.T) {
 	r.mustBegin("pass")
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
 	st := r.status()
-	for _, key := range []string{"accepted", "refused_acceptances", "owner_acceptances"} {
+	for _, key := range []string{"accepted", "accepted_findings", "refused_acceptances", "owner_acceptances"} {
 		if v, ok := st[key]; ok {
 			t.Errorf("a ledger with no acceptances listed %s: %v", key, v)
 		}

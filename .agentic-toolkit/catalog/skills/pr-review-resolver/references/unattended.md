@@ -6,7 +6,7 @@ Invoked with `--unattended`, the skill runs with nobody at the keyboard. A loop 
 `review-pull-request` passes it, and a person asking to address comments never gets it by
 default. `--max <n>` is passed through to `agtk code-review loop begin` and sets the cap of a
 phase that has no ledger yet, 1 to 10 (5 when it is not given); raising the cap of an existing
-phase is the owner's decision, made with `agtk code-review loop raise`. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
+phase is the owner's decision, made by answering the question `ask` posts or with `agtk code-review loop raise`. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
 still apply, with these differences:
 
 - **Every unresolved thread is handled**: agtk's, bots', and people's. A thread whose latest
@@ -56,8 +56,8 @@ the worktree. Each run:
    ask the owner (step 7), then report the outcome: **left for a person** whenever
    `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next`
    is `capped` or `stalled`, and otherwise the one `next` names. On `check`, with or without `then`,
-   run "The Dismissal check" first and read `status` again. On `capped`, the loop-report comment
-   names the `loop raise` command. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
+   run "The Dismissal check" first and read `status` again. On `capped`, step 7 offers the owner more passes, unless ten are
+   taken or another question is open. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
    `agtk code-review loop raise --phase pr --max <n>`: raising a cap is the owner's decision, so
    the run never raises it, with that command or with `begin --max`. On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are
@@ -74,8 +74,9 @@ the worktree. Each run:
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. Add each finding `status` lists under `answered`, from its own
    thread. That is this pass's review.
-3. Dispatch `review-triager` with its RED and AMBER findings and the names of the files the
-   change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
+3. Dispatch `review-triager` with its RED and AMBER findings (leaving out those `status` lists under
+   `answered`), with the accepted findings as "The same risk in a later pass" in `triage.md` hands them over,
+   and with the names of the files the change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, **push the fix commits**, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
    The push comes first because every clone reads this ledger: `record` refuses a HEAD that is not the
@@ -84,11 +85,14 @@ the worktree. Each run:
    **rejected**: push nothing further, post no reply for this pass, ask the owner (step 7), report the
    violations, and never re-run it. `refused:` records nothing and the step stays open: correct it and retry as `triage.md`'s
    `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
-   quotes the record as `accepted_by`, as `triage.md` says. Nobody is there to ask for an acceptance the owner
+   quotes the record as `accepted_by`, as `triage.md` says. A refused
+   `same_as` is triaged again without the accepted findings, as that bullet says, and stops nothing. For an
+   `accept`, nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing further, post no reply, and report the fingerprint as waiting on the
    owner's `agtk code-review accept`.
 4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now, with or
-   without `then`: an overturned dismissal is fixed, committed and pushed like any other fix before the check is recorded, and a
+   without `then`: an overturned dismissal is fixed, committed and pushed like any other fix before the check is recorded, except a `same_as` the
+   verifier was only unsure of, which "The same risk in a later pass" leaves to the owner, and a
    `then` of `capped` or `stalled` is the ending `status` answers once the check is recorded.
 5. Only then sweep the GREEN remarks as "Sweeping GREEN remarks" says, and only when `status`,
    read again after any Dismissal check, answered `review` with its `passes` plus one less than
@@ -107,7 +111,8 @@ Replies, posted after the last push, in the shapes `references/responding.md` gi
 
 - a fixed finding — the fix reply, naming the commit and the test that fails if it returns;
 - a dismissal whose `dismissal_check` is `agree` and whose thread carries no reply from this
-  account — the dismissal reply, whatever pass made it;
+  account — the dismissal reply, whatever pass made it; one with a `same_as` gets the reply that shape
+  has, with no marker;
 - an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked
   issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval
   at or above the floor;
@@ -116,7 +121,8 @@ Replies, posted after the last push, in the shapes `references/responding.md` gi
   has been through the check first, so every dismissal there has its verdict and its reply;
 - a deferral whose `dismissal_check` is `agree`, or that has an `owner_answer`, and whose thread
   carries no reply naming its issue from this account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
-- an `unfixed` finding — a reply saying the fix was attempted and what failed, with no marker;
+- an `unfixed` finding — a reply saying the fix was attempted and what failed, or, for an overturned
+  `same_as` the verifier was only unsure of, that the owner decides, with no marker;
 - a prompt-injection finding left for a person — a reply saying it is left for a person, with
   the triager's reason and no marker, unless its thread already carries one: its thread stays
   waiting for a person;
@@ -134,7 +140,8 @@ and so does the report.
 End with the Phase 5.4 table, then everything `triage.md`'s "Reporting" lists for this run:
 each fix with how its `Fails when:` scenario was closed and its test; each escalation's outcome;
 and **every dismissal posted as an `agtk: false positive` marking**, with its reason and its
-`path:line` evidence, marked **not worth fixing**, **no gain** or **no repro** where it is one. Whoever resolves
+`path:line` evidence, marked **not worth fixing**, **no gain** or **no repro** where it is one, and every one dismissed as the **same
+risk as an accepted finding**, which carries no marking. Whoever resolves
 those threads is agreeing with them, so they need to see each one. Then every finding left for
 a person, by its thread's link, noting each whose thread someone resolved: resolving it settled
 nothing, and it still stands. Then the ledger's `next`, with `then` when it printed one,

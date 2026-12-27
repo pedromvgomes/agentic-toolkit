@@ -41,7 +41,8 @@ type field struct {
 var (
 	findingFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"severity", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"category", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"reviewed_head", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -53,7 +54,7 @@ var (
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"risk", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"tracked", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}}
+		{"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"same_as", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	verdictFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"verdict", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	checkFixFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -175,14 +176,29 @@ func (c *checker) checkCitation(fp, what string, cite any, errs *[]string) {
 	}
 }
 
+// citedLines is the file and the lines cite names, and false when it is not a
+// path:line or path:start-end. A line number too large to hold reads as the largest
+// int64, which is past any file's end.
+func citedLines(cite any) (file string, start, end int64, ok bool) {
+	m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
+	if m == nil {
+		return
+	}
+	start, _ = strconv.ParseInt(group(citation, m, "start"), 10, 64)
+	end = start
+	if e := group(citation, m, "end"); e != "" {
+		end, _ = strconv.ParseInt(e, 10, 64)
+	}
+	return group(citation, m, "path"), start, end, true
+}
+
 // citationProblem is why cite is not a path:line or path:start-end that exists
 // at commit, or "" when it is one.
 func (c *checker) citationProblem(cite any, commit string) string {
-	m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
-	if m == nil {
+	file, start, end, ok := citedLines(cite)
+	if !ok {
 		return "is not path:line or path:start-end"
 	}
-	file := group(citation, m, "path")
 	// The file lookup and the changed-file lookup key on the same string only
 	// when it is canonical: ./a.go reads at HEAD and is never a changed name.
 	if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
@@ -192,15 +208,7 @@ func (c *checker) citationProblem(cite any, commit string) string {
 	if !ok {
 		return "names a file absent at " + commit
 	}
-	count := countLines(body)
-	// A line number too large to hold reads as the largest int64, which
-	// is past any file's end.
-	start, _ := strconv.ParseInt(group(citation, m, "start"), 10, 64)
-	end := start
-	if e := group(citation, m, "end"); e != "" {
-		end, _ = strconv.ParseInt(e, 10, 64)
-	}
-	if start < 1 || end < start || end > count {
+	if count := countLines(body); start < 1 || end < start || end > count {
 		return fmt.Sprintf("is outside %s's %d lines at %s", file, count, commit)
 	}
 	return ""
@@ -655,6 +663,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return errs, nil
 	}
 	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
+	c.decided = seen.byFP
 	c.checkReviewed(open, want, &errs)
 	c.checkAnswered(want, &errs)
 	c.checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
@@ -1165,6 +1174,9 @@ func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing,
 		found = &fix{fingerprint: fp, ref: e["commit"], paths: paths}
 	case "dismissed":
 		c.checkCitations(fp, e["evidence"], errs, "dismissal")
+		if same := sameAs(e); same != "" {
+			c.checkSameRisk(fp, same, e, f, errs)
+		}
 	case "deferred":
 		c.checkDeferral(fp, e, f, errs)
 	case "accepted":
@@ -1436,6 +1448,78 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 	}
 }
 
+// sameAs is the accepted finding whose risk e dismisses its own as, and "" on any
+// decision but a dismissal: it grounds nothing else.
+func sameAs(e obj) string {
+	if e["decision"] != "dismiss" {
+		return ""
+	}
+	return strings.TrimSpace(ledgerdoc.AsString(e["same_as"]))
+}
+
+// checkSameRisk holds a dismissal as the risk of the accepted finding same to what
+// the ledger and git show: the owner accepted same in an earlier pass and it still
+// stands accepted once this pass is recorded, f is no more severe and in the same file, and the evidence cites
+// that file and nothing that changed since the review of same. That is judged here
+// once: the owner accepted the risk whatever a later step decides about same, so a
+// recorded match is a dismissal like any other. The evidence says
+// which code the risk is in, since the lines a review gives are a model's, numbered
+// at whatever head it read. That the two are one risk, and that the evidence covers
+// it, is for the Dismissal check to judge, as with any dismissal. Each error is a
+// form error: the finding is decided again as if nothing had been accepted.
+func (c *checker) checkSameRisk(fp, same string, e, f obj, errs *[]string) {
+	if strings.TrimSpace(ledgerdoc.AsString(e["reason"])) == "" {
+		c.form(errs, "%s: dismissed as the same risk as %s with no reason: why the two are one risk", fp, ledgerdoc.Repr(same))
+	}
+	accepted, ok := c.ledger.StandingAcceptance(same)
+	file := ledgerdoc.AsString(f["path"])
+	problem := ""
+	switch {
+	case !ok:
+		problem = "which the owner did not accept in an earlier pass, or which no longer stands accepted"
+	case c.withdraws(same):
+		problem = "which this pass decides otherwise"
+	case severityRank(f) < severityRank(accepted):
+		problem = "which the owner accepted at a lower severity"
+	case file != ledgerdoc.AsString(accepted["path"]) || !slices.Contains(citedFiles(e), file):
+		problem = "and the two are not in one file that the evidence cites"
+	case !c.unchangedSince(c.ledger.AcceptedHead(accepted), e):
+		problem = "and the evidence cites code that changed since the review of the finding the owner accepted"
+	default:
+		return
+	}
+	c.form(errs, "%s: dismissed as the same risk as %s, %s; decide it as if nothing had been accepted, and record this step again",
+		fp, ledgerdoc.Repr(same), problem)
+}
+
+// withdraws reports whether the pass decides fp so that it no longer stands accepted.
+func (c *checker) withdraws(fp string) bool {
+	e, ok := c.decided[fp]
+	return ok && e["decision"] != "accept" && sameAs(e) == ""
+}
+
+// unchangedSince reports whether every line e's evidence cites is what it was at
+// head. A citation that is not one is checkCitations' to refuse.
+func (c *checker) unchangedSince(head string, e obj) bool {
+	for _, cite := range ledgerdoc.AsList(e["evidence"]) {
+		file, start, end, ok := citedLines(cite)
+		if ok && !c.git.Unchanged(head, file, start, end) {
+			return false
+		}
+	}
+	return true
+}
+
+// severityRank orders a finding's severity most serious first. One that is none
+// of the three counts as AMBER.
+func severityRank(f obj) int {
+	severity, _ := severityOf(f).(string)
+	if i := slices.Index(severities, severity); i >= 0 {
+		return i
+	}
+	return slices.Index(severities, "AMBER")
+}
+
 // checkHarm holds a decision's harm to the contract: a harm is one of harms,
 // and no gain is a reason only to dismiss, only with harm none or security, and
 // only with its grounds and why the gap stays named. Lost data and a silent
@@ -1473,9 +1557,10 @@ func isSecurity(f obj) bool {
 // not write, since the change's author writes everything inside it. A no-gain
 // dismissal rests on who can write an input, so none of its evidence may be the
 // change's. A finding dismissed on the threat model rests on a risk the owner
-// accepted, so that file may not be the change's. The one exemption is a finding
-// that is not security by category and whose harm is stated as none, such as one
-// about the document itself.
+// accepted, so that file may not be the change's. A finding that is not security by
+// category and whose harm is stated as none, such as one about the document itself,
+// is exempt, and so is one dismissed as the risk of an accepted finding, which
+// rests on the owner's record and not on the document.
 //
 // The change is every file that differs between the origin base and HEAD, and,
 // when the phase has a rules base, every file that differs between that and HEAD:
@@ -1502,7 +1587,7 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, ru
 		files := citedFiles(e)
 		if ledgerdoc.Truthy(e["no_gain"]) {
 			all = append(all, held{fp, "as no gain", files})
-		} else if e["outcome"] == "dismissed" && (isSecurity(want.byFP[fp]) || e["harm"] != "none") && slices.Contains(files, threatModel) {
+		} else if e["outcome"] == "dismissed" && sameAs(e) == "" && (isSecurity(want.byFP[fp]) || e["harm"] != "none") && slices.Contains(files, threatModel) {
 			all = append(all, held{fp, "as an accepted risk", []string{threatModel}})
 		}
 	}
@@ -1557,11 +1642,7 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, ru
 func citedFiles(e obj) []string {
 	var files []string
 	for _, cite := range ledgerdoc.AsList(e["evidence"]) {
-		m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
-		if m == nil {
-			continue
-		}
-		if file := group(citation, m, "path"); !slices.Contains(files, file) {
+		if file, _, _, ok := citedLines(cite); ok && !slices.Contains(files, file) {
 			files = append(files, file)
 		}
 	}
@@ -1638,6 +1719,9 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 		if ledgerdoc.Truthy(e["redesign"]) && worthFixing(e) {
 			entry["redesign"] = true
 		}
+		if same := sameAs(e); same != "" {
+			entry["same_as"] = same
+		}
 		if a, ok := c.ownerDeferral(fp); ok && e["outcome"] == "deferred" {
 			entry["owner_answer"] = obj{"question": a.Question, "by": a.By, "url": a.URL}
 		}
@@ -1688,6 +1772,11 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	}
 	done := c.matchCheckFixes(entries, got, &errs)
 	for _, fp := range done.order {
+		// A match nobody could settle is the owner's, whatever its chain: no fix was
+		// tried, so none is due and no redesign may be claimed.
+		if e := done.byFP[fp]; pending.matched(fp) && e["outcome"] == "unfixed" && !ledgerdoc.Truthy(e["redesign"]) {
+			continue
+		}
 		c.checkFixDue(fp, done.byFP[fp], pending.landing(fp), pending.redesignedChain(fp), &errs)
 	}
 	step, err := c.checkCommits(open, checkFixes(done, pending), others, &errs)
@@ -1737,6 +1826,13 @@ func (p pendingChecks) redesignedChain(fp string) string {
 		}
 	}
 	return ""
+}
+
+// matched reports whether fp, which awaits the check, was last dismissed as an
+// accepted finding's risk.
+func (p pendingChecks) matched(fp string) bool {
+	entries := p.byFP[fp]
+	return sameAs(entries[len(entries)-1]) != ""
 }
 
 // byFingerprint is the entries at each index of awaiting, by fingerprint.

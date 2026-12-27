@@ -736,8 +736,7 @@ rm -rf "$work"
 - It never applies `agtk:queued`, to this item or any other. Queuing is the act that vouches
   for a body (ADR 0028), and a session that queued would be vouching for itself.
 - It never merges, never approves, and never resolves a thread.
-- It never raises a review phase's pass cap: the loop-report comment names `loop raise` for the
-  owner (ADR 0052, ADR 0061).
+- It never raises a review phase's pass cap: the owner does, on the pull request (ADR 0072).
 - It never deletes a label. The only repository labels it writes are the ones `agtk backlog
   labels sync` creates or corrects.
 - It never closes an issue itself. The `Closes` lines close the item, its Feature and its

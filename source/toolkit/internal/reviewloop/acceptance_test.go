@@ -76,7 +76,7 @@ func TestARemarkNeitherReplacesNorStandsAsAnAcceptance(t *testing.T) {
 	accepted := obj{"fingerprint": "fp-1", "severity": "RED", "decision": "accept", "outcome": "accepted", "tracked": "none"}
 	remark := obj{"fingerprint": "fp-1", "severity": "GREEN", "outcome": "left"}
 	got := standingAcceptances(obj{"entries": []any{accepted, remark}})
-	if len(got) != 1 || got[0].(obj)["fingerprint"] != "fp-1" {
+	if len(got) != 1 || got[0]["fingerprint"] != "fp-1" {
 		t.Errorf("a remark after an acceptance left %v standing, want fp-1", got)
 	}
 	triaged := obj{"fingerprint": "fp-1", "severity": "GREEN", "decision": "escalate", "outcome": "left"}
@@ -85,5 +85,20 @@ func TestARemarkNeitherReplacesNorStandsAsAnAcceptance(t *testing.T) {
 	}
 	if !Remark(remark) || Remark(triaged) || Remark(accepted) {
 		t.Error("Remark does not tell a GREEN entry with no decision from a triaged one")
+	}
+}
+
+// The head an acceptance is compared with is the one its own pass began at, and none
+// when the ledger holds no such pass.
+func TestAnAcceptanceIsComparedWithTheHeadItsPassBeganAt(t *testing.T) {
+	ledger := &Ledger{doc: obj{"steps": []any{
+		obj{"step": "pass", "pass": int64(1), "head_before": "one"},
+		obj{"step": "check", "pass": int64(2), "head_before": "check"},
+		obj{"step": "pass", "pass": int64(2), "head_before": "two"},
+	}}}
+	for pass, want := range map[int]string{1: "one", 2: "two", 3: ""} {
+		if got := ledger.AcceptedHead(obj{"pass": int64(pass)}); got != want {
+			t.Errorf("an acceptance of pass %d is compared with %q, want %q", pass, got, want)
+		}
 	}
 }
