@@ -181,7 +181,7 @@ func (c *checker) checkCitation(fp, what string, cite any, errs *[]string) {
 func citedLines(cite any) (file string, start, end int64, ok bool) {
 	m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
 	if m == nil {
-		return "", 0, 0, false
+		return
 	}
 	start, _ = strconv.ParseInt(group(citation, m, "start"), 10, 64)
 	end = start

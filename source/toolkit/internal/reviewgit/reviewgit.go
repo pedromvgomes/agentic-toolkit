@@ -249,7 +249,7 @@ func (r Repo) Unchanged(base, path string, start, end int64) bool {
 			count, _ = strconv.ParseInt(m[2], 10, 64)
 		}
 		// Lines only taken out are placed after the line first names.
-		if count == 0 && first >= start-1 && first <= end || count > 0 && first <= end && first+count > start {
+		if first <= end && (first+count > start || count == 0 && first >= start-1) {
 			return false
 		}
 	}
