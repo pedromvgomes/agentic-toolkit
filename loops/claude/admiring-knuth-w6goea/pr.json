@@ -246,16 +246,154 @@
       "path": ".agentic-toolkit/catalog/skills/implement-backlog-item/references/review.md",
       "reason": "The capped row no longer says the wait ends on a question, and the report links one only when there is one.",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "91edba5168cfaad94d26f07055e88998f5a65730",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_ask.go:416"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pr phase caps at 8 passes (for example 5, then `agtk: more` to 7, then a raise to 8) or at 9. `ask` posts the cap question with this fixed text. The owner replies `agtk: more`, and `givePasses` sets the cap to 10. Pass 10 lands a fix, so `status` is `capped` with 10 passes. `askingOf` tests `passes < reviewloop.RaiseCeiling`, which is false, so `ask` prints `Nothing to ask` and the owner is not asked again, contrary to the thread they answered.",
+        "fingerprint": "26bf0b943df4",
+        "issue": "The text posted for `agtk: more` always promises `You are asked again if fixes are still unreviewed after them`. That is false whenever the extension reaches ten passes, because `askingOf` does not ask about the cap once `passes` reaches `RaiseCeiling`. The owner decides on a promise the loop does not keep, and may wait for a question that never comes while the last fixes stay unreviewed.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewpost/question.go",
+        "roots": [
+          5065298119
+        ],
+        "severity": "AMBER",
+        "start_line": 161
+      },
+      "fingerprint": "26bf0b943df4",
+      "fix_files": [
+        "source/toolkit/internal/reviewpost/question.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 161,
+      "loses": "The owner decides on a posted promise the loop does not keep and can wait for a question that never comes.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewpost/question.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_ask.go:416",
+      "reason": "The offer promised to ask again even where the extension reaches ten passes, after which the loop asks nothing. The text now depends on the passes taken.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheOfferOfMorePassesSaysWhenItIsTheLast",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_answers.go:130-133",
+        "source/toolkit/internal/cli/codereview_answers.go:140-143",
+        "source/toolkit/internal/cli/codereview_answers.go:97-103",
+        "source/toolkit/internal/cli/codereview_ask.go:405-417"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pr phase ends capped with fewer than ten passes taken, unreviewed commits, and a standing prompt-injection finding. `ask` posts only the injection question and labels the pull request `agtk:needs-human`. The owner replies `agtk: cleared`. `agtk code-review answers --pr N --apply` records it and saves the ledger, but the label removal fails (network error or no token), so it exits 1. The command is run again. `askingOf` now has no other question, so it returns the cap question, which is on no thread. `saved.Thread` is 0, so `n < 0`, `waiting` becomes true, and `codeReviewAnswers` returns at `if waiting || ...` with exit 0 and the label still on. Before this change the same rerun had no questions and removed the label. Running `ask` next does not remove it either, because `ask` only adds labels.",
+        "fingerprint": "9f135a498b94",
+        "issue": "When a question is on no thread, `applyAnswers` sets `waiting = true` unconditionally, including for the new cap offer. The `no answer yet` branch below was changed to `waiting || saved.Waits()`, but this one was not. An unposted offer, which the loop by design never waits for, therefore keeps `agtk:needs-human` on the pull request. This contradicts the command's help, ADR 0072, and the comment on `unlabelNeedsHuman` saying that running the command again after a failure only takes the label off. The owner sees a pull request marked as waiting for them when nothing is.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_answers.go",
+        "roots": [
+          5065298154
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "9f135a498b94",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The run that applied the owner's answer saved the ledger and then failed to remove agtk:needs-human",
+          "line": "source/toolkit/internal/cli/codereview_answers.go:180"
+        },
+        {
+          "condition": "The phase ended capped with unreviewed commits while a prompt-injection finding also stood, so clearing it leaves the unposted offer as the only question",
+          "line": "source/toolkit/internal/cli/codereview_ask.go:415"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/cli/codereview_answers.go",
+      "reachable_by": null,
+      "reason": "Real, but it needs two unlikely conditions at once, and the harm is a label left on until the next ask and answers, which take it off. The loop never reads the label.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": "91edba5168cfaad94d26f07055e88998f5a65730",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "bada602d58da",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/review-pull-request/SKILL.md"
+      ],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": ".agentic-toolkit/catalog/skills/review-pull-request/SKILL.md",
+      "reason": "The --max argument names both ways the owner raises a cap.",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness",
+      "commit": "91edba5168cfaad94d26f07055e88998f5a65730",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "0bef663d7e59",
+      "fix_files": [
+        "source/toolkit/internal/reviewpost/question.go"
+      ],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewpost/question.go",
+      "reason": "The review that carries an offer introduces it as an offer.",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
-    "pass": 3,
-    "review_base": "8a04f770128eabd5c92cdd0de63e65c1558b5703",
-    "started": "2026-12-27T08:29:43Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -287,6 +425,22 @@
       "head_before": "8a04f770128eabd5c92cdd0de63e65c1558b5703",
       "pass": 2,
       "recorded": "2026-12-27T08:26:19Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "91edba5168cfaad94d26f07055e88998f5a65730"
+      ],
+      "fingerprints": [
+        "26bf0b943df4",
+        "9f135a498b94"
+      ],
+      "head_after": "91edba5168cfaad94d26f07055e88998f5a65730",
+      "head_before": "9f94acfc3cf2eceea5afd13f8a6e8dfb76af031f",
+      "pass": 3,
+      "recorded": "2026-12-27T08:33:53Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
