@@ -24,6 +24,8 @@ const (
 	logsEndpointEnv    = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
 	logsIntervalEnv    = "OTEL_LOGS_EXPORT_INTERVAL"
 	logToolDetailsEnv  = "OTEL_LOG_TOOL_DETAILS"
+	headersEnv         = "OTEL_EXPORTER_OTLP_HEADERS"
+	logsHeadersEnv     = "OTEL_EXPORTER_OTLP_LOGS_HEADERS"
 )
 
 // ownEndpoint matches a logs endpoint that is the Collector's, on any port.
@@ -61,6 +63,11 @@ func SettingsDir() (string, error) {
 // non-empty in the file or the environment and the logs endpoint of that same
 // source is not http://127.0.0.1:<any port>/v1/logs. Detailed beta tracing,
 // which also moves the logs, is accepted and only stated in the Outcome.
+//
+// It also refuses when OTEL_EXPORTER_OTLP_HEADERS or
+// OTEL_EXPORTER_OTLP_LOGS_HEADERS is set non-empty in the file or the
+// environment, whatever the logs endpoint is: headers carry credentials, and
+// would be sent to the Collector's port with the logs.
 //
 // It also refuses when OTEL_LOG_TOOL_DETAILS, the file's value or else the
 // environment's, is set and is not on: turning it on would send command text to
@@ -111,6 +118,19 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	// what the environment configures.
 	if name := foreignLogs(envVar); name != "" {
 		return Outcome{}, fmt.Errorf("%s is set in the environment, whose logs endpoint is not the collector's; nothing was written", name)
+	}
+
+	for _, name := range []string{headersEnv, logsHeadersEnv} {
+		where := ""
+		if _, ok := fileVar(name); ok {
+			where = path
+		} else if _, ok := envVar(name); ok {
+			where = "the environment"
+		}
+		if where != "" {
+			// The value is a credential and stays out of the message.
+			return Outcome{}, fmt.Errorf("%s is set in %s, and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed", name, where)
+		}
 	}
 
 	details, where := any(nil), ""

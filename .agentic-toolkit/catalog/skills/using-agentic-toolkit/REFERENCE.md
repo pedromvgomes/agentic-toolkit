@@ -347,7 +347,10 @@ variables. It writes nothing and exits 1 when the file's `env` or its own enviro
 `OTEL_LOGS_EXPORTER`, the logs endpoint or the logs protocol while that source's logs endpoint is
 not `http://127.0.0.1:<any port>/v1/logs`, naming the variable and never its value; an empty value
 counts as unset. Managed settings are not read: they outrank these variables, and a logs destination
-they set receives the tool details too. It also writes nothing and exits 1 when
+they set receives the tool details too. It also writes nothing and exits 1 when the file's `env` or
+its environment sets `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to a
+non-empty value, because the headers would be sent to the collector's port with the logs; removing
+them lets it proceed. It does the same when
 `OTEL_LOG_TOOL_DETAILS`, the file's value or else the environment's, is set to something other than
 `1`, `true`, `yes` or `on` (any case); removing it or setting it to `1` lets it proceed. Another
 value of `CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORT_INTERVAL` or `OTEL_LOG_TOOL_DETAILS` in

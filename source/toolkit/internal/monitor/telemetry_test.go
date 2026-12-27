@@ -352,6 +352,63 @@ func TestTelemetryRefusesTheEnvironmentEvenWhenTheFileIsSet(t *testing.T) {
 	}
 }
 
+func TestTelemetryRefusesOTLPHeaders(t *testing.T) {
+	const secret = "Authorization=Bearer vendor-key"
+	set := t.TempDir()
+	if _, err := initIn(set, nil); err != nil {
+		t.Fatal(err)
+	}
+	initialised := readFile(t, filepath.Join(set, "settings.json"))
+	var already map[string]map[string]string
+	if err := json.Unmarshal([]byte(initialised), &already); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"} {
+		already["env"][name] = secret
+		both, err := json.Marshal(already)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(already["env"], name)
+		for label, tc := range map[string]struct {
+			content string
+			env     map[string]string
+			// inFile says the refusal names the file, else the environment.
+			inFile bool
+		}{
+			"file":                     {content: `{"env":{"` + name + `":"` + secret + `"}}`, inFile: true},
+			"environment":              {content: `{}`, env: map[string]string{name: secret}},
+			"initialised, file":        {content: string(both), inFile: true},
+			"initialised, environment": {content: initialised, env: map[string]string{name: secret}},
+		} {
+			t.Run(name+"/"+label, func(t *testing.T) {
+				dir, path := settingsDirWith(t, tc.content)
+				where := "the environment"
+				if tc.inFile {
+					where = path
+				}
+				// The whole message, so that it carries no value.
+				want := name + " is set in " + where + ", and its headers would be sent to the collector's port with the logs; nothing was written; remove it to proceed"
+				if _, err := initIn(dir, tc.env); err == nil || err.Error() != want {
+					t.Fatalf("err = %v, want %q", err, want)
+				}
+				if got := readFile(t, path); got != tc.content {
+					t.Errorf("a refused run changed the file: %s", got)
+				}
+			})
+		}
+	}
+}
+
+func TestTelemetryAcceptsEmptyOTLPHeaders(t *testing.T) {
+	empty := map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": ""}
+	dir, path := settingsDirWith(t, `{"env":{"OTEL_EXPORTER_OTLP_HEADERS":"","OTEL_EXPORTER_OTLP_LOGS_HEADERS":""}}`)
+	if _, err := initIn(dir, empty); err != nil {
+		t.Fatal(err)
+	}
+	checkSet(t, path, 43180)
+}
+
 func TestTelemetryRefusesToolDetailsThatAreOff(t *testing.T) {
 	for name, tc := range map[string]struct {
 		content string

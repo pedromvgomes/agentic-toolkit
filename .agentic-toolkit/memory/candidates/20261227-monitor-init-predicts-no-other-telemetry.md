@@ -6,9 +6,14 @@ saw:
 ---
 
 `InitTelemetry` (source/toolkit/internal/monitor/telemetry.go) refuses over the three OTEL logs
-variables and over an `OTEL_LOG_TOOL_DETAILS` that is set and not on. It does not read `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `BETA_TRACING_ENDPOINT`
-or `ENABLE_BETA_TRACING_DETAILED`; its one output line states, on every run, the conditions under
-which data goes elsewhere.
+variables, over `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_LOGS_HEADERS` set non-empty,
+and over an `OTEL_LOG_TOOL_DETAILS` that is set and not on. Claude Code 2.1.358's logs exporter sends
+the generic `OTEL_EXPORTER_OTLP_HEADERS` to the logs endpoint too, and setting
+`OTEL_EXPORTER_OTLP_LOGS_HEADERS` does not remove it.
+
+It does not read `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`,
+`BETA_TRACING_ENDPOINT` or `ENABLE_BETA_TRACING_DETAILED`; its one output line states, on every
+run, the conditions under which data goes elsewhere.
 
 Tried and replaced: detecting those variables to warn or refuse. Each version was wrong for some
 setup. Tool inputs reach logs and trace spans but never metrics, and `BETA_TRACING_ENDPOINT` diverts
