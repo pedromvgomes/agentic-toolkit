@@ -4120,9 +4120,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Nothing that ships or is documented holds stdin open. The one documented caller is the UserPromptSubmit hook, and guard.go:69 reads a Claude Code hook payload to EOF the same way in the default stack.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/session_prompt.go:66-69",
@@ -4187,13 +4188,7 @@
     }
   ],
   "max": 7,
-  "open": {
-    "head": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
-    "pass": 7,
-    "review_base": null,
-    "started": "2026-12-27T10:52:08Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "questions": [
@@ -4703,6 +4698,19 @@
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "1f9803b05211"
+      ],
+      "head_after": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "head_before": "ee5d236122f56e3771163c3e1c6e1fd1d7d68080",
+      "pass": 7,
+      "recorded": "2026-12-27T10:54:24Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
