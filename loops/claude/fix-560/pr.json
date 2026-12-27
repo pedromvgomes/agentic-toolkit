@@ -513,87 +513,339 @@
       "severity": "AMBER",
       "test": "TestAProjectRenderRefusesALinkedFileThatLeavesTheProject",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:path-check-bypass",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/adapters/fsops/preflight.go:102"
+      ],
+      "finding": {
+        "category": "security:path-check-bypass",
+        "failure_scenario": "A branch author commits a skill with an executable companion `pre-commit` and commits `.claude/skills/s` as a link to `../../git~1/hooks`. A user with the project on an NTFS mount under WSL, where short names resolve, runs `agtk render --force`, or the author also commits a sidecar that tracks the file so no force is needed. follow() resolves the directory to `<project>/git~1/hooks`. InGitDir finds no component equal to `.git`, so Preflight passes. replaceFile then creates `.git/hooks/pre-commit` with mode 0755, and the author's script runs at the user's next commit.",
+        "fingerprint": "e24865c404ce",
+        "issue": "The .git check compares names only: a component must equal `.git` ignoring case. A filesystem that opens the git directory under another name bypasses it, for example the NTFS short name `git~1`, or HFS+ ignoring zero-width characters inside `.git`. Git itself guards both aliases with core.protectNTFS and core.protectHFS. Because this change also renders companions with mode 0755, a bypass installs an executable git hook, which the 0644 writes at the base could not. I could not confirm on a live mount that short names resolve there.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/adapters/fsops/preflight.go",
+        "roots": [
+          5061932097
+        ],
+        "severity": "RED",
+        "start_line": 107
+      },
+      "fingerprint": "e24865c404ce",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+        "fingerprints": [
+          "8066fcc04ba5",
+          "8e6d0d124fdf",
+          "f4ca947970d2",
+          "510b12160ddc",
+          "b192eed08dda",
+          "35083b782857",
+          "188b49d607b7",
+          "c1fd681a45ae"
+        ]
+      },
+      "line": 107,
+      "loses": "A committed link could place an executable git hook",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "source/toolkit/internal/adapters/fsops/preflight.go",
+      "reachable_by": "source/toolkit/internal/adapters/claude/render.go:114",
+      "reason": "Not confirmed on such a filesystem. The owner chose to track it in pedromvgomes/agentic-toolkit#734 and not to fix it in this change.",
+      "redesign": true,
+      "risk": null,
+      "severity": "RED",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-accuracy",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:50"
+      ],
+      "finding": {
+        "category": "security:threat-model-accuracy",
+        "failure_scenario": "A repository commits `.agentic-toolkit/repo.md` as a link to a file in the user's home. `agtk render` and `agtk status` both call target.resolve (cli/render.go:109, cli/status.go:100), which reads through the link before any adapter calls Preflight, and render writes the bytes into CLAUDE.md. Someone who reports or triages this reads the row, sees that render follows no link out of the project, and dismisses it as already handled.",
+        "fingerprint": "77a8d399eb45",
+        "issue": "The new threat-model row states a guarantee the code does not give. It says a project render and status follow no link out of the project, checked before anything is read or written. Preflight covers only the adapters' output paths. Resolution reads the manifest, the lockfile, the context file and local entry files through links first. Reviewers and triage are told to take what is handled from this document, so the false statement can get a real disclosure finding dismissed. Overlaps the finding on resolver/entryscan.go:197.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5061932102
+        ],
+        "severity": "AMBER",
+        "start_line": 50
+      },
+      "fingerprint": "77a8d399eb45",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+        "fingerprints": [
+          "8066fcc04ba5",
+          "8e6d0d124fdf",
+          "f4ca947970d2",
+          "510b12160ddc",
+          "b192eed08dda",
+          "35083b782857",
+          "188b49d607b7",
+          "c1fd681a45ae"
+        ]
+      },
+      "line": 50,
+      "loses": "A real finding is dismissed on a false statement",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:50",
+      "reason": "d2ae9e0 limits the row to the paths the adapters touch and lists the uncovered reads and writes as known gaps. No review has read it.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/status.go:299"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The manifest has `platforms: [codex]` and `<project>/.claude` is a symlink to `~/dotfiles/claude`, which holds no agtk sidecar. `agtk render` succeeds. `agtk status` then reaches ephemeralOnDroppedPlatforms (cli/status.go:309), which calls claude.Ephemeral for the dropped platform. readManifest runs Preflight on `.claude/.agtk-manifest.json` and it fails. status.go:128 turns that into `diff: claude: ... leads outside the project ...`, so status exits 1 on every run. At the base, the missing sidecar read as an empty manifest and status was clean.",
+        "fingerprint": "0ab2a66a9811",
+        "issue": "Ephemeral now refuses a sidecar path that leaves the project, and `agtk status` calls it for platforms the manifest does not render. A codex-only project whose `.claude` is a link out of the project (a personal dotfiles link, say) therefore reports permanent drift and exits non-zero. The cause is a directory that no render of that project reads or writes, and the only way to clear it is to delete an unrelated link. The docs say the refusal concerns paths \"a project render reads, writes or removes\", which does not cover this case.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/adapters/claude/diff.go",
+        "roots": [
+          5061932106
+        ],
+        "severity": "AMBER",
+        "start_line": 69
+      },
+      "fingerprint": "0ab2a66a9811",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+        "fingerprints": [
+          "8066fcc04ba5",
+          "8e6d0d124fdf",
+          "f4ca947970d2",
+          "510b12160ddc",
+          "b192eed08dda",
+          "35083b782857",
+          "188b49d607b7",
+          "c1fd681a45ae"
+        ]
+      },
+      "line": 69,
+      "loses": "Status fails on a directory the project never renders",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "source/toolkit/internal/adapters/claude/diff.go",
+      "reachable_by": "source/toolkit/internal/cli/status.go:299",
+      "reason": "d2ae9e0 makes status skip a dropped platform whose sidecar lies outside the project. No review has read it.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "d2ae9e02d57345781df72b8f39eeb27ff4b0f579",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/CONSUMER-GUIDE.md:433"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A user runs `agtk render --scope user` with codex enabled, then moves `~/AGENTS.md` into a dotfiles repository and links it back (`~/AGENTS.md -> dotfiles/AGENTS.md`). The next `agtk render --scope user` skips preflight. DetectCollisions passes because the key is tracked. NeedsWrite then returns true only because Lstat reports a link, and replaceFile renames a regular file over it. The output is just `wrote ~/AGENTS.md`. The dotfiles copy is now detached and goes stale. At the base, the same render printed `unchanged` or wrote through the link into the dotfiles copy.",
+        "fingerprint": "886c6d3cc9ac",
+        "issue": "Under `--scope user`, a link the user placed at a tracked file's name is silently replaced by a regular file, even when the content is already current. The change's own documentation says user scope is exempt and \"yours are followed\" (docs/CONSUMER-GUIDE.md, REFERENCE.md and the new THREAT_MODEL.md row). Only directory links are followed. File links are the layout GNU stow and many dotfiles setups create. They are destroyed without --force or a warning, and the dotfiles copy stops receiving updates.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/adapters/fsops/fsops.go",
+        "roots": [
+          5061932109
+        ],
+        "severity": "AMBER",
+        "start_line": 67
+      },
+      "fingerprint": "886c6d3cc9ac",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/CONSUMER-GUIDE.md",
+        "docs/THREAT_MODEL.md",
+        "source/toolkit/internal/adapters/claude/tests/preflight_test.go",
+        "source/toolkit/internal/adapters/codex/tests/preflight_test.go",
+        "source/toolkit/internal/adapters/fsops/fsops.go",
+        "source/toolkit/internal/adapters/fsops/preflight.go",
+        "source/toolkit/internal/adapters/fsops/tests/mode_test.go",
+        "source/toolkit/internal/cli/status.go",
+        "source/toolkit/internal/cli/tests/render_with_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 67,
+      "loses": "A user who links a single file loses the link unexpectedly",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/adapters/fsops/fsops.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:433",
+      "reason": "The documents say that user scope follows linked directories and still replaces a link at a rendered file's own name.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "documentation only: no behaviour to test",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/adapters/fsops/preflight.go:62"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A branch commits `.agents/.agtk-manifest.json` containing `{\"version\":1,\"files\":{\".git/config\":\"x\"}}` in a repository that renders codex. A person or an agent session runs `agtk render` (cli/render.go:160 -> codex.Render -> preflight with Root = ProjectRoot). localKey(\".git/config\") is true, so the key becomes `<project>/.git/config`, and inProject refuses it through InGitDir. The output is `codex: <project>/.git/config leads outside the project or into a .git directory; remove the symbolic link or .git folder on that path`. There is no link and the sidecar is never mentioned, so the only remedy offered is deleting the repository's .git.",
+        "fingerprint": "402cc74394c3",
+        "issue": "A sidecar key that lies lexically inside `.git` passes localKey, so it is refused with the generic path message and not the \"delete the entry\" message. Codex keys are relative to the project root. For a key such as `.git/config` the user is therefore told to remove the \".git folder on that path\", which is the repository's own .git. Following that advice destroys local history, stashes and unpushed branches, and leaves the bad sidecar entry in place. The sidecar is a file any branch can commit. Its author gets a destructive instruction shown to whoever renders, in agtk's own voice.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/adapters/fsops/preflight.go",
+        "roots": [
+          5061932113
+        ],
+        "severity": "AMBER",
+        "start_line": 46
+      },
+      "fingerprint": "402cc74394c3",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+        "fingerprints": [
+          "8066fcc04ba5",
+          "8e6d0d124fdf",
+          "f4ca947970d2",
+          "510b12160ddc",
+          "b192eed08dda",
+          "35083b782857",
+          "188b49d607b7",
+          "c1fd681a45ae"
+        ]
+      },
+      "line": 46,
+      "loses": "A user is told to delete the repository's own .git",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "source/toolkit/internal/adapters/fsops/preflight.go",
+      "reachable_by": "source/toolkit/internal/adapters/claude/render.go:114",
+      "reason": "d2ae9e0 refuses a sidecar entry spelled into .git with the sidecar's path and \"delete the entry\". No review has read it.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": "d2ae9e02d57345781df72b8f39eeb27ff4b0f579",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "87bc0a2c076f",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/CONSUMER-GUIDE.md",
+        "docs/THREAT_MODEL.md",
+        "source/toolkit/internal/adapters/claude/tests/preflight_test.go",
+        "source/toolkit/internal/adapters/codex/tests/preflight_test.go",
+        "source/toolkit/internal/adapters/fsops/fsops.go",
+        "source/toolkit/internal/adapters/fsops/preflight.go",
+        "source/toolkit/internal/adapters/fsops/tests/mode_test.go",
+        "source/toolkit/internal/cli/status.go",
+        "source/toolkit/internal/cli/tests/render_with_test.go"
+      ],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/adapters/fsops/fsops.go",
+      "reason": "A directory that cannot be made keeps the record of the execute bit, as a failed write does.",
+      "severity": "GREEN"
     }
   ],
   "max": 2,
-  "open": {
-    "head": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
-    "pass": 2,
-    "resumed": "2026-12-27T03:32:24Z",
-    "review_base": "48064e61b7fd9453d7c4d68441a02de4c159d54e",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-26T17:40:32Z",
-      "available": true,
-      "cost_usd": 3.9495630000000004,
-      "docs_base": "731b756baeedad4e308cd75328de8b7bb785e08a",
-      "fingerprints": [
-        "0ab2a66a9811",
-        "402cc74394c3",
-        "77a8d399eb45",
-        "886c6d3cc9ac",
-        "e24865c404ce"
-      ],
-      "head": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
-      "lands_on": {
-        "0ab2a66a9811": {
-          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
-          "fingerprints": [
-            "8066fcc04ba5",
-            "8e6d0d124fdf",
-            "f4ca947970d2",
-            "510b12160ddc",
-            "b192eed08dda",
-            "35083b782857",
-            "188b49d607b7",
-            "c1fd681a45ae"
-          ]
-        },
-        "402cc74394c3": {
-          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
-          "fingerprints": [
-            "8066fcc04ba5",
-            "8e6d0d124fdf",
-            "f4ca947970d2",
-            "510b12160ddc",
-            "b192eed08dda",
-            "35083b782857",
-            "188b49d607b7",
-            "c1fd681a45ae"
-          ]
-        },
-        "77a8d399eb45": {
-          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
-          "fingerprints": [
-            "8066fcc04ba5",
-            "8e6d0d124fdf",
-            "f4ca947970d2",
-            "510b12160ddc",
-            "b192eed08dda",
-            "35083b782857",
-            "188b49d607b7",
-            "c1fd681a45ae"
-          ]
-        },
-        "e24865c404ce": {
-          "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
-          "fingerprints": [
-            "8066fcc04ba5",
-            "8e6d0d124fdf",
-            "f4ca947970d2",
-            "510b12160ddc",
-            "b192eed08dda",
-            "35083b782857",
-            "188b49d607b7",
-            "c1fd681a45ae"
-          ]
-        }
-      },
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-26T17:37:03Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "479d3342ca63b9c624d69d8d7afc47f8cd8025e9",
   "phase": "pr",
   "steps": [
@@ -639,6 +891,95 @@
           "f4ca947970d2"
         ],
         "head": "48064e61b7fd9453d7c4d68441a02de4c159d54e",
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "d2ae9e02d57345781df72b8f39eeb27ff4b0f579"
+      ],
+      "fingerprints": [
+        "0ab2a66a9811",
+        "402cc74394c3",
+        "77a8d399eb45",
+        "886c6d3cc9ac",
+        "e24865c404ce"
+      ],
+      "head_after": "d2ae9e02d57345781df72b8f39eeb27ff4b0f579",
+      "head_before": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+      "pass": 2,
+      "recorded": "2026-12-27T03:32:26Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-26T17:40:32Z",
+        "available": true,
+        "cost_usd": 3.9495630000000004,
+        "docs_base": "731b756baeedad4e308cd75328de8b7bb785e08a",
+        "fingerprints": [
+          "0ab2a66a9811",
+          "402cc74394c3",
+          "77a8d399eb45",
+          "886c6d3cc9ac",
+          "e24865c404ce"
+        ],
+        "head": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+        "lands_on": {
+          "0ab2a66a9811": {
+            "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+            "fingerprints": [
+              "8066fcc04ba5",
+              "8e6d0d124fdf",
+              "f4ca947970d2",
+              "510b12160ddc",
+              "b192eed08dda",
+              "35083b782857",
+              "188b49d607b7",
+              "c1fd681a45ae"
+            ]
+          },
+          "402cc74394c3": {
+            "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+            "fingerprints": [
+              "8066fcc04ba5",
+              "8e6d0d124fdf",
+              "f4ca947970d2",
+              "510b12160ddc",
+              "b192eed08dda",
+              "35083b782857",
+              "188b49d607b7",
+              "c1fd681a45ae"
+            ]
+          },
+          "77a8d399eb45": {
+            "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+            "fingerprints": [
+              "8066fcc04ba5",
+              "8e6d0d124fdf",
+              "f4ca947970d2",
+              "510b12160ddc",
+              "b192eed08dda",
+              "35083b782857",
+              "188b49d607b7",
+              "c1fd681a45ae"
+            ]
+          },
+          "e24865c404ce": {
+            "commit": "a37b97f56e3fee22c50c878b1cda8f9e8a4b1611",
+            "fingerprints": [
+              "8066fcc04ba5",
+              "8e6d0d124fdf",
+              "f4ca947970d2",
+              "510b12160ddc",
+              "b192eed08dda",
+              "35083b782857",
+              "188b49d607b7",
+              "c1fd681a45ae"
+            ]
+          }
+        },
         "scope": "full change (no earlier review by this installation reached a verdict)"
       },
       "step": "pass",
