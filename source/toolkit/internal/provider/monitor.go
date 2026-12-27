@@ -25,6 +25,10 @@ type Monitor struct {
 	project       string
 	environment   string
 	awaitParent   bool
+	// startedAt places every run in the prompt and skill the parent was in when
+	// the command started. A later run of a panel launches minutes after that,
+	// when the parent may have moved on.
+	startedAt time.Time
 }
 
 // NewMonitor is the Monitor of a command running in dir, "" being this
@@ -48,6 +52,7 @@ func NewMonitor(getenv func(string) string, dir string, collectorPort int) Monit
 		// its children's rows wait for. Waiting on any other parent holds rows
 		// back that a finished CI job then loses.
 		awaitParent: getenv("CLAUDE_CODE_SESSION_ID") == parent,
+		startedAt:   time.Now().UTC(),
 	}
 }
 
@@ -69,6 +74,7 @@ func (m Monitor) Session(ctx context.Context, name string) Session {
 		MonitoringEnvironment: m.environment,
 		Project:               m.project,
 		AwaitParent:           m.awaitParent,
+		StartedAt:             m.startedAt,
 	})
 	return Session{ID: id, Registered: err == nil, CollectorPort: m.collectorPort}
 }

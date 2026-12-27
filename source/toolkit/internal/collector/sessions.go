@@ -108,6 +108,10 @@ func (s *Server) putRegistration(b sessionreg.RegistrationBody, sess usagestate.
 	if err != nil {
 		return err
 	}
-	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
+	start := received
+	if !b.StartedAt.IsZero() && !b.StartedAt.After(received) {
+		start = b.StartedAt
+	}
+	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, start, received)
 	return nil
 }

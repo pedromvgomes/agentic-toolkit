@@ -93,7 +93,11 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCollector(t, nil)
 			dir := t.TempDir()
+			before := time.Now()
 			m := NewMonitor(getenv(tc.vars), dir, c.port)
+			after := time.Now()
+			// A run launched later than the Monitor was made sends the Monitor's time.
+			time.Sleep(time.Millisecond)
 			first, second := m.Session(context.Background(), "claudecode"), m.Session(context.Background(), "claudecode")
 			if first.ID == second.ID {
 				t.Errorf("two runs share the id %q", first.ID)
@@ -101,6 +105,10 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 			got := c.registered()
 			if len(got) != 2 {
 				t.Fatalf("registrations = %+v, want two", got)
+			}
+			started := got[0].StartedAt
+			if started.Before(before.Round(0)) || started.After(after.Round(0)) {
+				t.Errorf("started_at = %v, want the time the Monitor was made, %v to %v", started, before, after)
 			}
 			for i, s := range []Session{first, second} {
 				if _, err := uuid.Parse(s.ID); err != nil {
@@ -110,7 +118,7 @@ func TestAMonitorRegistersEachRunUnderItsParent(t *testing.T) {
 					t.Errorf("session = %+v, want %+v", s, want)
 				}
 				want := tc.want
-				want.SessionID, want.Cwd = s.ID, dir
+				want.SessionID, want.Cwd, want.StartedAt = s.ID, dir, started
 				if got[i] != want {
 					t.Errorf("registered %+v, want %+v", got[i], want)
 				}

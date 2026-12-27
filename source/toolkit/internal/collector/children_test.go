@@ -202,6 +202,39 @@ func TestAChildStartsWhenItsRegistrationIsReceived(t *testing.T) {
 	r.wantParents(t, map[string][2]string{"r1": {"p1", "review"}})
 }
 
+// The Collector receives the registration of a later run of a panel after the
+// parent has moved on. The run counts to what the parent was doing when the
+// panel started, and is otherwise timed from its registration.
+func TestAChildCarriesTheParentsWorkAtItsStartedAt(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		startedAt time.Time
+		want      [2]string
+	}{
+		{"in the first prompt", second(5), [2]string{"p1", "review"}},
+		{"when the registration is received", second(20), [2]string{"p2", "other"}},
+		{"in the future", second(21), [2]string{"p2", "other"}},
+		{"before any prompt known of", second(0).Add(-2 * usagestate.SessionIdle), [2]string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newChildRig(t, rigOpts{})
+			want(t, postLogs(t, r.base, typed("p1", 1), activated("p1", "review", 2), typed("p2", 10), activated("p2", "other", 11)), 200)
+			r.at(20)
+			body := strings.TrimSuffix(childBody("c", "s"), "}") + `,"started_at":"` + tc.startedAt.Format(time.RFC3339Nano) + `"}`
+			want(t, register(t, r.base, body), 204)
+			if d := r.timers.delays; len(d) != 1 || d[0] != settleAfter {
+				t.Errorf("timers %v, want one of %v", d, settleAfter)
+			}
+			want(t, postLogs(t, r.base, api("held", "c")), 200)
+			r.timers.fire()
+			// Another registration sweeps idle children.
+			r.register(t, "s2")
+			want(t, postLogs(t, r.base, api("after", "c")), 200)
+			r.wantParents(t, map[string][2]string{"held": tc.want, "after": tc.want})
+		})
+	}
+}
+
 func TestTheDefaultChildTimerFires(t *testing.T) {
 	r := newUnservedRig(t, rigOpts{})
 	fired := make(chan struct{})

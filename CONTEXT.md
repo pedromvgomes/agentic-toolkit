@@ -1208,7 +1208,7 @@ if it has one and the **Monitoring environment**. `agtk session init` gives it f
 which is how a repo opts in to monitoring. For a session `agtk` starts, it is given only by an `agtk` that
 itself runs in a session with a **Session id**, so a repo that never opted in is not measured. When it
 asks the **Collector** to wait for the parent, the new session's rows are stamped with the parent's
-**Active skill** at that moment. Without a registration, a session's rows are not collected.
+**Active skill** at that moment, or when `agtk` itself started for a session it starts. Without a registration, a session's rows are not collected.
 _Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:

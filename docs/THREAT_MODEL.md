@@ -65,7 +65,7 @@ reads ids, times and skill names only (`internal/collector/otlp.go`), and keeps 
 
 `agtk session init`, for its own session, and `agtk code-review` and `agtk memory curate`, for each
 Claude session they start, send the session's id, parent, Project, monitoring environment and working
-directory to `POST /v1/sessions` over loopback.
+directory to `POST /v1/sessions` over loopback. The last two also send the time the command started.
 
 `agtk session prompt` reads a prompt-submit hook's JSON, which holds the whole prompt, and for every
 prompt sends the session id and prompt id, with the tool use id for a wake-up, to `POST /v1/prompts`. The

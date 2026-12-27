@@ -4,6 +4,8 @@
 // prints nothing.
 package sessionreg
 
+import "time"
+
 // IdentityName is the daemon value GET /v1/identity reports, which tells a
 // client that the process on the port is the Collector.
 const IdentityName = "agtk-collector"
@@ -16,9 +18,13 @@ type RegistrationBody struct {
 	MonitoringEnvironment string `json:"monitoring_environment"`
 	Project               string `json:"project"`
 	// AwaitParent asks for the session's rows to carry the prompt and skill
-	// its parent was in when the registration was received. A later registration
-	// without it undoes that only when it names another parent.
+	// its parent was in at StartedAt. A later registration without it undoes that
+	// only when it names another parent.
 	AwaitParent bool `json:"await_parent,omitempty"`
+	// StartedAt is when the work the session is part of started, which can be
+	// minutes before the session does. The Collector takes the time it receives
+	// the registration when this is zero or later than that.
+	StartedAt time.Time `json:"started_at,omitzero"`
 }
 
 // PromptBody is the JSON a client posts when a prompt is submitted. ToolUseID is

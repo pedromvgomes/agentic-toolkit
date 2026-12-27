@@ -26,6 +26,13 @@ var endpoints = []struct {
 		},
 	},
 	{
+		path: "/v1/sessions",
+		want: `{"session_id":"s1","parent_session_id":"","cwd":"","monitoring_environment":"LOCAL","project":"","started_at":"2026-12-20T09:00:00.5Z"}`,
+		send: func(ctx context.Context, port int) error {
+			return Register(ctx, port, RegistrationBody{SessionID: "s1", MonitoringEnvironment: "LOCAL", StartedAt: time.Date(2026, 12, 20, 9, 0, 0, 5e8, time.UTC)})
+		},
+	},
+	{
 		path: "/v1/prompts",
 		want: `{"session_id":"s1","prompt_id":"q1","tool_use_id":"t1"}`,
 		send: func(ctx context.Context, port int) error {

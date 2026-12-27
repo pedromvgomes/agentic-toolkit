@@ -60,7 +60,7 @@ registered.
 **Skill cost follows the session's active skill.** The daemon reads each registered session's active
 skill from its own events: it starts at activation and ends at the next user prompt. A session `agtk`
 starts gets its own id and `--session-id`, and is registered with its parent; the daemon stamps it
-with the parent's active skill as of the registration. A skill run is `(session_id, prompt_id,
+with the parent's active skill as of the time the `agtk` command started. A skill run is `(session_id, prompt_id,
 skill_name)`, and the Worker resolves a root skill run at query time by walking parent links.
 
 ## Consequences
