@@ -1212,9 +1212,11 @@ they are. A `subagent_completed` event ends a run.
   that prompt's id changes nothing.
 - **Parent sessions.** A registration with a `parent_session_id` and `"await_parent": true` makes the
   Collector hold the session's rows in memory for ten seconds, answering each export at once, and
-  then send them with the parent's prompt and skill as of the registration (`parent_prompt_id`,
-  `parent_skill`). Registering the session again without `await_parent`, as its own `agtk session init`
-  hook does, changes neither unless it names another parent. `agtk monitor stop` sends what is held, and rows that can be neither held in the
+  then send them with the parent's prompt and skill (`parent_prompt_id`, `parent_skill`) as of
+  `started_at`, an RFC 3339 time. Without one, or with one in the future, they are those as of the
+  registration. When the Collector does not know what the parent was doing then, both are null.
+  Registering the session again without `await_parent`, as its own `agtk session init` hook does,
+  changes neither unless it names another parent. `agtk monitor stop` sends what is held, and rows that can be neither held in the
   Outbox nor sent are counted as lost.
 
 `agtk session prompt` reports submitted prompts, and the runs `agtk` starts ask to wait for their parent, both
@@ -1269,9 +1271,10 @@ or `agtk memory curate` starts gets its own id, passed as `--session-id` and `AG
 when `agtk` itself has a non-blank `AGTK_SESSION_ID`. A run from a plain terminal is therefore not
 measured, unless the terminal ran `eval "$(agtk session init SHELL)"`. The session is registered as a
 child of the one in `AGTK_SESSION_ID`, with the directory `agtk` works in, `AGTK_PROJECT` when set and
-the monitoring environment, resolved as `agtk session init` resolves it. It asks to
-wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
-is a Claude Code session. A registered session exports its logs to the Collector. Its metrics are
+the monitoring environment, resolved as `agtk session init` resolves it. The registration also
+holds the time the command started as `started_at`, so a run a panel launches later still counts to the
+prompt and skill the command was started from. It asks to wait for its parent only when `CLAUDE_CODE_SESSION_ID` equals `AGTK_SESSION_ID`, which says the parent
+is a Claude Code session. A registered session exports its logs to the Collector. Its metrics and traces are
 left as the shell has them when it already enables Claude Code telemetry, and stay off otherwise.
 `agtk` changes no other OpenTelemetry setting, so headers the shell exports for every signal
 (`OTEL_EXPORTER_OTLP_HEADERS`) also reach the Collector, on the same machine, which ignores them.

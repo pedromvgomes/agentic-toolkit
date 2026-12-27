@@ -323,9 +323,10 @@ and skill of the agent that started the work; a skill activated after the Wake-u
 one. Without it the prompt keeps its own work. The first report of a prompt id is final, so work that
 finishes while a prompt runs and is reported under its id changes nothing. A registration
 with `parent_session_id` and `"await_parent": true` holds the
-session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
-registration; registering it again without `await_parent`, as its own hook does, changes neither unless
-it names another parent. Limits (ADR 0070): an unreported Wake-up's work
+session's rows for ten seconds and stamps them with the parent's prompt and skill as of
+`started_at` (RFC 3339), or of the registration when that is absent or in the future; `agtk` sends the
+time its command started for the sessions it starts. Registering it again without `await_parent`, as its
+own hook does, changes neither unless it names another parent. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; when a typed prompt's report never arrived, background work that finishes while it runs
 counts as its first report and takes its rows; a message typed while a Wake-up runs shares its prompt
 id and counts to what started the Wake-up; a logs export interval above ten seconds leaves waiting sessions unattributed; a
@@ -348,10 +349,10 @@ stderr line. Exit 0: variable set. 1: not set. 2: unknown source, invalid id or 
 
 Each Claude session that `agtk code-review` (`run`, `run --pr`, `loop run`) or `agtk memory curate`
 starts gets its own id (`--session-id` and `AGTK_SESSION_ID`), is registered as a child and, once
-registered, exports its logs to the Collector. Its metrics are left as the shell has them when it
-already enables Claude Code telemetry, and stay off otherwise. `agtk` changes no other OpenTelemetry
-setting, so headers exported for every signal also reach the Collector, on the same machine, which
-ignores them. This happens only when `agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a
+registered, exports its logs to the Collector. Its metrics and traces are left as the shell has them
+when it already enables Claude Code telemetry, and stay off otherwise. `agtk` changes no other
+OpenTelemetry setting, so headers exported for every signal also reach the Collector, on the same
+machine, which ignores them. This happens only when `agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a
 plain terminal is not measured. The child's monitoring environment is resolved as `agtk session init`
 resolves it. With no Collector, or a registration that fails or exceeds five seconds, the run goes
 ahead and nothing is printed. Codex runs are neither registered nor changed.

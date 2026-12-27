@@ -126,14 +126,15 @@ func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, 
 	inv.Env["AGTK_SESSION_ID"] = p.session.ID
 	if p.session.Registered {
 		// Only the logs go to the collector, through the variables named for
-		// logs, which win over the generic ones. The generic and traces
-		// variables decide where the user's own traces go, so none is set.
-		// The switch the logs need also starts metrics, so they are held off
-		// unless the shell already has it on and the user's exporter applies.
+		// logs, which win over the generic ones. The switch the logs need also
+		// starts metrics and any trace export the shell has configured, so
+		// both are held off unless the shell already has it on and the user's
+		// exporters apply. No variable saying where traces go is set.
 		switch strings.ToLower(strings.TrimSpace(os.Getenv("CLAUDE_CODE_ENABLE_TELEMETRY"))) {
 		case "1", "true", "yes", "on":
 		default:
 			inv.Env["OTEL_METRICS_EXPORTER"] = "none"
+			inv.Env["OTEL_TRACES_EXPORTER"] = "none"
 		}
 		inv.Env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1"
 		inv.Env["OTEL_LOGS_EXPORTER"] = "otlp"
