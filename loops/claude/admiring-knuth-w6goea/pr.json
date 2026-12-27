@@ -300,9 +300,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Both conditions are independent, and the harm is at most a stale label the loop never reads. In the code as it is now the scenario also no longer fails: the label decision is read from the ledger, where the offer never waits.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/codereview_answers.go:130-133",
@@ -605,13 +606,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-27T09:08:56Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
   "phase": "pr",
   "steps": [
@@ -690,6 +685,19 @@
       "pass": 5,
       "recorded": "2026-12-27T09:08:48Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "9f135a498b94"
+      ],
+      "head_after": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+      "head_before": "a6e4ca20f4ffe4049197aadc3c24a14fcd47fed5",
+      "pass": 5,
+      "recorded": "2026-12-27T09:09:25Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
