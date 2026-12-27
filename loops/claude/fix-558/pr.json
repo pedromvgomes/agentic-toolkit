@@ -7,6 +7,20 @@
     "head": "a055890e2fba6017aae87bf29dd4000aea186de0",
     "pass": 1,
     "review_base": null,
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-27T20:13:22Z",
+      "available": true,
+      "cost_usd": 1.4019968,
+      "docs_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+      "fingerprints": [
+        "3a02f0d93967",
+        "cfb235742a34"
+      ],
+      "head": "a055890e2fba6017aae87bf29dd4000aea186de0",
+      "rules_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-27T20:10:18Z",
     "step": "pass"
   },
