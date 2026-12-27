@@ -1,19 +1,397 @@
 {
   "branch": "claude/nice-cerf-k99qrd",
   "created": "2026-12-27T05:56:02Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:authorization",
+      "commit": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:authorization",
+        "end_line": 1414,
+        "failure_scenario": "The owner accepts fp-1 in pass 1. A later finding fp-2 on the same unchanged line, no more severe, is not matched, its fix fails, and it is put to the owner as an Owner question; the owner replies with a direction to fix it. The next pass has fp-2 in `c.answered` (`ledger.DueAnswers()`, record.go:642). The triager answers `accept` with `same_as: fp-1`, which its instructions tell it to decide before any other row. `judgeDecision` lets `accepted` through because `answeredOutcomes` includes it, `checkAcceptance` returns through `checkSameRisk`, and the pass records fp-2 as accepted by the owner. The answer is due for that pass only, so the owner's direction is consumed without being carried out and no refusal is raised.",
+        "fingerprint": "74424b183edb",
+        "issue": "A `same_as` match overrides the owner's later, explicit answer about the finding itself. `answeredOutcomes` allows `accepted` after an owner's direction or deferral, which was safe while `accepted` always needed a fresh record by the owner in the open step. The new branch returns before that record check and `checkSameRisk` never consults `c.answered`, so a model's match can replace the owner's instruction with an acceptance attributed to the owner. The unconfirmed step is whether the session would hand an answered finding to the triager and use its `accept`.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064787832
+        ],
+        "severity": "AMBER",
+        "start_line": 1411,
+        "suggestion": "In `checkSameRisk`, refuse a match when `c.ledger.OwnerAnswer(fp)` holds an answer about the finding, so that accepting it needs the owner's own `agtk code-review accept` record in the open step."
+      },
+      "fingerprint": "74424b183edb",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1411,
+      "loses": "The owner: their direction or deferral is used up without being carried out",
+      "needs": [
+        {
+          "condition": "The finding's own fix or redesign failed earlier in the phase, so the owner was asked about it and their answer is due in this pass",
+          "line": "source/toolkit/internal/reviewloop/answers.go:129"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:77",
+      "reason": "A match is refused once the owner answered about the finding after the acceptance.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAnswerHoldsOverAnEarlierAcceptance",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1471,
+        "failure_scenario": "In pass 2 a report entry is {fingerprint: fp-2, decision: accept, outcome: accepted, same_as: fp-1} with no reason. checkAcceptance sees same_as, calls checkSameRisk and returns, skipping the `an acceptance gives no reason` check. passEntries then writes reason \"\". The step is recorded, and neither the ledger nor the report says why the finding was accepted on the owner's behalf. The new test helper sameRisk submits exactly this entry, and TestAnAcceptanceHoldsForTheSameRiskInALaterPass records it successfully.",
+        "fingerprint": "638c5c1343fb",
+        "issue": "checkSameRisk never requires the entry's `reason`, although the contract says the triager's `reason` states why the two findings are one risk. That judgement is the only thing the checker cannot verify, and it can be recorded with no justification. An ordinary acceptance with an empty reason is refused, but the same_as branch returns before that check. The loop report also prints only the matched fingerprint, so an owner auditing a wrong match has nothing to read.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064787842
+        ],
+        "severity": "AMBER",
+        "start_line": 1469,
+        "suggestion": "Pass the entry to checkSameRisk and add a form error when its trimmed reason is empty. Print that reason beside the match in the loop report."
+      },
+      "fingerprint": "638c5c1343fb",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1469,
+      "loses": "The owner: the ledger does not say why a finding they were not asked about was accepted",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:307",
+      "reason": "A match with a blank reason is refused.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAMatchGivesItsReason",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:audit-trail",
+      "commit": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:audit-trail",
+        "end_line": 1471,
+        "failure_scenario": "A Fixer records `{fingerprint: fp-2, decision: accept, outcome: accepted, same_as: fp-1}` with no `reason`, exactly the shape the new test helper `sameRisk` in same_risk_test.go submits. `checkAcceptance` returns through `checkSameRisk`, which never reads the entry `e`, and `passEntries` stores `reason: \"\"`. The step succeeds and the owner sees a match in the report with nothing in the ledger explaining why a finding they were never asked about was accepted in their name.",
+        "fingerprint": "2676264d57a5",
+        "issue": "A matched acceptance may be recorded with no `reason`. The contract requires the triager's `reason` saying why the two findings are one risk, and that judgement is the only thing the checker cannot verify. The same-risk branch returns before the non-empty reason check that ordinary acceptances get, so an acceptance made without asking the owner can leave no justification in the ledger, silently weakening the record the owner is meant to correct from.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064787846
+        ],
+        "severity": "AMBER",
+        "start_line": 1469,
+        "suggestion": "Pass the entry to `checkSameRisk` and add the same `c.form` error for a blank `reason` that `checkAcceptance` raises, worded for why the finding is the same risk."
+      },
+      "fingerprint": "2676264d57a5",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1469,
+      "loses": "The owner: the record they correct a wrong match from gives no justification",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:307",
+      "reason": "A match with a blank reason is refused.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAMatchGivesItsReason",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1508,
+        "failure_scenario": "In pass 1 the owner accepts an AMBER finding on line 20 of a GitHub Actions workflow file, a one-line quote such as `      - uses: actions/checkout@v4` in a read-only job. The same line also stands at line 60, in a job that holds a write token. In pass 2 the review reports an AMBER finding on line 60 and the triager wrongly answers accept with same_as naming the first. checkSameRisk calls onAcceptedLines, block is that one line, and the loop reaches i=59, where the text is equal and overlaps the finding, so it returns true. The step is recorded as accepted with the owner's words and risk, the owner is not asked, and the phase can end clean. The entry point is `agtk code-review triage record`. The test case \"another line\" uses a line with different text, so it does not cover this.",
+        "fingerprint": "71292bdff620",
+        "issue": "onAcceptedLines searches the current file for any occurrence of the accepted text that overlaps the new finding. It never checks that the occurrence is the one the owner accepted. A second copy of the same line elsewhere in the file passes as \"the lines the owner accepted\". The checker promises that a finding on another line asks the owner, and it does not when the text repeats. The owner's acceptance is then silently applied to a location they never saw. The accepted copy may even still be in place, unchanged.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064787852
+        ],
+        "severity": "AMBER",
+        "start_line": 1504,
+        "suggestion": "Map the accepted range from accepted.Head to c.open.Head (through the diff's line mapping, or by comparing the commits that last wrote the lines with the existing LineCommits) and require the finding to overlap that range. At minimum, refuse the match when the block occurs more than once in either version. Add a test with a duplicated line."
+      },
+      "fingerprint": "71292bdff620",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 1504,
+      "loses": "The owner: a defect at a place they never saw is recorded as accepted",
+      "needs": [
+        {
+          "condition": "The triager wrongly matches a finding on another copy of the line, against its instruction to match only the same lines",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:298"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".github/workflows/toleo.yml:98",
+      "reason": "The accepted text must stand once in the file, then and now.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAcceptanceIsNotStretchedToAnotherRisk, TestAnAcceptedLineThatStoodTwiceMatchesNothing",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:authorization",
+      "commit": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:authorization",
+        "end_line": 1508,
+        "failure_scenario": "Pass 1: the owner accepts an AMBER fp-1 on line 20 of a workflow file, whose text is `persist-credentials: true`, in a read-only job. Line 80, in a job holding a write token, has the identical text (already there or added by a later fix commit). Pass 2 reports AMBER fp-2 at line 80. The triager reads the untrusted change and answers `accept` with `same_as: fp-1`. `onAcceptedLines` reads the one-line block from line 20 at the accepted head, scans the current file, finds the equal text at line 80 overlapping fp-2, and returns true although line 20 is still in place. `passEntries` then copies the owner's `accepted_by`, `risk` and `acceptance` onto fp-2. The same happens for a finding spanning lines 1-200 that merely includes line 20. Before this change the checker refused fp-2 without an owner record. Entry point: the report given to `agtk code-review triage record`, written from the triager's answer.",
+        "fingerprint": "fae4b444df9d",
+        "issue": "The deterministic half of the same-risk match accepts places the owner never accepted. It searches the whole file for any copy of the accepted text and takes the first copy that overlaps the new finding by a single line. It does not check that the text actually moved, that it is unique in the file, or that the finding stays within the accepted lines. ADR 0071 says the checker holds the match to the lines the owner accepted, so a wrong triager answer, which can be steered by the untrusted change it reads, records a defect the owner never saw under the owner's own words with no prompt. The phase then ends clean on it. Approval still blocks for findings at or above the floor, which limits the harm.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064787853
+        ],
+        "severity": "AMBER",
+        "start_line": 1504,
+        "suggestion": "Map the accepted range from the accepted head to the open head through git's diff or blame line mapping, or refuse when the accepted block occurs more than once in either version. Also require the new finding's range to lie within the mapped block instead of overlapping one line. Add tests for a duplicated line and for a wider range."
+      },
+      "fingerprint": "fae4b444df9d",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/triagecheck/same_risk_test.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 1504,
+      "loses": "The owner: a security finding they never saw is recorded as accepted in their words",
+      "needs": [
+        {
+          "condition": "The triager wrongly matches a finding on other or wider lines, by mistake or steered by the change it reads",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:298"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": ".github/workflows/toleo.yml:98",
+      "reason": "The finding must lie within the accepted lines, whose text stands once.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAcceptanceIsNotStretchedToAnotherRisk",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "conventions:domain-vocabulary",
+      "commit": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "conventions:domain-vocabulary",
+        "end_line": 1,
+        "failure_scenario": "An agent or maintainer following CONTEXT.md's Triage definition, or the \"Acceptance by the owner\" section of triage.md, treats a triager's `accept` with same_as as an invalid decision, because the fingerprint has no record of its own. It asks the owner again, which is the repeated question this change exists to remove. In an unattended run it stops the run and reports the finding as waiting on the owner.",
+        "fingerprint": "54140d4da673",
+        "issue": "The change edits the Acceptance entry but leaves the glossary contradicting the new behaviour. Triage is still defined as only fix, dismiss or escalate, and Acceptance still says it \"is not a **Triage** decision\" and that the checker \"refuses an acceptance with no such record\". The triager now answers `accept`, and the checker records it for a fingerprint that has no acceptance record of its own. .agentic-toolkit/code-review/notes/10-domain-vocabulary.md makes CONTEXT.md the authority on these terms. The same stale statement remains in triage.md (\"The checker refuses an `accept` decision whose fingerprint has no acceptance record in the ledger\"), in the review-triager agent's frontmatter description, and in panel-code-review's SKILL.md.",
+        "origin": "introduced",
+        "path": "CONTEXT.md",
+        "roots": [
+          5064787928
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Update the Triage and Acceptance entries to say that triage may match a finding to a risk the owner already accepted in the phase, and that such a match needs no record of its own. Make the same correction in the \"Acceptance by the owner\" paragraph of triage.md, the review-triager description and panel-code-review's SKILL.md."
+      },
+      "fingerprint": "54140d4da673",
+      "fix_files": [
+        "CONTEXT.md",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md",
+        ".agentic-toolkit/catalog/agents/review-triager/AGENT.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "Whoever takes the glossary as the authority: they ask the owner again",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "CONTEXT.md",
+      "reachable_by": "CONTEXT.md:542",
+      "reason": "The glossary, contract and triager description say triage may match an accepted risk.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/triagecheck/record.go:1456-1475",
+        "source/toolkit/internal/triagecheck/record.go:677-679",
+        "source/toolkit/internal/triagecheck/triagecheck.go:391-402"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1466,
+        "failure_scenario": "In pass 2 the triager answers accept/same_as for fp-2, but the accepted lines have changed, so checkSameRisk refuses it. The same report also holds a non-form error, such as a stray worktree change or a fix commit that git contradicts. allForm is then false and reject calls RejectReport with c.locks, where decidedOtherwise(accept) set LockNotDismissed for fp-2. The owner declines to accept, and a fresh decision shows fp-2 is impossible and dismisses it with evidence. checkPassLocks then reports `dismissed, and a rejected report decided it otherwise`, which is another violation counting towards rejection of the phase. The false finding has to be fixed, deferred or accepted.",
+        "fingerprint": "6854f5de35b2",
+        "issue": "A refused same_as match can still lock the finding against dismissal. passLocks sets LockNotDismissed for every decision that is not a dismissal, and `accept` counts as one. It makes no exception for an accept whose match the checker itself refused. When the same report also holds a real violation, that lock is saved. The finding can then no longer be dismissed, even with valid evidence, though the contract says a failed match is to be decided as if nothing had been accepted.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/triagecheck/record.go",
+        "roots": [
+          5064787837
+        ],
+        "severity": "AMBER",
+        "start_line": 1464,
+        "suggestion": "In passLocks, do not set LockNotDismissed for an accept with a same_as that checkSameRisk refuses, as is already done for a worth-fixing decision whose reachable_by, loses or needs was refused. State the exception in the \"Correcting a violation\" table of triage.md."
+      },
+      "fingerprint": "6854f5de35b2",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1464,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The triager answers accept with a same_as whose lines, severity or standing the checker refuses, although it was told to match only unchanged lines of no greater severity",
+          "line": "source/toolkit/internal/triagecheck/record.go:1464"
+        },
+        {
+          "condition": "The same report also holds an unrelated violation of git or the contract, such as a stray worktree change or a commit outside the range",
+          "line": "source/toolkit/internal/triagecheck/record.go:677"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/triagecheck/record.go",
+      "reachable_by": null,
+      "reason": "Needs a match the checker refuses and, independently, a real violation in the same report. The cost is one finding that must then be fixed, deferred or accepted rather than dismissed; the refusal is printed.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "23d3d1f75dfb9dcaef3069f40be978371e10b0be",
-    "opened_by": "run",
-    "pass": 1,
-    "review_base": null,
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-27T05:58:51Z",
-      "available": true,
-      "cost_usd": 2.8785544000000005,
-      "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+  "open": null,
+  "origin_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+  "phase": "pr",
+  "steps": [
+    {
+      "commits": [
+        "97c8195fcbeb32e8bcb48ec3ad18e870474469d3"
+      ],
       "fingerprints": [
         "2676264d57a5",
         "54140d4da673",
@@ -23,14 +401,33 @@
         "74424b183edb",
         "fae4b444df9d"
       ],
-      "head": "23d3d1f75dfb9dcaef3069f40be978371e10b0be",
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-27T05:56:02Z",
-    "step": "pass"
-  },
-  "phase": "pr",
-  "steps": [],
+      "head_after": "97c8195fcbeb32e8bcb48ec3ad18e870474469d3",
+      "head_before": "23d3d1f75dfb9dcaef3069f40be978371e10b0be",
+      "pass": 1,
+      "recorded": "2026-12-27T06:03:40Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-27T05:58:51Z",
+        "available": true,
+        "cost_usd": 2.8785544000000005,
+        "docs_base": "81ef795ffd6a6f57a2e6391851811d820c07f177",
+        "fingerprints": [
+          "2676264d57a5",
+          "54140d4da673",
+          "638c5c1343fb",
+          "6854f5de35b2",
+          "71292bdff620",
+          "74424b183edb",
+          "fae4b444df9d"
+        ],
+        "head": "23d3d1f75dfb9dcaef3069f40be978371e10b0be",
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
