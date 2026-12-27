@@ -1571,6 +1571,16 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 			t.Errorf("%s does not say %q", rel, want)
 		}
 	}
+	// The review file takes reviewed_head from a thread's root comment, so each read of
+	// one prints it: without it no later finding is matched to an accepted one.
+	for file, read := range map[string]string{
+		"SKILL.md":                      `pages 'repos/{owner}/{repo}/pulls/<N>/comments?' | jq '{id, login: .user.login, body, url: .html_url, original_commit_id}'`,
+		"references/checked-authors.md": `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body, original_commit_id}'`,
+	} {
+		if !strings.Contains(readRendered(t, apply, ".claude/skills/pr-review-resolver/"+file), read) {
+			t.Errorf("%s reads a thread comment without the commit its review read", file)
+		}
+	}
 	// A git command an agent types honours the change's own .gitattributes and .gitmodules.
 	if strings.Contains(contract, "<accepted_head> HEAD") {
 		t.Errorf("%s has an agent compare the accepted code itself", rel)

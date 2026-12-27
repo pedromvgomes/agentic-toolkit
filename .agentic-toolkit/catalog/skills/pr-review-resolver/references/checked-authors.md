@@ -116,7 +116,7 @@ pages "repos/$repo/pulls/<N>/reviews?" \
   comment of every other unresolved thread is checked, read each one's text by its `id`:
 
   ```bash
-  gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body}'
+  gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body, original_commit_id}'
   ```
 
 - The **review summaries** and **conversation comments** Phase 1 collects are the second and

@@ -145,7 +145,7 @@ Without `--checked-authors`, nothing here applies.
 
    ```bash
    set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
-   pages 'repos/{owner}/{repo}/pulls/<N>/comments?' | jq '{id, login: .user.login, body, url: .html_url}'
+   pages 'repos/{owner}/{repo}/pulls/<N>/comments?' | jq '{id, login: .user.login, body, url: .html_url, original_commit_id}'
    ```
 
    Skip threads where `resolved` is true, except an agtk finding thread whose category is
