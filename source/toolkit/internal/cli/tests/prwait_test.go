@@ -294,6 +294,11 @@ func TestPRWaitExitsQuestionOpenWhileTheLoopWaitsForItsOwner(t *testing.T) {
 	if code, stdout, _ = runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean || !strings.Contains(stdout, "answered unresolved threads: 1") {
 		t.Errorf("once the answer is applied: exit %d\n%s", code, stdout)
 	}
+
+	pr.loop = loopAsking(`[` + strings.Replace(loopQuestion(10, false), `"finding":"0123456789ab"`, `"step":"cap"`, 1) + `]`)
+	if code, stdout, _ = runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean || !strings.Contains(stdout, "answered unresolved threads: 1") {
+		t.Errorf("an offer of more passes holds the wait: exit %d\n%s", code, stdout)
+	}
 }
 
 // Anybody can write the marker, so a thread the loop does not name waits like any

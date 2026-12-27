@@ -388,55 +388,55 @@ func TestPRReviewResolverRepliesOnTheReviewThread(t *testing.T) {
 	}
 }
 
-// lydite removes its own surviving-mutant comment once the mutant is killed. A
-// resolver that replies to it leaves an answer behind a deleted comment, and one
-// that trusts body text alone lets any account pass as lydite.
-func TestPRReviewResolverFixesALyditeMutantThreadWithoutReplying(t *testing.T) {
+// lydite removes its own comment once the finding is gone, whichever gate made
+// it, but keeps a thread somebody replied to. A resolver that replies leaves the
+// thread open for a person, and one that trusts body text alone lets any account pass as lydite.
+func TestPRReviewResolverFixesALyditeThreadWithoutReplying(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	resolver := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/SKILL.md")), " ")
-	if !strings.Contains(resolver, "## Lydite mutant threads") ||
-		!strings.Contains(resolver, "handled by the fix and never by a reply") {
-		t.Error("pr-review-resolver does not rule out replying to a lydite surviving-mutant thread")
+	if !strings.Contains(resolver, "## Lydite threads") ||
+		!strings.Contains(resolver, "a scan finding such as semgrep's, or any other gate's. Every lydite thread is handled by the fix and never by a reply") {
+		t.Error("pr-review-resolver does not rule out replying to a lydite thread")
 	}
 	if !strings.Contains(resolver, "author's login is exactly `lydite[bot]`") {
 		t.Error("pr-review-resolver does not identify lydite's comments by their author")
 	}
-	if !strings.Contains(resolver, "`exclude_from_mutation` marker") {
-		t.Error("pr-review-resolver does not rule out suppressing a surviving mutant")
+	if !strings.Contains(resolver, "Never suppress it: a marker such as `exclude_from_mutation`, `#nosec` or `nosemgrep`") {
+		t.Error("pr-review-resolver does not rule out suppressing a lydite finding")
 	}
 	if !strings.Contains(resolver, "Under `--checked-authors`, a thread whose comments are all by `lydite[bot]` is left alone: "+
-		"it is neither acted on nor a reason to stop, because its mutant is fixed through lydite's failing check, "+
+		"it is neither acted on nor a reason to stop, because its finding is fixed through lydite's failing check, "+
 		"which the coordinator hands to a `task-implementer`.") {
-		t.Error("pr-review-resolver may stop an unattended run on a lydite mutant thread, whose verdict lydite's check carries")
+		t.Error("pr-review-resolver may stop an unattended run on a lydite thread, whose verdict lydite's check carries")
 	}
 	if !strings.Contains(resolver, "A thread holding a comment by `lydite[bot]` and one by any other unchecked author is an unchecked thread") {
 		t.Error("pr-review-resolver may leave alone a lydite thread somebody unchecked has spoken on")
 	}
 }
 
-// The resolver never replies to a lydite surviving-mutant thread, so a loop
+// The resolver never replies to a lydite thread, so a loop
 // that counted it as waiting could never end clean. It is handed to the
 // resolver once, and its verdict is then lydite's own check's.
-func TestThePullRequestLoopLeavesLyditeMutantThreadsToLyditesCheck(t *testing.T) {
+func TestThePullRequestLoopLeavesLyditeThreadsToLyditesCheck(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	loop := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/review-pull-request/SKILL.md")), " ")
-	if !strings.Contains(loop, "## Lydite mutant threads") ||
-		!strings.Contains(loop, "A thread is a **lydite mutant thread** when every one of its comments is by `lydite[bot]`, "+
+	if !strings.Contains(loop, "## Lydite threads") ||
+		!strings.Contains(loop, "A thread is a **lydite thread** when every one of its comments is by `lydite[bot]`, "+
 			"read by REST login as `pr-review-resolver`'s \"Checked authors\" reads logins, and never by its text") {
-		t.Error("review-pull-request does not identify a lydite mutant thread by its authors' REST logins")
+		t.Error("review-pull-request does not identify a lydite thread by its authors' REST logins")
 	}
 	if !strings.Contains(loop, "Such a thread is neither answered nor waiting, so it stays out of step 2's classification, "+
 		"out of step 3's early exit, and out of the Clean, Stalled and Capped conditions") {
-		t.Error("review-pull-request counts a lydite mutant thread as waiting, so the loop cannot end clean")
+		t.Error("review-pull-request counts a lydite thread as waiting, so the loop cannot end clean")
 	}
-	if !strings.Contains(loop, "Each lydite mutant thread is handed to the resolver **once**, keyed by its thread id") {
-		t.Error("review-pull-request does not hand a lydite mutant thread to the resolver exactly once")
+	if !strings.Contains(loop, "Each lydite thread is handed to the resolver **once**, keyed by its thread id") {
+		t.Error("review-pull-request does not hand a lydite thread to the resolver exactly once")
 	}
 	reporting := loop[strings.Index(loop, "## Reporting"):]
-	if !strings.Contains(reporting, "**Every lydite mutant thread left to lydite's check**, by its link") {
-		t.Error("review-pull-request does not report the lydite mutant threads it left to lydite's check")
+	if !strings.Contains(reporting, "**Every lydite thread left to lydite's check**, by its link") {
+		t.Error("review-pull-request does not report the lydite threads it left to lydite's check")
 	}
 }
 
@@ -1397,7 +1397,7 @@ func TestPRReviewResolverUnderCheckedAuthorsStopsOnUncheckedThreadsAndLeavesOthe
 	if !strings.Contains(flat, "An empty one is an account nobody can check, and is not checked.") {
 		t.Error("pr-review-resolver may take a thread comment with no author as checked")
 	}
-	if !strings.Contains(section, `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body}'`) {
+	if !strings.Contains(section, `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body, original_commit_id}'`) {
 		t.Error("pr-review-resolver does not read a thread comment's text by its id once its author is checked")
 	}
 	if !strings.Contains(flat, "the run stops with **unchecked thread** here, before the text of any thread is read") {

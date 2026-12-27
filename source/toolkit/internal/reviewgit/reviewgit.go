@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -206,13 +207,63 @@ func (r Repo) Touched(commit string) (map[string]bool, error) {
 	return files, nil
 }
 
+// diff is git diff with args, showing every change wherever Dir is in the
+// repository. Neither the change under review, through its .gitattributes and
+// .gitmodules, nor the reader's configuration can blank a changed line, fold a
+// renamed file into its new name, or leave out a file or a moved submodule.
+func (r Repo) diff(args ...string) (string, error) {
+	out, err := r.Run(nil, nil, append([]string{"diff", "--no-relative", "--no-renames", "--ignore-submodules=none", "--submodule=short",
+		"--no-ext-diff", "--no-textconv", "--no-color", "--text"}, args...)...)
+	return string(out), err
+}
+
+// Hunk is one changed region of a file: Added lines from line First at HEAD, in
+// place of Removed ones. With none added, the removed ones followed line First.
+type Hunk struct{ First, Added, Removed int64 }
+
+// hunks is where git diff with args says a file changed. It holds no line's text.
+func (r Repo) hunks(args ...string) ([]Hunk, error) {
+	out, err := r.diff(append([]string{"--unified=0", "--inter-hunk-context=0", "--end-of-options"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	var found []Hunk
+	for _, line := range strings.Split(out, "\n") {
+		if m := hunk.FindStringSubmatch(line); m != nil {
+			first, _ := strconv.ParseInt(m[2], 10, 64)
+			found = append(found, Hunk{First: first, Added: lineCount(m[3]), Removed: lineCount(m[1])})
+		}
+	}
+	return found, nil
+}
+
+// hunk is the line git diff opens each changed region with, whose groups are how
+// many lines it took out, and the first line it covers after the change and how
+// many.
+var hunk = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
+
+// lineCount is a count of a hunk, which git leaves out when it is one.
+func lineCount(s string) int64 {
+	if s == "" {
+		return 1
+	}
+	n, _ := strconv.ParseInt(s, 10, 64)
+	return n
+}
+
+// ChangedLines is where path, read from the repository root, changed between the
+// commit base names and HEAD, and an error when base names no commit.
+func (r Repo) ChangedLines(base, path string) ([]Hunk, error) {
+	return r.hunks(base+"^{commit}..HEAD", "--", ":(top,literal)"+path)
+}
+
 // ChangedSince is the set of files that differ between the commit base names
 // and HEAD, named as written, and an error when base names no commit. `-z`
 // leaves names unquoted, so a non-ASCII name or one holding a tab, quote or
 // newline matches the path a citation spells. `--end-of-options` keeps a base
 // that reads as an option from being taken as one.
 func (r Repo) ChangedSince(base string) (map[string]bool, error) {
-	out, err := r.Git("diff", "--name-only", "-z", "--end-of-options", base+"^{commit}..HEAD")
+	out, err := r.diff("--name-only", "-z", "--end-of-options", base+"^{commit}..HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +274,33 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 		}
 	}
 	return files, nil
+}
+
+// Unchanged reports whether lines start to end of path are, at HEAD, what they were
+// at base: none was written since, and no line between two of them or directly beside
+// them was taken out, whether or not another took its place. path is read from the repository root. It
+// is false when either commit has no such file, or git cannot compare.
+func (r Repo) Unchanged(base, path string, start, end int64) bool {
+	changed, err := r.hunks(base+"^{commit}:"+path, "HEAD:"+path, "--")
+	if err != nil {
+		return false
+	}
+	for _, h := range changed {
+		first, last := h.First, h.First+h.Added-1
+		if h.Added == 0 {
+			// Lines only taken out were between line First and the next.
+			first, last = h.First+1, h.First
+		}
+		// Lines only added beside the cited ones took nothing from them.
+		beside := int64(1)
+		if h.Removed == 0 {
+			beside = 0
+		}
+		if first <= end+beside && last >= start-beside {
+			return false
+		}
+	}
+	return true
 }
 
 // ResolveCommit is the full sha of the commit ref names, or "" when it names
