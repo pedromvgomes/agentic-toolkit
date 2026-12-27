@@ -2,10 +2,13 @@ package monitor
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -465,6 +468,7 @@ func TestTelemetryRefusesWhatItCannotRead(t *testing.T) {
 		"{\n  // mine\n  \"model\": \"opus\"\n}",
 		`{} {}`,
 		`{} x`,
+		`{} }`,
 		`{`,
 		`null`,
 		`[]`,
@@ -658,5 +662,104 @@ func TestReplaceFileLeavesAChangedFileAlone(t *testing.T) {
 				t.Errorf("the directory holds %d entries, want %d", len(entries), want)
 			}
 		})
+	}
+}
+
+// checkEntries fails when dir holds anything but the named entries, such as a
+// temporary file a failed write leaves behind.
+func checkEntries(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%s holds %q, want %q", dir, got, want)
+	}
+}
+
+func TestTelemetryRefusesASettingsFileThatIsADirectory(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := initIn(dir, nil); err == nil || !strings.HasPrefix(err.Error(), path+": ") {
+		t.Fatalf("err = %v, want one naming %s", err, path)
+	}
+	checkEntries(t, dir, "settings.json")
+	checkEntries(t, path)
+}
+
+// The environment is read between the read of the file and its rewrite, so the
+// lookup stands in for another program writing the file meanwhile.
+func TestTelemetryKeepsAChangeMadeWhileItRuns(t *testing.T) {
+	const theirs = `{"model":"opus"}`
+	dir, path := settingsDirWith(t, `{}`)
+	_, err := InitTelemetry(TelemetryConfig{Dir: dir, Port: 43180, LookupEnv: func(string) (string, bool) {
+		if err := os.WriteFile(path, []byte(theirs), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return "", false
+	}})
+	if err == nil || !strings.HasPrefix(err.Error(), "write "+path+": the file changed") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := readFile(t, path); got != theirs {
+		t.Errorf("the file was changed: %s", got)
+	}
+	checkEntries(t, dir, "settings.json")
+}
+
+func TestReadSettingsFailsUnderARegularFile(t *testing.T) {
+	_, parent := settingsDirWith(t, `{}`)
+	if _, err := readSettings(filepath.Join(parent, "settings.json")); !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("err = %v, want %v", err, syscall.ENOTDIR)
+	}
+}
+
+func TestReplaceFileFailsLeavingNothingBehind(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// path is made under dir, which holds the regular file "file" and the
+		// directory "sub".
+		path string
+		want error
+	}{
+		"parent is a regular file": {filepath.Join("file", "settings.json"), syscall.ENOTDIR},
+		"path is a directory":      {"sub", syscall.EISDIR},
+		// The temporary file's name is longer than the file's own.
+		"no room for a temporary name": {strings.Repeat("n", 255), syscall.ENAMETOOLONG},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "file")
+			if err := os.WriteFile(file, []byte(`{}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			err := replaceFile(filepath.Join(dir, tc.path), nil, []byte(`{"env":{}}`), 0o600)
+			if !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+			checkEntries(t, dir, "file", "sub")
+			checkEntries(t, filepath.Join(dir, "sub"))
+			if got := readFile(t, file); got != `{}` {
+				t.Errorf("the file was changed: %s", got)
+			}
+		})
+	}
+}
+
+func TestSettingsDirFailsWithoutAHomeDirectory(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if got, err := SettingsDir(); err == nil || got != "" {
+		t.Errorf("got %q, %v; want an error and no directory", got, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -96,10 +97,12 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	settings, env, read, mode, err := readSettings(target)
+	file, err := readSettings(target)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%s: %w", path, err)
 	}
+
+	settings, env := file.settings, file.env
 
 	// An empty value is an unset one, as OpenTelemetry reads it.
 	fileVar := func(name string) (string, bool) {
@@ -158,10 +161,11 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	}
 	changed := false
 	var replaced, overridden []string
-	// quoted is a value as JSON, which keeps the message on one line.
-	quoted := func(v any) (string, error) {
-		data, err := encodeJSON(v, "")
-		return strings.TrimSpace(string(data)), err
+	// quoted is a value as JSON, which keeps the message on one line. Every value
+	// is decoded JSON or a string, so encoding it cannot fail.
+	quoted := func(v any) string {
+		data, _ := encodeJSON(v, "")
+		return strings.TrimSpace(string(data))
 	}
 	for _, w := range wanted {
 		old, had := env[w.name]
@@ -169,18 +173,10 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 			continue
 		}
 		if had && w.shared {
-			was, err := quoted(old)
-			if err != nil {
-				return Outcome{}, err
-			}
-			replaced = append(replaced, w.name+" (was "+was+")")
+			replaced = append(replaced, w.name+" (was "+quoted(old)+")")
 		}
 		if v, set := envVar(w.name); !had && w.shared && set && v != w.value {
-			was, err := quoted(v)
-			if err != nil {
-				return Outcome{}, err
-			}
-			overridden = append(overridden, w.name+" (was "+was+" in the environment)")
+			overridden = append(overridden, w.name+" (was "+quoted(v)+" in the environment)")
 		}
 		env[w.name] = w.value
 		changed = true
@@ -193,7 +189,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		if err != nil {
 			return Outcome{}, err
 		}
-		if err := replaceFile(target, read, data, mode); err != nil {
+		if err := replaceFile(target, file.read, data, file.mode); err != nil {
 			return Outcome{}, fmt.Errorf("write %s: %w", path, err)
 		}
 		state = "written to"
@@ -258,53 +254,59 @@ func resolveSettings(path string) (string, error) {
 		return target, err
 	}
 	if _, lerr := os.Lstat(path); lerr == nil {
-		return "", fmt.Errorf("%s: the symlink points at nothing", path)
+		return target, fmt.Errorf("%s: the symlink points at nothing", path)
 	}
 	return path, nil
 }
 
-// readSettings reads the settings object, its env object, the file's bytes and
-// the mode a rewrite keeps. A missing or blank file holds no settings; read is
-// nil only for a missing one.
-func readSettings(path string) (settings, env map[string]any, read []byte, mode os.FileMode, err error) {
-	settings, env, mode = map[string]any{}, map[string]any{}, fileMode
+// settingsFile is what a rewrite of the settings file needs from reading it.
+type settingsFile struct {
+	// settings is the top-level object and env its env object.
+	settings, env map[string]any
+	// read is the file's bytes, nil only for a missing file.
+	read []byte
+	// mode is the mode a rewrite keeps.
+	mode os.FileMode
+}
+
+// readSettings reads the settings file at path. A missing or blank file holds no
+// settings.
+func readSettings(path string) (settingsFile, error) {
+	file := settingsFile{settings: map[string]any{}, env: map[string]any{}, mode: fileMode}
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return settings, env, nil, mode, nil
+		return file, nil
 	}
 	if err != nil {
-		return nil, nil, nil, 0, err
+		return settingsFile{}, err
 	}
-	data, err := os.ReadFile(path) // #nosec G304 -- the user's own settings file
+	file.read, err = os.ReadFile(path) // #nosec G304 -- the user's own settings file
 	if err != nil {
-		return nil, nil, nil, 0, err
+		return settingsFile{}, err
 	}
-	mode = info.Mode().Perm()
-	if len(bytes.TrimSpace(data)) == 0 {
-		return settings, env, data, mode, nil
-	}
-	// Valid rejects anything after the first value, which a Decoder leaves
-	// unread.
-	if !json.Valid(data) {
-		return nil, nil, nil, 0, errors.New("not valid JSON")
+	file.mode = info.Mode().Perm()
+	if len(bytes.TrimSpace(file.read)) == 0 {
+		return file, nil
 	}
 	// json.Number keeps a large integer from being rounded on the way back.
-	dec := json.NewDecoder(bytes.NewReader(data))
+	dec := json.NewDecoder(bytes.NewReader(file.read))
 	dec.UseNumber()
 	var top any
-	if err := dec.Decode(&top); err != nil {
-		return nil, nil, nil, 0, err
+	decodeErr := dec.Decode(&top)
+	// Decode stops after the first value, so only EOF may follow it.
+	if _, endErr := dec.Token(); decodeErr != nil || !errors.Is(endErr, io.EOF) {
+		return settingsFile{}, errors.New("not valid JSON")
 	}
-	settings, ok := top.(map[string]any)
-	if !ok {
-		return nil, nil, nil, 0, errors.New("the top level is not an object")
+	var ok bool
+	if file.settings, ok = top.(map[string]any); !ok {
+		return settingsFile{}, errors.New("the top level is not an object")
 	}
-	if v, present := settings["env"]; present {
-		if env, ok = v.(map[string]any); !ok {
-			return nil, nil, nil, 0, errors.New("env is not an object")
+	if v, present := file.settings["env"]; present {
+		if file.env, ok = v.(map[string]any); !ok {
+			return settingsFile{}, errors.New("env is not an object")
 		}
 	}
-	return settings, env, data, mode, nil
+	return file, nil
 }
 
 // encodeJSON is v as JSON with <, > and & as they are.
@@ -340,16 +342,8 @@ func replaceFile(path string, read, data []byte, mode os.FileMode) (err error) {
 			_ = os.Remove(f.Name())
 		}
 	}()
-	if _, err := f.Write(data); err != nil {
-		return err
-	}
-	if err := f.Chmod(mode); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	now, err := os.ReadFile(path) // #nosec G304 -- the user's own settings file
