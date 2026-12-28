@@ -1599,7 +1599,7 @@ not change the exit code.
 | the Collector sends with another ingest token than this shell's | problem | `agtk monitor start`, run with this token from the shell whose state directory started that Collector when this one does not record it |
 | no token here and the Collector's last forward failed | problem | what the recorded reason says |
 | no token here and the Collector's last forward worked, or none was tried | healthy | none; the output says the token was not checked here |
-| the last forward failed while the service accepts the token | warning | rows held for this token are sent again, not those held for another; with an Outbox bound of 0 they are lost |
+| the last forward failed while the service accepts the token | warning | rows held for this token are sent again once a forward succeeds, not those held for another; rows exported at an Outbox bound of 0 are not sent again; if it keeps failing while a Collector runs, `agtk monitor stop`, then `agtk monitor start` from this shell, as the Collector keeps the proxy and CA settings of the shell that started it |
 | rows held for another ingest token than the Collector's, or than this shell's when no Collector runs | warning | only a Collector whose token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound displaces them, or, with a bound of 0, which displaces nothing, until such a Collector runs |
 | a Claude Code session with no telemetry yet | warning | `agtk monitor init`; a session before its first prompt looks the same |
 | a session registered under another ingest token | warning | resume it or run `/clear` |

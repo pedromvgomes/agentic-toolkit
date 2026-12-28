@@ -209,6 +209,7 @@ func TestReadStatusVerdicts(t *testing.T) {
 			t.Errorf("silent = %v", st.Silent)
 		}
 	}
+	const restart = "; if it keeps failing, run `agtk monitor stop`, then `agtk monitor start` from this shell"
 	cases := map[string]statusCase{
 		"healthy": {healthy: true, state: flushedAfterFailure, check: func(t *testing.T, st Status) {
 			if st.Daemon != DaemonRunning || st.Version != statusVersion || st.Token.State != TokenActive || st.Token.KeyID != "k_status" {
@@ -271,9 +272,18 @@ func TestReadStatusVerdicts(t *testing.T) {
 			want:  []string{"problem: last forward failed | agtk monitor start"}},
 		"no token and no forward tried": {token: "none", healthy: true},
 		"failure newer than success": {state: failedAfterFlush, healthy: true,
-			want: []string{"warning: last forward failed | sent again"}},
+			want: []string{"warning: last forward failed | sent again once a forward succeeds" + restart}},
 		"failure newer than success at bound 0": {state: failedAfterFlush, daemon: bound0, healthy: true,
-			want: []string{"warning: outbox bound of 0 bytes | agtk monitor stop", "warning: last forward failed | bound is 0"}},
+			want: []string{"warning: outbox bound of 0 bytes | agtk monitor stop", "warning: last forward failed | any still held are, once a forward succeeds" + restart}},
+		"failure newer than success and no daemon": {port: "none", state: failedAfterFlush,
+			want: []string{"problem: no collector listens | agtk monitor start", "warning: last forward failed | sent again once a forward succeeds"},
+			check: func(t *testing.T, st Status) {
+				for _, f := range st.Findings {
+					if strings.Contains(f.Next, "agtk monitor stop") {
+						t.Errorf("a restart is advised with no collector running: %q", f.Next)
+					}
+				}
+			}},
 		"claude session with no telemetry": {state: sessionState("CLAUDE", "", false, &dest), healthy: true,
 			want: []string{`warning: sess-1 (project proj\x07) | agtk monitor init`},
 			check: func(t *testing.T, st Status) {

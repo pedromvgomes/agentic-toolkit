@@ -448,7 +448,9 @@ others, not a regular file or one that cannot be opened, or a refused or revoked
 that cannot be reached or a wrong endpoint; a Collector sending with another token (`agtk monitor
 start`, with this token from the shell whose state directory started it when this one does not record it); and, in a shell with no token, a Collector whose last forward failed. A shell with no token is
 otherwise healthy while a Collector runs, and the output says the token was not checked. Warnings: a
-failed last forward while the token is accepted (rows held for this token are resent, not those held for another, or lost at bound 0); rows held for another
+failed last forward while the token is accepted (rows held for this token are sent again once a forward succeeds, not those held for
+another, and rows exported at bound 0 are not sent again; if it keeps failing while a Collector runs, `agtk monitor stop`, then `agtk monitor
+start` from this shell, as the Collector keeps the proxy and CA settings of the shell that started it); rows held for another
 ingest token than the Collector's, or than this shell's when no Collector runs (only a Collector whose
 token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound
 displaces them, or at bound 0, which displaces nothing, until such a Collector runs); a Claude Code

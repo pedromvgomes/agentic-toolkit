@@ -438,15 +438,21 @@ func (st *Status) judgeHeld(cfg StatusConfig, pending map[string]int, destinatio
 }
 
 // judgeForward warns of a failed forward while the service accepts the token.
-// The last failure stays recorded after later successes, so the times decide.
+// An accepted token shows that this process reaches the service, not that the
+// collector does. The last failure stays recorded after later successes, so the
+// times decide.
 func (st *Status) judgeForward(cfg StatusConfig) {
 	accepted := st.Token.State == TokenActive || st.Token.State == TokenExpiring
 	if !accepted || !st.LastFailure.After(st.LastFlush) {
 		return
 	}
-	next := "nothing: the rows held for this token are sent again"
+	next := "the rows held for this token are sent again once a forward succeeds"
 	if st.outboxBound(cfg) == 0 {
-		next = "nothing brings those rows back, as the outbox bound is 0; look into the reason if it repeats"
+		next = "rows exported at an outbox bound of 0 are not sent again; any still held are, once a forward succeeds"
+	}
+	if st.Daemon == DaemonRunning {
+		next += "; if it keeps failing, run `agtk monitor stop`, then `agtk monitor start` from this shell, " +
+			"as the collector keeps the proxy and CA settings of the shell that started it"
 	}
 	st.warning("the last forward failed: "+st.FailureReason, next)
 }
