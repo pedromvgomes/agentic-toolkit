@@ -25,15 +25,17 @@ const (
 	codeReviewAskSummary = "Ask a pull request's owner what its review loop cannot decide, as the App"
 	codeReviewAskLong    = "Reads the pr phase's ledger and posts one comment thread per question only\n" +
 		"the owner can answer: a bug whose redesign failed, a bug the last pass left\n" +
-		"unfixed, a step whose reports were rejected, and a standing prompt-injection\n" +
-		"finding. Each says what happened, what was tried and the replies that decide\n" +
-		"it. Reaching the pass cap is no question, and neither is a review that\n" +
-		"reached no verdict.\n" +
+		"unfixed, a step the loop rejected, a standing prompt-injection\n" +
+		"finding, and a pass cap reached with commits no review has read. Each says\n" +
+		"what happened, what was tried and the replies that decide it. The cap is asked\n" +
+		"about only when nothing else is, and not once ten passes are taken. A review\n" +
+		"that reached no verdict is no question.\n" +
 		"\n" +
 		"The post is not a review: it approves nothing and counts for nothing, and its\n" +
-		"open threads hold approval. The pull request is then labelled\n" +
-		"agtk:needs-human, with the token in GH_TOKEN, GITHUB_TOKEN or gh's login. The\n" +
-		"label tells people; the loop never reads it.\n" +
+		"open threads hold approval. The loop waits for no answer about the cap; for any\n" +
+		"other question the pull request is then labelled agtk:needs-human, with the\n" +
+		"token in GH_TOKEN, GITHUB_TOKEN or gh's login. The label tells people; the loop\n" +
+		"never reads it.\n" +
 		"\n" +
 		"Each question is saved to the ledger under an id of its own before it is\n" +
 		"posted, and its thread once that is found. So the command can be run again\n" +
@@ -101,6 +103,9 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	a := &asker{env: env, t: t, route: route, ledger: ledger, questions: asking.questions}
 	if err := a.ask(ctx); err != nil {
 		return err
+	}
+	if !asking.waits() {
+		return nil
 	}
 	return labelNeedsHuman(ctx, env, t, seam)
 }
@@ -255,25 +260,44 @@ func (a *asker) post(ctx context.Context, due []reviewpost.Question) error {
 	return errors.Join(refused...)
 }
 
-// relay has the relay post due, and saves the run that does before waiting for it.
+// relay has the relay post due, in as many runs as its size takes, one after
+// another. Each run is saved before it is waited for.
 func (a *asker) relay(ctx context.Context, due []reviewpost.Question) error {
-	req, err := a.request(due)
-	if err != nil {
-		return err
+	for len(due) > 0 {
+		n, req, err := a.batch(due)
+		if err != nil {
+			return err
+		}
+		dispatched, err := a.route.dispatch(ctx, a.env, req)
+		if err != nil {
+			return err
+		}
+		for _, q := range due[:n] {
+			saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+			saved.Run = dispatched.RunID
+			a.ledger.SetQuestion(saved)
+		}
+		if err := a.ledger.Save(); err != nil {
+			return err
+		}
+		if err := a.route.await(ctx, a.env, dispatched); err != nil {
+			return err
+		}
+		due = due[n:]
 	}
-	dispatched, err := a.route.dispatch(ctx, a.env, req)
-	if err != nil {
-		return err
+	return nil
+}
+
+// batch is how many of due, from the first, one dispatch takes, and the request
+// that hands them over. It is never none: a question too large on its own is left to
+// GitHub's refusal, which says so.
+func (a *asker) batch(due []reviewpost.Question) (int, relay.Request, error) {
+	for n := len(due); ; n-- {
+		req, err := a.request(due[:n])
+		if err != nil || n == 1 || req.Fits() {
+			return n, req, err
+		}
 	}
-	for _, q := range due {
-		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
-		saved.Run = dispatched.RunID
-		a.ledger.SetQuestion(saved)
-	}
-	if err := a.ledger.Save(); err != nil {
-		return err
-	}
-	return a.route.await(ctx, a.env, dispatched)
 }
 
 // labelNeedsHuman puts agtk:needs-human on the pull request, with a token: the
@@ -319,13 +343,19 @@ type asking struct {
 	questions []reviewpost.Question
 }
 
-// waits reports whether the loop still waits for an answer to q.
-func (a asking) waits(q reviewloop.Question) bool {
+// waits reports whether the loop waits for its owner. A question counts whether or
+// not it is on a thread yet.
+func (a asking) waits() bool {
+	return slices.ContainsFunc(a.questions, func(q reviewpost.Question) bool { return savedQuestion(q).Waits() })
+}
+
+// holds reports whether q is still asked.
+func (a asking) holds(q reviewloop.Question) bool {
 	return slices.ContainsFunc(a.questions, func(o reviewpost.Question) bool { return savedQuestion(o).Subject() == q.Subject() })
 }
 
 // loadAsking reads the pr phase's ledger of the branch checked out in root and what
-// it leaves to the owner, and closes the questions it waits for no more. The caller
+// it leaves to the owner, and closes the questions it asks no more. The caller
 // saves and releases it.
 func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
@@ -340,7 +370,7 @@ func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 		ledger.Release()
 		return nil, asking{}, err
 	}
-	ledger.CloseQuestions(asks.waits)
+	ledger.CloseQuestions(asks.holds)
 	return ledger, asks, nil
 }
 
@@ -385,10 +415,28 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	for _, n := range slices.Sorted(maps.Values(standing)) {
 		a.questions = append(a.questions, findingQuestion(entries[n], entries, status))
 	}
+	// More passes are offered only once nothing waits for the owner: the answer about
+	// a bug gives the passes it takes, and a pass is spent for nothing on a loop the
+	// owner may still stop.
+	if status["next"] == "capped" && ledgerdoc.AsInt(status["passes"]) < reviewloop.RaiseCeiling && len(a.questions) == 0 {
+		a.questions = append(a.questions, capQuestion(status))
+	}
 	return a, nil
 }
 
-// stepQuestion asks what happens to the open step, whose reports were rejected.
+// capQuestion asks whether the phase, which took every pass its cap allows, takes
+// more.
+func capQuestion(status map[string]any) reviewpost.Question {
+	passes := ledgerdoc.AsInt(status["passes"])
+	return reviewpost.Question{
+		QuestionRef: reviewpost.QuestionRef{Pass: passes, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
+		About:       reviewpost.AskCap, Step: reviewloop.StepCap,
+		Why: fmt.Sprintf("It took %d pass(es), the most its cap allows, and no review has read its last %d commit(s). "+
+			"The loop's report on this pull request lists them.", passes, len(ledgerdoc.AsList(status["unreviewed"]))),
+	}
+}
+
+// stepQuestion asks what happens to the open step, which takes no further report.
 func stepQuestion(open reviewloop.OpenStep, status map[string]any) reviewpost.Question {
 	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{Pass: open.Pass, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
 		About: reviewpost.AskRejected, Step: open.Step,
@@ -419,6 +467,9 @@ func findingQuestion(e map[string]any, entries []map[string]any, status map[stri
 	q.Issue, q.Trigger = ledgerdoc.AsString(finding["issue"]), ledgerdoc.AsString(finding["failure_scenario"])
 	q.ReachableBy, q.Loses = ledgerdoc.AsString(e["reachable_by"]), ledgerdoc.AsString(e["loses"])
 	switch {
+	case e["outcome"] == "unfixed" && e["same_as"] != nil && e["dismissal_check"] == "overturn":
+		q.Why = "It was taken for a risk you accepted earlier in this review, and the last check did not agree that it is the same one. " +
+			"No fix landed, so the review loop has stopped for you to decide."
 	case e["outcome"] == "unfixed":
 		q.Why = "The last review pass left it unfixed, so the review loop has stopped."
 	case ledgerdoc.Truthy(e["redesign"]):
@@ -474,8 +525,12 @@ func attemptOutcome(e map[string]any, commit string) string {
 		return how + " in " + commit
 	}
 	// A dismissal the Dismissal check overturned keeps the reason it was made
-	// for, which is not why its fix failed.
-	if reason := ledgerdoc.AsString(e["reason"]); reason != "" && e["dismissal_check"] != "overturn" {
+	// for, which is not why its fix failed: the check's is the one that stands.
+	if e["dismissal_check"] == "overturn" {
+		if said := ledgerdoc.AsString(e["check_reason"]); said != "" {
+			how += "; the check of its dismissal said: " + said
+		}
+	} else if reason := ledgerdoc.AsString(e["reason"]); reason != "" {
 		how += ": " + reason
 	}
 	return how

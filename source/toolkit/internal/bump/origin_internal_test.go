@@ -41,10 +41,9 @@ func TestOriginOfReadsTheHostTheWayGitDoes(t *testing.T) {
 }
 
 func TestPinnedOriginIsTheRepositoryOfALockRow(t *testing.T) {
-	p := &Provider{rows: map[srcKey]lockfile.ResolvedSource{
-		{URL: "ssh://github.com/o/r.git", Ref: "v1"}:   {URL: "ssh://github.com/o/r.git"},
-		{URL: "https://github.com/o/r.git", Ref: "v1"}: {URL: "https://github.com/o/r.git"},
-	}}
+	p := &Provider{lock: &lockfile.Lockfile{Sources: []lockfile.ResolvedSource{
+		{URL: "ssh://github.com/o/r.git"}, {URL: "https://github.com/o/r.git"},
+	}}}
 	for _, u := range []string{
 		"evil.example:x@github.com/o/r.git/stacks/s.yaml",
 		"https://evil.example#@github.com/o/r.git",
@@ -62,9 +61,9 @@ func TestPinnedOriginIsTheRepositoryOfALockRow(t *testing.T) {
 }
 
 func TestPinnedOriginRefusesAnHTTPSURLWhenOnlyAnSSHRowIsPinned(t *testing.T) {
-	p := &Provider{rows: map[srcKey]lockfile.ResolvedSource{
-		{URL: "ssh://github.com/o/r.git", Ref: "v1"}: {URL: "ssh://github.com/o/r.git"},
-	}}
+	p := &Provider{lock: &lockfile.Lockfile{Sources: []lockfile.ResolvedSource{
+		{URL: "ssh://github.com/o/r.git"},
+	}}}
 	if p.pinnedOrigin("github.com:8443/o/r.git") {
 		t.Error("a scheme-less host:port url, fetched over https, is pinned by an ssh row")
 	}

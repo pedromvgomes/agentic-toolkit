@@ -1,13 +1,12 @@
-package monitor
+package sessionreg
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
 )
 
 func stub(t *testing.T, status int, body string) string {
@@ -30,7 +29,7 @@ func TestProbeReportsNoneWhenNothingListens(t *testing.T) {
 }
 
 func TestProbeReportsTheDaemonWithVersionAndPid(t *testing.T) {
-	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	url := stub(t, 200, `{"daemon":"`+IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
 	got := ProbeAt(context.Background(), url)
 	if got.Kind != Daemon || got.Version != "v1.2.3" || got.PID != 99 {
 		t.Errorf("got %+v", got)
@@ -38,7 +37,7 @@ func TestProbeReportsTheDaemonWithVersionAndPid(t *testing.T) {
 }
 
 func TestProbeReportsTheTokenIdentifiers(t *testing.T) {
-	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99,"key_id":"k1","destination":"sha256:ab"}`)
+	url := stub(t, 200, `{"daemon":"`+IdentityName+`","agtk_version":"v1.2.3","pid":99,"key_id":"k1","destination":"sha256:ab"}`)
 	got := ProbeAt(context.Background(), url)
 	if got.KeyID != "k1" || got.Destination != "sha256:ab" {
 		t.Errorf("got %+v", got)
@@ -46,7 +45,7 @@ func TestProbeReportsTheTokenIdentifiers(t *testing.T) {
 }
 
 func TestProbeLeavesTheTokenIdentifiersEmptyWhenTheDaemonDoesNotReportThem(t *testing.T) {
-	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	url := stub(t, 200, `{"daemon":"`+IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
 	got := ProbeAt(context.Background(), url)
 	if got.Kind != Daemon || got.KeyID != "" || got.Destination != "" {
 		t.Errorf("got %+v", got)
@@ -60,7 +59,7 @@ func TestProbeReportsForeignForAnythingElse(t *testing.T) {
 	}{
 		"non-JSON":     {200, "<html>hello</html>"},
 		"wrong daemon": {200, `{"daemon":"other","agtk_version":"v1","pid":1}`},
-		"non-200":      {500, `{"daemon":"` + collector.IdentityName + `"}`},
+		"non-200":      {500, `{"daemon":"` + IdentityName + `"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := ProbeAt(context.Background(), stub(t, tc.status, tc.body)); got.Kind != Foreign || got.TimedOut {
@@ -85,7 +84,7 @@ func TestProbeReportsATimeoutForAnIdentityThatStallsMidway(t *testing.T) {
 }
 
 func TestProbeDoesNotFollowARedirect(t *testing.T) {
-	target := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	target := stub(t, 200, `{"daemon":"`+IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target+"/v1/identity", http.StatusFound)
 	}))
@@ -96,7 +95,7 @@ func TestProbeDoesNotFollowARedirect(t *testing.T) {
 }
 
 func TestProbeReportsForeignForAListenerThatNeverAnswers(t *testing.T) {
-	l, err := collector.Listen(0)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

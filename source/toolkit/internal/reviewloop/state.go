@@ -189,9 +189,10 @@ func chainSummary(ledger obj) []any {
 // out (DueAnswers). It waits until every question of the ending is answered, so
 // no pass is spent while the owner is still deciding.
 //
-// Rejected is a step whose reports a person has to look at: MaxViolations of
-// them were rejected, or commits one of them covered have left the branch's
-// history. It is answered before open, so no report is recorded into the step.
+// Rejected is a step a person has to look at: MaxViolations of its reports
+// were rejected, commits one of them covered have left the branch's history, or
+// the commit it began at has and `loop run` cannot restart it. It is answered
+// before open, so no report is recorded into the step.
 //
 // A step stalls the phase only by the findings it left unfixed. An accepted
 // finding is not unfixed, and the Dismissal check does not judge it, so a pass
@@ -317,15 +318,19 @@ type Rejection struct {
 	Step, Began string
 	Reason      string
 	// Violations is each rejected report as the ledger holds it: errors, and
-	// the head and time it was rejected at.
+	// the head and time it was rejected at. It is empty when the step is
+	// rejected for its start alone.
 	Violations []any
-	// Missing is the commits a rejected report covered that have left the
-	// branch's history, oldest first.
+	// Missing is the commits of the step, or covered by a rejected report of it,
+	// that have left the branch's history, oldest first.
 	Missing []string
 }
 
 func (r *Rejection) doc() obj {
-	out := obj{"step": r.Step, "began_at": r.Began, "reason": r.Reason, "violations": r.Violations}
+	out := obj{"step": r.Step, "began_at": r.Began, "reason": r.Reason}
+	if len(r.Violations) > 0 {
+		out["violations"] = r.Violations
+	}
 	if len(r.Missing) > 0 {
 		out["missing"] = ledgerdoc.StrsToAny(r.Missing)
 	}
@@ -347,8 +352,9 @@ func violationErrors(violations []any) []string {
 }
 
 // Rejected is why the open step takes no further report, and nil while it
-// takes one: no step is open, no report of it was rejected, or the rejected
-// ones can still be corrected.
+// takes one: no step is open, or its start is in the history, or `loop run`
+// restarts it, and no report of it was rejected or the rejected ones can still
+// be corrected.
 func (l *Ledger) Rejected() (*Rejection, error) {
 	open, ok := l.doc["open"].(obj)
 	if !ok {
@@ -359,20 +365,25 @@ func (l *Ledger) Rejected() (*Rejection, error) {
 		violations = append([]any{obj{"errors": []any{why}}}, violations...)
 	}
 	if len(violations) == 0 {
-		return nil, nil
+		stranded, err := l.stranded(open)
+		if err != nil || !stranded {
+			return nil, err
+		}
 	}
 	r := &Rejection{Step: ledgerdoc.AsString(open["step"]), Began: ledgerdoc.AsString(open["head"]), Violations: violations}
 	missing, err := l.missingCommits(r.Began, violations)
 	if err != nil {
 		return nil, err
 	}
+	r.Missing = missing
 	switch {
+	case len(violations) == 0:
+		r.Reason = "the " + r.Step + " " + beganOutside(r.Began) + ", so the commits it made cannot be accounted for"
 	case len(missing) > 0:
 		short := make([]string, len(missing))
 		for i, sha := range missing {
 			short[i] = ledgerdoc.Prefix(sha, 12)
 		}
-		r.Missing = missing
 		r.Reason = "commits a rejected report covered are not in this branch's history: " + strings.Join(short, ", ")
 	case len(violations) >= MaxViolations:
 		r.Reason = fmt.Sprintf("%d reports of this %s were rejected", len(violations), r.Step)
@@ -380,6 +391,23 @@ func (l *Ledger) Rejected() (*Rejection, error) {
 		return nil, nil
 	}
 	return r, nil
+}
+
+// stranded reports whether the open step can go on no way: the commit it began
+// at is not in the history, and `loop run` does not restart it. It restarts a
+// pass it opened that holds no review and nothing a rejected report locked, and
+// whose review still starts in the history.
+func (l *Ledger) stranded(open obj) (bool, error) {
+	head, err := l.home.head()
+	if err != nil {
+		return false, err
+	}
+	if l.git.IsAncestor(ledgerdoc.AsString(open["head"]), head) {
+		return false, nil
+	}
+	restarts := open[openedByKey] == openedByRun && open["reviewed"] == nil && open["locks"] == nil &&
+		l.git.IsAncestor(ledgerdoc.AsString(open["review_base"]), head)
+	return !restarts, nil
 }
 
 // missingCommits is the commits the rejected reports of a step begun at start

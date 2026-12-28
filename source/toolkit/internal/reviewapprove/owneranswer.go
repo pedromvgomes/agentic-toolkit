@@ -44,8 +44,8 @@ func (a OwnerAnswer) refusal(number int, finding string) Refusal {
 	return Refusal{
 		Missing: missing,
 		Remedy: fmt.Sprintf("reply `agtk: %s` on its question's thread, from an account that can push, and resolve both threads; "+
-			"or change the code and run agtk code-review run --pr %d --full; or reply on the finding's own thread with %q and a reason",
-			a.Clears, number, Marking),
+			"or change the code and run agtk code-review run --pr %d --full; or start a reply on the finding's own thread with %q",
+			a.Clears, number, markingForm),
 	}
 }
 

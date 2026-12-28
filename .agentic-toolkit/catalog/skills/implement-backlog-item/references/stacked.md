@@ -238,8 +238,9 @@ While `$base` is not `$source`, invoke `review-implementation --base "origin/$ba
 on. Otherwise pass neither.
 
 **After a move the review starts again at its first pass**, because the commits the `local` ledger names are
-rewritten. `begin` replaces such a ledger by itself, except one whose first pass was never recorded. So when
-`agtk code-review loop status --phase local` still answers `open` or `rejected` right after a move, set it
+rewritten. `begin` replaces such a ledger by itself, except one whose first pass was never recorded and holds
+a refused report. So when `agtk code-review loop status --phase local` still answers `rejected` right after a
+move, set it
 aside, as `begin` does with a lost one:
 
 ```bash

@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
 
@@ -494,7 +496,9 @@ func load(git reviewgit.Repo, h home) (*Ledger, string, error) {
 }
 
 // readStored is load's document. One that is lost because the branch was rewritten
-// is returned beside the reason, for what in it outlives that history.
+// is returned beside the reason, for what in it outlives that history. A ledger
+// its owner stopped is not lost that way while the branch is still the pull
+// request's the stop was given on (stopStands).
 func readStored(git reviewgit.Repo, h home) (obj, string, error) {
 	data, lost, err := h.read()
 	if data == nil {
@@ -508,16 +512,70 @@ func readStored(git reviewgit.Repo, h home) (obj, string, error) {
 		return nil, "unreadable: " + err.Error(), nil
 	}
 	ledger := doc.(obj)
-	if last := lastRecorded(ledger); last != "" {
-		head, err := h.head()
+	head, err := h.head()
+	if err != nil {
+		return nil, "", err
+	}
+	if why := rewritten(git, ledger, head); why != "" {
+		stands, err := stopStands(git, ledger, head)
 		if err != nil {
 			return nil, "", err
 		}
-		if !git.IsAncestor(last, head) {
-			return ledger, fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12)), nil
+		if !stands {
+			return ledger, why, nil
 		}
 	}
 	return ledger, "", reopenUnreliable(git, ledger, h.head)
+}
+
+// rewritten is why ledger is lost to a rewrite of the branch, whose head is head,
+// and "" when it is not. With no step recorded, the open step stands for the history, unless it
+// holds a rejected report or what one locked, or is marked unreliable: such a step
+// is rejected, and only its owner drops it.
+func rewritten(git reviewgit.Repo, ledger obj, head string) string {
+	last := lastRecorded(ledger)
+	if last == "" {
+		open, _ := ledger["open"].(obj)
+		if open["violations"] != nil || open["locks"] != nil || ledgerdoc.Truthy(ledger["unreliable"]) {
+			return ""
+		}
+		return firstStartLost(git, ledger, head)
+	}
+	if git.IsAncestor(last, head) {
+		return ""
+	}
+	return fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12))
+}
+
+// stopStands reports whether ledger's owner stopped it on the pull request whose
+// head is head. The ledger is kept by branch name, and a branch made again under a
+// deleted one's name is another change: GitHub leaves the head of a closed pull
+// request where it was.
+func stopStands(git reviewgit.Repo, ledger obj, head string) (bool, error) {
+	stop := stopped(ledger)
+	if stop == nil {
+		return false, nil
+	}
+	_, comment, _ := strings.Cut(ledgerdoc.AsString(stop["url"]), "/pull/")
+	number, _, _ := strings.Cut(comment, "#")
+	of, err := git.RemoteRef(loopstate.Remote, "refs/pull/"+number+"/head")
+	return of == head, err
+}
+
+// firstStartLost is why a ledger with no recorded step is not one of head's
+// history, and "" when it records a step, holds none open, or its open step
+// began in that history.
+func firstStartLost(git reviewgit.Repo, ledger obj, head string) string {
+	open := openStepOf(ledger)
+	if lastRecorded(ledger) != "" || open.Head == "" || git.IsAncestor(open.Head, head) {
+		return ""
+	}
+	return "its open step " + beganOutside(open.Head)
+}
+
+// beganOutside says that a step's start has left the branch's history.
+func beganOutside(start string) string {
+	return "began at " + ledgerdoc.Prefix(start, 12) + ", which is not in this branch's history"
 }
 
 // lastRecorded is the commit ledger's last step was recorded at, and "" when it

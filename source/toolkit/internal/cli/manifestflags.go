@@ -91,7 +91,7 @@ func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Env{
+	env := &Env{
 		Stdin:      inv.Env.Stdin,
 		Stdout:     inv.Env.Stdout,
 		Stderr:     inv.Env.Stderr,
@@ -99,7 +99,11 @@ func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 		ConfigPath: p.ConfigPath,
 		SourceDir:  p.SourceDir,
 		StackName:  p.StackName,
-	}, nil
+	}
+	if err := checkProjectPaths(env); err != nil {
+		return nil, err
+	}
+	return env, nil
 }
 
 // absAgainst returns path absolute, a relative one joined to workDir. An empty

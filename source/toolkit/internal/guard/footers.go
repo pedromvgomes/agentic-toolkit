@@ -89,6 +89,9 @@ func matchGeneratedWithLine(text string) bool {
 type word struct {
 	val   string
 	known bool
+	// opening is the literal text an unknown word starts with, such as the
+	// option of `-m"$msg"`.
+	opening string
 }
 
 func (w word) is(names ...string) bool {
@@ -124,6 +127,9 @@ func resolveWord(w *syntax.Word) word {
 		return !expands
 	})
 	if expands {
+		if lit, ok := w.Parts[0].(*syntax.Lit); ok {
+			return word{opening: lit.Value}
+		}
 		return word{}
 	}
 	fields, err := expand.Fields(nil, w)
@@ -165,44 +171,31 @@ func gitPublishedFiles(args []word, cwd string) (bool, []string) {
 		return false, nil
 	}
 	rest := args[i+1:]
-	switch {
-	case args[i].is("commit"):
-	case args[i].is("tag"):
-		if !tagCarriesMessage(rest) {
-			return false, nil
-		}
-	default:
+	if !args[i].is("commit") && (!args[i].is("tag", "merge") || !carriesMessage(rest)) {
 		return false, nil
 	}
-	var files []string
-	for j, a := range rest {
-		if p, ok := valueOf(rest, j, "--file"); ok {
-			files = append(files, p)
-		} else if a.is("-F") && j+1 < len(rest) && rest[j+1].known {
-			files = append(files, rest[j+1].val)
-		} else if p, ok := a.hasPrefix("-F"); ok && p != "" {
-			files = append(files, p)
-		}
-	}
-	return true, resolvePaths(files, dir)
+	return true, resolvePaths(messageFiles(rest, "--file"), dir)
 }
 
-// tagCarriesMessage separates an annotated tag, whose message is published
-// text, from a lightweight tag, which carries none.
-func tagCarriesMessage(args []word) bool {
-	for _, a := range args {
-		if !a.known {
-			continue
-		}
-		if strings.HasPrefix(a.val, "--") {
-			if a.is("--message", "--file") || strings.HasPrefix(a.val, "--message=") || strings.HasPrefix(a.val, "--file=") {
-				return true
-			}
-		} else if strings.HasPrefix(a.val, "-m") || strings.HasPrefix(a.val, "-F") {
-			return true
+// messageOption matches a word that gives git a message or its file.
+var messageOption = regexp.MustCompile(`^(?:-[^-]*[mF]|--(?:message|file)(?:=|$))`)
+
+// carriesMessage separates an annotated tag, or a merge given its message,
+// whose text is published, from a lightweight tag, which carries none, and a
+// merge that writes its own.
+func carriesMessage(args []word) bool {
+	return slices.ContainsFunc(args, func(a word) bool { return messageOption.MatchString(a.val + a.opening) })
+}
+
+// messageFiles is the files args names with -F or the long flag.
+func messageFiles(args []word, flag string) []string {
+	files := shortValues(args, "F")
+	for j := range args {
+		if p, ok := valueOf(args, j, flag); ok {
+			files = append(files, p)
 		}
 	}
-	return false
+	return files
 }
 
 // ghPublishedFiles reports whether a gh invocation publishes text and the
@@ -240,58 +233,36 @@ func ghPublishedFiles(args []word, cwd string) (bool, []string) {
 	}
 	var fileFlag string
 	switch {
-	case cmd.is("pr") && sub.is("create", "edit", "comment", "review"):
+	case cmd.is("pr") && sub.is("create", "new", "edit", "comment", "review", "merge", "close", "reopen", "revert"):
 		fileFlag = "--body-file"
-	case cmd.is("issue") && sub.is("create", "comment", "edit"):
+	case cmd.is("issue") && sub.is("create", "new", "comment", "edit", "close", "reopen"):
 		fileFlag = "--body-file"
-	case cmd.is("release") && sub.is("create", "edit"):
+	case cmd.is("release") && sub.is("create", "new", "edit"):
 		fileFlag = "--notes-file"
 	case cmd.is("api"):
 		return true, resolvePaths(ghAPIFiles(args[i+1:]), cwd)
 	default:
 		return false, nil
 	}
-	rest := args[s+1:]
-	var files []string
-	for j := range rest {
-		if p, ok := valueOf(rest, j, fileFlag); ok {
-			files = append(files, p)
-		} else if rest[j].is("-F") && j+1 < len(rest) && rest[j+1].known {
-			files = append(files, rest[j+1].val)
-		} else if p, ok := rest[j].hasPrefix("-F"); ok && p != "" {
-			files = append(files, p)
-		}
-	}
-	return true, resolvePaths(files, cwd)
+	return true, resolvePaths(messageFiles(args, fileFlag), cwd)
 }
 
 // ghAPIFiles picks the path out of each key=@path field and the request
 // body file an --input flag names; a plain key=value field reads no file.
 func ghAPIFiles(args []word) []string {
 	var files []string
-	for j, a := range args {
+	fields := shortValues(args, "fF")
+	for j := range args {
 		if p, ok := valueOf(args, j, "--input"); ok {
 			files = append(files, p)
-			continue
 		}
-		var field string
-		var ok bool
-		if a.is("-f", "-F") && j+1 < len(args) && args[j+1].known {
-			field, ok = args[j+1].val, true
-		} else if v, attached := a.hasPrefix("-F"); attached && v != "" {
-			field, ok = v, true
-		} else if v, attached := a.hasPrefix("-f"); attached && v != "" {
-			field, ok = v, true
-		} else {
-			for _, flag := range []string{"--field", "--raw-field"} {
-				if field, ok = valueOf(args, j, flag); ok {
-					break
-				}
+		for _, flag := range []string{"--field", "--raw-field"} {
+			if field, ok := valueOf(args, j, flag); ok {
+				fields = append(fields, field)
 			}
 		}
-		if !ok {
-			continue
-		}
+	}
+	for _, field := range fields {
 		if key, value, _ := strings.Cut(field, "="); key != "" && strings.HasPrefix(value, "@") {
 			files = append(files, strings.TrimPrefix(value, "@"))
 		}
@@ -309,6 +280,28 @@ func valueOf(args []word, j int, flag string) (string, bool) {
 		return args[j+1].val, true
 	}
 	return "", false
+}
+
+// shortValues reads, in each word of args, the value of the first short option
+// that letters names, given attached or as the next word, on its own or in a
+// cluster such as `-aF`. Which options before it take a value is not known, so
+// the rest of `-mFix` reads as a value of -F too: at worst that has a file read
+// needlessly.
+func shortValues(args []word, letters string) []string {
+	var values []string
+	for j, a := range args {
+		cluster, ok := a.hasPrefix("-")
+		at := strings.IndexAny(cluster, letters)
+		if !ok || strings.HasPrefix(cluster, "-") || at < 0 {
+			continue
+		}
+		if value := cluster[at+1:]; value != "" {
+			values = append(values, value)
+		} else if j+1 < len(args) && args[j+1].known {
+			values = append(values, args[j+1].val)
+		}
+	}
+	return values
 }
 
 func joinPath(dir, path string) string {
@@ -774,6 +767,25 @@ func appendJSONStrings(texts []string, v any) []string {
 
 var gitOrGhWordRe = regexp.MustCompile(`\b(?:git|gh)\b`)
 
+// textStart matches what a text can follow in a command: a quote, an escaped
+// newline, or an option's `=`, each with the field name of `-f body=text`. A
+// footer there opens a line of the published text while the command's own line
+// starts elsewhere. A closing quote matches as well: at worst that refuses a
+// message whose words after a quoted name read as a footer.
+var textStart = regexp.MustCompile(`["'](?:[-\w]+=)*|\\n|\s-[-\w]+=(?:\w+=)?|\s-[-\w]+ \w+=|\s--trailer `)
+
+// quotedLabel matches a footer's label quoted on its own, as a message about
+// footers or a search for one writes it.
+var quotedLabel = regexp.MustCompile(`(?i)["'](?:co-authored-by:|claude-session:|generated with)\\?["']`)
+
+// splitTexts returns the command with every text in it on a line of its own.
+// Where a text starts is read off the command as written, not worked out from
+// what the shell would make of it: every way of carrying a text to the
+// publishing call that is not modelled would be a way past the guard.
+func splitTexts(command string) string {
+	return textStart.ReplaceAllString(quotedLabel.ReplaceAllString(command, ""), "$0\n")
+}
+
 type hookPayload struct {
 	ToolName  string `json:"tool_name"`
 	ToolInput struct {
@@ -798,7 +810,7 @@ func DecideFooters(payload []byte) Decision {
 	// The whole command text is inspected, not only the publishing call's
 	// arguments: `echo … | git commit -F -` carries its message outside
 	// the call.
-	texts := []string{command}
+	texts := []string{command, splitTexts(command)}
 	file, err := parseCommand(command)
 	if err != nil {
 		// Writing the command in syntax the parser rejects, such as a

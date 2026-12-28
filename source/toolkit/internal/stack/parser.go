@@ -388,12 +388,17 @@ const gitSuffix = ".git"
 const gitBoundary = ".git/"
 
 // splitAtRef splits at the rightmost '@', returning (left, right). If no
-// '@' is present, returns (s, "").
+// '@' is present, returns (s, ""). `@HEAD` is the default branch, which is
+// what naming no ref means everywhere past the parser, so it returns "" too.
 func splitAtRef(s string) (left, right string) {
+	left, right = s, ""
 	if i := strings.LastIndex(s, "@"); i >= 0 {
-		return s[:i], s[i+1:]
+		left, right = s[:i], s[i+1:]
 	}
-	return s, ""
+	if right == "HEAD" {
+		right = ""
+	}
+	return left, right
 }
 
 // validateBareName enforces per-category name shape on a bare entry name.

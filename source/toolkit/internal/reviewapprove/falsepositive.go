@@ -10,6 +10,7 @@ package reviewapprove
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
@@ -21,6 +22,9 @@ import (
 // defect", and a defect cleared by a click is the checklist this design
 // removed --force to avoid.
 const Marking = "agtk: false positive"
+
+// markingForm is the first line of a reply that marks one, as a refusal asks for it.
+const markingForm = Marking + ": <reason>"
 
 // FalsePositive is one finding somebody with write access has said is not a
 // defect.
@@ -37,26 +41,27 @@ type FalsePositive struct {
 // to type and the syntax approval accepts are one format, and two definitions
 // of it drift into a gate nobody can pass.
 //
-// The marking opens a line, so a reply quoting the syntax while arguing
-// against it does not clear anything. What follows on that line is the reason,
-// and where the line carries none the rest of the reply is.
+// The marking opens the reply, after any lines quoted with ">", and is followed
+// by a punctuation mark or the end of its line, then the reason, which holds a
+// letter or a digit. Anywhere else the words are talked about rather than said:
+// a reply arguing against the marking, a question about it and an example of it
+// in a code block clear nothing.
 func markFalsePositive(body string) (FalsePositive, bool) {
-	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if len(trimmed) < len(Marking) || !strings.EqualFold(trimmed[:len(Marking)], Marking) {
-			continue
-		}
-		reason := strings.TrimSpace(strings.TrimLeft(trimmed[len(Marking):], " \t:.,-–—"))
-		if reason == "" {
-			reason = strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
-		}
-		if reason == "" {
-			return FalsePositive{}, false
-		}
-		return FalsePositive{Reason: reason}, true
+	text := strings.TrimSpace(body)
+	for strings.HasPrefix(text, ">") {
+		_, text, _ = strings.Cut(text, "\n")
+		text = strings.TrimSpace(text)
 	}
-	return FalsePositive{}, false
+	opening := text[:min(len(text), len(Marking))]
+	if !strings.EqualFold(opening, Marking) {
+		return FalsePositive{}, false
+	}
+	tail := strings.TrimLeft(text[len(opening):], " \t\r")
+	reason := strings.TrimLeft(tail, "\n:.,-–—")
+	if reason == tail || !strings.ContainsFunc(reason, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return FalsePositive{}, false
+	}
+	return FalsePositive{Reason: strings.TrimSpace(reason)}, true
 }
 
 // clearedBy reports whether any reply on a thread marks its finding a false

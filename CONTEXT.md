@@ -243,8 +243,8 @@ _Avoid_: postponement, won't-fix, waiver
 **Acceptance**:
 A RED or AMBER **Finding** its owner has decided to live with, of either **Origin**, an introduced
 RED included; never a GREEN remark or a prompt-injection finding, which is left for a person.
-It covers the pass it was recorded in, so a later pass that reports the same finding needs the
-owner's acceptance again. The owner records it by running `agtk code-review accept`, which is not
+It stands for the rest of the review phase: a later pass's finding of the same risk, in the same
+unchanged code and no more severe, is a **Dismissal** on that ground, whatever fingerprint the review gave it. The owner records it by running `agtk code-review accept`, which is not
 pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
 own decision, and the checker refuses an acceptance with no such record. It names the risk that
 remains and an open issue tracking the fix, or none. It is not a **Triage** decision, a
@@ -567,7 +567,8 @@ _Avoid_: retry, rework, patch
 
 **Owner question**:
 A **Comment thread** the App opens on a pull request when the review loop cannot go on without its
-owner's decision, with `agtk:needs-human` on the pull request. Answered by a reply from an account
+owner's decision, with `agtk:needs-human` on the pull request. One about the pass cap only offers more
+passes: nothing waits for it, and it adds no label. Answered by a reply from an account
 with write access other than the App. The label is only a signal, and taking it off answers nothing. It is not a **Finding** and its post is not a **Review**.
 _Avoid_: escalation, prompt, approval request
 
@@ -577,7 +578,8 @@ that is not **Worth fixing** is dismissed with its callers cited as evidence, wh
 scenario** would damage if it could happen, or, when something reaches it, with the unlikely
 conditions it needs as the reason; one that is reachable and leaks, corrupts or bypasses
 access is never dismissed on that ground. One whose whole harm the **Threat model** accepts is dismissed
-on that entry, unless the change edits the document. A `security:prompt-injection` finding is never dismissed at
+on that entry, unless the change edits the document, and one that repeats a risk under **Acceptance** is
+dismissed as that risk. A `security:prompt-injection` finding is never dismissed at
 all. A finding dismissed for yielding nothing needs a cited line showing who can write its hostile input,
 that writer already holding at least what the failure would give them, on the same axis, and a reason
 why the gap it comes from is not worth closing where it starts. A change
@@ -585,7 +587,8 @@ that removes the behaviour a finding concerns is never its fix, unless the findi
 that the code should not exist.
 Never handed to a **Reviewer**. On a pull request a dismissal is
 published as a **False positive** marking, an `agtk: false positive` reply on the finding's
-**Comment thread**, which is what clears it for **Approval**; a local one lives in a run-state
+**Comment thread**, which is what clears it for **Approval**, except one dismissed as an accepted risk
+of the phase, which keeps blocking it as the accepted **Finding** does; a local one lives in a run-state
 ledger outside the reviewed tree. The **Dismissal check** reads them from there.
 _Avoid_: rejection, suppression
 
@@ -593,7 +596,8 @@ _Avoid_: rejection, suppression
 The one run, before a review phase ends, that re-reads only the **Dismissal**s against the
 code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
 left unanswered because the passes ran out. Its verdict is final: a dismissal it overturns goes
-back to the **Fixer** as a fix, and the fix is covered by the next review of the fix commits but
+back to the **Fixer** as a fix, or to the owner when it repeats an accepted risk and the check could
+only not tell the two apart, and the fix is covered by the next review of the fix commits but
 is not itself checked again; at the cap, that fix is a commit no review has read.
 _Avoid_: second opinion, appeal, audit
 
@@ -1151,9 +1155,9 @@ The stored record of one model request's token use: input, output, cache-creatio
 counts, the model that produced them, and the **Project**, repo, **Claude account**, **Monitoring
 environment**, **Session id**, parent **Session id**, skill and agent it belongs to. The
 **Project**, repo, **Claude account**, parent **Session id**, skill and agent fields are each null
-when they cannot be determined, never an empty string. Identified by the request's `request_id`, so
-**Ingest** is an upsert and a re-sent row adds nothing. Holds counts and never a dollar amount; cost
-is computed from it at query time against the **Price table**.
+when they cannot be determined, never an empty string. Identified by the request's `request_id`:
+**Ingest** keeps the first copy it receives, and a re-sent row changes nothing. Holds counts and never a
+dollar amount; cost is computed from it at query time against the **Price table**.
 _Avoid_: event, record, entry, cost row
 
 **Session id**:
@@ -1208,7 +1212,7 @@ if it has one and the **Monitoring environment**. `agtk session init` gives it f
 which is how a repo opts in to monitoring. For a session `agtk` starts, it is given only by an `agtk` that
 itself runs in a session with a **Session id**, so a repo that never opted in is not measured. When it
 asks the **Collector** to wait for the parent, the new session's rows are stamped with the parent's
-**Active skill** at that moment. Without a registration, a session's rows are not collected.
+**Active skill** at that moment, or when `agtk` itself started for a session it starts. Without a registration, a session's rows are not collected.
 _Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:

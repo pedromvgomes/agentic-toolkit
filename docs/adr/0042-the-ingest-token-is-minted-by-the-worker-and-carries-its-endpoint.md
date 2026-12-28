@@ -1,6 +1,7 @@
 # The ingest token is minted by the Worker and carries its endpoint
 
 Amended by `docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md`: the daemon and its diagnostics are `agtk monitor`; `agtk usage login` and `logout` stay.
+Amended by `docs/adr/0075-the-login-keeps-no-pending-state-and-a-token-lasts-a-year.md`: how a login is held and how long a token lasts.
 
 ADR 0027 gives ingest a per-user write-only key and leaves two things open: where the Collector learns the
 endpoint it sends to, and how a person obtains the key. Both matter once the key is worth stealing. A key

@@ -152,17 +152,18 @@ agtk code-review loop status --phase local   # or --phase pr
 - **`open`** without them — a step began and recorded nothing. Run that step again from its start; `begin`
   for the same step resumes it at the HEAD it began at, with `--resume` when `status` reports
   `head_moved`, so the commits made since are checked as part of that step when it is recorded.
-  When `begin --resume` refuses because HEAD no longer descends from where the step began, those
-  commits cannot be accounted for → **stop** (`agtk:failed` before the pull request exists,
-  `agtk:needs-human` after), naming the phase and those commits.
+  When `begin` refuses because the commit the step began at is not in the history, it is a pass
+  `loop run` opened that holds no review: `agtk code-review loop run` restarts it at HEAD. Every
+  other step whose start left the history reads `rejected`, or its ledger is lost.
 - **`clean`** holds only for the head it was reached at, and `status` answers it only there: the
   loop is done, so go on to the step after it without another pass. When commits sit past that
   head, `status` answers `review` from the clean head to HEAD and the loop runs that pass, which
   counts against the cap, or `capped` when no pass is left, which is acted on as that outcome
   is.
 - **A lost ledger** — absent although the progress comment or the pull request shows the loop
-  under way, unreadable, or recording a head no longer in the branch's history — is replaced by
-  `begin`. A `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
+  under way, unreadable, or recording a head no longer in the branch's history, or, with no
+  step recorded and no report refused, holding open a step that began at such a commit — is replaced by
+  `begin`. A phase its owner stopped is not lost to a rewrite of the pull request's branch. A `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
   report, and unattended the closing or stop comment, says the ledger was lost and the phase
   restarted. A rebase at step 7 rewrites every head the `local` ledger recorded, so a restart
   whose source moved always restarts that phase. The `pr` ledger is not lost that way: once the

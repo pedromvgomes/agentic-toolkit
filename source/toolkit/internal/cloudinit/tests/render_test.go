@@ -41,6 +41,7 @@ func newCheckout(t *testing.T, root, name string) string {
 	writeFile(t, filepath.Join(dir, ".agentic-toolkit", "catalog", "stacks", "s.yaml"), "commands:\n  - hello\n")
 	writeFile(t, filepath.Join(dir, ".agentic-toolkit", "catalog", "commands", "hello.md"), "---\ndescription: Say hello\n---\n\nSay hello.\n")
 	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
 	agtkIn(t, dir, "lock")
 	return dir
 }

@@ -183,6 +183,71 @@ func TestMoreHasTheRejectedStepReportAgain(t *testing.T) {
 	}
 }
 
+func TestMoreAtTheCapGivesTwoPassesUpToTen(t *testing.T) {
+	t.Parallel()
+	for taken, max := range map[int]int64{1: 3, 9: 10} {
+		a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+			for n := range taken {
+				p.pass(taken, nil)
+				p.commit(n + 1)
+			}
+			return reviewrun.Finding{}
+		})
+		a.reply("owner", "agtk: more", 1)
+		a.apply()
+		if status, _ := a.phase(); status["next"] != "review" || ledgerdoc.AsInt(status["max"]) != max {
+			t.Errorf("after more at %d passes the phase is %v with a cap of %v, want %d", taken, status["next"], status["max"], max)
+		}
+	}
+}
+
+func TestTheCapIsOfferedAndNeverWaitedFor(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.pass(1, nil)
+	p.commit(1)
+	n := newAskNet(p)
+	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
+		t.Fatalf("the cap is not asked about: %v\n%s", err, out)
+	}
+	if slices.ContainsFunc(n.posts, func(p string) bool { return strings.Contains(p, "label") }) {
+		t.Errorf("an offer labelled the pull request: %v", n.posts)
+	}
+	if got := storedQuestions(t, p.work); len(got) != 1 || got[0].Closed || got[0].Waits() {
+		t.Errorf("the offer is held as %+v, want one that stays open and is not waited for", got)
+	}
+	n.posts = nil
+	a := asked{n, n.questions()[0].ID}
+	seam := a.seam()
+	seam.getenv, seam.ghToken = environment(nil), func(context.Context) (string, error) { return "", errors.New("no gh") }
+	n.perms = map[string]string{"owner": "admin"}
+	for _, want := range []string{"no answer yet: ", "applied: "} {
+		if out, err := a.answersWith(true, seam); err != nil || !strings.Contains(out, want) || len(n.posts) != 0 {
+			t.Errorf("an offer that never labelled the pull request wrote %v with no token: %v, want %q\n%s", n.posts, err, want, out)
+		}
+		a.reply("owner", "agtk: more", 1)
+	}
+}
+
+func TestAnOfferOnNoThreadDoesNotKeepTheLabel(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		f, entry := injection()
+		p.pass(1, []reviewrun.Finding{f}, entry)
+		p.commit(1)
+		return f
+	})
+	a.reply("owner", "agtk: cleared", 1)
+	a.refused = []string{"DELETE /issues/7/labels"}
+	if out, err := a.answersWith(true, a.seam()); err == nil {
+		t.Fatalf("a label that stays on is not reported:\n%s", out)
+	}
+	a.refused, a.posts = nil, nil
+	if out := a.apply(); !strings.Contains(out, "not asked: ") || !slices.Equal(a.posts, []string{unlabelled}) {
+		t.Errorf("running it again wrote %v, want the label's removal alone\n%s", a.posts, out)
+	}
+}
+
 func askedInjection(p prPhase) reviewrun.Finding {
 	f, entry := injection()
 	p.pass(5, []reviewrun.Finding{f}, entry)
@@ -343,6 +408,22 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 	}
 	if status, _ := a.phase(); status["next"] != "review" || !slices.Equal(a.posts, []string{unlabelled}) {
 		t.Errorf("both answers leave %v, and wrote %v", status["next"], a.posts)
+	}
+}
+
+func TestEveryUnansweredQuestionButTheOfferKeepsTheLabel(t *testing.T) {
+	t.Parallel()
+	for name, a := range map[string]asked{"a bug": askedBug(t), "a rejected step": askedAfter(t, rejectedStep), "an injection": askedAfter(t, askedInjection)} {
+		if out := a.apply(); !strings.Contains(out, "no answer yet: ") {
+			t.Errorf("%s is not read as unanswered:\n%s", name, out)
+		}
+		a.threads[len(a.threads)-1].id = 999
+		if out := a.apply(); !strings.Contains(out, "not asked: ") {
+			t.Errorf("%s is not read as on no thread:\n%s", name, out)
+		}
+		if len(a.posts) != 0 {
+			t.Errorf("%s is waited for, and answers wrote %v", name, a.posts)
+		}
 	}
 }
 
@@ -683,5 +764,27 @@ func TestADeferralAtTheCapTakesOnePassAndNoCommit(t *testing.T) {
 	status, _ := a.phase()
 	if status["next"] != "review" || ledgerdoc.AsInt(status["max"]) != 3 || loopGit(t, a.p.work, "ls-remote", "origin", "refs/heads/feature/x") != before {
 		t.Errorf("a deferral after 2 of 2 passes leaves %v of %v", status["next"], status["max"])
+	}
+}
+
+// A step begin opened whose start was amended away holds no refused report, and
+// is asked about all the same; `more` drops it.
+func TestAStrandedStepIsAskedAboutAndMoreDropsIt(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.pass(5, nil)
+		p.commit(1)
+		p.begin(5)
+		loopGit(p.t, p.work, "commit", "--quiet", "--amend", "-m", "reworded")
+		p.headSHA = loopGit(p.t, p.work, "rev-parse", "HEAD")
+		loopGit(p.t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
+		return bug(4, "none")
+	})
+	wantIn(t, a.threads[len(a.threads)-1].body, "so the commits it made cannot be accounted for",
+		"- `agtk: more`: the step is dropped, and the loop goes on from the last one it recorded.\n")
+	a.reply("owner", "agtk: more", 1)
+	a.apply()
+	if status, _ := a.phase(); status["next"] != "review" {
+		t.Errorf("after more the phase is %v", status["next"])
 	}
 }

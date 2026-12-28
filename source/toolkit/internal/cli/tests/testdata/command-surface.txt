@@ -72,6 +72,7 @@ pr wait: --cap --fail-fast --json --lydite-app --poll --wait-for-referral
 render: --cache --dry-run --force --scope --with --yes
 session:
 session init:
+session prompt:
 status: --cache --json --scope
 sync: --cache --dry-run --force --scope
 update: --check --no-completion --yes

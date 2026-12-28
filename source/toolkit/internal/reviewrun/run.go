@@ -107,6 +107,9 @@ type Options struct {
 	// Only a caller that will start no run may set it: the paths it reports
 	// are real, and nothing is behind them.
 	Preview bool
+	// Monitor gives each run the panel makes its own session. The zero value
+	// gives none.
+	Monitor provider.Monitor
 
 	// invoker is the seam the driver is reached through. Nil means the real
 	// one; tests supply their own.
@@ -545,7 +548,7 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 
 	inv := opts.invoker
 	if inv == nil {
-		inv = driverInvoker{binary: opts.Binary}
+		inv = driverInvoker{binary: opts.Binary, monitor: opts.Monitor}
 	}
 	sched := newScheduler(opts.MaxParallel, inv.Limit)
 

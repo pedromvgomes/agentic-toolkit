@@ -48,7 +48,8 @@ type children struct {
 // child is a session started from within another one.
 type child struct {
 	parentID string
-	// start is when the registration was received.
+	// start is the time the parent's prompt and skill are read at. It can be long
+	// before the registration was received, so nothing else is timed from it.
 	start    time.Time
 	lastSeen time.Time
 	// waiting is true until the child settles. held is used only while it is,
@@ -78,13 +79,13 @@ func newChildren() *children {
 	}
 }
 
-// startChild starts a child that settles settleAfter after start, when given
-// awaitParent and a parentID. Any other registration that names no other parent
+// startChild starts a child that settles settleAfter after its registration was
+// received, when given awaitParent and a parentID. Any other registration that names no other parent
 // than an earlier child of id has leaves that child as it is: a session's own
 // hook registers it again, and must not undo what started it. In every other
 // case the earlier child is settled if it still waits, leaving its send to run
 // on its own, and forgotten.
-func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Time) {
+func (s *Server) startChild(id, parentID string, awaitParent bool, start, received time.Time) {
 	now := s.now()
 	c := s.children
 	c.mu.Lock()
@@ -109,7 +110,7 @@ func (s *Server) startChild(id, parentID string, awaitParent bool, start time.Ti
 		ch.parentPromptID, ch.parentSkill = s.workAt(parentID, start)
 		return
 	}
-	s.after(settleAfter-now.Sub(start), func() { s.settle(ch) })
+	s.after(settleAfter-now.Sub(received), func() { s.settle(ch) })
 }
 
 // settle settles ch and forwards its rows, unless something else settled it.
@@ -145,7 +146,8 @@ func (s *Server) take(chs ...*child) *settlement {
 }
 
 // workAt returns the prompt the main agent's work at the time belongs to and
-// its skill, nil where unknown. A registration does not say which agent started
+// its skill, nil where unknown: when the parent's labels were evicted or a restart
+// lost them, a prompt opened after at never stands in. A registration does not say which agent started
 // the child, so the child counts as started by the main agent.
 func (s *Server) workAt(sessionID string, at time.Time) (promptID, skill *string) {
 	id, ok := s.labels.promptAt(sessionID, at)

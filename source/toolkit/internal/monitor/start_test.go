@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -31,7 +32,7 @@ const (
 // the port quiet.
 type fakeWorld struct {
 	mu          sync.Mutex
-	port        Result
+	port        sessionreg.Result
 	answerAfter int
 	neverAnswer bool
 	aliveFor    int
@@ -46,16 +47,16 @@ type fakeWorld struct {
 	probes    int
 }
 
-func (w *fakeWorld) probe(context.Context, int) Result {
+func (w *fakeWorld) probe(context.Context, int) sessionreg.Result {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.probes++
 	if len(w.spawned) > 0 && !w.neverAnswer {
 		if w.pending > 0 {
 			w.pending--
-			return Result{Kind: None}
+			return sessionreg.Result{Kind: sessionreg.None}
 		}
-		w.port = Result{Kind: Daemon, Version: startVersion, PID: newPID, KeyID: startKeyID, Destination: startDest}
+		w.port = sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: newPID, KeyID: startKeyID, Destination: startDest}
 	}
 	return w.port
 }
@@ -83,7 +84,7 @@ func (w *fakeWorld) signal(pid int, sig syscall.Signal) error {
 	}
 	w.signalled = append(w.signalled, pid)
 	w.events = append(w.events, "signal")
-	w.port = Result{Kind: None}
+	w.port = sessionreg.Result{Kind: sessionreg.None}
 	return nil
 }
 
@@ -139,7 +140,7 @@ func wantStartError(t *testing.T, err error, parts ...string) {
 }
 
 func TestStartWithoutATokenSpawnsNothingAndNamesLogin(t *testing.T) {
-	w := &fakeWorld{port: Result{Kind: None}, tokenErr: usagetoken.ErrNoToken}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, tokenErr: usagetoken.ErrNoToken}
 	_, err := Start(context.Background(), w.config(t.TempDir()))
 	wantStartError(t, err, "agtk usage login")
 	if strings.Contains(err.Error(), "AGTK_USAGE_TOKEN") {
@@ -151,7 +152,7 @@ func TestStartWithoutATokenSpawnsNothingAndNamesLogin(t *testing.T) {
 }
 
 func TestStartSpawnsOnceAndSucceedsOnlyWhenThisVersionAnswers(t *testing.T) {
-	w := &fakeWorld{port: Result{Kind: None}, answerAfter: 3}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, answerAfter: 3}
 	out, err := Start(context.Background(), w.config(t.TempDir()))
 	if err != nil || out.Message != "started (pid 5151)" {
 		t.Fatalf("Start = %+v, %v", out, err)
@@ -170,7 +171,7 @@ func TestStartLeavesACollectorOfThisVersionRunning(t *testing.T) {
 	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}, aliveFor: 1 << 30}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}, aliveFor: 1 << 30}
 	cfg := w.config(dir)
 	cfg.CollectorRunning = func(string) (bool, error) { return true, nil }
 	out, err := Start(context.Background(), cfg)
@@ -200,7 +201,7 @@ func TestStartRefusesAMatchingListenerThisStateDirectoryDoesNotRecord(t *testing
 				}
 			}
 			w := &fakeWorld{
-				port:     Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest},
+				port:     sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest},
 				aliveFor: 5,
 				lockFree: c.lockFree,
 			}
@@ -220,7 +221,7 @@ func TestStartReplacesACollectorOfAnotherVersionOnlyOnceItHasExited(t *testing.T
 			if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 				t.Fatal(err)
 			}
-			w := &fakeWorld{port: Result{Kind: Daemon, Version: old, PID: oldPID}, aliveFor: 5}
+			w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.Daemon, Version: old, PID: oldPID}, aliveFor: 5}
 			out, err := Start(context.Background(), w.config(dir))
 			if err != nil || out.Message != "started (pid 5151)" {
 				t.Fatalf("Start = %+v, %v", out, err)
@@ -236,7 +237,7 @@ func TestStartReplacesACollectorOfAnotherVersionOnlyOnceItHasExited(t *testing.T
 }
 
 func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
-	for name, old := range map[string]Result{
+	for name, old := range map[string]sessionreg.Result{
 		"key id":      {KeyID: "k_old", Destination: startDest},
 		"destination": {KeyID: startKeyID, Destination: "sha256:old"},
 		"unreported":  {},
@@ -246,7 +247,7 @@ func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
 			if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 				t.Fatal(err)
 			}
-			old.Kind, old.Version, old.PID = Daemon, startVersion, oldPID
+			old.Kind, old.Version, old.PID = sessionreg.Daemon, startVersion, oldPID
 			w := &fakeWorld{port: old, aliveFor: 5}
 			out, err := Start(context.Background(), w.config(dir))
 			if err != nil || out.Message != "started (pid 5151)" {
@@ -264,11 +265,11 @@ func TestStartReplacesACollectorRecordedOnAnotherPort(t *testing.T) {
 	if err := WritePid(dir, oldPID, 40001, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 5}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, aliveFor: 5}
 	cfg := w.config(dir)
-	cfg.Probe = func(ctx context.Context, port int) Result {
+	cfg.Probe = func(ctx context.Context, port int) sessionreg.Result {
 		if port == 40001 {
-			return Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}
+			return sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}
 		}
 		return w.probe(ctx, port)
 	}
@@ -289,7 +290,7 @@ func TestStartWaitsForADrainingCollectorBeforeSpawning(t *testing.T) {
 	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 5}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, aliveFor: 5}
 	out, err := Start(context.Background(), w.config(dir))
 	if err != nil || out.Message != "started (pid 5151)" {
 		t.Fatalf("Start = %+v, %v", out, err)
@@ -304,7 +305,7 @@ func TestStartSpawnsNothingWhileADrainingCollectorOutlivesTheWait(t *testing.T) 
 	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1 << 30}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, aliveFor: 1 << 30}
 	cfg := w.config(dir)
 	cfg.StopWait = 30 * time.Millisecond
 	_, err := Start(context.Background(), cfg)
@@ -321,7 +322,7 @@ func TestStartIgnoresARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
 			if err := WritePid(dir, oldPID, port, 0); err != nil {
 				t.Fatal(err)
 			}
-			w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1 << 30, lockFree: true}
+			w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, aliveFor: 1 << 30, lockFree: true}
 			out, err := Start(context.Background(), w.config(dir))
 			if err != nil || out.Message != "started (pid 5151)" {
 				t.Fatalf("Start = %+v, %v", out, err)
@@ -348,7 +349,7 @@ func TestStartFailsWhenTheListenerIsNotTheRecordedCollector(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			w := &fakeWorld{port: Result{Kind: None}}
+			w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 			cfg := w.config(dir)
 			cfg.Wait = 30 * time.Millisecond
 			cfg.CollectorRunning = func(string) (bool, error) { return !c.lockFree, nil }
@@ -369,7 +370,7 @@ func TestStartFailsWhenTheListenerIsNotTheRecordedCollector(t *testing.T) {
 
 func TestStartFailsWithoutSpawningWhenTheStopFails(t *testing.T) {
 	// No pid file names the daemon, so the stop refuses to signal it.
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: "v0.33.0", PID: oldPID}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.Daemon, Version: "v0.33.0", PID: oldPID}}
 	_, err := Start(context.Background(), w.config(t.TempDir()))
 	wantStartError(t, err, "4242")
 	var se *StopError
@@ -386,7 +387,7 @@ func TestStartRefusesAForeignListener(t *testing.T) {
 	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := &fakeWorld{port: Result{Kind: Foreign}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.Foreign}}
 	_, err := Start(context.Background(), w.config(dir))
 	wantStartError(t, err, "47123", "usage.collector_port")
 	if len(w.spawned) != 0 || len(w.signalled) != 0 {
@@ -401,7 +402,7 @@ func TestStartNamesTheLogAndLeavesTheChildRunningWhenItNeverAnswers(t *testing.T
 		Dir:          dir,
 		Port:         startPort,
 		Version:      startVersion,
-		Probe:        func(context.Context, int) Result { return Result{Kind: None} },
+		Probe:        func(context.Context, int) sessionreg.Result { return sessionreg.Result{Kind: sessionreg.None} },
 		ResolveToken: func() (string, string, error) { return startKeyID, startDest, nil },
 		Args:         []string{"sleep", "60"},
 		Spawn: func(cmd *exec.Cmd) error {
@@ -434,7 +435,7 @@ func TestStartSpawnsThisExecutableDetachedWithTheLogAndARestrictedEnvironment(t 
 		t.Setenv(name, "value-of-"+name)
 	}
 	dir := t.TempDir()
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	cfg := w.config(dir)
 	cfg.Args = nil
 	if _, err := Start(context.Background(), cfg); err != nil {
@@ -500,7 +501,7 @@ func TestStartReleasesARealChild(t *testing.T) {
 	if err != nil {
 		t.Skipf("true unavailable: %v", err)
 	}
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	cfg := w.config(t.TempDir())
 	cfg.Args = []string{truePath}
 	var started *exec.Cmd
@@ -521,7 +522,7 @@ func TestStartReleasesARealChild(t *testing.T) {
 
 func TestConcurrentStartsSpawnOneCollector(t *testing.T) {
 	dir := t.TempDir()
-	w := &fakeWorld{port: Result{Kind: None}, answerAfter: 5}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, answerAfter: 5}
 	var wg sync.WaitGroup
 	outs := make([]string, 2)
 	errs := make([]error, 2)
@@ -560,7 +561,7 @@ func TestStartKeepsTheRegisteredSessionsAcrossAReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: "v0.33.0", PID: oldPID}, aliveFor: 3}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.Daemon, Version: "v0.33.0", PID: oldPID}, aliveFor: 3}
 	if _, err := Start(context.Background(), w.config(dir)); err != nil {
 		t.Fatal(err)
 	}
@@ -583,10 +584,10 @@ func TestStartWithNoLockBoundWaitsForTheLock(t *testing.T) {
 	}
 	defer release()
 	calls := releaseOnSleep(t, 1, release)
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	cfg := w.config(dir)
 	cfg.LockBound = 0
-	cfg.Probe = func(ctx context.Context, port int) Result {
+	cfg.Probe = func(ctx context.Context, port int) sessionreg.Result {
 		if *calls == 0 {
 			t.Error("probed while another command held the lock")
 		}
@@ -607,7 +608,7 @@ func TestStartGivesUpWhenTheLockStaysHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	cfg := w.config(dir)
 	cfg.LockBound = time.Millisecond
 	_, err = Start(context.Background(), cfg)
@@ -629,11 +630,11 @@ func TestStartRefusesAnUnrecordedCollectorBeforeStoppingTheOneOnAnotherPort(t *t
 	// be stopped from this one.
 	w := &fakeWorld{aliveFor: 2}
 	cfg := w.config(dir)
-	cfg.Probe = func(_ context.Context, port int) Result {
+	cfg.Probe = func(_ context.Context, port int) sessionreg.Result {
 		if port == 40001 {
-			return Result{Kind: Daemon, Version: startVersion, PID: oldPID}
+			return sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: oldPID}
 		}
-		return Result{Kind: Daemon, Version: "v0.33.0", PID: 6161}
+		return sessionreg.Result{Kind: sessionreg.Daemon, Version: "v0.33.0", PID: 6161}
 	}
 	_, err := Start(context.Background(), cfg)
 	wantStartError(t, err, "6161", "47123", PidPath(dir), "nothing signalled")
@@ -651,7 +652,7 @@ func TestStartSpawnsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	unreadable := errors.New("lock unreadable")
-	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, aliveFor: 1}
 	cfg := w.config(dir)
 	cfg.CollectorRunning = func(string) (bool, error) { return false, unreadable }
 	_, err := Start(context.Background(), cfg)
@@ -670,7 +671,7 @@ func TestStartSpawnsNothingWhenTheLockCannotBeReadToConfirmTheAnsweringCollector
 		t.Fatal(err)
 	}
 	unreadable := errors.New("lock unreadable")
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}}
 	cfg := w.config(dir)
 	cfg.CollectorRunning = func(string) (bool, error) { return false, unreadable }
 	_, err := Start(context.Background(), cfg)
@@ -689,8 +690,8 @@ func TestAwaitStartedFailsWhenTheLockCannotBeReadToConfirmTheAnsweringCollector(
 		t.Fatal(err)
 	}
 	unreadable := errors.New("lock unreadable")
-	probe := func(context.Context, int) Result {
-		return Result{Kind: Daemon, Version: startVersion, PID: newPID}
+	probe := func(context.Context, int) sessionreg.Result {
+		return sessionreg.Result{Kind: sessionreg.Daemon, Version: startVersion, PID: newPID}
 	}
 	running := func(string) (bool, error) { return false, unreadable }
 	cfg := StartConfig{Dir: dir, Port: startPort, Version: startVersion, Wait: time.Second, Poll: time.Millisecond}
@@ -702,7 +703,7 @@ func TestAwaitStartedFailsWhenTheLockCannotBeReadToConfirmTheAnsweringCollector(
 }
 
 func TestStartReportsACollectorItCannotSpawn(t *testing.T) {
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	cfg := w.config(t.TempDir())
 	cfg.Args = []string{"/nonexistent/agtk"}
 	cfg.Spawn = nil
@@ -721,7 +722,7 @@ func TestStartSpawnsNothingWithoutALog(t *testing.T) {
 	if err := os.Mkdir(LogPath(dir), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	_, err := Start(context.Background(), w.config(dir))
 	wantStartError(t, err, LogPath(dir))
 	if len(w.spawned) != 0 {
@@ -731,26 +732,26 @@ func TestStartSpawnsNothingWithoutALog(t *testing.T) {
 
 func TestStartCutsShortAProbeInFlightAtTheDeadline(t *testing.T) {
 	dir := t.TempDir()
-	w := &fakeWorld{port: Result{Kind: None}}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}}
 	cfg := w.config(dir)
 	cfg.Wait = 30 * time.Millisecond
 	blocked := 0
-	cfg.Probe = func(ctx context.Context, _ int) Result {
+	cfg.Probe = func(ctx context.Context, _ int) sessionreg.Result {
 		if len(w.spawned) == 0 {
-			return Result{Kind: None}
+			return sessionreg.Result{Kind: sessionreg.None}
 		}
 		blocked++
 		select {
 		case <-ctx.Done():
-		case <-time.After(probeTimeout):
+		case <-time.After(sessionreg.ProbeTimeout):
 			t.Error("the probe outlived the wait")
 		}
-		return Result{Kind: Foreign}
+		return sessionreg.Result{Kind: sessionreg.Foreign}
 	}
 	began := time.Now()
 	_, err := Start(context.Background(), cfg)
 	wantStartError(t, err, "did not answer on port 47123", LogPath(dir))
-	if took := time.Since(began); took >= probeTimeout {
+	if took := time.Since(began); took >= sessionreg.ProbeTimeout {
 		t.Errorf("Start took %v with a wait of %v", took, cfg.Wait)
 	}
 	if blocked != 1 {
@@ -759,7 +760,7 @@ func TestStartCutsShortAProbeInFlightAtTheDeadline(t *testing.T) {
 }
 
 func TestStartEndsItsWaitWithTheContext(t *testing.T) {
-	w := &fakeWorld{port: Result{Kind: None}, neverAnswer: true}
+	w := &fakeWorld{port: sessionreg.Result{Kind: sessionreg.None}, neverAnswer: true}
 	cfg := w.config(t.TempDir())
 	cfg.Wait, cfg.Poll = time.Minute, time.Minute
 	ctx, cancel := context.WithCancel(context.Background())

@@ -34,7 +34,7 @@ func NewLockFirstProvider(cache *Cache, lock *lockfile.Lockfile) *LockFirstProvi
 // Provide serves s at its lockfile pin when one matches, and otherwise
 // resolves it live with ResolvedRef.Live set.
 func (p *LockFirstProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
-	if _, ok := p.pins.lookup(s); ok {
+	if _, err := p.pins.lock.Lookup(s.URL, s.Ref); err == nil {
 		return p.pins.Provide(s)
 	}
 	return p.ProvideLive(s)

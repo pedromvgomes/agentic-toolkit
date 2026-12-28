@@ -2,9 +2,13 @@ package review
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 )
 
 // defaultManifest is the review a repo gets when it declares none of its own.
@@ -233,10 +237,13 @@ func LoadAtRef(dir, ref string) (m *Manifest, path string, builtin bool, err err
 // manifest and is being reviewed by the default needs to be told so — the two
 // produce entirely different panels and nothing else in the output would say
 // which was read.
+//
+// A manifest that is a link out of the project is refused, never followed: a
+// branch can commit one.
 func Load(projectRoot string) (m *Manifest, path string, builtin bool, err error) {
 	path = ManifestPath(projectRoot)
-	if _, statErr := os.Stat(path); statErr != nil {
-		if !os.IsNotExist(statErr) {
+	if _, _, statErr := linkfs.Resolve(os.DirFS(projectRoot), ManifestDir+"/"+ManifestFile); statErr != nil {
+		if !errors.Is(statErr, fs.ErrNotExist) {
 			return nil, path, false, fmt.Errorf("read %s: %w", path, statErr)
 		}
 		legacy := LegacyManifestPath(projectRoot)

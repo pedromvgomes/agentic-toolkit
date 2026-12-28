@@ -1,6 +1,7 @@
 package sourcestore
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -20,12 +21,24 @@ import (
 // without `.git`).
 type Cache struct {
 	root string
+	// ctx ends the git calls that fill the cache. A Cache lives for one
+	// command, and resolver.SourceProvider, which reads through it, has no
+	// context of its own to pass.
+	ctx context.Context
 }
 
 // NewCache returns a Cache rooted at the given directory. The directory
 // is created on demand by hydration calls; NewCache itself does not
 // touch the filesystem.
-func NewCache(root string) *Cache { return &Cache{root: root} }
+func NewCache(root string) *Cache {
+	return &Cache{root: root, ctx: context.Background()}
+}
+
+// Under returns the cache with every git call made through it ended once ctx
+// is done.
+func (c *Cache) Under(ctx context.Context) *Cache {
+	return &Cache{root: c.root, ctx: ctx}
+}
 
 // DefaultCache returns a Cache rooted at $XDG_CACHE_HOME/agentic-toolkit
 // (or ~/.cache/agentic-toolkit if XDG_CACHE_HOME is unset).
@@ -52,7 +65,11 @@ func (c *Cache) shaDir(repoURL, sha string) string {
 
 // has reports whether a worktree for (repoURL, sha) already exists.
 func (c *Cache) has(repoURL, sha string) bool {
-	info, err := os.Stat(c.shaDir(repoURL, sha))
+	return isDir(c.shaDir(repoURL, sha))
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
 
@@ -92,7 +109,7 @@ func (c *Cache) scratchDir() (string, error) {
 // may reach anywhere in the worktree but never past it.
 func (c *Cache) open(repoURL, sha, subPath string) (fs.FS, error) {
 	dir := c.shaDir(repoURL, sha)
-	root := guardLinks(os.DirFS(dir))
+	root := GuardLinks(os.DirFS(dir))
 	if subPath == "" {
 		return root, nil
 	}

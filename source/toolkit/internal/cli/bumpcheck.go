@@ -80,6 +80,7 @@ const bumpCheckLong = "Reads the entry manifest and its lockfile and checks ever
 	"  proposed       a newer eligible version changes the content resting on it,\n" +
 	"                 and a stack in this repository references the Pin\n" +
 	"  unmanaged      the ref is a tag with no version order (stable, v4, v1.2)\n" +
+	"                 or a commit SHA\n" +
 	"  floating       the ref is a branch and no newer commit changes anything\n" +
 	"  unchanged      nothing newer changes the content resting on it\n" +
 	"and with flags: major; retagged (the remote's tag no longer points at the\n" +
@@ -128,7 +129,7 @@ func newBumpCheckSpec() *spec.Command {
 		Description: bumpCheckLong,
 		Flags:       append(manifest.Flags(), cache, jsonOut, nowFlag),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
@@ -141,7 +142,7 @@ func newBumpCheckSpec() *spec.Command {
 				}
 				now = t.UTC()
 			}
-			return codedExit(runBumpCheck(env, cache.Get(inv), now, jsonOut.Get(inv)))
+			return codedExit(runBumpCheck(ctx, env, cache.Get(inv), now, jsonOut.Get(inv)))
 		},
 	}
 }
@@ -229,7 +230,7 @@ type pinResult struct {
 	sideErrs []error
 }
 
-func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error {
+func runBumpCheck(ctx context.Context, env *Env, cacheRoot string, now time.Time, jsonOut bool) error {
 	target, err := loadResolveInput(env)
 	if err != nil {
 		return err
@@ -241,7 +242,7 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}
@@ -298,6 +299,9 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		results = append(results, r)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if jsonOut {
 		if err := writeSafeJSON(env, c.reportJSON(results, days)); err != nil {
 			return err
@@ -449,6 +453,7 @@ type memoProber struct {
 	tagDate  memo[[2]string, sourcestore.TagDate]
 	dates    memo[string, map[string]sourcestore.TagDate]
 	branches memo[branchKey, sourcestore.BranchCandidate]
+	commits  memo[[2]string, time.Time]
 	fetches  memo[[2]string, fs.FS]
 
 	mu       sync.Mutex
@@ -472,6 +477,10 @@ func (m *memoProber) DateTag(url, tag string) (sourcestore.TagDate, error) {
 func (m *memoProber) DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error) {
 	key := url + "\x00" + strings.Join(tags, "\x00")
 	return m.dates.get(key, func() (map[string]sourcestore.TagDate, error) { return m.inner.DateTags(url, tags) })
+}
+
+func (m *memoProber) DateCommit(url, sha string) (time.Time, error) {
+	return m.commits.get([2]string{url, sha}, func() (time.Time, error) { return m.inner.DateCommit(url, sha) })
 }
 
 func (m *memoProber) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error) {
@@ -567,18 +576,34 @@ const maxDatedTags = 50
 
 // decide gathers what the policy needs about row from its remote: a branch's
 // head and eligible commit, or the remote's tags with the newer ones dated,
-// newest first, until one is eligible.
+// newest first, until one is eligible. The row's ref may be qualified; the
+// policy and the remote are asked by its short name, and a version to move to
+// is written in the row's form.
 func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error) {
 	refs, err := c.liveProber.ListRefs(row.URL)
 	if err != nil {
 		return bump.Decision{}, err
 	}
-	if row.Ref != "" && row.Ref != row.SHA && !hasRemoteRef(refs.Tags, row.Ref) && !hasRemoteRef(refs.Heads, row.Ref) {
-		return bump.Decision{}, fmt.Errorf("locked ref %s is no longer advertised by %s", row.Ref, row.URL)
+	name, branch, found := refs.Lookup(row.Ref)
+	if !found {
+		if row.Ref != "" && row.Ref != row.SHA {
+			return bump.Decision{}, fmt.Errorf("locked ref %s is no longer advertised by %s", row.Ref, row.URL)
+		}
+		name = row.Ref
 	}
-	in := bump.Input{Ref: row.Ref, LockedSHA: row.SHA, Now: c.now, Cooldown: c.cooldown}
-	if !hasRemoteRef(refs.Tags, row.Ref) && hasRemoteRef(refs.Heads, row.Ref) {
-		bc, err := c.liveProber.FindBranchCandidate(row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))
+	qualifier := strings.TrimSuffix(row.Ref, name)
+	decide := func(in bump.Input) bump.Decision {
+		d := bump.Decide(in)
+		for _, t := range []*bump.Target{d.Target, d.Waiting} {
+			if t != nil {
+				t.Ref = qualifier + t.Ref
+			}
+		}
+		return d
+	}
+	in := bump.Input{Ref: name, LockedSHA: row.SHA, Now: c.now, Cooldown: c.cooldown}
+	if branch {
+		bc, err := c.liveProber.FindBranchCandidate(row.URL, name, row.SHA, c.now.Add(-c.cooldown))
 		if err != nil {
 			return bump.Decision{}, err
 		}
@@ -587,13 +612,13 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		in.LockedDiverged = bc.LockedDiverged
 		in.BranchHead = bump.Commit{SHA: bc.Head, Date: bc.HeadCommitted}
 		in.BranchEligible = bump.Commit{SHA: bc.SHA, Date: bc.Committed}
-		return bump.Decide(in), nil
+		return decide(in), nil
 	}
 	tags := make([]bump.Tag, 0, len(refs.Tags))
 	for _, t := range refs.Tags {
 		tags = append(tags, bump.Tag{Name: t.Name, SHA: t.SHA})
 	}
-	newer := bump.Newer(row.Ref, tags)
+	newer := bump.Newer(name, tags)
 	newer = newer[:min(len(newer), maxDatedTags)]
 	dated := make(map[string]time.Time, len(newer))
 	for batch := range slices.Chunk(newer, tagDateBatch) {
@@ -620,7 +645,7 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		tags[i].Date = dated[tags[i].Name]
 	}
 	in.Tags = tags
-	return bump.Decide(in), nil
+	return decide(in), nil
 }
 
 // memo computes the value of each key once; concurrent callers of one key wait
@@ -666,15 +691,6 @@ func (m *memo[K, V]) get(k K, fn func() (V, error)) (V, error) {
 type branchKey struct {
 	url, branch, locked string
 	cutoff              time.Time
-}
-
-func hasRemoteRef(refs []sourcestore.RemoteRef, name string) bool {
-	for _, r := range refs {
-		if r.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 // flags lists r's flags in a fixed order.

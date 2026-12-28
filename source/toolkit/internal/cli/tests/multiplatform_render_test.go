@@ -3,8 +3,11 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // TestRender_MultiPlatform_EveryCategory renders a stack naming one of
@@ -194,4 +197,58 @@ func renderAllCategories(t *testing.T, args ...string) (work, stdout string) {
 		t.Fatalf("render: %v", err)
 	}
 	return work, stdout
+}
+
+// The default stack's agents name Claude models, which Codex's provider does
+// not offer, so each subagent is left to inherit the session's model.
+func TestTheDefaultStacksAgentsInheritTheSessionModelOnCodex(t *testing.T) {
+	apply, _ := renderStackOnCodex(t, "default")
+
+	files, err := filepath.Glob(filepath.Join(apply, ".codex", "agents", "*.toml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no codex agents rendered: %v (%v)", files, err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var agent map[string]any
+		if err := toml.Unmarshal(raw, &agent); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if model, ok := agent["model"]; ok {
+			t.Errorf("%s pins model %v", filepath.Base(f), model)
+		}
+	}
+}
+
+// The penpot and context7 definitions hold variables Claude expands, so each
+// gives Codex a form that needs no expansion.
+func TestTheMCPStacksRenderForCodex(t *testing.T) {
+	for _, c := range []struct {
+		stack string
+		want  map[string]any
+	}{
+		{"penpot", map[string]any{"url": "http://localhost:4401/mcp"}},
+		{"context7", map[string]any{
+			"command":  "npx",
+			"args":     []any{"-y", "@upstash/context7-mcp@4.9.15"},
+			"env_vars": []any{"CONTEXT7_API_KEY"},
+		}},
+	} {
+		apply, stdout := renderStackOnCodex(t, c.stack)
+		var config struct {
+			Servers map[string]map[string]any `toml:"mcp_servers"`
+		}
+		if err := toml.Unmarshal([]byte(readFile(t, filepath.Join(apply, ".codex", "config.toml"))), &config); err != nil {
+			t.Fatalf("%s: %v", c.stack, err)
+		}
+		if got := config.Servers[c.stack]; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s = %#v, want %#v", c.stack, got, c.want)
+		}
+		if strings.Contains(stdout, "codex: mcp") {
+			t.Errorf("%s reported a skipped server: %q", c.stack, stdout)
+		}
+	}
 }

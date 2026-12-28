@@ -27,7 +27,7 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 ```
 .agentic-toolkit/definitions/
 ├── skills/code-review-style/SKILL.md      # skill "code-review-style"
-├── skills/code-review-style/checklist.md  # companion, copied verbatim
+├── skills/code-review-style/checklist.md  # companion, copied verbatim, execute bit included
 ├── agents/perf-profiler/AGENT.md          # agent "perf-profiler"
 ├── rules/no-experimental-apis.md          # rule "no-experimental-apis"
 ├── instructions/house-style.md            # instruction "house-style"
@@ -38,7 +38,7 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 └── workflows/release.yaml                 # workflow "release"; renders nothing
 ```
 
-A companion inside a skill or agent bundle may be a relative symbolic link to a regular file elsewhere in the same repository (a sibling skill's reference file, say): the render copies that file. Every other link fails the render, local or fetched: an absolute target, a target outside the repository, a link to a directory, a dangling link, a chain of more than eight links or a cycle. The bundle directory itself must not be a link.
+A companion inside a skill or agent bundle may be a relative symbolic link to a regular file elsewhere in the same repository (a sibling skill's reference file, say): the render copies that file, execute bit included. Every other link fails the render, local or fetched: an absolute target, a target outside the repository, a link to a directory, a dangling link, a chain of more than eight links or a cycle. The bundle directory itself must not be a link.
 
 Anything the shape does not cover is ignored, not failed — a `README.md` beside the hooks is not
 a broken definition. A skill or agent is a *directory*; a loose `.agentic-toolkit/definitions/skills/foo.md` is
@@ -89,11 +89,14 @@ stacks:
   - ./.agentic-toolkit/catalog/stacks/extras.yaml
 ```
 
-Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins.
+Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins. `agtk sync`
+re-locks when the entry manifest, or a local stack it composes, has changed since it was locked.
+With `--dry-run` it previews that lockfile write and leaves the file alone, though it still
+resolves refs and fills the cache.
 
 URL entries must contain `.git/` as the boundary between the repo URL and the in-repo path, and
 the in-repo path points at the *file* for a file-shaped category and at the *bundle directory*
-for a skill or an agent. `@ref` is optional; see the gotcha on empty refs below.
+for a skill or an agent. `@ref` is optional; see the gotchas on empty refs and pins below.
 
 A repo that publishes a catalog also has a short form, `owner/repo.git#<name>[@ref]`, which expands
 to `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>` with the category directory taken
@@ -296,7 +299,8 @@ of the token `agtk usage login` stores. It listens, unauthenticated, on the loop
 `usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
 oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply,
 except the held rows of a session waiting for its parent.
-It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
+It forwards only sessions registered with it (`POST /v1/sessions`, sent by `agtk session init`,
+`agtk code-review` and `agtk memory curate`); the events of any other session
 are dropped and counted. A Collector started with a token of
 another key id or endpoint forwards a running session only after that session is registered again;
 rows are never sent under another token's destination. It
@@ -322,9 +326,10 @@ and skill of the agent that started the work; a skill activated after the Wake-u
 one. Without it the prompt keeps its own work. The first report of a prompt id is final, so work that
 finishes while a prompt runs and is reported under its id changes nothing. A registration
 with `parent_session_id` and `"await_parent": true` holds the
-session's rows for ten seconds and stamps them with the parent's prompt and skill as of the
-registration; registering it again without `await_parent`, as its own hook does, changes neither unless
-it names another parent. agtk has no command that sends either. Limits (ADR 0070): an unreported Wake-up's work
+session's rows for ten seconds and stamps them with the parent's prompt and skill as of
+`started_at` (RFC 3339), or of the registration when that is absent or in the future; `agtk` sends the
+time its command started for the sessions it starts. Registering it again without `await_parent`, as its
+own hook does, changes neither unless it names another parent. Limits (ADR 0070): an unreported Wake-up's work
 is unattributed; when a typed prompt's report never arrived, background work that finishes while it runs
 counts as its first report and takes its rows; a message typed while a Wake-up runs shares its prompt
 id and counts to what started the Wake-up; a logs export interval above ten seconds leaves waiting sessions unattributed; a
@@ -344,6 +349,29 @@ printed as an `export` line for `eval`). A given `id` wins; it is 1 to 200 of `A
 starts under as its parent, and a repeated registration without one keeps it. With no Collector
 running nothing is sent or printed; a failed registration or unloadable `config.yaml` prints one
 stderr line. Exit 0: variable set. 1: not set. 2: unknown source, invalid id or argument count.
+
+Each Claude session that `agtk code-review` (`run`, `run --pr`, `loop run`) or `agtk memory curate`
+starts gets its own id (`--session-id` and `AGTK_SESSION_ID`), is registered as a child and, once
+registered, exports its logs to the Collector instead of any logs backend the shell names, which
+receives none of that run's log events; the Collector keeps only the usage fields, and a run started
+without `AGTK_SESSION_ID`, or with no Collector running, keeps the shell's logs settings. Its
+metrics and traces are left as the shell has them when it already enables Claude Code telemetry, and
+stay off otherwise. A registered run gets none of the OpenTelemetry headers the shell exports. A shell
+that already enables that telemetry and sets `OTEL_EXPORTER_OTLP_HEADERS` needs them itself, so a run
+started there is neither registered nor measured. A run is measured only with Claude Code 2.1.217 or later, since
+older versions can send the logs through a proxy, or send the Collector headers set in managed settings:
+an older one, or one whose version cannot be read, runs unregistered with the shell's own telemetry
+settings, and nothing is printed. A run gets its own session only when
+`agtk` itself has a non-blank `AGTK_SESSION_ID`, so a run from a plain terminal is not measured. The
+child's monitoring environment is resolved as `agtk session init` resolves it. With no Collector, or
+a registration that fails or exceeds five seconds, the run goes ahead and nothing is printed. Codex
+runs are neither registered nor changed.
+
+`agtk session prompt` is for a Claude Code `UserPromptSubmit` hook, which no stack renders. It sends
+the Collector the session and prompt ids of every submitted prompt, with the tool use id for a Wake-up,
+never the prompt's text, and sends nothing for input without both ids. It does not need
+`AGTK_SESSION_ID`, prints nothing, waits at most one second and exits 0 whether or not anything was sent
+(2 for a flag or argument it does not know).
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints
@@ -438,8 +466,10 @@ nothing else needs action and a question waits, which it does until its answer i
 such a thread can concern a finding carried from there.
 
 The owner replies on the thread, from an account that can push, with a line it offers: `agtk: defer` (to
-an issue), `agtk: direct <how>` (one attempt), `agtk: more` (try the refused step again),
-`agtk: cleared` (the text is harmless) or `agtk: stop`. Never answer for them. `agtk code-review answers
+an issue), `agtk: direct <how>` (one attempt), `agtk: more` (try the refused step again, or two
+more passes once the cap is reached),
+`agtk: cleared` (the text is harmless) or `agtk: stop`. The loop waits for each answer but the cap's,
+which only offers more passes and labels nothing. Never answer for them. `agtk code-review answers
 --pr N --apply`, on the pull request's head branch, applies the answers and removes the label once
 no question waits; without `--apply` it only reports, and with no ledger it refuses. The label is only a
 signal: taking it off by hand changes nothing.
@@ -473,9 +503,38 @@ must agree with it — except a skill imported by URL, which renders under the n
 strings, with no canonicalization — adding or dropping a `https://` prefix, a trailing slash or
 a `www.` is a different source, so re-spelling a locked URL always means another `agtk lock`.
 
-**An empty `ref:` resolves only when the URL has exactly one pin.** Omitting `@ref` makes the
-lookup fall back to the unique lockfile pin for that URL; two pins for the same URL under
-different refs are ambiguous and refused rather than guessed at.
+**An empty `ref:`, or `@HEAD`, is answered by the URL's only pin, or by the one marked `default: true`.**
+`agtk lock` writes the mark, on the default branch's row, when a URL has more than one. A
+lockfile with several unmarked rows for a URL referenced without a ref is refused with
+`the repository is pinned at several refs`: run `agtk lock`. `agtk` older than the mark refuses
+a lockfile that carries it.
+
+**A ref is a branch, a tag or a full commit SHA.** A name is matched whole, as `git fetch` does:
+a tag wins over a branch of the same name. An abbreviated SHA is not a ref.
+
+**A pin outlives its ref.** When a locked ref has moved, or the remote says it has no such ref,
+the pinned commit is fetched by SHA, or else found in history, and the verified commit is always
+the pin. `agtk lock` then fails for a manifest that still names the gone ref, and
+`agtk bump check` reports its pin as an error. Any other fetch failure, such as an unreachable
+host, is reported at once.
+
+**An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
+inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.
+An agent's `extensions.codex.mcp_servers` names `mcp` definitions (one with no
+server rendered for Codex is left out and reported), and `skills_config` is a list, written as
+`[[skills.config]]`.
+On `codex` an agent's `tools:` restricts nothing and the files beside its `AGENT.md` are not written
+(the render reports both, the first only without `extensions.codex.sandbox_mode`). A skill with
+`disable_model_invocation` and a converted command get an `agents/openai.yaml` that hides them from the model.
+
+**Codex expands no `${VAR}` in an MCP server.** The adapter translates an `env` entry
+`NAME: ${NAME}`, a header that is exactly `${VAR}` and `Authorization: Bearer ${VAR}`. A server
+with a reference anywhere else is left out and named by the render; give it a form Codex takes with
+`extensions.codex` `args`, `url`, `env_vars` (replaces the `env` entries it names) or
+`bearer_token_env_var` (replaces `Authorization`). Context7 reads `CONTEXT7_KEY` on Claude and
+`CONTEXT7_API_KEY` on Codex.
+`extensions.codex.bearer_token_env_var` is written for a streamable http server only; on stdio the
+render leaves it out and says so.
 
 **On the `codex` platform only, a skill and a command sharing a name collide.** Both resolve to
 `.agents/skills/<name>/SKILL.md`; the skill wins and the command is dropped from the Codex
@@ -488,15 +547,51 @@ whole-owned file a render wrote (skills, agents, commands, rules) with its conte
 in it is overwritten freely; a file present on disk but *absent* from it makes the render refuse
 with `exists and is not tracked by agtk; rerun with --force to overwrite`. Deleting the manifest
 does not reset anything — it escalates every previously-rendered file to untracked, so the next
-render refuses on all of them.
+render refuses on all of them. A directory where a render writes a file is replaced when it holds
+nothing but files the sidecar records, or no file; otherwise the render refuses, `--force` or not,
+until you move your files out of it. A file of yours where a render needs a directory is refused
+the same way.
+
+The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
+the execute bit of its source, differs from that record; it does not read the mode on disk, so
+`agtk status` does not notice a manual `chmod`. Status compares the recorded files of both
+platforms (a Codex line opens with `codex:`), not the managed keys of `settings.json` or
+`config.toml`. A rendered file is replaced, never written through:
+a symbolic link at its name becomes a regular file (an untracked one needs `--force`).
+
+Every path a project render reads, writes or removes (rendered files, `settings.json`,
+`.mcp.json`, `CLAUDE.md`, `.codex/config.toml`, the sidecars and every file they record) has to
+stay inside the project and out of any `.git` directory once its links are followed. Otherwise that
+platform's render writes nothing and `agtk status` reports the refusal. Links that stay inside the project work, such as
+`CLAUDE.md -> AGENTS.md`. For an existing link that leaves it, `.claude/skills` into a dotfiles
+repository say, remove the link and render again. A sidecar entry that climbs out of its root with
+`..` fails the same way until it is deleted. `--scope user` is exempt: it follows a
+directory you link elsewhere, and still replaces a link at a rendered file's own name.
+
+In a git repository, a local definition, context file, local stack or bundle companion is read only
+when git tracks it, `--source` and `--with` trees each by their own repository: `git add` a new one
+you wrote before rendering it, or the command fails with `git does not track <file>`. When it names a
+file you did not write, do not stage it: a branch can point a render at a private file. A submodule's
+files and those marked `skip-worktree` or `assume-unchanged` are refused too. The entry manifest, the
+lockfile and the memory store are not covered.
+
+The context file, local definitions and local stacks may be relative links to a regular file inside
+the project and outside `.git`; an absolute link, one that leaves it and a linked scanned directory
+fail the command, as do a dangling link and a skill, agent or command group that is a link to a
+directory. A linked lockfile or manifest is read and written only when it leads inside the project
+(for a lockfile under `--source`, the apply directory) and outside `.git`. A `--config` or `--with`
+path elsewhere has to stay in the git repository it is written in.
 
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers
 survives verbatim, and a hand-edit inside them is overwritten by the next render with no warning.
+A marker counts only alone on its line. A file with marker lines other than one BEGIN followed by
+one END is refused and left as it is, and so is an instruction body with a marker line.
 A `CLAUDE.md` with no markers gets the block appended; a missing one is created with just the
 block. To change what is inside the region, change an instruction definition. Under the `codex`
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of
-`rules:` on every render.
+`rules:` on every render. Under `--scope user` it is `~/.codex/AGENTS.md`, with absolute rule
+links (`$CODEX_HOME` is not read).
 
 **Before your first render, move existing MCP servers, hooks and permissions into definitions,
 or the render replaces them.** In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`,

@@ -345,8 +345,37 @@ func renderDefaultStack(t *testing.T) string {
 func renderStack(t *testing.T, name string) string {
 	t.Helper()
 
+	source := localCatalog(t, t.TempDir())
+	apply := t.TempDir()
+	cache := t.TempDir()
+	_, stderr, err := runCLI(t, apply, "--source", source, "--stack", name, "sync", "--cache", cache)
+	if err != nil {
+		t.Fatalf("sync --source: %v\nstderr:\n%s", err, stderr)
+	}
+	return apply
+}
+
+// renderStackOnCodex renders the named catalog stack for Codex alone, which
+// takes an entry manifest to name the platform.
+func renderStackOnCodex(t *testing.T, name string) (apply, stdout string) {
+	t.Helper()
+
+	apply = localCatalog(t, t.TempDir())
+	writeFile(t, filepath.Join(apply, ".agentic-toolkit", "manifest.yaml"),
+		"stacks:\n  - ./.agentic-toolkit/catalog/stacks/"+name+".yaml\nplatforms:\n  - codex\n")
+	stdout, stderr, err := runCLI(t, apply, "sync", "--cache", t.TempDir())
+	if err != nil {
+		t.Fatalf("sync: %v\nstderr:\n%s", err, stderr)
+	}
+	return apply, stdout
+}
+
+// localCatalog copies the catalog into source without the entries that would
+// reach the network, and returns source.
+func localCatalog(t *testing.T, source string) string {
+	t.Helper()
+
 	repo := repoRoot(t)
-	source := t.TempDir()
 	catalog := filepath.Join(".agentic-toolkit", "catalog")
 	if err := copyTree(filepath.Join(repo, catalog), filepath.Join(source, catalog)); err != nil {
 		t.Fatalf("copy %s: %v", catalog, err)
@@ -361,13 +390,7 @@ func renderStack(t *testing.T, name string) string {
 		dropRemoteEntries(t, f)
 	}
 
-	apply := t.TempDir()
-	cache := t.TempDir()
-	_, stderr, err := runCLI(t, apply, "--source", source, "--stack", name, "sync", "--cache", cache)
-	if err != nil {
-		t.Fatalf("sync --source: %v\nstderr:\n%s", err, stderr)
-	}
-	return apply
+	return source
 }
 
 // dropRemoteEntries removes the stack's URL-bearing entries in place.

@@ -6,6 +6,7 @@ import (
 
 	"go.pedromvgomes.dev/agentic-driver"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -14,7 +15,7 @@ import (
 type withoutDeny struct{ agentic.Provider }
 
 func TestDisallowRefusesARealRunOnAProviderThatCannotDeny(t *testing.T) {
-	p, err := newProvider("claudecode")
+	p, err := newProvider("claudecode", provider.Session{})
 	if err != nil {
 		t.Fatalf("newProvider: %v", err)
 	}
@@ -41,7 +42,7 @@ func TestDisallowRefusesARealRunOnAProviderThatCannotDeny(t *testing.T) {
 func TestDisallowFailsWhenTheUsageStateDirectoryCannotBeLocated(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("HOME", "")
-	p, err := newProvider("claudecode")
+	p, err := newProvider("claudecode", provider.Session{})
 	if err != nil {
 		t.Fatalf("newProvider: %v", err)
 	}

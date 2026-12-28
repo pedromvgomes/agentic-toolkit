@@ -1,6 +1,7 @@
 # Usage data lives in D1 behind a Worker, and cost is computed at query time
 
 Amended by `docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md`: rows are keyed on `request_id` and usage is collected from OpenTelemetry, not transcripts; the rest stands.
+Amended by `docs/adr/0074-the-first-copy-of-a-usage-row-stands.md`: a row is unique within its owner, and one already stored is not replaced.
 
 Usage tracking has to collect token counts from local terminal sessions and from cloud sessions whose
 container is reclaimed when the session ends, and serve a dashboard that drills down by project,

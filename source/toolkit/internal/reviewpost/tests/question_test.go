@@ -196,3 +196,31 @@ func TestAQuestionOnAChangeThatAddsNoFileKeepsItsOwn(t *testing.T) {
 		t.Errorf("the question is laid out as %+v", files)
 	}
 }
+
+func TestTheOfferOfMorePassesSaysWhenItIsTheLast(t *testing.T) {
+	t.Parallel()
+	for taken, want := range map[int64]string{
+		7: "gets two more passes: one reviews those commits, and one reviews what that changes. You are asked again",
+		8: "gets its last two passes: one reviews those commits, and one reviews what that changes. You are not asked again",
+		9: "gets its last pass, which reviews those commits. You are not asked again",
+	} {
+		q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Pass: taken, Options: []string{reviewpost.OptionMore}}, About: reviewpost.AskCap}
+		if body := reviewpost.QuestionBody(q); !strings.Contains(body, want) {
+			t.Errorf("after %d passes the offer does not say %q:\n%s", taken, want, body)
+		}
+		payload, _ := reviewpost.BuildQuestions([]reviewpost.Question{q}, githubapp.PullRequest{}, nil)
+		if strings.Contains(payload.Body, "cannot go on") {
+			t.Errorf("the offer is introduced as a decision the loop waits for:\n%s", payload.Body)
+		}
+	}
+}
+
+// A rejected step with no refused report is one `more` drops, so the question
+// says that rather than that a count starts again.
+func TestMoreOnAStepWithNoRefusedReportSaysTheStepIsDropped(t *testing.T) {
+	body := reviewpost.QuestionBody(reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewpost.OptionMore}},
+		About: reviewpost.AskRejected, Why: "Its start is gone."})
+	if want := "- `agtk: more`: the step is dropped, and the loop goes on from the last one it recorded.\n"; !strings.Contains(body, want) {
+		t.Errorf("the question lacks %q:\n%s", want, body)
+	}
+}

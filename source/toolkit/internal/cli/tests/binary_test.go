@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
 )
 
 // actAsAgtk, set in a child's environment, makes this test binary run the agtk
@@ -23,10 +24,20 @@ const actAsAgtk = "AGTK_CLI_TESTS_ACT_AS_AGTK"
 // TestMain also runs agtk for the exact command line `monitor run`:
 // `monitor start` spawns this binary with it under a restricted environment
 // that does not carry actAsAgtk.
+//
+// The tests themselves run without the ids of a session they were started
+// inside, so no command run in this process registers its model runs with a
+// collector of the machine's own.
 func TestMain(m *testing.M) {
 	if os.Getenv(actAsAgtk) == "1" || slices.Equal(os.Args[1:], []string{"monitor", "run"}) {
 		os.Exit(cli.Execute())
 	}
+	for _, name := range []string{"AGTK_SESSION_ID", "CLAUDE_CODE_SESSION_ID"} {
+		if err := os.Unsetenv(name); err != nil {
+			panic(err)
+		}
+	}
+	gitenv.Unset()
 	os.Exit(m.Run())
 }
 

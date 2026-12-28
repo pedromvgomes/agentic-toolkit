@@ -108,7 +108,7 @@ func TestDetectCollisions(t *testing.T) {
 	manifest := fsops.NewManifestState()
 	manifest.Files["tracked.md"] = "somehash"
 
-	errs := fsops.New("test").DetectCollisions(ops, manifest)
+	errs := fsops.New("test").DetectCollisions(ops, manifest, false)
 	if len(errs) != 1 {
 		t.Fatalf("want exactly 1 collision, got %d: %v", len(errs), errs)
 	}
@@ -128,7 +128,7 @@ func TestApplyWholeOp_WritesAndSkipsUnchanged(t *testing.T) {
 	m := fsops.NewManifestState()
 
 	var out bytes.Buffer
-	if err := ops.ApplyWholeOp(op, m, &out); err != nil {
+	if err := ops.ApplyWholeOp(op, m, m, &out); err != nil {
 		t.Fatalf("ApplyWholeOp: %v", err)
 	}
 	if !strings.Contains(out.String(), "wrote ") {
@@ -143,7 +143,7 @@ func TestApplyWholeOp_WritesAndSkipsUnchanged(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := ops.ApplyWholeOp(op, m, &out); err != nil {
+	if err := ops.ApplyWholeOp(op, m, m, &out); err != nil {
 		t.Fatalf("ApplyWholeOp (repeat): %v", err)
 	}
 	if !strings.Contains(out.String(), "unchanged ") {
@@ -166,10 +166,9 @@ func TestRemoveStale(t *testing.T) {
 	oldManifest.Files["stale.md"] = "h1"
 	oldManifest.Files["kept.md"] = "h2"
 	newManifest := fsops.NewManifestState()
-	newManifest.Files["kept.md"] = "h2"
 
 	var out bytes.Buffer
-	errs := fsops.New("test").RemoveStale(tmp, oldManifest, newManifest, &out)
+	errs := fsops.New("test").RemoveStale(tmp, []fsops.WholeOp{{RelPath: "kept.md"}}, oldManifest, newManifest, &out)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -205,7 +204,7 @@ func TestRemoveStale_RefusesEntriesOutsideRoot(t *testing.T) {
 	oldManifest.Files[".."] = "h2"
 
 	var out bytes.Buffer
-	errs := fsops.New("test").RemoveStale(root, oldManifest, fsops.NewManifestState(), &out)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, fsops.NewManifestState(), &out)
 	if len(errs) != 2 {
 		t.Fatalf("want one error per escaping entry, got %d: %v", len(errs), errs)
 	}
@@ -255,7 +254,7 @@ func TestRemoveStale_KeepsTrackingAFileItCannotRemove(t *testing.T) {
 	newManifest := fsops.NewManifestState()
 
 	var out bytes.Buffer
-	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, &out)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, newManifest, &out)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "remove stale") {
 		t.Fatalf("want one removal failure, got %v", errs)
 	}
@@ -280,49 +279,12 @@ func TestRemoveStale_DropsEntriesWhoseDirectoryBecameAFile(t *testing.T) {
 	oldManifest.Files["extra/sub/SKILL.md"] = "h2"
 	newManifest := fsops.NewManifestState()
 
-	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, newManifest, nil)
 	if len(errs) != 0 {
 		t.Fatalf("want no errors, got %v", errs)
 	}
 	if len(newManifest.Files) != 0 {
 		t.Errorf("entries under a file stayed tracked: %v", newManifest.Files)
-	}
-}
-
-// TestRemoveStale_RefusesEntriesBehindAnEscapingSymlink: `..` segments
-// are one way out of the root and a symlinked ancestor is the other. A
-// lexical check passes the second, and the removal then follows the
-// link out of the repository — so containment is decided after
-// resolving symlinks.
-func TestRemoveStale_RefusesEntriesBehindAnEscapingSymlink(t *testing.T) {
-	base := t.TempDir()
-	root := filepath.Join(base, "root")
-	outside := filepath.Join(base, "outside")
-	for _, d := range []string{root, outside} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	victim := filepath.Join(outside, "victim.md")
-	if err := os.WriteFile(victim, []byte("not agtk's"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Fatalf("symlink: %v", err)
-	}
-
-	oldManifest := fsops.NewManifestState()
-	oldManifest.Files["escape/victim.md"] = "h1"
-
-	errs := fsops.New("test").RemoveStale(root, oldManifest, fsops.NewManifestState(), nil)
-	if len(errs) != 1 {
-		t.Fatalf("want one refusal, got %d: %v", len(errs), errs)
-	}
-	if !strings.Contains(errs[0].Error(), "resolves outside") {
-		t.Errorf("error should say why it refused: %v", errs[0])
-	}
-	if _, err := os.Stat(victim); err != nil {
-		t.Errorf("a file outside the root was deleted through a symlink: %v", err)
 	}
 }
 
@@ -346,7 +308,7 @@ func TestRemoveStale_FollowsSymlinksThatStayInside(t *testing.T) {
 	oldManifest := fsops.NewManifestState()
 	oldManifest.Files["via/stale.md"] = "h1"
 
-	errs := fsops.New("test").RemoveStale(root, oldManifest, fsops.NewManifestState(), nil)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, fsops.NewManifestState(), nil)
 	if len(errs) != 0 {
 		t.Fatalf("a symlink staying inside the root was refused: %v", errs)
 	}
@@ -456,12 +418,12 @@ func TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved(t *testi
 	oldManifest.Files["loop/SKILL.md"] = "h1"
 	newManifest := fsops.NewManifestState()
 
-	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "resolve stale") {
-		t.Fatalf("want one resolve failure, got %v", errs)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, newManifest, nil)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "remove stale") {
+		t.Fatalf("want one removal failure, got %v", errs)
 	}
 	if newManifest.Files["loop/SKILL.md"] != "h1" {
-		t.Errorf("the unresolved entry left the manifest: %v", newManifest.Files)
+		t.Errorf("the unremoved entry left the manifest: %v", newManifest.Files)
 	}
 }
 

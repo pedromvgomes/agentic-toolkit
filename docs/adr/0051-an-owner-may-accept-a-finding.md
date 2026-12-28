@@ -15,8 +15,8 @@ loop's record says the change failed to converge when it did what its owner aske
 
 **An owner may accept a RED or AMBER finding of either origin**, an introduced RED included. An
 acceptance never covers a GREEN remark, which is not triaged, or a prompt-injection finding,
-which is only ever left for a person. An acceptance covers the pass it was recorded in: a later
-pass that reports the same fingerprint needs the owner's acceptance again. An
+which is only ever left for a person. How long it holds is
+`docs/adr/0071-an-acceptance-stands-for-its-phase.md`. An
 **Acceptance** names the risk that remains and an open issue tracking the fix, or `none`. Its
 outcome is `accepted`, which is not `unfixed`, so it never stalls the phase, and the Dismissal
 check does not judge it: the owner's decision is not a claim about the code.

@@ -157,14 +157,13 @@ func TestAnOpenStepIsResumed(t *testing.T) {
 	wantFields(t, "status", r.status(), map[string]any{"next": "open", "step": "pass", "head_moved": true, "began_at": start})
 
 	// The branch is replaced by one that shares no history with the step's
-	// start; the ledger has recorded no step, so it is still read.
+	// start, and the ledger records no step.
 	r.git("checkout", "--quiet", "--orphan", "other")
 	r.commit("a.go", 3)
 	r.git("branch", "--quiet", "-f", "feat", "HEAD")
 	r.git("checkout", "--quiet", "feat")
-	wantFailure(t, "a resume of a step whose start left the history", r.begin(BeginOptions{Resume: true}),
-		"refused: the open pass step began at "+start[:12]+", which is not in this branch's history; "+
-			"the commits it made cannot be accounted for\n")
+	wantFields(t, "status of another history", r.status(), map[string]any{"next": "review", "ledger_state": "lost",
+		"lost_reason": "its open step began at " + start[:12] + ", which is not in this branch's history"})
 }
 
 // A git call that fails refuses the command, naming the call and git's own

@@ -7,11 +7,10 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 )
 
-// commandInvocationNotice opens every converted command's skill body.
-// Codex has no frontmatter flag matching Claude's
-// disable-model-invocation, so the restriction a command carries by
-// being a command — a user runs it, the model does not reach for it —
-// has to be said in the body or it is not said at all.
+// commandInvocationNotice opens the skill body of every converted command and
+// of every skill that sets disable_model_invocation: a user runs it, the model
+// does not reach for it. invocationPolicyOp keeps such a skill off the list
+// the model picks from; this holds for a model that finds the file by itself.
 const commandInvocationNotice = "> Run this only when the user explicitly asks for it — do not invoke it on your own."
 
 // renderCommandAsSkill renders a command as a Codex skill. Codex retired

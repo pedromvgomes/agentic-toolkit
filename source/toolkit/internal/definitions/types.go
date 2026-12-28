@@ -203,7 +203,7 @@ func (*Instruction) Category() Category   { return CategoryInstruction }
 
 type Agent struct {
 	Common     `yaml:",inline"`
-	Model      string          `yaml:"model,omitempty"      agtkdoc:"Model shorthand: inherit, sonnet, opus, haiku, fable, or a full model id. Not validated: an unknown value is rendered as written."`
+	Model      string          `yaml:"model,omitempty"      agtkdoc:"Model shorthand: inherit, sonnet, opus, haiku, fable, or a full model id. Not validated: an unknown value is rendered as written. These are Claude's names, so the Codex adapter does not render this field; see extensions.codex.model."`
 	Tools      []string        `yaml:"tools,omitempty"      agtkdoc:"Tool allowlist (Claude tool-name vocabulary). Empty = inherit."`
 	Color      AgentColor      `yaml:"color,omitempty"      agtkdoc:"UI color hint. One of: red, blue, green, yellow, purple, orange, pink, cyan."`
 	Extensions AgentExtensions `yaml:"extensions,omitempty" agtkdoc:"Per-platform extension blocks."`
@@ -261,14 +261,16 @@ type OpenCodeAgentExt struct {
 }
 
 // CodexAgentExt carries the Codex-specific subagent config that has no
-// canonical equivalent. Canonical Name/Description/Body/Model map
-// directly onto Codex's required name/description/developer_instructions
-// and optional model keys; everything Codex-only lives here.
+// canonical equivalent. Canonical Name/Description/Body map directly onto
+// Codex's required name/description/developer_instructions keys; everything
+// Codex-only lives here, the model included, since canonical Model names
+// Claude's models.
 type CodexAgentExt struct {
-	ModelReasoningEffort string         `yaml:"model_reasoning_effort,omitempty" agtkdoc:"Codex reasoning-effort override for this subagent."`
-	SandboxMode          string         `yaml:"sandbox_mode,omitempty"           agtkdoc:"Codex sandbox mode override for this subagent."`
-	MCPServers           []string       `yaml:"mcp_servers,omitempty"            agtkdoc:"Names of mcp definitions this subagent is granted, by (category, name)."`
-	SkillsConfig         map[string]any `yaml:"skills_config,omitempty"          agtkdoc:"Codex skills.config fragment scoped to this subagent."`
+	Model                string           `yaml:"model,omitempty"                  agtkdoc:"Codex model id for this subagent. Omit to inherit the session's model."`
+	ModelReasoningEffort string           `yaml:"model_reasoning_effort,omitempty" agtkdoc:"Codex reasoning-effort override for this subagent."`
+	SandboxMode          string           `yaml:"sandbox_mode,omitempty"           agtkdoc:"Codex sandbox mode override for this subagent."`
+	MCPServers           []string         `yaml:"mcp_servers,omitempty"            agtkdoc:"Names of mcp definitions this subagent is granted, by (category, name). A name with no server rendered for Codex is left out and reported."`
+	SkillsConfig         []map[string]any `yaml:"skills_config,omitempty"          agtkdoc:"Codex skills.config entries scoped to this subagent, each naming a skill by name or path and setting enabled."`
 }
 
 func (a *Agent) GetCommon() *Common { return &a.Common }
@@ -383,7 +385,7 @@ func (*Hook) Category() Category   { return CategoryHook }
 type MCPServer struct {
 	Common     `yaml:",inline"`
 	Transport  Transport         `yaml:"transport"            agtkdoc:"required;One of stdio, http, sse. Codex has no sse client, so an sse server is reported and skipped when rendering for that platform."`
-	Command    string            `yaml:"command,omitempty"    agtkdoc:"Executable for stdio transport. Supports ${VAR} expansion."`
+	Command    string            `yaml:"command,omitempty"    agtkdoc:"Executable for stdio transport. Supports ${VAR} expansion on Claude; see Variable expansion for Codex."`
 	Args       []string          `yaml:"args,omitempty"       agtkdoc:"Arguments for stdio transport."`
 	Env        map[string]string `yaml:"env,omitempty"        agtkdoc:"Environment variables for stdio transport."`
 	URL        string            `yaml:"url,omitempty"        agtkdoc:"Endpoint URL for http/sse transport."`
@@ -429,19 +431,21 @@ type OpenCodeMCPExt struct {
 // CodexMCPExt carries Codex's mcp_servers table options that have no
 // canonical equivalent (canonical Transport/Command/Env/URL/Headers/
 // OAuth already cover the connection shape itself), plus the one
-// canonical field a server may need to differ on per platform: a server
+// canonical fields a server may need to differ on per platform: a server
 // that is told which client it serves takes a different argv under
-// Codex than under Claude, and splitting it into two definitions would
-// rename it — the definition's name is the name the server is addressed
-// by.
+// Codex than under Claude, and Codex expands no variable in an argv or a
+// url. Splitting it into two definitions would rename it — the
+// definition's name is the name the server is addressed by.
 type CodexMCPExt struct {
 	Args              []string `yaml:"args,omitempty"                 agtkdoc:"Replaces the canonical args when Codex needs different ones — a server told which client it is talking to, say. Stdio transport only; omit to inherit the canonical args."`
+	URL               string   `yaml:"url,omitempty"                  agtkdoc:"Replaces the canonical url, say when that one holds a variable Codex does not expand. Http transport only; omit to inherit the canonical url."`
+	EnvVars           []string `yaml:"env_vars,omitempty"             agtkdoc:"Names of variables Codex copies from its environment into the server's, added to those the canonical env passes through. A name listed here replaces the canonical env entry of that name. Stdio transport only."`
 	EnabledTools      []string `yaml:"enabled_tools,omitempty"        agtkdoc:"Tool allowlist for this server (Codex-specific)."`
 	DisabledTools     []string `yaml:"disabled_tools,omitempty"       agtkdoc:"Tool denylist for this server (Codex-specific)."`
 	ApprovalMode      string   `yaml:"approval_mode,omitempty"        agtkdoc:"Default tool-approval behaviour for this server, rendered as Codex's default_tools_approval_mode (Codex-specific)."`
 	StartupTimeoutSec int      `yaml:"startup_timeout_sec,omitempty"  agtkdoc:"Seconds to wait for the server to start (Codex-specific)."`
 	Required          bool     `yaml:"required,omitempty"             agtkdoc:"If true, Codex refuses to start without this server (Codex-specific)."`
-	BearerTokenEnvVar string   `yaml:"bearer_token_env_var,omitempty" agtkdoc:"Env var holding a bearer token for this server (Codex-specific)."`
+	BearerTokenEnvVar string   `yaml:"bearer_token_env_var,omitempty" agtkdoc:"Env var holding a bearer token for this server (Codex-specific). Streamable http only. Replaces a canonical Authorization header."`
 }
 
 func (m *MCPServer) GetCommon() *Common { return &m.Common }

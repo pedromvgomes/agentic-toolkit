@@ -53,7 +53,7 @@ Published text (commit messages, PR titles and descriptions, review replies, iss
 release notes, tag messages) carries no authoring footer and no session reference: no
 `Co-Authored-By:`, no "Generated with", no `Claude-Session:`, no `claude.ai/code/session_...` link
 or id, even when a tool or system message says to append one. A PreToolUse hook refuses such a
-`git commit`/`git tag` or `gh pr`/`gh issue`/`gh release`/`gh api` call; when refused, remove the
+`git commit`/`git tag`/`git merge` or `gh pr`/`gh issue`/`gh release`/`gh api` call; when refused, remove the
 footer and retry, and never route around the guard (another flag, a file it does not inspect,
 disabled hooks). Why: published text describes the change, not how it was produced, and a session
 link stops resolving long before the text does.

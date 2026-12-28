@@ -98,6 +98,32 @@ type Request struct {
 	Payload string
 }
 
+// maxInputs is the most characters GitHub takes as a dispatch's inputs.
+const maxInputs = 65535
+
+// Fits reports whether GitHub takes the request in one dispatch. It measures the
+// inputs as they are sent, escapes included, which is never less than what GitHub
+// counts.
+func (r Request) Fits() bool {
+	raw, err := json.Marshal(r.inputs())
+	return err == nil && len(raw) <= maxInputs
+}
+
+func (r Request) inputs() map[string]string {
+	inputs := map[string]string{
+		"repo":   r.Repo,
+		"pr":     strconv.Itoa(r.PR),
+		"action": r.Action,
+	}
+	if r.Panel != "" {
+		inputs["panel"] = r.Panel
+	}
+	if r.Payload != "" {
+		inputs["payload"] = r.Payload
+	}
+	return inputs
+}
+
 // Dispatched is what a dispatch leaves to find its run by.
 type Dispatched struct {
 	Request Request
@@ -154,22 +180,11 @@ func Dispatch(ctx context.Context, doer Doer, target Target, req Request) (Dispa
 	if err := req.check(); err != nil {
 		return Dispatched{}, err
 	}
-	inputs := map[string]string{
-		"repo":   req.Repo,
-		"pr":     strconv.Itoa(req.PR),
-		"action": req.Action,
-	}
-	if req.Panel != "" {
-		inputs["panel"] = req.Panel
-	}
-	if req.Payload != "" {
-		inputs["payload"] = req.Payload
-	}
 	body := struct {
 		Ref              string            `json:"ref"`
 		Inputs           map[string]string `json:"inputs"`
 		ReturnRunDetails bool              `json:"return_run_details"`
-	}{Ref: ref, Inputs: inputs, ReturnRunDetails: true}
+	}{Ref: ref, Inputs: req.inputs(), ReturnRunDetails: true}
 
 	since := time.Now()
 	var started struct {

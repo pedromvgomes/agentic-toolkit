@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -202,7 +203,7 @@ func loadEphemeralStacks(env *Env, cache *sourcestore.Cache, lock *lockfile.Lock
 		if arg.remote() {
 			e, err = fetchEphemeralStack(provider, arg)
 		} else {
-			e, err = localEphemeralStack(arg)
+			e, err = localEphemeralStack(env.WorkDir, arg)
 		}
 		if err != nil {
 			return nil, err
@@ -244,8 +245,11 @@ func fetchEphemeralStack(provider *sourcestore.LockFirstProvider, arg withArg) (
 }
 
 // localEphemeralStack returns the local file arg names as an ephemeral stack.
-func localEphemeralStack(arg withArg) (resolver.EphemeralStack, error) {
+func localEphemeralStack(workDir string, arg withArg) (resolver.EphemeralStack, error) {
 	p, abs := arg.raw, arg.path
+	if err := checkProjectFile(workDir, abs); err != nil {
+		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
+	}
 	info, err := os.Stat(abs)
 	if err != nil {
 		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
@@ -266,7 +270,11 @@ func localEphemeralStack(arg withArg) (resolver.EphemeralStack, error) {
 	if err != nil {
 		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
 	}
-	return resolver.EphemeralStack{FS: os.DirFS(root), Path: filepath.ToSlash(rel)}, nil
+	fsys, err := projectTree(root)
+	if err != nil {
+		return resolver.EphemeralStack{}, fmt.Errorf("--with %s: %w", p, err)
+	}
+	return resolver.EphemeralStack{FS: fsys, Path: filepath.ToSlash(rel)}, nil
 }
 
 // isEntryManifestBytes reports whether raw, read from name, fails to parse
@@ -386,7 +394,7 @@ func reportEphemeral(w io.Writer, plan *resolver.Plan) error {
 // input must be a terminal and the answer `y` or `yes`; either failing is
 // exit 1. The question goes to stderr with the list, so a person reading the
 // list sees the question beside it wherever stdout is sent.
-func gateLiveContent(env *Env, plan *resolver.Plan, dryRun, yes bool) error {
+func gateLiveContent(ctx context.Context, env *Env, plan *resolver.Plan, dryRun, yes bool) error {
 	var b strings.Builder
 	for _, s := range plan.Sources {
 		if s.Live {
@@ -410,7 +418,10 @@ func gateLiveContent(env *Env, plan *resolver.Plan, dryRun, yes bool) error {
 		return &exitCodeError{code: 1, err: errors.New("--with fetched code that runs and standard input is not a terminal to confirm it at; " +
 			"pass --yes to render it anyway: nothing was written")}
 	}
-	if !confirmed(&Env{Stdin: env.Stdin, Stdout: env.Stderr}) {
+	if !confirmed(ctx, &Env{Stdin: env.Stdin, Stdout: env.Stderr}) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return &exitCodeError{code: 1, err: errors.New("not confirmed: nothing was written")}
 	}
 	return nil
