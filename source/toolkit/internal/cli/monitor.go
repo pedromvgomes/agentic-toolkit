@@ -126,14 +126,14 @@ const (
 		"     program, or another start or stop holds the lock"
 )
 
-// newMonitorSpec is the monitor group with init, start, stop and the hidden run
-// that start spawns.
+// newMonitorSpec is the monitor group with init, start, stop, status and the
+// hidden run that start spawns.
 func newMonitorSpec() *spec.Command {
 	return &spec.Command{
 		Name:        "monitor",
 		Summary:     monitorSummary,
-		Description: synopsis("agtk monitor init|start|stop", monitorLong),
-		Commands:    []*spec.Command{newMonitorInitSpec(), newMonitorStartSpec(), newMonitorStopSpec(), newMonitorRunSpec()},
+		Description: synopsis("agtk monitor init|start|stop|status", monitorLong),
+		Commands:    []*spec.Command{newMonitorInitSpec(), newMonitorStartSpec(), newMonitorStopSpec(), newMonitorStatusSpec(), newMonitorRunSpec()},
 	}
 }
 

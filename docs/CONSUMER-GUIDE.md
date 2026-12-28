@@ -1573,6 +1573,48 @@ the usage state directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/us
 `collector.pid`, `collector.log`, `collector.lock`, which the Collector holds while it runs, and
 `monitor.lock`, which keeps concurrent starts and stops from racing.
 
+#### When a session shows no data
+
+Run `agtk monitor status` first. It prints, one fact a line, whether a Collector listens on the port,
+its version and Outbox bound, the ingest token's key id, state and expiry, what the Outbox holds, the
+registered sessions seen in the last 24 hours, the last successful and last failed forward, and the
+rows dropped, lost and rejected by the ingest service and the events dropped and ignored, as totals
+since the usage state directory was created. Ignored events are those the Collector does not read, so
+a large number is normal. Then come the problems and warnings, each with its next step, and a
+one-line verdict. A **problem** means collection does not work and needs a person; a **warning** does
+not change the exit code.
+
+| Seen | Verdict | Next step |
+|---|---|---|
+| no Collector listens | problem | `agtk monitor start` |
+| another program holds the port | problem | set `usage.collector_port` to another port, then `agtk monitor start` |
+| the listener did not identify itself in time | problem | run it again; if it stays so, change the port |
+| no ingest token here and no Collector | problem | `agtk usage login`, then `agtk monitor start` |
+| the token is malformed, or its file is readable by others or not a regular file | problem | `agtk usage login` |
+| the ingest service refuses the token, or it is revoked | problem | `agtk usage login`, then `agtk monitor start` |
+| the ingest service cannot be reached, or the endpoint is wrong | problem | what the printed reason says |
+| the Collector sends with another ingest token than this shell's | problem | `agtk monitor start` |
+| no token here and the Collector's last forward failed | problem | what the recorded reason says |
+| no token here and the Collector's last forward worked, or none was tried | healthy | none; the output says the token was not checked here |
+| the last forward failed while the service accepts the token | warning | held rows are sent again; with an Outbox bound of 0 they are lost |
+| a Claude Code session with no telemetry yet | warning | `agtk monitor init`; a session before its first prompt looks the same |
+| a session registered under another ingest token | warning | resume it or run `/clear` |
+| the token is expiring | warning | `agtk usage login`, then `agtk monitor start` |
+| rows dropped or lost, events of unregistered sessions, an unreadable state file, a Collector of another version or Outbox bound | warning | printed with each |
+
+When the token is set in the environment, the advice to log in also says to unset it, since it wins
+over the saved one.
+
+It takes no lock and changes nothing in the usage state directory, which it does not create. With a
+token, it asks the ingest service about it by sending an empty batch, which stores nothing, to the
+endpoint the token names, within `usage.request_timeout`. A shell with no token, as when a CI job
+gives it only to the step that starts the Collector, is judged by the Collector's last forward. It
+prints no token secret, email address, account id or working directory.
+
+It exits 0 when collection works, with or without warnings, 1 when the status could not be worked out
+(a `config.yaml` that does not load names its key), 2 on a usage error and 8 when a problem is listed,
+after the whole report.
+
 `agtk version` prints the version and build information; `agtk --version` is a usage error.
 
 Usage errors (a flag that does not parse, the wrong number of arguments) exit 2 on every command

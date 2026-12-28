@@ -67,7 +67,8 @@ reads ids, times and skill names only (`internal/collector/otlp.go`), and keeps 
 
 `agtk session init`, for its own session, and `agtk code-review` and `agtk memory curate`, for each
 Claude session they start, send the session's id, parent, Project, monitoring environment and working
-directory to `POST /v1/sessions` over loopback. The last two also send the time the command started.
+directory to `POST /v1/sessions` over loopback. `agtk session init` also sends its source (`CLAUDE`,
+`GHA` or `SHELL`), and the last two the time the command started.
 
 `agtk session prompt` reads a prompt-submit hook's JSON, which holds the whole prompt, and for every
 prompt sends the session id and prompt id, with the tool use id for a wake-up, to `POST /v1/prompts`. The
@@ -78,6 +79,15 @@ redirect and posts only after the listener on the port identified itself as the 
 
 No OpenTelemetry header the user exports reaches the collector's port from a run `agtk` starts. A
 registered run is given none, and a run whose shell needs them for exporters of its own is not registered.
+
+`agtk monitor status` reads the usage state directory without writing to it and asks the port who
+listens, sending no credential. When it resolves an ingest token, it sends it only to the endpoint the
+token names, with an empty batch that stores nothing (`internal/monitor/status.go`). It prints the
+token's key id, state and expiry, the Collector's version and bound, counts, the ids and Project names
+of sessions it warns about, the paths of unreadable state files and the reason of a failed request,
+which can include the ingest endpoint's URL. It prints no token secret, email address, account id or
+working directory, and text from a file, the daemon or the service is made safe for a terminal
+(`internal/termsafe`).
 
 ## Logs, output and usage rows
 
@@ -118,7 +128,7 @@ address, a name or another contact detail as an ID is the caller's error.
 | Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
 | Whoever can dispatch the relay can post any review as the App | they could already merge the change (ADR 0020) | the relay's collaborators are exactly the trusted reviewers |
 | The collector does not authenticate its callers, so any of them can relabel a session's rows with another prompt or skill | the machine has one user (ADR 0058) | it listens on loopback only |
-| With telemetry on, a program that holds the collector's port in its place receives every session's events: the account's email and tool inputs, the full text of commands and any token written inline included | the machine has one user; a foreign listener is reported only when `agtk monitor start` is run, since `agtk monitor init` does not check the port | the endpoint `agtk monitor init` writes is on loopback, and Claude Code is 2.1.217 or newer: an older one can send the events through a configured HTTP proxy |
+| With telemetry on, a program that holds the collector's port in its place receives every session's events: the account's email and tool inputs, the full text of commands and any token written inline included | the machine has one user; a foreign listener is reported only when `agtk monitor start`, `stop` or `status` is run, since `agtk monitor init` does not check the port | the endpoint `agtk monitor init` writes is on loopback, and Claude Code is 2.1.217 or newer: an older one can send the events through a configured HTTP proxy |
 | A Codex run can read the ingest token file, because Codex has no per-tool deny list | the token only writes usage rows and can be revoked | the token gains no other power |
 | Hostile project settings can send usage rows to another host | whoever sets the environment can already replace `PATH` (ADR 0042) | no token of the user's goes with them |
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |

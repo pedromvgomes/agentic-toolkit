@@ -65,6 +65,7 @@ memory stats: --json
 monitor:
 monitor init:
 monitor start:
+monitor status:
 monitor stop:
 plan: --cache --json --quiet
 pr:
