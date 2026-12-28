@@ -179,16 +179,89 @@
       "severity": "AMBER",
       "test": "TestAReportNamesFilesMovedAside",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "5748d834241496e5c35c63476fdb2973156369e9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/usagestate/store.go:129-131",
+        "source/toolkit/internal/collector/forward.go:50-58"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 468,
+        "failure_scenario": "usage.outbox_max_bytes is 0 and a registered session exports an api_request (POST /v1/logs, collector/server.go:307). Stage returns NotHeld (usagestate/store.go:129-131), so forward sends the row itself. The ingest service answers 200 with the row in `rejected` and a reason, or answers 400/422 for a single row. collector/forward.go:52 increments RejectedRows and drops the reason, and nothing calls AckRejected or appends to rejected.log. `agtk monitor status` then prints 'the ingest service refused 1 rows' and 'the reasons are in rejected.log in the usage state directory'. That file does not exist or does not mention the row.",
+        "fingerprint": "9b7d6ec9717b",
+        "issue": "The rejected-rows warning always sends the user to rejected.log for the reasons. A Collector running with an Outbox bound of 0 never writes those reasons there. `Server.forward` only adds `len(answer.Rejected)` to the RejectedRows counter and discards each Rejection's reason. Only the held path (`Server.ack` -> `Store.AckRejected`) logs them. In the bound-0 setup recommended for containers and CI jobs, the diagnosis names a file that is missing or holds nothing about these rows. The reason they were refused cannot be recovered. CONSUMER-GUIDE.md and REFERENCE.md make the same unconditional claim.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/status.go",
+        "reviewed_head": "3d9ec2fb9ecc405ce53c3ee36300a677a3ae3ae4",
+        "roots": [
+          5074815881
+        ],
+        "severity": "AMBER",
+        "start_line": 465
+      },
+      "fingerprint": "9b7d6ec9717b",
+      "fix_files": [
+        "source/toolkit/internal/usagestate/rejected.go",
+        "source/toolkit/internal/usagestate/doc.go",
+        "source/toolkit/internal/usagestate/tests/logs_test.go",
+        "source/toolkit/internal/collector/forward.go",
+        "source/toolkit/internal/collector/flush.go",
+        "source/toolkit/internal/collector/forward_test.go",
+        "docs/adr/0040-the-ingest-contract-is-a-versioned-schema-shared-with-the-worker.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 465,
+      "loses": "The operator of a container or CI job at bound 0 loses the only record of which rows were refused and why, and is sent to a file that does not have it.",
+      "needs": [
+        {
+          "condition": "the ingest service or the Sender's own checks refuse a row",
+          "line": "source/toolkit/internal/usageingest/send.go:424"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/monitor/status.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1570",
+      "reason": "At an outbox bound of 0 the collector counted refused rows and dropped the reasons, while status and the guide pointed to rejected.log for them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestUnheldRowsAreAnsweredByIngestBeforeTheReply/partly_rejected",
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "3edd0d537cf8",
+      "fix_files": [],
+      "line": 447,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/toolkit/internal/monitor/status.go",
+      "reason": "its fix changes what status prints",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "3d9ec2fb9ecc405ce53c3ee36300a677a3ae3ae4",
-    "pass": 3,
-    "review_base": "31aa61132f1f9504a6f9cabef53e1be7091a9eec",
-    "started": "2026-12-28T14:07:39Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "cb96db016008866d74c419d810c2d616d4cb8d15",
   "phase": "pr",
   "steps": [
@@ -227,6 +300,21 @@
       "head_before": "31aa61132f1f9504a6f9cabef53e1be7091a9eec",
       "pass": 2,
       "recorded": "2026-12-28T14:03:56Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "5748d834241496e5c35c63476fdb2973156369e9"
+      ],
+      "fingerprints": [
+        "9b7d6ec9717b"
+      ],
+      "head_after": "5748d834241496e5c35c63476fdb2973156369e9",
+      "head_before": "3d9ec2fb9ecc405ce53c3ee36300a677a3ae3ae4",
+      "pass": 3,
+      "recorded": "2026-12-28T14:13:58Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
