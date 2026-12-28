@@ -89,6 +89,9 @@ func matchGeneratedWithLine(text string) bool {
 type word struct {
 	val   string
 	known bool
+	// opening is the literal text an unknown word starts with, such as the
+	// option of `-m"$msg"`.
+	opening string
 }
 
 func (w word) is(names ...string) bool {
@@ -124,6 +127,9 @@ func resolveWord(w *syntax.Word) word {
 		return !expands
 	})
 	if expands {
+		if lit, ok := w.Parts[0].(*syntax.Lit); ok {
+			return word{opening: lit.Value}
+		}
 		return word{}
 	}
 	fields, err := expand.Fields(nil, w)
@@ -176,10 +182,9 @@ var messageOption = regexp.MustCompile(`^(?:-[^-]*[mF]|--(?:message|file)(?:=|$)
 
 // carriesMessage separates an annotated tag, or a merge given its message,
 // whose text is published, from a lightweight tag, which carries none, and a
-// merge that writes its own. A word whose value depends on expansion may be
-// the message, so it counts.
+// merge that writes its own.
 func carriesMessage(args []word) bool {
-	return slices.ContainsFunc(args, func(a word) bool { return !a.known || messageOption.MatchString(a.val) })
+	return slices.ContainsFunc(args, func(a word) bool { return messageOption.MatchString(a.val + a.opening) })
 }
 
 // messageFiles is the files args names with -F or the long flag.
@@ -538,26 +543,17 @@ func splitWords(text string) ([]word, bool) {
 	return resolveWords(call.Args), true
 }
 
-// sources is where the text a command publishes comes from.
-type sources struct {
-	files []string
-	// texts are values of the command's own words. The command's text shows
-	// most of them too, but not at the start of a line, where the line-based
-	// patterns look.
-	texts []string
-}
-
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
 // shellPublishedFiles judges a shell started with `-c STRING` on the
 // script STRING holds. A shell running a script file is not followed.
-func shellPublishedFiles(args []word, cwd string) (bool, sources) {
+func shellPublishedFiles(args []word, cwd string) (bool, []string) {
 	command := false
 	i := 1
 	for ; i < len(args); i++ {
 		a := args[i]
 		if !a.known {
-			return false, sources{}
+			return false, nil
 		}
 		if a.is("--", "-") {
 			i++
@@ -581,14 +577,14 @@ func shellPublishedFiles(args []word, cwd string) (bool, sources) {
 		}
 	}
 	if !command || i >= len(args) || !args[i].known {
-		return false, sources{}
+		return false, nil
 	}
 	return scriptPublishedFiles(args[i].val, cwd)
 }
 
 // evalPublishedFiles judges an eval call on the script its arguments
 // join into.
-func evalPublishedFiles(args []word, cwd string) (bool, sources) {
+func evalPublishedFiles(args []word, cwd string) (bool, []string) {
 	rest := args[1:]
 	if len(rest) > 0 && rest[0].is("--") {
 		rest = rest[1:]
@@ -596,7 +592,7 @@ func evalPublishedFiles(args []word, cwd string) (bool, sources) {
 	parts := make([]string, len(rest))
 	for i, a := range rest {
 		if !a.known {
-			return false, sources{}
+			return false, nil
 		}
 		parts[i] = a.val
 	}
@@ -606,10 +602,10 @@ func evalPublishedFiles(args []word, cwd string) (bool, sources) {
 // scriptPublishedFiles judges a script handed to a shell as a string. A
 // script the parser rejects is judged the way an unparseable command is:
 // naming git or gh counts as publishing.
-func scriptPublishedFiles(script, cwd string) (bool, sources) {
+func scriptPublishedFiles(script, cwd string) (bool, []string) {
 	file, err := parseCommand(script)
 	if err != nil {
-		return gitOrGhWordRe.MatchString(script), sources{}
+		return gitOrGhWordRe.MatchString(script), nil
 	}
 	return publishedFiles(file, cwd)
 }
@@ -617,16 +613,14 @@ func scriptPublishedFiles(script, cwd string) (bool, sources) {
 // callPublishedFiles reports whether one call publishes text and the files
 // it reads that text from. Wrappers are looked through, nested to any
 // depth, to the command they run.
-func callPublishedFiles(args []word, cwd string) (bool, sources) {
+func callPublishedFiles(args []word, cwd string) (bool, []string) {
 	for len(args) > 0 && args[0].known {
 		name := filepath.Base(args[0].val)
 		switch {
 		case name == "git":
-			publishes, files := gitPublishedFiles(args, cwd)
-			return publishes, sources{files: files, texts: wordTexts(args)}
+			return gitPublishedFiles(args, cwd)
 		case name == "gh":
-			publishes, files := ghPublishedFiles(args, cwd)
-			return publishes, sources{files: files, texts: wordTexts(args)}
+			return ghPublishedFiles(args, cwd)
 		case shells[name]:
 			return shellPublishedFiles(args, cwd)
 		case name == "eval":
@@ -634,32 +628,14 @@ func callPublishedFiles(args []word, cwd string) (bool, sources) {
 		}
 		w, ok := wrappers[name]
 		if !ok {
-			return false, sources{}
+			return false, nil
 		}
 		var text string
 		if args, cwd, text, ok = unwrap(w, args, cwd); !ok {
-			return gitOrGhWordRe.MatchString(text), sources{}
+			return gitOrGhWordRe.MatchString(text), nil
 		}
 	}
-	return false, sources{}
-}
-
-// textOptions are the short options of git and gh whose value is text:
-// --message, --body, --notes and --comment.
-const textOptions = "mbnc"
-
-// wordTexts is the texts the words of a call hold: each word, what follows each
-// `=` of it, as in `--field=body=text`, and the value attached to a short
-// option.
-func wordTexts(args []word) []string {
-	texts := shortValues(args, textOptions)
-	for _, a := range args {
-		texts = append(texts, a.val)
-		for _, value, ok := strings.Cut(a.val, "="); ok; _, value, ok = strings.Cut(value, "=") {
-			texts = append(texts, value)
-		}
-	}
-	return texts
+	return false, nil
 }
 
 func resolveWords(ws []*syntax.Word) []word {
@@ -704,17 +680,15 @@ func cdTargets(file *syntax.File, cwd string) []string {
 }
 
 // publishedFiles walks a parsed command and reports whether any git or gh
-// call in it publishes text, along with where those calls take text from. A
-// call counts wherever it sits: in a list, pipeline, subshell or command
-// substitution, behind a wrapper such as `sudo` or `env`, or in a script handed
-// to `bash -c` or `eval`.
+// call in it publishes text, along with every file those calls read text
+// from. A call counts wherever it sits: in a list, pipeline, subshell or
+// command substitution, behind a wrapper such as `sudo` or `env`, or in a
+// script handed to `bash -c` or `eval`.
 //
 // The files also include every file the script reads through a literal
 // `cat FILE` or an input redirect `< FILE`, `$(< FILE)` among them: a
 // publishing call can take its text from one by way of a variable or
-// command substitution its own words do not show. For the same reason the texts
-// include what the script prints with `echo` or `printf`, assigns to a variable
-// or gives as a heredoc or here-string.
+// command substitution its own words do not show.
 //
 // Relative paths resolve against cwd and against every directory a `cd` or
 // `pushd` in the script names. This over-approximates: which calls a `cd`
@@ -722,58 +696,40 @@ func cdTargets(file *syntax.File, cwd string) []string {
 // same-named file in another of those directories is read as well. At
 // worst that denies a clean command, and tracking scope precisely is not
 // worth its cost in a guard.
-func publishedFiles(file *syntax.File, cwd string) (bool, sources) {
+func publishedFiles(file *syntax.File, cwd string) (bool, []string) {
 	dirs := append([]string{cwd}, cdTargets(file, cwd)...)
 	publishes := false
-	var from sources
-	var reads []string
+	var files, reads []string
 	syntax.Walk(file, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Redirect:
 			if w := resolveWord(n.Word); n.Op == syntax.RdrIn && w.known {
 				reads = append(reads, w.val)
-			} else if n.Op == syntax.WordHdoc {
-				from.texts = append(from.texts, w.val)
-			}
-			if n.Hdoc != nil {
-				from.texts = append(from.texts, fileTexts([]byte(n.Hdoc.Lit()))...)
-			}
-		case *syntax.Assign:
-			if n.Value != nil {
-				from.texts = append(from.texts, resolveWord(n.Value).val)
 			}
 		case *syntax.CallExpr:
 			if len(n.Args) == 0 {
 				return true
 			}
 			args := resolveWords(n.Args)
-			switch filepath.Base(args[0].val) {
-			case "cat":
+			if args[0].known && filepath.Base(args[0].val) == "cat" {
 				for _, a := range args[1:] {
 					if a.known && !strings.HasPrefix(a.val, "-") {
 						reads = append(reads, a.val)
 					}
 				}
-			case "echo", "printf":
-				for _, a := range args[1:] {
-					from.texts = append(from.texts, strings.ReplaceAll(a.val, `\n`, "\n"))
-				}
 			}
 			for _, dir := range dirs {
 				p, f := callPublishedFiles(args, dir)
-				if p {
-					publishes = true
-					from.files = append(from.files, f.files...)
-					from.texts = append(from.texts, f.texts...)
-				}
+				publishes = publishes || p
+				files = append(files, f...)
 			}
 		}
 		return true
 	})
 	for _, dir := range dirs {
-		from.files = append(from.files, resolvePaths(reads, dir)...)
+		files = append(files, resolvePaths(reads, dir)...)
 	}
-	return publishes, from
+	return publishes, files
 }
 
 func parseCommand(command string) (*syntax.File, error) {
@@ -811,6 +767,25 @@ func appendJSONStrings(texts []string, v any) []string {
 
 var gitOrGhWordRe = regexp.MustCompile(`\b(?:git|gh)\b`)
 
+// textStart matches what a text can follow in a command: a quote, an escaped
+// newline, or an option's `=`, each with the field name of `-f body=text`. A
+// footer there opens a line of the published text while the command's own line
+// starts elsewhere. A closing quote matches as well: at worst that refuses a
+// message whose words after a quoted name read as a footer.
+var textStart = regexp.MustCompile(`["'](?:[-\w]+=)*|\\n|\s-[-\w]+=(?:\w+=)?|\s-[-\w]+ \w+=|\s--trailer `)
+
+// quotedLabel matches a footer's label quoted on its own, as a message about
+// footers or a search for one writes it.
+var quotedLabel = regexp.MustCompile(`(?i)["'](?:co-authored-by:|claude-session:|generated with)\\?["']`)
+
+// splitTexts returns the command with every text in it on a line of its own.
+// Where a text starts is read off the command as written, not worked out from
+// what the shell would make of it: every way of carrying a text to the
+// publishing call that is not modelled would be a way past the guard.
+func splitTexts(command string) string {
+	return textStart.ReplaceAllString(quotedLabel.ReplaceAllString(command, ""), "$0\n")
+}
+
 type hookPayload struct {
 	ToolName  string `json:"tool_name"`
 	ToolInput struct {
@@ -835,7 +810,7 @@ func DecideFooters(payload []byte) Decision {
 	// The whole command text is inspected, not only the publishing call's
 	// arguments: `echo … | git commit -F -` carries its message outside
 	// the call.
-	texts := []string{command}
+	texts := []string{command, splitTexts(command)}
 	file, err := parseCommand(command)
 	if err != nil {
 		// Writing the command in syntax the parser rejects, such as a
@@ -845,12 +820,11 @@ func DecideFooters(payload []byte) Decision {
 			return Decision{}
 		}
 	} else {
-		publishes, from := publishedFiles(file, hook.CWD)
+		publishes, files := publishedFiles(file, hook.CWD)
 		if !publishes {
 			return Decision{}
 		}
-		texts = append(texts, from.texts...)
-		for _, path := range from.files {
+		for _, path := range files {
 			content, err := os.ReadFile(path) // #nosec G304 -- reads the file the command publishes, wherever it names it
 			if err != nil {
 				continue

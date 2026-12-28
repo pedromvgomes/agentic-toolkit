@@ -8,8 +8,10 @@ matcher: Bash
 handler:
   type: command
   command: |
-    # The installer's default directory, which a hook's PATH may lack.
-    export PATH="$HOME/.local/bin:$PATH"
+    # The installer's default directory, which a hook's PATH may lack. It goes
+    # last: an older agtk left there would otherwise replace the one on the
+    # PATH, and one without `guard` switches this check off.
+    export PATH="$PATH:$HOME/.local/bin"
     # A missing agtk, or one rendered from a newer stack than the installed
     # binary knows (no `guard` subcommand yet), must not block every commit —
     # the instruction still applies, but there is nothing here to enforce it

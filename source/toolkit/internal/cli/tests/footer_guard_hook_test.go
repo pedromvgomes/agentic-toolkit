@@ -34,10 +34,10 @@ func TestTheFooterGuardHookFindsAnAgtkInTheDefaultInstallDirectory(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
+	home, onPath := t.TempDir(), t.TempDir()
 	run := func() int {
 		cmd := exec.Command(sh, "-c", command)
-		cmd.Env = []string{"HOME=" + home, "PATH=" + t.TempDir()}
+		cmd.Env = []string{"HOME=" + home, "PATH=" + onPath}
 		var exit *exec.ExitError
 		if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
@@ -59,5 +59,13 @@ func TestTheFooterGuardHookFindsAnAgtkInTheDefaultInstallDirectory(t *testing.T)
 	}
 	if code := run(); code != 2 {
 		t.Errorf("with an agtk in %s the hook exits %d, want its 2", bin, code)
+	}
+
+	allows := "#!" + sh + "\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(onPath, "agtk"), []byte(allows), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(); code != 0 {
+		t.Errorf("with an agtk on the PATH as well the hook exits %d, want that one's 0", code)
 	}
 }

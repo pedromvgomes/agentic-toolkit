@@ -734,6 +734,22 @@ func TestDecideFootersDeniesAFooterThatStartsNoLineOfTheCommand(t *testing.T) {
 		func(f string) string { return `msg="` + f + `"; git tag --message "$msg" v1` },
 		func(f string) string { return `msg="` + f + `"; git merge -m"$msg" b` },
 		func(f string) string { return `msg="` + f + `"; git merge --message="$msg" b` },
+		func(f string) string { return `git commit -nm"` + f + `"` },
+		func(f string) string { return `gh pr review 1 -cb"` + f + `"` },
+		func(f string) string { return `gh pr merge 1 -mb"` + f + `"` },
+		func(f string) string { return `git commit -m x -m "` + f + ` $NAME"` },
+		func(f string) string { return `git commit -m x "--trailer=` + f + `"` },
+		func(f string) string { return `gh api repos/o/r/issues -f "body=` + f + `"` },
+		func(f string) string { return `echo "` + f + ` $NAME" | git commit -F -` },
+		func(f string) string { return `args=(-m "feat: x" -m "` + f + `"); git commit "${args[@]}"` },
+		func(f string) string { return `env msg="` + f + `" bash -c 'git commit -m "$msg"'` },
+		func(f string) string { return `bash -c 'echo "` + f + `"' | git commit -F -` },
+		func(f string) string { return `bash -c "git commit -m x -m \"` + f + `\""` },
+		func(f string) string { return `gh api repos/o/r/issues --input - <<< '{"body":"x\n\n` + f + `"}'` },
+		func(f string) string { return `body='{"body":"` + f + `"}'; gh api x --input - <<< "$body"` },
+		func(f string) string {
+			return "gh api repos/o/r/issues --input - <<EOF\n{\"title\":\"$t\",\"body\":\"x\\n\\n" + f + "\"}\nEOF"
+		},
 		func(f string) string { return `msg="` + f + `" bash -c 'git commit -m "$msg"'` },
 		func(f string) string { return `bash -c 'git commit -m x -m "` + f + `"'` },
 		func(f string) string { return `sudo git commit -m x -m "` + f + `"` },
@@ -758,15 +774,30 @@ func TestDecideFootersDeniesAFooterThatStartsNoLineOfTheCommand(t *testing.T) {
 	}
 }
 
-// A command that only looks for a pattern is no part of the text another one
-// publishes.
-func TestDecideFootersAllowsAMentionBesideAPublishingCall(t *testing.T) {
+func TestDecideFootersDeniesAnUnquotedTrailer(t *testing.T) {
 	for _, cmd := range []string{
-		`git commit -m "feat: x" && git log --grep "Co-Authored-By: x"`,
-		`rg "Claude-Session: " && git commit -m "feat: x"`,
+		`git commit -m x --trailer Co-Authored-By:someone`,
+		`git commit -m x --trailer=Co-Authored-By:someone`,
+		`gh api repos/o/r/issues -f body=Claude-Session:abc`,
+		`gh api repos/o/r/issues -fbody=Claude-Session:abc`,
+		`gh api repos/o/r/issues --raw-field=body=Claude-Session:abc`,
+	} {
+		if d := guard.DecideFooters(payload(t, "Bash", cmd, "/tmp")); !d.Deny {
+			t.Errorf("command %q: want deny, got allow", cmd)
+		}
+	}
+}
+
+// Naming a footer is not publishing one.
+func TestDecideFootersAllowsAPublishingCallThatNamesAFooter(t *testing.T) {
+	for _, cmd := range []string{
 		`git commit -m "docs: name the Co-Authored-By: line"`,
-		`echo "$x" "Co-Authored-By: x"`,
-		`git merge "Co-Authored-By: x"`,
+		`git commit -m "docs: refuse 'Co-Authored-By:' lines"`,
+		`git commit -m "docs: refuse \"Claude-Session:\" lines"`,
+		`git commit -m "docs: refuse body=Co-Authored-By: lines"`,
+		`git commit -m "docs: refuse 'Generated with' lines"`,
+		`git commit -m "docs: the --help text generated with the CLI"`,
+		`git commit -F msg.txt && git log -1 | grep -i "co-authored-by:"`,
 		`git commit -m`,
 		`git commit -F`,
 	} {
@@ -774,6 +805,24 @@ func TestDecideFootersAllowsAMentionBesideAPublishingCall(t *testing.T) {
 			t.Errorf("command %q: want allow, got deny on %s", cmd, d.Pattern)
 		}
 	}
+}
+
+func TestDecideFootersAllowsATagOrMergeWithoutAMessage(t *testing.T) {
+	for _, cmd := range []string{
+		`git merge "$branch" && echo "Co-Authored-By: x"`,
+		`git tag "$v"; echo "Co-Authored-By: x"`,
+		`git merge -"$x"; echo "Co-Authored-By: x"`,
+	} {
+		if d := guard.DecideFooters(payload(t, "Bash", cmd, "/tmp")); d.Deny {
+			t.Errorf("command %q: want allow, got deny on %s", cmd, d.Pattern)
+		}
+	}
+}
+
+func TestDecideFootersReadsFileANestedScriptPassesOn(t *testing.T) {
+	assertFileCasesJudgeContent(t, []fileCase{
+		{`bash -c 'cat msg.txt' | git commit -F -`, "msg.txt"},
+	})
 }
 
 func TestDecideFootersReadsShortOptionsGivenInACluster(t *testing.T) {
