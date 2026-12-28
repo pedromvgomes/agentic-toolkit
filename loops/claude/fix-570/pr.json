@@ -1,31 +1,93 @@
 {
   "branch": "claude/fix-570",
   "created": "2026-12-28T02:57:18Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance:resource-leak",
+      "commit": "2d9a22fc4a0623bd8548329474d5b946da84c297",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/sourcestore/git.go:345"
+      ],
+      "finding": {
+        "category": "performance:resource-leak",
+        "failure_scenario": "A supervisor or CI runner sends SIGTERM to the agtk pid alone, not to a terminal's foreground group, while `agtk sync` waits in runGit(\"fetch\") on an https remote that accepted the connection and then went silent. app.go:164-165 says SIGTERM is delivered as an interrupt. ctx is cancelled, git is SIGKILLed, and after the 1s WaitDelay agtk removes the temp directory and exits. git-remote-https is blocked in its HTTP read, was sent no signal, and does not notice that its parent is gone. It stays behind holding the connection until the peer or TCP gives up. Each interrupted or timed-out run against that remote adds another. A Ctrl-C at a terminal does not hit this, because the whole foreground group receives SIGINT.",
+        "fingerprint": "e1dd1d1c69c1",
+        "issue": "Ending a git call through ctx kills only the top-level git process. exec.CommandContext's default cancel is SIGKILL to that one pid, and the child is not in a process group of its own, so the transport helper it spawned (git-remote-https or ssh) is not signalled. WaitDelay only stops agtk waiting on the helper's inherited pipes. The change routes interrupts through this path, so an interrupted agtk can exit 130 while its network helper keeps running. The same leak already existed when the per-call deadline fired.",
+        "origin": "preexisting",
+        "path": "source/toolkit/internal/sourcestore/git.go",
+        "roots": [
+          5069946165
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "e1dd1d1c69c1",
+      "fix_files": [
+        "source/toolkit/internal/sourcestore/fetch_internal_test.go",
+        "source/toolkit/internal/sourcestore/git.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "An interrupted run leaves git's network helper holding its connection",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/sourcestore/git.go",
+      "reachable_by": "source/toolkit/internal/sourcestore/git.go:314",
+      "reason": "Without a terminal, git runs in its own process group and the whole group is ended.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnInterruptEndsTheHelpersOfGit",
+      "tracked": null
+    }
+  ],
   "max": 1,
-  "open": {
-    "head": "56cc17f925f9fc0c627e8a8f3d9e8f1a7b0cb6b9",
-    "pass": 1,
-    "resumed": "2026-12-28T03:11:01Z",
-    "review_base": null,
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-28T03:00:08Z",
-      "available": true,
-      "cost_usd": 3.1147428,
-      "docs_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+  "open": null,
+  "origin_base": "0a18f24f037041ef3c90a7dee828ac7d1f15a411",
+  "phase": "pr",
+  "rules_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+  "steps": [
+    {
+      "commits": [
+        "2d9a22fc4a0623bd8548329474d5b946da84c297"
+      ],
       "fingerprints": [
         "e1dd1d1c69c1"
       ],
-      "head": "56cc17f925f9fc0c627e8a8f3d9e8f1a7b0cb6b9",
-      "rules_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-28T02:57:18Z",
-    "step": "pass"
-  },
-  "phase": "pr",
-  "steps": [],
+      "head_after": "2d9a22fc4a0623bd8548329474d5b946da84c297",
+      "head_before": "56cc17f925f9fc0c627e8a8f3d9e8f1a7b0cb6b9",
+      "pass": 1,
+      "recorded": "2026-12-28T03:11:03Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-28T03:00:08Z",
+        "available": true,
+        "cost_usd": 3.1147428,
+        "docs_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+        "fingerprints": [
+          "e1dd1d1c69c1"
+        ],
+        "head": "56cc17f925f9fc0c627e8a8f3d9e8f1a7b0cb6b9",
+        "rules_base": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
