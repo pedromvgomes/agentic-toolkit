@@ -980,16 +980,427 @@
       "severity": "AMBER",
       "test": "TestTelemetryRefusesToAddToolDetailsToExportedTraces",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": "54b58b68780ae12a8bf1fba378926e1c38afda6d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/telemetry.go:43",
+        "source/toolkit/internal/monitor/telemetry_test.go:968"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 43,
+        "failure_scenario": "A user on Claude Code 2.1.150 has HTTPS_PROXY set to a corporate proxy, without 127.0.0.1 in NO_PROXY, and runs `agtk monitor init` (entry point source/toolkit/internal/cli/monitor.go:171). proxyRefusal reads 2.1.150, semver.Compare against v2.1.113 is >= 0, and it returns nil. The six variables are written and the output says 2.1.113 or newer is fine. By ADR 0058, every later session's log export, command text and inline tokens included, goes through the proxy and the Collector gets nothing. TestTelemetryAcceptsAProxyItCannotHold pins 2.1.113 as \"the first direct version\", so the tests pass with the wrong cutoff.",
+        "fingerprint": "dd5487e01424",
+        "issue": "The proxy guard's cutoff, 2.1.113, contradicts the version the repository records on its base branch. The base's docs/adr/0058 says: \"Up to 2.1.190 the logs export goes through a proxy where one is set, whatever the loopback endpoint; `NO_PROXY` exempts it in 2.1.190 and not in 2.1.100\". The base's docs/CONSUMER-GUIDE.md:1435-1437 says versions before 2.1.191 send the logs through a proxy, and measures runs only from 2.1.217. For 2.1.113 to 2.1.190 this command therefore accepts a proxied setup, turns on OTEL_LOG_TOOL_DETAILS=1 and tells the user the version is safe. The account email, full Bash command text and any inline token then go to the proxy operator, who had no access to them. The change's memory candidate reports direct connections for some versions in that range, so the two measurements conflict. The code takes the less safe one, and after merge the docs would state both numbers.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [
+          5071170088
+        ],
+        "severity": "RED",
+        "start_line": 41,
+        "suggestion": "Rebase onto the base branch and use one shared minimum version for `monitor init` and for the runs agtk starts: 2.1.191 for the proxy, or 2.1.217, which also covers managed headers. If the new measurements are right, reconcile them with ADR 0058 and correct the ADR and guide in the same change. Update the output, help, docs, threat model and tests to the same number."
+      },
+      "fingerprint": "dd5487e01424",
+      "fix_files": [
+        "source/toolkit/internal/monitor/telemetry.go",
+        "source/toolkit/internal/monitor/telemetry_test.go",
+        "source/toolkit/internal/provider/monitor.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "fingerprints": [
+          "c9799895c399"
+        ]
+      },
+      "line": 41,
+      "loses": "A person behind an HTTP proxy on Claude Code 2.1.113 to 2.1.190: account email, the full text of commands and inline tokens go to the proxy's operator.",
+      "needs": [
+        {
+          "condition": "the installed Claude Code is 2.1.190 or older",
+          "line": "source/toolkit/internal/monitor/telemetry.go:285"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": "source/toolkit/internal/cli/monitor.go:171",
+      "reason": "init accepted 2.1.113 to 2.1.190 behind a proxy. It now requires 2.1.217, the minimum the runs agtk starts already use, from one shared constant.",
+      "redesign": true,
+      "risk": null,
+      "severity": "RED",
+      "test": "TestTelemetryRefusesAnOlderClaudeCodeWithoutAProxy",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "time": "2026-12-28T07:24:40Z"
+      },
+      "accepted_by": "Accept both again (Recommended)",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "end_line": 111,
+        "failure_scenario": "The user runs `agtk monitor init`, which does not check the port, and never starts the Collector, or stops it. Another local program is listening on 43180. Every Claude Code session on the machine then posts its events, with full Bash command text and any inline token, to that program, and nothing reports it. Under the edited document a later review treats this as settled.",
+        "fingerprint": "622e6cf5a0bb",
+        "issue": "The change adds a newly accepted risk to the threat model, which review-notes/threat-model.md says is a finding for the owner to confirm. It loosens what may reach an unverified local listener: any program holding the Collector's port gets every session's account email, full command text and inline tokens. Elsewhere the document says agtk posts to that port only after the listener has identified itself as the collector. A program already running as the user could read most of this itself, so the finding is for the gap and not an outside attack. The row's condition also rests on the disputed 2.1.113 cutoff: the base's ADR 0058 puts it at 2.1.191.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [
+          5071170090
+        ],
+        "severity": "AMBER",
+        "start_line": 111,
+        "suggestion": "Have the owner confirm the accepted risk explicitly, and correct the version in its condition. Consider having init probe the port and report a listener that does not identify itself as the collector."
+      },
+      "fingerprint": "622e6cf5a0bb",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "5254956a0619da769b2d20b420def0a83b43fc38",
+        "fingerprints": [
+          "b4f1acea08a4"
+        ]
+      },
+      "line": 111,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the threat-model row again, with its version condition corrected to 2.1.217.",
+      "risk": "After agtk monitor init, whatever program holds the collector's loopback port receives every session's events: the account's email and the full text of commands, inline tokens included. init does not check the port.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "time": "2026-12-28T07:24:43Z"
+      },
+      "accepted_by": "Accept both again (Recommended)",
+      "category": "security:accepted-risk",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:accepted-risk",
+        "end_line": 111,
+        "failure_scenario": "The user runs `agtk sync && agtk monitor init` (source/toolkit/internal/cli/monitor.go, newMonitorInitSpec) and never runs `agtk monitor start`, or the collector has stopped. Another local process, for example a dev server or a container published on 127.0.0.1:43180, binds the port. Every later Claude Code session in every repository POSTs its `tool_result` events there, including Bash command text with inline tokens. The user is told nothing, because only `agtk monitor start` reports a foreign listener.",
+        "fingerprint": "ecabe2a50181",
+        "issue": "The change adds a new accepted risk for its own feature. Any program holding the collector's port receives every session's account email, full command text and inline tokens. The merged threat model accepts only that callers can relabel rows on this port, and it lists tokens and tool inputs among the things never recorded. review-notes/threat-model.md says a newly accepted risk is a finding, so the owner confirms it. Whoever can bind the port already runs code on the user's machine, so this is filed once, as AMBER, for the gap. The gap is that `agtk monitor init` does not check who holds the port, and its output does not say so.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [
+          5071170096
+        ],
+        "severity": "AMBER",
+        "start_line": 111,
+        "suggestion": "Have the repository owner explicitly confirm this accepted risk. If they do not, have `init` query the collector's existing `GET /v1/identity` and report a listener on the port that is not the collector, reusing the check `agtk monitor start` already makes."
+      },
+      "fingerprint": "ecabe2a50181",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "5254956a0619da769b2d20b420def0a83b43fc38",
+        "fingerprints": [
+          "b4f1acea08a4"
+        ]
+      },
+      "line": 111,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The same risk as 622e6cf5a0bb, reported by another reviewer; the owner accepts both.",
+      "risk": "After agtk monitor init, whatever program holds the collector's loopback port receives every session's events: the account's email and the full text of commands, inline tokens included. init does not check the port.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "54b58b68780ae12a8bf1fba378926e1c38afda6d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/telemetry.go:273-278"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 123,
+        "failure_scenario": "An administrator's managed settings set OTEL_EXPORTER_OTLP_HEADERS with a vendor key. The user runs Claude Code 2.1.200 with no proxy and runs `agtk monitor init`. No version is read, nothing is refused and the endpoint is written. By ADR 0058, each session then posts the vendor key to http://127.0.0.1:43180/v1/logs. With no Collector running, any local process listening on that port receives it.",
+        "fingerprint": "818e8124b369",
+        "issue": "Init refuses OTLP headers from the settings file and the environment because they carry credentials, but it has no protection for headers set in managed settings. The base's ADR 0058 records that up to 2.1.216 those headers go to the loopback endpoint with the logs, even where managed settings name a backend of their own, and the base refuses to measure a run on such a version for that reason. Init states a minimum of 2.1.113 and reads the version only when a proxy is set, so an administrator's vendor credential is sent to the Collector's unauthenticated port, or to whatever program holds it. The docs and output warn only about a managed logs destination, not about headers.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [
+          5071170103
+        ],
+        "severity": "AMBER",
+        "start_line": 122,
+        "suggestion": "Require 2.1.217 or newer, the minimum the base already uses for its own runs, and check the version whether or not a proxy is set. At the least, state the managed-headers case in the output and docs."
+      },
+      "fingerprint": "818e8124b369",
+      "fix_files": [
+        "source/toolkit/internal/monitor/telemetry.go",
+        "source/toolkit/internal/monitor/telemetry_test.go",
+        "source/toolkit/internal/provider/monitor.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 122,
+      "loses": "The administrator whose managed settings hold a vendor's OTLP key: the key goes to the unauthenticated loopback port.",
+      "needs": [
+        {
+          "condition": "the installed Claude Code is 2.1.216 or older",
+          "line": "source/toolkit/internal/monitor/telemetry.go:285"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1238",
+      "reason": "The version is read on every run, whether or not a proxy is set, and one older than 2.1.217 is refused, so headers from managed settings do not reach the port.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTelemetryRefusesAnOlderClaudeCodeWithoutAProxy",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/monitor.go:24-28",
+        "source/toolkit/internal/monitor/telemetry.go:190-203"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 183,
+        "failure_scenario": "`~/.claude/settings.json` has env `CLAUDE_CODE_ENABLE_TELEMETRY=\"0\"`, `OTEL_METRICS_EXPORTER=\"otlp\"` and `OTEL_EXPORTER_OTLP_ENDPOINT=\"https://vendor.example\"`: an export the person configured and then turned off. No headers, logs variables or traces exporter are set, so `refusal` returns nil. `agtk monitor init` replaces \"0\" with \"1\", and every session started afterwards exports metrics to vendor.example again. If the file also has `OTEL_TRACES_EXPORTER=\"otlp\"` with `OTEL_LOG_TOOL_DETAILS=\"1\"`, `tracesRefusal` is skipped and command text can be exported there too. The unconfirmed step is which attributes a given Claude Code version attaches to those metrics.",
+        "fingerprint": "1b7ab70129d5",
+        "issue": "An explicit `CLAUDE_CODE_ENABLE_TELEMETRY=0` is overwritten with `1`, even when other exporters are configured to send to a remote host. The command refuses to override an explicit `OTEL_LOG_TOOL_DETAILS` off, but it does not treat the master switch the same way. The replacement restarts every configured metrics exporter, and traces too when tool details are already opted in. Account identifiers, and command text in the traces case, then go to a remote destination the person had switched off. The output names the replaced value only after the write. The user runs the command and owns both settings, so this is a gap in the opt-in checks rather than an attack by someone else.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [
+          5071170109
+        ],
+        "severity": "AMBER",
+        "start_line": 154,
+        "suggestion": "In `refusal`, treat a set CLAUDE_CODE_ENABLE_TELEMETRY that is not on like OTEL_LOG_TOOL_DETAILS: use the existing `effective` and `isOn` helpers, write nothing, and tell the user to remove it or set it to 1. If overriding it is intended, have the owner confirm that."
+      },
+      "fingerprint": "1b7ab70129d5",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "8dcdc9a2ded8533a055f4d475b70b4733e0bc145",
+        "fingerprints": [
+          "c71fa3868ecb"
+        ]
+      },
+      "line": 154,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Only a person running `agtk monitor init` reaches it, to turn telemetry on. The destination is one the same person configured. The help and guide say telemetry is then also on for traces and metrics they export themselves, and the output names the replaced value.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": null,
+      "reason": "Not worth fixing: turning the switch on is the command's one stated purpose, and the person who runs it is the person who set it to 0. OTEL_LOG_TOOL_DETAILS differs, since it widens what is sent as a side effect.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:fail-open",
+      "commit": "54b58b68780ae12a8bf1fba378926e1c38afda6d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/telemetry.go:278-287"
+      ],
+      "finding": {
+        "category": "security:fail-open",
+        "end_line": 287,
+        "failure_scenario": "A cloud setup script or CI job has HTTPS_PROXY set and runs the documented `agtk sync && agtk monitor init` before `claude` is on PATH, or where it is reachable only by an absolute path or shell alias. `installedClaudeVersion` returns an error and `proxyRefusal` returns nil. The six variables are written with exit 0. The job then runs a pinned Claude Code 2.1.112 or older. By the change's own measurements, that version sends the loopback logs export through the proxy even with NO_PROXY=127.0.0.1, so the full text of every Bash command reaches the proxy operator.",
+        "fingerprint": "734cc2da8002",
+        "issue": "The guard that keeps command text away from an HTTP proxy fails open. When a proxy is configured and `claude --version` fails, times out or prints something unparsable, the command writes the settings and exits 0. The success line only carries the generic version warning printed on every run. It does not say that a proxy was found or that the check could not be made. If the installed Claude Code is older than 2.1.113, whoever runs the proxy receives command text, inline tokens and the account's email in plaintext HTTP bodies. The behaviour is documented, but the caller cannot tell a verified run from an unverified one.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [
+          5071170114
+        ],
+        "severity": "AMBER",
+        "start_line": 278,
+        "suggestion": "Keep proceeding if that is intended, but return the unverified state to InitTelemetry. The Outcome can then name the proxy variable (not its value) and say that the Claude Code version could not be checked, so this run is distinguishable from a verified one."
+      },
+      "fingerprint": "734cc2da8002",
+      "fix_files": [
+        "source/toolkit/internal/monitor/telemetry.go",
+        "source/toolkit/internal/monitor/telemetry_test.go",
+        "source/toolkit/internal/provider/monitor.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "fingerprints": [
+          "c9799895c399"
+        ]
+      },
+      "line": 278,
+      "loses": "Whoever runs the setup script: they take an unchecked run for a checked one, and an old Claude Code then sends command text to the proxy's operator.",
+      "needs": [
+        {
+          "condition": "claude --version cannot be run or parsed where init runs",
+          "line": "source/toolkit/internal/monitor/telemetry.go:280"
+        },
+        {
+          "condition": "the Claude Code used later is older than the minimum",
+          "line": "source/toolkit/internal/monitor/telemetry.go:285"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/monitor/telemetry.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1197",
+      "reason": "An unreadable version still proceeds, as the owner decided, and the output now says that it was not checked, so the run differs from a checked one.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTelemetrySaysWhenItCouldNotCheckTheVersion",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "conventions:architecture",
+      "commit": "0cff0b0d5b795c317e904ee721093284e875156d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/ARCHITECTURE.md:80-82"
+      ],
+      "finding": {
+        "category": "conventions:architecture",
+        "end_line": 82,
+        "failure_scenario": "Someone relies on this map to decide where credentials must be withheld from a spawned `claude`, or which packages depend on Claude Code's version output. They check `curator` and `reviewrun` only and miss `monitor`, whose child process gets the full environment, AGTK_USAGE_TOKEN included when it is set.",
+        "fingerprint": "094a0a80486f",
+        "issue": "The change makes the Boundaries section untrue and leaves the document as it was, which review-notes/architecture.md says is a finding. `monitor` now runs the `claude` command-line tool (telemetry.go:298) and writes Claude Code's user settings file. The section names only `curator` and `reviewrun` as the packages that meet the model command-line tools, and does not mention the settings file as a boundary.",
+        "origin": "introduced",
+        "path": "docs/ARCHITECTURE.md",
+        "reviewed_head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+        "roots": [],
+        "severity": "AMBER",
+        "start_line": 80,
+        "suggestion": "Add `monitor` to the Boundaries section: it runs `claude --version`, starting no model, and edits Claude Code's user settings file."
+      },
+      "fingerprint": "094a0a80486f",
+      "fix_files": [
+        "docs/ARCHITECTURE.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 80,
+      "loses": "Whoever uses the map to find what runs claude or depends on its output misses monitor.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "docs/ARCHITECTURE.md",
+      "reachable_by": "source/toolkit/internal/monitor/telemetry.go:298",
+      "reason": "The Boundaries section names monitor and provider for `claude --version`, and monitor for the settings file.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
-    "pass": 5,
-    "review_base": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
-    "started": "2026-12-28T06:57:44Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "4df8640b72824a0cb5b0a0f93e7c3d5765704780",
   "phase": "pr",
   "steps": [
@@ -1082,6 +1493,90 @@
       "head_before": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
       "pass": 4,
       "recorded": "2026-12-28T06:53:15Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "c4f63dff5790ae8fc7917ad04141ffa41e0d2fb3",
+        "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+        "d2728c463afce69e36ba9d9da1ab27a3abf79384",
+        "d5f754909c0644ee597ebbdc4719535f17db0172",
+        "91fd9c1558c979d698693d9532f72dd7cfa5d00a",
+        "95c956a5393236019bcb59282741865900e961d5",
+        "06d37f3484c78a93cc765e5f03b20c787b94c4e9",
+        "748f58c44d36677030cc8469863f0537d0b9dbb8",
+        "5c1f3a3e5b80f28c85730aad2a8095c949933f2d",
+        "e74e9bf093a63ab38a55b8484610b785707d90fd",
+        "eb44f3b9d1b60cc9ce78f40ccf897fc5aa54dad7",
+        "4c8c18934cb3fcde09403b689af1d1968fec11e7",
+        "0cff0b0d5b795c317e904ee721093284e875156d",
+        "54b58b68780ae12a8bf1fba378926e1c38afda6d"
+      ],
+      "fingerprints": [
+        "094a0a80486f",
+        "1b7ab70129d5",
+        "622e6cf5a0bb",
+        "734cc2da8002",
+        "818e8124b369",
+        "dd5487e01424",
+        "ecabe2a50181"
+      ],
+      "head_after": "54b58b68780ae12a8bf1fba378926e1c38afda6d",
+      "head_before": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6",
+      "other_commits": [
+        {
+          "commit": "c4f63dff5790ae8fc7917ad04141ffa41e0d2fb3",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "97cceab3a44cf173fef8c9ee2aea4917cee9bf9c",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "d2728c463afce69e36ba9d9da1ab27a3abf79384",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "d5f754909c0644ee597ebbdc4719535f17db0172",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "91fd9c1558c979d698693d9532f72dd7cfa5d00a",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "95c956a5393236019bcb59282741865900e961d5",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "06d37f3484c78a93cc765e5f03b20c787b94c4e9",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "748f58c44d36677030cc8469863f0537d0b9dbb8",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "5c1f3a3e5b80f28c85730aad2a8095c949933f2d",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "e74e9bf093a63ab38a55b8484610b785707d90fd",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "eb44f3b9d1b60cc9ce78f40ccf897fc5aa54dad7",
+          "reason": "Already on main; brought in by the merge of main."
+        },
+        {
+          "commit": "4c8c18934cb3fcde09403b689af1d1968fec11e7",
+          "reason": "Merge of main into the branch, for the version minimum the fix shares."
+        }
+      ],
+      "pass": 5,
+      "recorded": "2026-12-28T07:37:15Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
