@@ -318,16 +318,125 @@
       "severity": "AMBER",
       "test": "TestReadStatusVerdicts/failure_newer_than_success",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/usagestate/rejected.go:110-123",
+        "source/toolkit/internal/usagestate/rejected.go:78-95",
+        "source/toolkit/internal/usagestate/rejected.go:203-207",
+        "source/toolkit/internal/usagestate/store.go:129-133",
+        "source/toolkit/internal/usagestate/store.go:222",
+        "source/toolkit/internal/usagestate/lock_unix.go:20",
+        "source/toolkit/internal/usagestate/lock_unix.go:50-80",
+        "source/toolkit/internal/usagestate/flushstate.go:159-163",
+        "source/toolkit/internal/collector/children.go:22",
+        "source/toolkit/internal/collector/children.go:173-180"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 67,
+        "failure_scenario": "usage.outbox_max_bytes is 0 and a child session's rows are being sent by forwardSettled when `agtk monitor stop` is run and Run's shutdown context expires (settleAll, children.go:216). Ingest answers with at least one row rejected just as settleCtx is cancelled. The usage lock and log lock are contended. LogRejected waits up to 2s for usage.lock and up to 2s for log.lock, then RecordFlushIfDrained waits up to 2s more, all before forwardSettled deletes the settlement from underway. After 5s abandon() adds every row of the settlement to LostRows, although ingest answered them. Run returns and the process exits before forwardSettled's correction is written. Trigger: Shutdown from monitor/run.go:126. It needs lock contention at the end of the shutdown bound.",
+        "fingerprint": "4e9ab42723dd",
+        "issue": "forward now takes the Store's lock up to two more times after a bound-0 send (LogRejected, which also waits for the log lock, then RecordFlushIfDrained or RecordFailure). Shutdown's abandonAfter is 5s and is documented in children.go:18-22 as outlasting the 2s lock wait only twice over: 'once to stage, once to count'. With these waits a settlement whose rows ingest already answered can still be in children.underway when abandon runs, so delivered rows are counted lost. The process can exit before the correcting count, which leaves a permanent false `rows lost` total that `monitor status` then warns about.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/collector/forward.go",
+        "reviewed_head": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+        "roots": [
+          5075000982
+        ],
+        "severity": "AMBER",
+        "start_line": 54
+      },
+      "fingerprint": "4e9ab42723dd",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "5748d834241496e5c35c63476fdb2973156369e9",
+        "fingerprints": [
+          "9b7d6ec9717b"
+        ]
+      },
+      "line": 54,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/toolkit/internal/collector/forward.go",
+      "reachable_by": null,
+      "reason": "The lock waits between ingest's answer and the settlement leaving underway are at most 2s + 2s, below abandonAfter's 5s. rejected.log's lock is only ever taken while the usage lock is held, so once LogRejected holds the usage lock it takes the log lock at once, and without the usage lock it returns ErrBusy without trying it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/state.go:67-73",
+        "source/toolkit/internal/monitor/run.go:109-113",
+        "source/toolkit/internal/monitor/status.go:250-253"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 255,
+        "failure_scenario": "A collector is serving cfg.Port and collector.pid holds just its pid, the format state.go:75-76 says is still accepted. `agtk monitor status` probes it, gets the same pid, and ReadPid returns (pid, 0, nil). `port == cfg.Port` is false, so the output says the port 'is served by pid N, which is not the collector .../collector.pid records' even though the file records exactly pid N. The next step tells the user to use another shell or change usage.collector_port, while `agtk monitor stop` from this same shell would work. I found no writer of a pid-only file in this tree (WritePid always writes three fields), so the file has to come from a collector of another agtk version.",
+        "fingerprint": "e023f93a3fa1",
+        "issue": "judgeUnrecorded treats a pid file that holds only a pid as naming another collector. ReadPid documents that such a file 'reads as port 0, which means the port is unknown', and stopLocked handles it by falling back to cfg.Port. Status compares 0 with cfg.Port, so it reports the directory's own running collector as foreign, exits 8, suppresses the sessions, held-rows, forwards and counter judgements, and gives advice that does not apply.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/status.go",
+        "reviewed_head": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+        "roots": [
+          5075000992
+        ],
+        "severity": "AMBER",
+        "start_line": 252
+      },
+      "fingerprint": "e023f93a3fa1",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 252,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "WritePid is the only production writer of collector.pid; Run, its only caller, passes the port it has just bound, and the file is replaced whole by rename. Only a hand-edited file reaches the scenario.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/toolkit/internal/monitor/status.go",
+      "reachable_by": null,
+      "reason": "Nothing that ships writes a pid file without a port: WritePid is the only writer, always writes pid, port and bound, and has done so in every release.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
-    "pass": 5,
-    "review_base": "5748d834241496e5c35c63476fdb2973156369e9",
-    "started": "2026-12-28T14:26:51Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "cb96db016008866d74c419d810c2d616d4cb8d15",
   "phase": "pr",
   "steps": [
@@ -403,6 +512,20 @@
       ],
       "pass": 4,
       "recorded": "2026-12-28T14:22:50Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "4e9ab42723dd",
+        "e023f93a3fa1"
+      ],
+      "head_after": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+      "head_before": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+      "pass": 5,
+      "recorded": "2026-12-28T14:28:31Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
