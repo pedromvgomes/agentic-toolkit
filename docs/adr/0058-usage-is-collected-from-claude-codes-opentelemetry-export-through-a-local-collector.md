@@ -87,6 +87,10 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
   version manager can pick another one elsewhere and because Claude Code's managed settings can set a
   proxy `agtk` does not see. An older version, or one that cannot be read, runs unregistered with the
   shell's own telemetry settings, and nothing is printed.
+- `agtk monitor init`, which turns telemetry on at user scope, needs 2.1.217 too. It reads the version of
+  the `claude` on `PATH` on every run and refuses an older one. One it cannot read is not refused, because
+  a setup script may run the command before Claude Code is installed; its output then says that the
+  version was not checked. An older version installed or run later is not covered.
 - A registered run gets no OpenTelemetry headers. Claude Code adds `OTEL_EXPORTER_OTLP_HEADERS` to the
   logs even when `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is empty, so a shell that already enables Claude Code
   telemetry and needs those headers for its own metrics and traces has no measured run.
