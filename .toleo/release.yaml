@@ -2,8 +2,8 @@ version: 1
 releases:
   - path: source/toolkit
     module: github.com/pedromvgomes/agentic-toolkit
-    previous: v0.35.0
-    version: v0.36.0
+    previous: v0.36.0
+    version: v0.37.0
     level: 0
-    tree: 2361a2f279bd7ae9aa425cae1b6783fabcc0f939
+    tree: eba94dd41c54f0ba98d8fa2e86ace409195d30b6
     reason: changed

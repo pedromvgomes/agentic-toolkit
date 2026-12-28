@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.37.0 - 2026-12-28
+
+### Breaking changes
+
+- **render:** refuse local files git does not track (#744) (d5f7549)
+
+### Features
+
+- **usage:** register the sessions agtk starts and report submitted prompts (#743) (eb44f3b)
+- **code-review:** ask the owner on the pull request when the pass cap is reached (#747) (4df8640)
+- **code-review:** let an owner's acceptance stand for the rest of the phase (#748) (db71818)
+- **session:** give a session its id and register it with the collector (#730) (7e495fa)
+- **usage:** attribute rows to the skill that caused them in the collector (#728) (731b756)
+
+### Fixes
+
+- **cli:** end the manifest commands at the first interrupt (#756) (e74e9bf)
+- **guard:** find a footer wherever a publishing command takes its text from (#755) (5c1f3a3)
+- **code-review:** keep an owner's stop, and give every rewritten review step a way on (#754) (748f58c)
+- **render:** keep user text around the managed region, and let a path change kind (#753) (06d37f3)
+- **sync:** preview without writing, and re-lock when a local stack changes (#752) (95c956a)
+- **sourcestore:** resolve, pin and fetch sources exactly (#749) (91fd9c1)
+- **codex:** render agents, skills and instructions as Codex reads them (#742) (d2728c4)
+- **codex:** render models and variables Codex can use (#739) (97cceab)
+- **cli:** follow no committed link out of the project (#738) (c4f63df)
+- **skills:** fix every lydite comment without replying to it (#736) (81ef795)
+- **render:** keep scripts executable and never write through a committed link (#731) (0862e95)
+- **render:** make the Claude dry run match its render and state who owns a rendered key (#729) (98f9863)
+
 ## v0.36.0 - 2026-12-26
 
 ### Features
