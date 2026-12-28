@@ -1,0 +1,17 @@
+{
+  "branch": "claude/festive-cray-ab7iim",
+  "created": "2026-12-28T13:41:49Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "b3ad787b453d2072207055f7ed70bce69653f334",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-28T13:41:49Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
