@@ -3,7 +3,9 @@ package sessionreg
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -23,11 +25,11 @@ var loopbackClient = &http.Client{
 type Kind int
 
 const (
-	// None: nothing listens there.
+	// None: nothing listens there, as no connection can be opened.
 	None Kind = iota
 	// Daemon: the collector answers.
 	Daemon
-	// Foreign: something else answers.
+	// Foreign: something else holds the port, whether or not it speaks HTTP.
 	Foreign
 )
 
@@ -64,12 +66,19 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 		return Result{Kind: Foreign}
 	}
 	resp, err := loopbackClient.Do(req) // #nosec G107 -- loopback or a test server
+	if err != nil && ctx.Err() == nil && !dialFailed(err) {
+		// A collector that is stopping resets connections it has not accepted, and its listener is closed by the second dial.
+		resp, err = loopbackClient.Do(req) // #nosec G107 -- loopback or a test server
+	}
 	if err != nil {
 		// A timeout means something accepted the connection and said nothing.
 		if ctx.Err() != nil {
 			return Result{Kind: Foreign, TimedOut: true}
 		}
-		return Result{Kind: None}
+		if dialFailed(err) {
+			return Result{Kind: None}
+		}
+		return Result{Kind: Foreign}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -87,4 +96,10 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 		return Result{Kind: Foreign, TimedOut: ctx.Err() != nil}
 	}
 	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination, OutboxMaxBytes: id.OutboxMaxBytes}
+}
+
+// dialFailed reports whether err means that no connection was opened.
+func dialFailed(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }

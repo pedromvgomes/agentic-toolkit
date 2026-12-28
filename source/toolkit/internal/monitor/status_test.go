@@ -92,7 +92,7 @@ func serverPort(t *testing.T, url string) int {
 
 type statusCase struct {
 	ingest string // "" is accepts; "down" is nothing listening
-	port   string // "" is the daemon, "none", "foreign", "silent"
+	port   string // "" is the daemon, "none", "foreign", "silent", "closes"
 	// token is "" for a good one, "none", "malformed", "insecure" or "symlink",
 	// a link leading out of the state directory.
 	token  string
@@ -214,6 +214,8 @@ func TestReadStatusVerdicts(t *testing.T) {
 		}},
 		"nothing listens":                {port: "none", want: []string{"problem: no collector listens | agtk monitor start"}},
 		"another program holds the port": {port: "foreign", want: []string{"problem: not the collector | usage.collector_port"}},
+		"the port holder closes each connection": {port: "closes",
+			want: []string{"problem: not the collector | usage.collector_port"}},
 		"the port holder never answers": {port: "silent",
 			want: []string{"problem: did not identify itself in time | usage.collector_port"}},
 		"no token and no daemon":        {port: "none", token: "none", want: []string{"problem: no ingest token here and no collector | agtk usage login"}},
@@ -334,7 +336,7 @@ func TestReadStatusVerdicts(t *testing.T) {
 			if c.daemon != nil {
 				c.daemon(&daemon)
 			}
-			listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			listener := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if c.port == "silent" {
 					<-r.Context().Done()
 					return
@@ -346,6 +348,14 @@ func TestReadStatusVerdicts(t *testing.T) {
 				fmt.Fprintf(w, `{"daemon":%q,"pid":%d,"agtk_version":%q,"key_id":%q,"destination":%q,"outbox_max_bytes":%d}`,
 					sessionreg.IdentityName, daemon.PID, daemon.Version, daemon.KeyID, daemon.Destination, *daemon.OutboxMaxBytes)
 			}))
+			if c.port == "closes" {
+				listener.Config.ConnState = func(conn net.Conn, state http.ConnState) {
+					if state == http.StateNew {
+						_ = conn.Close()
+					}
+				}
+			}
+			listener.Start()
 			defer listener.Close()
 			port := serverPort(t, listener.URL)
 			if c.port == "none" {
