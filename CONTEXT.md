@@ -1155,9 +1155,9 @@ The stored record of one model request's token use: input, output, cache-creatio
 counts, the model that produced them, and the **Project**, repo, **Claude account**, **Monitoring
 environment**, **Session id**, parent **Session id**, skill and agent it belongs to. The
 **Project**, repo, **Claude account**, parent **Session id**, skill and agent fields are each null
-when they cannot be determined, never an empty string. Identified by the request's `request_id`, so
-**Ingest** is an upsert and a re-sent row adds nothing. Holds counts and never a dollar amount; cost
-is computed from it at query time against the **Price table**.
+when they cannot be determined, never an empty string. Identified by the request's `request_id`:
+**Ingest** keeps the first copy it receives, and a re-sent row changes nothing. Holds counts and never a
+dollar amount; cost is computed from it at query time against the **Price table**.
 _Avoid_: event, record, entry, cost row
 
 **Session id**:
