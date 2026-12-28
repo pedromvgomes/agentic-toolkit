@@ -105,6 +105,9 @@ type statusCase struct {
 	// state is given a Store bound to the destination of the case's token.
 	state   func(t *testing.T, s *usagestate.Store)
 	corrupt string // a state file to write garbage into
+	// moveAside has the store read the Outbox after, which moves a corrupt
+	// batch aside.
+	moveAside bool
 
 	healthy bool
 	// want are the findings in order, each as "severity: part of text | part of next".
@@ -315,6 +318,8 @@ func TestReadStatusVerdicts(t *testing.T) {
 				"warning: the ingest service refused 6 rows | rejected.log in the usage state directory", "warning: 4 events | agtk session init"}},
 		"unreadable state file": {corrupt: "counters.json", healthy: true,
 			want: []string{"warning: counters.json | moves it aside"}},
+		"batch moved aside": {corrupt: "outbox/00000001.json", moveAside: true, healthy: true,
+			want: []string{"warning: moved aside: | delete the file"}},
 		"daemon of another version": {daemon: func(d *sessionreg.Result) { d.Version = "v0.0.1" }, healthy: true,
 			want: []string{"warning: agtk v0.0.1 | agtk monitor start"}},
 		"daemon with another bound": {daemon: bound0, healthy: true,
@@ -372,7 +377,13 @@ func TestReadStatusVerdicts(t *testing.T) {
 					c.state(t, store.WithDestination(dest))
 				}
 				if c.corrupt != "" {
-					must(t, os.WriteFile(filepath.Join(dir, c.corrupt), []byte("{"), 0o600))
+					path := filepath.Join(dir, c.corrupt)
+					must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+					must(t, os.WriteFile(path, []byte("{"), 0o600))
+				}
+				if c.moveAside {
+					_, err := store.Pending()
+					must(t, err)
 				}
 			}
 

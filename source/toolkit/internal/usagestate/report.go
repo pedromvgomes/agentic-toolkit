@@ -32,6 +32,9 @@ type Report struct {
 	// Unreadable holds the path of every state file that cannot be read or does
 	// not parse. What such a file would have said is zero in the Report.
 	Unreadable []string
+	// Quarantined holds the path of every corrupt state or batch file that was
+	// moved aside. Nothing sends or deletes such a file.
+	Quarantined []string
 }
 
 // ReadReport describes the state in dir, as of now, without changing it: it
@@ -96,6 +99,11 @@ func ReadReport(dir string, now time.Time) (Report, error) {
 		rep.PendingByDestination[b.Destination] += len(b.requestIDs)
 	}
 	rep.Unreadable = append(rep.Unreadable, corrupt...)
+	// Listed after the Outbox is read, so a batch moved aside in between is
+	// still named.
+	if rep.Quarantined, err = quarantinedFiles(dir); err != nil {
+		return Report{}, err
+	}
 	return rep, nil
 }
 

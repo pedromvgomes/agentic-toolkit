@@ -211,6 +211,7 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		st.judgeCounters()
 	}
 	st.judgeUnreadable(report.Unreadable)
+	st.judgeQuarantined(report.Quarantined)
 
 	slices.SortStableFunc(st.Findings, func(a, b Finding) int {
 		// "problem" sorts before "warning".
@@ -476,5 +477,13 @@ func (st *Status) judgeUnreadable(unreadable []string) {
 	for _, path := range unreadable {
 		st.warning("unreadable state file "+oneLine(path),
 			"what it held is missing from this report; the collector moves it aside when it next reads it")
+	}
+}
+
+// judgeQuarantined warns of corrupt state files that were moved aside.
+func (st *Status) judgeQuarantined(quarantined []string) {
+	for _, path := range quarantined {
+		st.warning("a state file could not be read and was moved aside: "+oneLine(path),
+			"what it held is missing from this report, and rows in an outbox batch are not sent; delete the file to clear this warning")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -225,5 +226,28 @@ func TestASessionFileWithNoTableIsAnEmptyOneThatTakesSessions(t *testing.T) {
 	}
 	if rep := mustReport(t, dir, t0); len(rep.Sessions) != 1 {
 		t.Errorf("sessions = %+v, want sess-1", rep.Sessions)
+	}
+}
+
+func TestAReportNamesFilesMovedAside(t *testing.T) {
+	s, dir := newStore(t)
+	mustStage(t, s, rows("req_1"))
+	batch := filepath.Join(dir, "outbox", "00000001.json")
+	if err := os.WriteFile(batch, []byte("{nope"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pending(); err != nil {
+		t.Fatal(err)
+	}
+	before := tree(t, dir)
+	rep := mustReport(t, dir, t0)
+	if len(rep.Quarantined) != 1 || !strings.HasPrefix(rep.Quarantined[0], batch+".corrupt-") {
+		t.Errorf("quarantined = %v, want %s moved aside", rep.Quarantined, batch)
+	}
+	if len(rep.Unreadable) != 0 {
+		t.Errorf("unreadable = %v, want none", rep.Unreadable)
+	}
+	if !reflect.DeepEqual(tree(t, dir), before) {
+		t.Error("the report changed the state directory")
 	}
 }

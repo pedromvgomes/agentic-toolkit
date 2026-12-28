@@ -1605,6 +1605,7 @@ not change the exit code.
 | a session registered under another ingest token | warning | resume it or run `/clear` |
 | the token is expiring | warning | `agtk usage login`, then `agtk monitor start` |
 | the ingest service rejected rows | warning | they are not sent again; the reasons are in `rejected.log` in the usage state directory |
+| a state file the Collector moved aside (`*.corrupt-<n>`) | warning | rows in a moved Outbox batch are not sent; agtk never deletes the file, so the warning stays until you do |
 | rows dropped or lost, events of unregistered sessions, an unreadable state file, a Collector of another version or Outbox bound | warning | printed with each |
 
 When the token is set in the environment, the advice to log in also says to unset it, since it wins

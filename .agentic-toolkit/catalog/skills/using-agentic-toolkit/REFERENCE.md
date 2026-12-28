@@ -456,7 +456,9 @@ session with no telemetry yet (`agtk monitor init`; normal before its first prom
 registered under another token (resume it or run `/clear`); an expiring token; dropped or lost rows;
 rows the ingest service rejected (not sent again; the reasons are in `rejected.log` in the usage state
 directory);
-events of unregistered sessions; an unreadable state file; a Collector of another version or Outbox
+events of unregistered sessions; an unreadable state file; a state file the Collector moved aside
+(`*.corrupt-<n>`: rows in a moved Outbox batch are not sent, agtk never deletes the file, and the
+warning stays until you do); a Collector of another version or Outbox
 bound. It takes no lock, changes and creates nothing, sends the token only to the endpoint it names, as
 an empty batch that stores nothing, within `usage.request_timeout`, and prints no token secret, email,
 account id or working directory. Exit 0: collection works, warnings or not. 1: the status could not be
