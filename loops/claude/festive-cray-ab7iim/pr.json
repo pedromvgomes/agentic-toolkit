@@ -323,9 +323,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The scenario needs three 2s waits and the code allows at most two: rejected.log's lock is only taken with the usage lock held (rejected.go:114, :78, store.go:133), and LogRejected returns ErrBusy without trying it otherwise. One more acquire follows, so about 4s, under abandonAfter's 5s (children.go:22).",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/usagestate/rejected.go:110-123",
@@ -387,9 +388,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "WritePid (monitor/state.go:67-73) is the only non-test writer of collector.pid, always writes pid, port and bound, and replaces the file by rename; its only caller passes the bound port (run.go:110). Only a hand-edited file reaches the scenario.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/monitor/state.go:67-73",
@@ -436,13 +438,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-28T14:28:34Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "cb96db016008866d74c419d810c2d616d4cb8d15",
   "phase": "pr",
   "steps": [
@@ -533,6 +529,20 @@
       "pass": 5,
       "recorded": "2026-12-28T14:28:31Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "4e9ab42723dd",
+        "e023f93a3fa1"
+      ],
+      "head_after": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+      "head_before": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+      "pass": 5,
+      "recorded": "2026-12-28T14:29:30Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
