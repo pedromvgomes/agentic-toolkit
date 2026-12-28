@@ -182,8 +182,17 @@ func settingsEnv(t *testing.T, dir string) map[string]string {
 
 const logsEndpointVar = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
 
+// claudeOnPath is the PATH entry of a run whose claude reports version, so that
+// `monitor init` never runs the machine's own.
+func claudeOnPath(t *testing.T, version string) string {
+	t.Helper()
+	bin := t.TempDir()
+	writeFileMode(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho '"+version+" (Claude Code)'\n", 0o700)
+	return "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
 func TestMonitorInitWritesTheUserSettingsAndNoUsageState(t *testing.T) {
-	run := runBinaryWith(t, binaryOptions{}, "monitor", "init")
+	run := runBinaryWith(t, binaryOptions{Env: []string{claudeOnPath(t, "2.1.217")}}, "monitor", "init")
 	if run.Code != 0 || run.Stderr != "" || !strings.Contains(run.Stdout, "written to") {
 		t.Fatalf("init = exit %d, stdout %q, stderr %q; want a written file", run.Code, run.Stdout, run.Stderr)
 	}
@@ -198,7 +207,7 @@ func TestMonitorInitWritesTheUserSettingsAndNoUsageState(t *testing.T) {
 
 func TestMonitorInitWritesUnderClaudeConfigDir(t *testing.T) {
 	dir := t.TempDir()
-	run := runBinaryWith(t, binaryOptions{Env: []string{"CLAUDE_CONFIG_DIR=" + dir}}, "monitor", "init")
+	run := runBinaryWith(t, binaryOptions{Env: []string{"CLAUDE_CONFIG_DIR=" + dir, claudeOnPath(t, "2.1.217")}}, "monitor", "init")
 	if run.Code != 0 {
 		t.Fatalf("init exited %d: %s", run.Code, run.Stderr)
 	}
@@ -219,7 +228,7 @@ func TestMonitorInitFollowsTheCollectorPort(t *testing.T) {
 		{nil, "45001"},
 		{[]string{"AGTK_USAGE_COLLECTOR_PORT=45002"}, "45002"},
 	} {
-		opts.Env = step.env
+		opts.Env = append(step.env, claudeOnPath(t, "2.1.217"))
 		run := runBinaryWith(t, opts, "monitor", "init")
 		if run.Code != 0 {
 			t.Fatalf("init exited %d: %s", run.Code, run.Stderr)
@@ -245,7 +254,7 @@ func TestMonitorInitRefusesLogsThatGoElsewhere(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "settings.json")
 			writeFileMode(t, path, tc.file, 0o600)
-			run := runBinaryWith(t, binaryOptions{Env: append([]string{"CLAUDE_CONFIG_DIR=" + dir}, tc.env...)}, "monitor", "init")
+			run := runBinaryWith(t, binaryOptions{Env: append([]string{"CLAUDE_CONFIG_DIR=" + dir, claudeOnPath(t, "2.1.217")}, tc.env...)}, "monitor", "init")
 			if run.Code != 1 || run.Stdout != "" || !strings.Contains(run.Stderr, logsEndpointVar) || strings.Contains(run.Stderr, elsewhere) {
 				t.Errorf("init = exit %d, stdout %q, stderr %q; want exit 1 naming the variable and not its value", run.Code, run.Stdout, run.Stderr)
 			}
@@ -253,6 +262,16 @@ func TestMonitorInitRefusesLogsThatGoElsewhere(t *testing.T) {
 				t.Errorf("a refused init changed the file to %q", got)
 			}
 		})
+	}
+}
+
+func TestMonitorInitRefusesAnOlderClaudeCode(t *testing.T) {
+	run := runBinaryWith(t, binaryOptions{Env: []string{claudeOnPath(t, "2.1.216")}}, "monitor", "init")
+	if run.Code != 1 || run.Stdout != "" || !strings.Contains(run.Stderr, "2.1.216") {
+		t.Errorf("init = exit %d, stdout %q, stderr %q; want exit 1 naming the version", run.Code, run.Stdout, run.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(run.Home, ".claude")); !os.IsNotExist(err) {
+		t.Errorf("a refused init wrote settings: %v", err)
 	}
 }
 

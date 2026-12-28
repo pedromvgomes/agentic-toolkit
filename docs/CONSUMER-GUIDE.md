@@ -1343,17 +1343,16 @@ send its log events to the Collector. Run it after `agtk sync` and before Claude
 running keeps its old settings. The command needs no ingest token and no Collector, and starts
 neither.
 
-It needs **Claude Code 2.1.113 or newer**; its output says so on every run. An older one sends the
-events through the proxy when `HTTPS_PROXY` or `HTTP_PROXY` is set, even with `127.0.0.1` in
-`NO_PROXY`, so the full text of commands, any token written inline included, reaches the proxy and
-the Collector gets nothing. From 2.1.113 on, the events go straight to the loopback endpoint.
+It needs **Claude Code 2.1.217 or newer**. With an older version, the logs, the full text of commands
+and any token written inline included, can go through a configured proxy, and OTLP headers an
+administrator sets in Claude Code's managed settings can go to the Collector's port with the logs.
+`agtk` sees neither managed settings nor the proxy they set, so every run of the command reads
+`claude --version`, whether or not a proxy is set, and for an older version it writes nothing and
+exits 1. Update Claude Code to proceed.
 
-When `https_proxy`, `HTTPS_PROXY`, `http_proxy` or `HTTP_PROXY` is set, in the file's `env` or in
-the command's environment, the command runs `claude --version`, and for a version older than 2.1.113
-it writes nothing and exits 1. It names the variable and where it is set, never its value; update
-Claude Code to proceed. The check has limits: the version is read only when a proxy is set; it is
-that of the `claude` on `PATH`; when it cannot be read, the command proceeds and the warning in its
-output is all that covers it; and a different version run later is not covered.
+The version is that of the `claude` on `PATH`. When it cannot be read, as before Claude Code is
+installed, the command sets the variables, exits 0 and says in its output that the version was not
+checked. A different, older version run later is not covered.
 
 It sets six variables under `env` in Claude Code's user settings file, `settings.json` in the
 directory `CLAUDE_CONFIG_DIR` names, else in `~/.claude`:

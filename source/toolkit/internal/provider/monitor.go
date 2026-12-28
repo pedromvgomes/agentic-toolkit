@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -16,16 +17,18 @@ import (
 )
 
 // registrationTimeout bounds what one registration delays a run by, the version
-// check and the probe included. A variable so a test can shorten it.
+// check and the probe included, and a version check made on its own. A variable
+// so a test can shorten it.
 var registrationTimeout = 5 * time.Second
 
-// directExportVersion is the oldest Claude Code whose managed settings cannot
-// make the logs export unsafe. They are out of agtk's sight and override what it
-// sets. Before v2.1.217, headers set there, an organisation's token among them,
-// go to the collector's port. Before v2.1.191, a proxy set there or in the shell
-// gets the export in clear text, account email included. An older one is
-// therefore never registered, whatever the environment says.
-const directExportVersion = "v2.1.217"
+// MinClaudeVersion is the oldest Claude Code whose managed settings cannot make
+// the logs export unsafe. They are out of agtk's sight and override what it
+// sets. Before 2.1.217, headers set there, an organisation's token among them,
+// go to the collector's port. Before 2.1.191, a proxy set there or in the shell
+// gets the export in clear text, account email included. A run of an
+// older one is therefore never registered, and `agtk monitor init` refuses it,
+// whatever the environment says.
+const MinClaudeVersion = "2.1.217"
 
 // Monitor gives each model run its own session under the one that started agtk.
 // The zero value gives none, so a run is left as it is.
@@ -80,21 +83,32 @@ func telemetryOn(getenv func(string) string) bool {
 	return false
 }
 
-// exportsDirectly reports whether the claude a run in dir starts is known to be
-// at least directExportVersion. A version manager picks one by directory. It
-// prints its version as "2.1.358 (Claude Code)".
-func exportsDirectly(ctx context.Context, dir string) bool {
+// ClaudeVersion is the version of the claude a command run in dir starts, "" being
+// this process's own directory, such as "2.1.358". A version manager picks one by
+// directory. It fails when the command does, and when its output does not begin
+// with a version, as "2.1.358 (Claude Code)" does.
+func ClaudeVersion(ctx context.Context, dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, registrationTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "--version")
 	cmd.Dir = dir
 	// A grandchild that keeps stdout open would otherwise outlast the timeout.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
-		return false
+		return "", err
 	}
 	version, _, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
-	// An invalid version compares as older than any valid one.
-	return semver.Compare("v"+version, directExportVersion) >= 0
+	if !semver.IsValid("v" + version) {
+		return "", errors.New("claude --version printed no version")
+	}
+	return version, nil
+}
+
+// ExportsDirectly reports whether version, as ClaudeVersion returns it, is at
+// least MinClaudeVersion. "" is not.
+func ExportsDirectly(version string) bool {
+	return semver.Compare("v"+version, "v"+MinClaudeVersion) >= 0
 }
 
 // Session makes the session of one run of the provider name, started in dir, and
@@ -111,8 +125,13 @@ func (m Monitor) Session(ctx context.Context, name, dir string) Session {
 	ctx, cancel := context.WithTimeout(ctx, registrationTimeout)
 	defer cancel()
 	id := uuid.New().String()
-	if m.ownHeaders || !exportsDirectly(ctx, dir) {
-		return Session{ID: id, CollectorPort: m.collectorPort}
+	unregistered := Session{ID: id, CollectorPort: m.collectorPort}
+	if m.ownHeaders {
+		return unregistered
+	}
+	// A version that cannot be read is "", which counts as too old.
+	if version, _ := ClaudeVersion(ctx, dir); !ExportsDirectly(version) {
+		return unregistered
 	}
 	err := sessionreg.Register(ctx, m.collectorPort, sessionreg.RegistrationBody{
 		SessionID:             id,

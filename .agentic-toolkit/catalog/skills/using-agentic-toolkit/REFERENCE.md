@@ -342,12 +342,11 @@ had started it at that time; of two skills asked for in one prompt, the second c
 `agtk monitor init` turns on Claude Code's telemetry for every session started afterwards on the
 machine. Run it after `agtk sync` and before Claude starts (`agtk sync && agtk monitor init`); a
 running session keeps its old settings. It needs no ingest token and no Collector. It needs Claude
-Code 2.1.113 or newer, which its output says on every run: an older one sends the events, command
-text included, through `HTTPS_PROXY` or `HTTP_PROXY` when one is set, whatever `NO_PROXY` says. It
-writes nothing and exits 1 when `https_proxy`, `HTTPS_PROXY`, `http_proxy` or `HTTP_PROXY` is set in
-the file's `env` or its environment and `claude --version` reports an older version, naming the
-variable and never its value. The version is read only when a proxy is set, from the `claude` on
-`PATH`; when it cannot be read the command proceeds with the warning; a different version run later
+Code 2.1.217 or newer: with an older one, the logs, command text included, can go through a configured
+proxy, and OTLP headers from Claude Code's managed settings can go to the Collector's port with them.
+Every run reads `claude --version`, from the `claude` on `PATH`, whether or not a proxy is set, and for
+an older version writes nothing and exits 1. When the version cannot be read it sets the variables,
+exits 0 and says in its output that the version was not checked. A different, older version run later
 is not covered. Under `env` in
 `settings.json` of `CLAUDE_CONFIG_DIR`, else `~/.claude`, it sets `CLAUDE_CODE_ENABLE_TELEMETRY=1`,
 `OTEL_LOGS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json`,
