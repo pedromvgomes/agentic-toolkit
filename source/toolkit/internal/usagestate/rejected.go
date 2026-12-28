@@ -107,7 +107,7 @@ func (s *Store) AckRejected(b Batch, rejected []Rejected) (gone int, err error) 
 // LogRejected appends one JSON line per rejected row to rejected.log, under no
 // batch: it is for rows Ingest answered that the Outbox never held. An empty
 // list touches no file.
-func (s *Store) LogRejected(rejected []Rejected) (err error) {
+func (s *Store) LogRejected(rejected []Rejected) error {
 	if len(rejected) == 0 {
 		return nil
 	}
@@ -115,12 +115,7 @@ func (s *Store) LogRejected(rejected []Rejected) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if rerr := lk.release(); rerr != nil && err == nil {
-			err = fmt.Errorf("usagestate: release lock: %w", rerr)
-		}
-	}()
-	return appendRejected(s.dir, "", rejected)
+	return errors.Join(appendRejected(s.dir, "", rejected), lk.release())
 }
 
 // appendRejected appends one line per rejected row to dir's rejected.log under

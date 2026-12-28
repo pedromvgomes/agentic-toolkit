@@ -158,8 +158,9 @@ func TestMonitorStatusOfAWorkingCollectorExitsZero(t *testing.T) {
 	exportRow(t, h)
 
 	out := status(t, h, h.opts, 0,
-		"collector: running, port "+h.port(t), "ingest token: key id k1, active", "outbox: 1 batches, 1 rows",
-		"registered sessions seen in the last 24 hours: 2", "(a large number is normal): 0",
+		"collector: running, port "+h.port(t), "collector version: agtk ", "ingest token: key id k1, active", "outbox: 1 batches, 1 rows",
+		"registered sessions seen in the last 24 hours: 2",
+		"last successful forward: none recorded", "last failed forward: 2", "(a large number is normal): 0",
 		"warning: no telemetry yet from session sess-silent (project ", "agtk monitor init",
 		"warning: the last forward failed", "verdict: collection works (warnings: 2)")
 	if n := strings.Count(out, "sess-silent"); n != 1 {
@@ -219,7 +220,10 @@ func TestMonitorStatusWarnsOfRowsTheServiceRefused(t *testing.T) {
 	h := statusHome(t, statusIngest(t, http.StatusOK, http.StatusOK), "")
 	countRejected(t, h.opts.Home, 2)
 	mustRun(t, h, "monitor", "start")
-	status(t, h, h.opts, 0, "warning: the ingest service refused 2 rows", "rejected.log", "verdict: collection works (warnings: 1)")
+	status(t, h, h.opts, 0, "last failed forward: none recorded",
+		"totals since the state directory was created:", "rows dropped because the outbox was full: 0",
+		"rows rejected by the ingest service: 2", "events dropped as their session was not registered: 0",
+		"warning: the ingest service refused 2 rows", "rejected.log", "verdict: collection works (warnings: 1)")
 }
 
 func TestMonitorStatusRefusesToJudgeTheCollectorOfAnotherStateDirectory(t *testing.T) {
