@@ -1018,3 +1018,22 @@ func TestTelemetryWritesNothingWhenInterruptedDuringTheVersionRead(t *testing.T)
 	}
 	checkEntries(t, dir)
 }
+
+func TestAVersionThatIsRefusedOrInterruptedIsNotChecked(t *testing.T) {
+	interrupted, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx     context.Context
+		version string
+	}{
+		"too old":     {context.Background(), "2.1.216"},
+		"interrupted": {interrupted, "2.1.217"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checked, err := checkVersion(tc.ctx, func(context.Context) (string, error) { return tc.version, nil })
+			if checked || err == nil {
+				t.Errorf("checkVersion = %v, %v; want false and an error", checked, err)
+			}
+		})
+	}
+}

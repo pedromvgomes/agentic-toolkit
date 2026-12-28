@@ -252,6 +252,21 @@ func TestOnlyAClaudeThatExportsDirectlyIsRegistered(t *testing.T) {
 	}
 }
 
+// A caller that drops the error still sees no version.
+func TestAVersionThatCannotBeReadIsEmpty(t *testing.T) {
+	for name, script := range map[string]string{
+		"a failing command": "echo '2.1.217 (Claude Code)'; exit 1",
+		"not a version":     "echo 'Claude Code'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeClaude(t, script)
+			if got, err := ClaudeVersion(context.Background(), ""); got != "" || err == nil {
+				t.Errorf("ClaudeVersion = %q, %v; want no version and an error", got, err)
+			}
+		})
+	}
+}
+
 // Claude Code sends the generic headers with the logs, so a shell that needs
 // them for its own exporters has no registered run.
 func TestAShellThatExportsHeadersOfItsOwnHasNoRegisteredRun(t *testing.T) {
