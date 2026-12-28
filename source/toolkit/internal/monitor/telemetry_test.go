@@ -29,8 +29,11 @@ func envOf(vars map[string]string) func(string) (string, bool) {
 	}
 }
 
+// noClaude is a version reader that finds no claude.
+func noClaude() (string, error) { return "", errors.New("no claude") }
+
 func initIn(dir string, env map[string]string) (Outcome, error) {
-	return InitTelemetry(TelemetryConfig{Dir: dir, Port: 43180, LookupEnv: envOf(env)})
+	return InitTelemetry(TelemetryConfig{Dir: dir, Port: 43180, LookupEnv: envOf(env), ClaudeVersion: noClaude})
 }
 
 // settingsDirWith is a settings directory whose file holds content.
@@ -168,7 +171,7 @@ func TestTelemetryAppliesAChangedPort(t *testing.T) {
 	}
 	// The environment still holds the Collector's values for the old port.
 	env := map[string]string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": testEndpoint, "OTEL_LOGS_EXPORTER": "otlp"}
-	out, err := InitTelemetry(TelemetryConfig{Dir: dir, Port: 5000, LookupEnv: envOf(env)})
+	out, err := InitTelemetry(TelemetryConfig{Dir: dir, Port: 5000, LookupEnv: envOf(env), ClaudeVersion: noClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -916,5 +919,121 @@ func TestSettingsDirFailsWithoutAHomeDirectory(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if got, err := SettingsDir(); err == nil || got != "" {
 		t.Errorf("got %q, %v; want an error and no directory", got, err)
+	}
+}
+
+// initWithClaude runs InitTelemetry against a claude that prints output, and
+// counts how often its version is read.
+func initWithClaude(dir string, env map[string]string, output string, err error) (reads int, _ error) {
+	_, initErr := InitTelemetry(TelemetryConfig{Dir: dir, Port: 43180, LookupEnv: envOf(env), ClaudeVersion: func() (string, error) {
+		reads++
+		return output, err
+	}})
+	return reads, initErr
+}
+
+func TestTelemetryRefusesAProxyWithAnOlderClaudeCode(t *testing.T) {
+	const proxy = "http://user:hunter2@proxy.example:3128"
+	for name, tc := range map[string]struct {
+		file, variable string
+		env            map[string]string
+		inFile         bool
+	}{
+		"in the environment": {file: `{}`, variable: "HTTPS_PROXY", env: map[string]string{"HTTPS_PROXY": proxy}},
+		"in the file":        {file: `{"env":{"http_proxy":"` + proxy + `"}}`, variable: "http_proxy", inFile: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, path := settingsDirWith(t, tc.file)
+			where := "the environment"
+			if tc.inFile {
+				where = path
+			}
+			want := tc.variable + " is set in " + where + ", and the installed Claude Code 2.1.112 is older than 2.1.113 and would send the logs, command text included, through that proxy; nothing was written; update Claude Code to proceed"
+			_, err := initWithClaude(dir, tc.env, "2.1.112 (Claude Code)\n", nil)
+			if err == nil || err.Error() != want {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+			if got := readFile(t, path); got != tc.file {
+				t.Errorf("a refused init changed the file to %q", got)
+			}
+		})
+	}
+}
+
+func TestTelemetryAcceptsAProxyItCannotHold(t *testing.T) {
+	for name, tc := range map[string]struct {
+		output string
+		err    error
+	}{
+		"the first direct version": {output: "2.1.113 (Claude Code)\n"},
+		"a newer version":          {output: "2.1.358 (Claude Code)\n"},
+		"a failing claude":         {output: "2.1.112 (Claude Code)\n", err: errors.New("exit status 1")},
+		"no output":                {},
+		"not a version":            {output: "Claude Code\n"},
+		"a partial version":        {output: "2.1 (Claude Code)\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			reads, err := initWithClaude(dir, map[string]string{"https_proxy": "http://proxy.example"}, tc.output, tc.err)
+			if err != nil || reads != 1 {
+				t.Fatalf("err = %v after %d reads; want a written file after one", err, reads)
+			}
+			checkSet(t, filepath.Join(dir, "settings.json"), 43180)
+		})
+	}
+}
+
+func TestTelemetryReadsNoVersionWithoutAProxy(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"no proxy":       nil,
+		"an empty proxy": {"HTTPS_PROXY": "", "http_proxy": ""},
+		"ALL_PROXY":      {"ALL_PROXY": "http://proxy.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			reads, err := initWithClaude(dir, env, "2.1.112 (Claude Code)\n", nil)
+			if err != nil || reads != 0 {
+				t.Fatalf("err = %v after %d reads; want a written file and no read", err, reads)
+			}
+			checkSet(t, filepath.Join(dir, "settings.json"), 43180)
+		})
+	}
+}
+
+func TestInstalledClaudeVersionRunsTheClaudeOnPath(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script, want string
+		fails        bool
+	}{
+		"prints a version": {script: "echo '2.1.358 (Claude Code)'; echo noise >&2", want: "2.1.358 (Claude Code)\n"},
+		"exits non-zero":   {script: "exit 1", fails: true},
+		"is absent":        {fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			if tc.script != "" {
+				if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := installedClaudeVersion()
+			if (err != nil) != tc.fails || got != tc.want {
+				t.Errorf("installedClaudeVersion() = %q, %v; want %q, failing %v", got, err, tc.want, tc.fails)
+			}
+		})
+	}
+}
+
+// A run without ClaudeVersion reads the claude on PATH.
+func TestTelemetryReadsTheClaudeOnPathByDefault(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '2.1.112 (Claude Code)'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := InitTelemetry(TelemetryConfig{Dir: t.TempDir(), Port: 43180, LookupEnv: envOf(map[string]string{"HTTP_PROXY": "http://proxy.example"})})
+	if err == nil || !strings.Contains(err.Error(), "2.1.112 is older than") {
+		t.Errorf("err = %v; want the refusal", err)
 	}
 }

@@ -1198,11 +1198,17 @@ send its log events to the Collector. Run it after `agtk sync` and before Claude
 running keeps its old settings. The command needs no ingest token and no Collector, and starts
 neither.
 
-It needs **Claude Code 2.1.113 or newer**, and does not check the version; its output says so on every
-run. An older one sends the
+It needs **Claude Code 2.1.113 or newer**; its output says so on every run. An older one sends the
 events through the proxy when `HTTPS_PROXY` or `HTTP_PROXY` is set, even with `127.0.0.1` in
 `NO_PROXY`, so the full text of commands, any token written inline included, reaches the proxy and
 the Collector gets nothing. From 2.1.113 on, the events go straight to the loopback endpoint.
+
+When `https_proxy`, `HTTPS_PROXY`, `http_proxy` or `HTTP_PROXY` is set, in the file's `env` or in
+the command's environment, the command runs `claude --version`, and for a version older than 2.1.113
+it writes nothing and exits 1. It names the variable and where it is set, never its value; update
+Claude Code to proceed. The check has limits: the version is read only when a proxy is set; it is
+that of the `claude` on `PATH`; when it cannot be read, the command proceeds and the warning in its
+output is all that covers it; and a different version run later is not covered.
 
 It sets six variables under `env` in Claude Code's user settings file, `settings.json` in the
 directory `CLAUDE_CONFIG_DIR` names, else in `~/.claude`:

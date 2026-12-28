@@ -15,5 +15,8 @@ and 2.1.109 to 2.1.112 were proxied; 2.1.113, 2.1.114, 2.1.117, 2.1.124, 2.1.136
 2.1.200, 2.1.258, 2.1.300 and 2.1.358 went direct. A run without a proxy is needed as a control,
 because a session that ends at once exports nothing.
 
-`agtk monitor init` documents 2.1.113 as the minimum, states it in its output on every run and does not enforce it. Refusing on any proxy
-variable would stop it in cloud sessions, which set one, on versions that are not affected.
+`agtk monitor init` documents 2.1.113 as the minimum and states it in its output on every run. With
+a proxy variable set it refuses an older version that `claude --version` reports. It reads the version
+only then, from the `claude` on `PATH`, proceeds when it cannot read it, and does not cover another
+version run later. Refusing on any proxy variable alone would stop it in cloud sessions, which set
+one, on versions that are not affected.

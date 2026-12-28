@@ -29,9 +29,14 @@ const (
 		"collector on usage.collector_port. Every other setting keeps its value, and\n" +
 		"nothing is written when the six already hold theirs. Running sessions keep\n" +
 		"their old settings. It needs no ingest token and starts no collector.\n" +
-		"It needs Claude Code 2.1.113 or newer, which it does not check: an older one\n" +
-		"sends the events, command text included, through HTTPS_PROXY or HTTP_PROXY\n" +
-		"when one is set, whatever NO_PROXY says. The output says so on every run.\n" +
+		"It needs Claude Code 2.1.113 or newer: an older one sends the events, command\n" +
+		"text included, through HTTPS_PROXY or HTTP_PROXY when one is set, whatever\n" +
+		"NO_PROXY says. The output says so on every run.\n" +
+		"It refuses, writing nothing, when https_proxy, HTTPS_PROXY, http_proxy or\n" +
+		"HTTP_PROXY is set in the file or the environment and `claude --version` reports\n" +
+		"a version older than 2.1.113. The version is read only when one of them is set,\n" +
+		"from the claude on PATH. When it cannot be read, the command proceeds with the\n" +
+		"warning. A different version run later is not covered.\n" +
 		"It refuses, writing nothing, when OTEL_LOGS_EXPORTER,\n" +
 		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is set\n" +
 		"in the file or the environment, whatever its value (an exporter of none\n" +
@@ -73,8 +78,8 @@ const (
 		"Exit codes:\n" +
 		"  0  the variables are set\n" +
 		"  1  refused over a logs variable, OTLP headers, OTEL_LOG_TOOL_DETAILS, a\n" +
-		"     traces exporter or beta tracing, or the settings file could not be read\n" +
-		"     or written\n" +
+		"     traces exporter, beta tracing or a proxy with an older Claude Code, or\n" +
+		"     the settings file could not be read or written\n" +
 		"  2  usage error"
 
 	monitorStartSummary = "Start the collector unless it is already running"

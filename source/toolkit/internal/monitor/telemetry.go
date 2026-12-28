@@ -2,17 +2,22 @@ package monitor
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -32,6 +37,13 @@ const (
 	logsHeadersEnv     = "OTEL_EXPORTER_OTLP_LOGS_HEADERS"
 )
 
+const (
+	// proxylessLogsVersion is the oldest Claude Code that sends a loopback logs
+	// export directly when a proxy variable is set.
+	proxylessLogsVersion = "2.1.113"
+	claudeVersionTimeout = 5 * time.Second
+)
+
 // ownEndpoint matches a logs endpoint that is the Collector's, on any port.
 var ownEndpoint = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]+/v1/logs$`)
 
@@ -45,6 +57,9 @@ type TelemetryConfig struct {
 	// LookupEnv reads one variable of the command's environment. Nil is
 	// os.LookupEnv.
 	LookupEnv func(name string) (string, bool)
+	// ClaudeVersion is the output of `claude --version`, read only when a proxy
+	// variable is set. Nil runs the claude on PATH.
+	ClaudeVersion func() (string, error)
 }
 
 // SettingsDir is the directory CLAUDE_CONFIG_DIR names, else ~/.claude.
@@ -87,6 +102,13 @@ func SettingsDir() (string, error) {
 // to that endpoint. With OTEL_LOG_TOOL_DETAILS on, beta tracing is accepted
 // though it moves the logs, which the Outcome states.
 //
+// It also refuses when https_proxy, HTTPS_PROXY, http_proxy or HTTP_PROXY is set
+// non-empty in the file or the environment and the installed Claude Code is
+// older than 2.1.113, which sends the logs through that proxy. The version is
+// read only then, from the claude on PATH; when it cannot be read or parsed the
+// command proceeds, and the Outcome's warning is all that covers it. A session
+// of another version run later is not covered.
+//
 // The Outcome is one line, which also names each variable whose value in the
 // file is replaced or whose value in the environment is overridden, with that
 // value, and says when agtk's render owns env in this file and so removes the
@@ -104,6 +126,10 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
+	version := cfg.ClaudeVersion
+	if version == nil {
+		version = installedClaudeVersion
+	}
 	path := filepath.Join(cfg.Dir, settingsFileName)
 	target, err := resolveSettings(path)
 	if err != nil {
@@ -120,7 +146,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 		v, ok := lookup(name)
 		return v, ok && v != ""
 	}
-	if err := refusal(path, env, settings["otelHeadersHelper"], envVar); err != nil {
+	if err := refusal(path, env, settings["otelHeadersHelper"], envVar, version); err != nil {
 		return Outcome{}, err
 	}
 
@@ -171,7 +197,7 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 	msg := fmt.Sprintf("telemetry %s %s: logs go to %s, or to BETA_TRACING_ENDPOINT instead while Claude Code's detailed beta tracing is active"+
 		"; telemetry is also on for traces and metrics you export yourself"+
 		"; logs and traces carry tool inputs such as command text wherever they go"+
-		"; Claude Code older than 2.1.113 sends the logs through HTTPS_PROXY or HTTP_PROXY when one is set, whatever NO_PROXY says, so use 2.1.113 or newer"+
+		"; Claude Code older than "+proxylessLogsVersion+" sends the logs through HTTPS_PROXY or HTTP_PROXY when one is set, whatever NO_PROXY says, so use "+proxylessLogsVersion+" or newer"+
 		"; managed settings can override all of this; running sessions keep their old settings", state, path, endpoint)
 	if len(replaced) > 0 {
 		msg += "; replaced " + strings.Join(replaced, ", ")
@@ -186,9 +212,9 @@ func InitTelemetry(cfg TelemetryConfig) (Outcome, error) {
 }
 
 // refusal is why InitTelemetry must write nothing, or nil. path is the settings
-// file, env its env object, helper its otelHeadersHelper value, and envVar reads
-// a non-empty variable of the environment.
-func refusal(path string, env map[string]any, helper any, envVar func(name string) (string, bool)) error {
+// file, env its env object, helper its otelHeadersHelper value, envVar reads a
+// non-empty variable of the environment and version the installed Claude Code.
+func refusal(path string, env map[string]any, helper any, envVar func(name string) (string, bool), version func() (string, error)) error {
 	fileVar := func(name string) (string, bool) {
 		v, ok := env[name]
 		s, isString := v.(string)
@@ -227,13 +253,53 @@ func refusal(path string, env map[string]any, helper any, envVar func(name strin
 	}
 
 	details, where := effective(logToolDetailsEnv)
-	if where == "" {
-		return tracesRefusal(effective)
-	}
-	if !isOn(details) {
+	if where != "" && !isOn(details) {
 		return fmt.Errorf("%s is set in %s and is not on; nothing was written; remove it or set it to 1", logToolDetailsEnv, where)
 	}
+	if where == "" {
+		if err := tracesRefusal(effective); err != nil {
+			return err
+		}
+	}
+	// Last, so that no process starts for a run refused on other grounds.
+	return proxyRefusal(effective, version)
+}
+
+// proxyRefusal is why a proxy variable stops InitTelemetry, or nil: a Claude
+// Code older than proxylessLogsVersion sends the logs through the proxy. A
+// version that cannot be read or parsed is not refused. effective reads a
+// variable and names where it is set, "" when nowhere.
+func proxyRefusal(effective func(name string) (any, string), version func() (string, error)) error {
+	for _, name := range []string{"https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"} {
+		_, where := effective(name)
+		if where == "" {
+			continue
+		}
+		out, err := version()
+		fields := strings.Fields(out)
+		if err != nil || len(fields) == 0 {
+			return nil
+		}
+		// Canonical differs from its argument for anything but a full version.
+		v := "v" + fields[0]
+		if semver.Canonical(v) != v || semver.Compare(v, "v"+proxylessLogsVersion) >= 0 {
+			return nil
+		}
+		// The value can hold a password and stays out of the message.
+		return fmt.Errorf("%s is set in %s, and the installed Claude Code %s is older than %s and would send the logs, command text included, through that proxy; nothing was written; update Claude Code to proceed", name, where, fields[0], proxylessLogsVersion)
+	}
 	return nil
+}
+
+// installedClaudeVersion is the standard output of `claude --version`.
+func installedClaudeVersion() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), claudeVersionTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "claude", "--version")
+	// A child of claude holding stdout open would otherwise outlast the timeout.
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	return string(out), err
 }
 
 // tracesRefusal is why OTEL_LOG_TOOL_DETAILS, which neither source sets, must
