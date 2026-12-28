@@ -319,7 +319,7 @@ func (s *Server) placeExport(ids []string, events []apiRequest, observations []o
 	s.registering.RLock()
 	defer s.registering.RUnlock()
 	now := s.now()
-	seen, err := s.store.SeeSessions(ids, now)
+	seen, err := s.store.SeeTelemetry(ids, now)
 	if err != nil {
 		return nil, err
 	}

@@ -30,6 +30,12 @@ type Session struct {
 	MonitoringEnvironment string    `json:"monitoring_environment"`
 	ParentSessionID       string    `json:"parent_session_id,omitempty"`
 	LastSeen              time.Time `json:"last_seen"`
+	// LastEvent is when the session last sent telemetry, zero until it does.
+	// Registering and reporting a prompt are not telemetry. SeeTelemetry sets it.
+	LastEvent time.Time `json:"last_event,omitzero"`
+	// Source is what registered the session: CLAUDE, GHA or SHELL, or "" when
+	// no registration of it said.
+	Source string `json:"source,omitempty"`
 	// Destination is the destination of the Store the session was registered
 	// through, as Batch.Destination gives it, or "" for one given none.
 	// PutSession and PutSessionCutShort set it.
@@ -53,7 +59,8 @@ type sessionsDoc struct {
 // any entry already there. A parent sess names replaces the recorded one. A
 // sess naming none keeps the parent of an entry with the same destination,
 // however long that entry has been idle: whoever registers a session again, on
-// resume for one, need not know its parent.
+// resume for one, need not know its parent. The LastEvent of an entry is kept
+// whatever its destination, and so is its Source when sess names none.
 func (s *Store) PutSession(id string, sess Session) error {
 	return s.putSession(id, sess, nil)
 }
@@ -82,12 +89,18 @@ func (s *Store) PutSessionCutShort(id string, sess Session, projectNamed bool) e
 func (s *Store) putSession(id string, sess Session, keep func(old Session, sess *Session)) error {
 	sess.Destination = s.dest
 	return s.updateSessions(func(m map[string]Session) bool {
-		if old, ok := m[id]; ok && old.Destination == sess.Destination {
-			if sess.ParentSessionID == "" {
-				sess.ParentSessionID = old.ParentSessionID
+		if old, ok := m[id]; ok {
+			sess.LastEvent = old.LastEvent
+			if sess.Source == "" {
+				sess.Source = old.Source
 			}
-			if keep != nil {
-				keep(old, &sess)
+			if old.Destination == sess.Destination {
+				if sess.ParentSessionID == "" {
+					sess.ParentSessionID = old.ParentSessionID
+				}
+				if keep != nil {
+					keep(old, &sess)
+				}
 			}
 		}
 		m[id] = sess
@@ -125,6 +138,16 @@ func (s *Store) TouchSession(id string, at time.Time) (ok bool, err error) {
 // none: its fields may go only where it was registered to be sent. The table
 // is written once, and only when a session was refreshed or removed.
 func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, error) {
+	return s.seeSessions(ids, now, false)
+}
+
+// SeeTelemetry is SeeSessions for ids that sent telemetry: it also sets the
+// LastEvent of each session it returns to now.
+func (s *Store) SeeTelemetry(ids []string, now time.Time) (map[string]Session, error) {
+	return s.seeSessions(ids, now, true)
+}
+
+func (s *Store) seeSessions(ids []string, now time.Time, telemetry bool) (map[string]Session, error) {
 	seen := map[string]Session{}
 	err := s.updateSessions(func(m map[string]Session) bool {
 		changed := false
@@ -143,6 +166,9 @@ func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, er
 			}
 			changed = true
 			sess.LastSeen = now
+			if telemetry {
+				sess.LastEvent = now
+			}
 			m[id] = sess
 			seen[id] = sess
 		}

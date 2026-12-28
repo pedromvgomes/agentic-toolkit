@@ -28,6 +28,10 @@ const resolveTimeout = 3 * time.Second
 // accepts.
 var environments = []string{"LOCAL", "GHA", "CLAUDE_CLOUD", "AGENTIC_FACTORY"}
 
+// sources are the values a registration may give as its source. A session agtk
+// starts itself names none.
+var sources = []string{"", "CLAUDE", "GHA", "SHELL"}
+
 // handleSessions registers a session, replacing any registration under the
 // same id, except that the store keeps a parent the new one does not name.
 // The Project and repo are resolved once, here; the working directory is used
@@ -43,7 +47,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b sessionreg.RegistrationBody
-	if err := json.Unmarshal(raw, &b); err != nil || b.SessionID == "" || !slices.Contains(environments, b.MonitoringEnvironment) {
+	if err := json.Unmarshal(raw, &b); err != nil || b.SessionID == "" || !slices.Contains(environments, b.MonitoringEnvironment) || !slices.Contains(sources, b.Source) {
 		http.Error(w, "invalid registration", http.StatusBadRequest)
 		return
 	}
@@ -68,6 +72,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		MonitoringEnvironment: b.MonitoringEnvironment,
 		ParentSessionID:       b.ParentSessionID,
 		LastSeen:              s.now(),
+		Source:                b.Source,
 	}
 	if b.Cwd != "" {
 		sum := sha256.Sum256([]byte(b.Cwd))

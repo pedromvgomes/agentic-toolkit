@@ -99,6 +99,7 @@ func Run(source string, id *string, opts Options) (sessionreg.RegistrationBody, 
 		Cwd:                   opts.Dir,
 		MonitoringEnvironment: Environment(opts.Getenv),
 		Project:               opts.Getenv(usageidentity.ProjectEnv),
+		Source:                source,
 	}
 	// Only a Claude session has a parent: running GHA or SHELL again in the
 	// same place would make a session the child of the one it replaces.

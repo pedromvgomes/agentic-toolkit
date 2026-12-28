@@ -17,6 +17,9 @@ type RegistrationBody struct {
 	Cwd                   string `json:"cwd"`
 	MonitoringEnvironment string `json:"monitoring_environment"`
 	Project               string `json:"project"`
+	// Source is what `agtk session init` was run for: CLAUDE, GHA or SHELL. It
+	// is empty for a session agtk starts itself.
+	Source string `json:"source,omitempty"`
 	// AwaitParent asks for the session's rows to carry the prompt and skill
 	// its parent was in at StartedAt. A later registration without it undoes that
 	// only when it names another parent.

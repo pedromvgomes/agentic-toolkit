@@ -952,3 +952,52 @@ func TestIdleLabelsAreSwept(t *testing.T) {
 		})
 	}
 }
+
+func TestAnExportSetsLastEventAndAPromptReportDoesNot(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	r.register(t, "s")
+	lastEvent := func() time.Time {
+		t.Helper()
+		sess, ok, err := r.s.store.GetSession("s")
+		if err != nil || !ok {
+			t.Fatalf("GetSession = %v, %v", ok, err)
+		}
+		return sess.LastEvent
+	}
+	want(t, reportTyped(t, r.base, "s", "p"), 204)
+	if got := lastEvent(); !got.IsZero() {
+		t.Errorf("LastEvent after a prompt report = %v, want zero", got)
+	}
+	want(t, postLogs(t, r.base, api("r1", "s")), 200)
+	if got := lastEvent(); !got.Equal(fixedNow) {
+		t.Errorf("LastEvent after an export = %v, want %v", got, fixedNow)
+	}
+}
+
+func TestARegistrationStoresItsSource(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	stored := func() string {
+		t.Helper()
+		sess, _, err := r.s.store.GetSession("s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess.Source
+	}
+	body := func(source string) string {
+		return `{"session_id":"s","monitoring_environment":"LOCAL","source":"` + source + `"}`
+	}
+	for _, source := range []string{"CLAUDE", "GHA", "SHELL"} {
+		want(t, register(t, r.base, body(source)), 204)
+		if got := stored(); got != source {
+			t.Errorf("source = %q, want %q", got, source)
+		}
+	}
+	want(t, register(t, r.base, `{"session_id":"s","monitoring_environment":"LOCAL"}`), 204)
+	for _, source := range []string{"claude", "OTHER", " "} {
+		want(t, register(t, r.base, body(source)), 400)
+	}
+	if got := stored(); got != "SHELL" {
+		t.Errorf("source = %q, want SHELL kept", got)
+	}
+}

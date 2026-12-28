@@ -536,3 +536,53 @@ func TestAnsweringAGoneBatchFailsWhenTheOutboxCannotBeRead(t *testing.T) {
 		t.Errorf("AckRejected = %d, %v; want an error", gone, err)
 	}
 }
+
+func TestLastEventIsSetByTelemetryAloneAndSurvivesRegisteringAgain(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := s.WithDestination("sha256:a"), s.WithDestination("sha256:b")
+	register := func(st *usagestate.Store, source string) {
+		t.Helper()
+		if err := st.PutSession("s1", usagestate.Session{LastSeen: t0, Source: source}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(event time.Time, source string) {
+		t.Helper()
+		got, ok, err := s.GetSession("s1")
+		if err != nil || !ok || !got.LastEvent.Equal(event) || got.Source != source {
+			t.Errorf("GetSession = %+v, %v, %v, want last event %v and source %q", got, ok, err, event, source)
+		}
+	}
+	register(a, "CLAUDE")
+	if _, err := a.SeeSessions([]string{"s1"}, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	want(time.Time{}, "CLAUDE")
+	event := t0.Add(2 * time.Minute)
+	if _, err := a.SeeTelemetry([]string{"s1"}, event); err != nil {
+		t.Fatal(err)
+	}
+	want(event, "CLAUDE")
+	register(a, "")
+	want(event, "CLAUDE")
+	register(b, "")
+	want(event, "CLAUDE")
+	register(b, "SHELL")
+	want(event, "SHELL")
+}
+
+func TestASessionTableWithoutLastEventOrSourceIsRead(t *testing.T) {
+	dir := t.TempDir()
+	doc := `{"version": 1, "sessions": {"s1": {"project": "p", "repo": "o/r", "monitoring_environment": "LOCAL", "last_seen": "2026-01-02T03:04:05Z"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "sessions.json"), []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := usagestate.Open(dir, testBound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.GetSession("s1")
+	if err != nil || !ok || got.Project != "p" || !got.LastEvent.IsZero() || got.Source != "" {
+		t.Errorf("GetSession = %+v, %v, %v", got, ok, err)
+	}
+}

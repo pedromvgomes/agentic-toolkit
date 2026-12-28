@@ -70,7 +70,7 @@ func TestEachSourceSetsTheVariableItsOwnWay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := sessionreg.RegistrationBody{SessionID: tc.wantID, Cwd: "/work", MonitoringEnvironment: "LOCAL"}
+			want := sessionreg.RegistrationBody{SessionID: tc.wantID, Cwd: "/work", MonitoringEnvironment: "LOCAL", Source: tc.source}
 			if body != want {
 				t.Errorf("body = %+v, want %+v", body, want)
 			}
@@ -356,7 +356,7 @@ func TestAFailedWriteKeepsTheRegistration(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) || errors.Is(err, sessioninit.ErrUsage) {
 				t.Errorf("err = %v, want a failure saying %q", err, tc.want)
 			}
-			want := sessionreg.RegistrationBody{SessionID: "me", Cwd: "/work", MonitoringEnvironment: "LOCAL"}
+			want := sessionreg.RegistrationBody{SessionID: "me", Cwd: "/work", MonitoringEnvironment: "LOCAL", Source: tc.source}
 			if body != want {
 				t.Errorf("body = %+v, want %+v", body, want)
 			}
