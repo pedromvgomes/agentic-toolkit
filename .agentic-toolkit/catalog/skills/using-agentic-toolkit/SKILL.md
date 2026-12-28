@@ -54,6 +54,8 @@ has the recipe.
 
 ## Which command to run
 
+In a git repository, `git add` a new local file first: `agtk` reads no untracked one.
+
 | What you changed | Run |
 |---|---|
 | A file under `<root>/<category>/`, or a local `./path` stack | `agtk render` |

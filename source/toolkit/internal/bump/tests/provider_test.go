@@ -103,3 +103,25 @@ func TestAWaitingMoveRefusesARowlessSourceItHasNotAlreadyResolved(t *testing.T) 
 		t.Errorf("a waiting candidate resolved a source nothing had resolved: %v", err)
 	}
 }
+
+func TestARowlessQualifiedRefResolvesAsTheRefItNames(t *testing.T) {
+	r := gitfixture.New(t)
+	tagged := r.Commit(ago(30), "tagged", map[string]string{"a": "1"})
+	r.Tag("v1.0.0", tagged)
+	head := r.Commit(ago(20), "head", map[string]string{"a": "2"})
+	r.Branch("v1.0.0", head)
+	_, live := baseSide(t)
+
+	for ref, want := range map[string]string{
+		"refs/tags/v1.0.0":  tagged,
+		"tags/v1.0.0":       tagged,
+		"v1.0.0":            tagged,
+		"refs/heads/v1.0.0": head,
+		"heads/v1.0.0":      head,
+	} {
+		row, err := live.Current(bump.Pin{URL: r.URL(), Ref: ref})
+		if err != nil || row.SHA != want || row.Ref != ref {
+			t.Errorf("Current(%s) = %+v, %v; want %s under the ref as written", ref, row, err, want)
+		}
+	}
+}

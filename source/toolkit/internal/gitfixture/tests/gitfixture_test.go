@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +88,36 @@ func TestCheckoutLetsACommitLandOnAnotherBranch(t *testing.T) {
 	}
 	if got := gitOut(t, r.Path(), "rev-parse", "refs/heads/main"); got != base {
 		t.Errorf("main = %s, want %s", got, base)
+	}
+}
+
+// A hook exports GIT_DIR, which outranks the directory git runs in: the
+// fixture's commands must not reach the repository it names.
+func TestNewKeepsTheRepositoryAHookNamesOutOfReach(t *testing.T) {
+	victim := t.TempDir()
+	config := filepath.Join(victim, "config")
+	gitOut(t, "", "init", "--quiet", "--bare", "-b", "main", victim)
+	before, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", victim)
+
+	t.Run("fixture", func(t *testing.T) {
+		r := gitfixture.New(t)
+		r.Commit(time.Unix(1700000000, 0).UTC(), "c", map[string]string{"a": "1"})
+		if v, ok := os.LookupEnv("GIT_DIR"); ok {
+			t.Errorf("GIT_DIR = %q, want unset", v)
+		}
+	})
+
+	if got := os.Getenv("GIT_DIR"); got != victim {
+		t.Errorf("GIT_DIR = %q after the test, want it restored", got)
+	}
+	if after, err := os.ReadFile(config); err != nil || string(after) != string(before) {
+		t.Errorf("config = %s, %v; want it unchanged", after, err)
+	}
+	if refs := gitOut(t, victim, "--git-dir="+victim, "for-each-ref"); refs != "" {
+		t.Errorf("refs = %s, want none", refs)
 	}
 }

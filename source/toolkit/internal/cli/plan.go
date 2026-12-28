@@ -33,17 +33,17 @@ func newPlanSpec() *spec.Command {
 		Description: planLong,
 		Flags:       append(manifest.Flags(), cache, jsonOut, quiet),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
 			}
-			return runPlan(env, cache.Get(inv), jsonOut.Get(inv), quiet.Get(inv))
+			return runPlan(ctx, env, cache.Get(inv), jsonOut.Get(inv), quiet.Get(inv))
 		},
 	}
 }
 
-func runPlan(env *Env, cacheRoot string, jsonOut, quiet bool) error {
+func runPlan(ctx context.Context, env *Env, cacheRoot string, jsonOut, quiet bool) error {
 	target, err := loadResolveInput(env)
 	if err != nil {
 		return err
@@ -52,7 +52,7 @@ func runPlan(env *Env, cacheRoot string, jsonOut, quiet bool) error {
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}

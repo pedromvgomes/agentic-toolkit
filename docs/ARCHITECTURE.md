@@ -31,10 +31,10 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `cli` | every command; the only package that joins the others | all of them |
 | `definitions`, `stack`, `lockfile`, `sourceref` | parse and validate the file formats | little else |
 | `resolver` | merges stacks and local content into one plan | the formats |
-| `sourcestore` | fetches and caches remote stacks | `resolver`, `linkfs`, the formats |
+| `sourcestore` | fetches and caches remote stacks | `resolver`, `linkfs`, `gitenv`, the formats |
 | `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
 | `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
-| `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote` |
+| `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
 | `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun`; `reviewapprove` also `review` |
 | `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |

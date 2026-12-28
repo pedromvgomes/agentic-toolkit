@@ -108,7 +108,7 @@ func TestDetectCollisions(t *testing.T) {
 	manifest := fsops.NewManifestState()
 	manifest.Files["tracked.md"] = "somehash"
 
-	errs := fsops.New("test").DetectCollisions(ops, manifest)
+	errs := fsops.New("test").DetectCollisions(ops, manifest, false)
 	if len(errs) != 1 {
 		t.Fatalf("want exactly 1 collision, got %d: %v", len(errs), errs)
 	}
@@ -166,10 +166,9 @@ func TestRemoveStale(t *testing.T) {
 	oldManifest.Files["stale.md"] = "h1"
 	oldManifest.Files["kept.md"] = "h2"
 	newManifest := fsops.NewManifestState()
-	newManifest.Files["kept.md"] = "h2"
 
 	var out bytes.Buffer
-	errs := fsops.New("test").RemoveStale(tmp, oldManifest, newManifest, &out)
+	errs := fsops.New("test").RemoveStale(tmp, []fsops.WholeOp{{RelPath: "kept.md"}}, oldManifest, newManifest, &out)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -205,7 +204,7 @@ func TestRemoveStale_RefusesEntriesOutsideRoot(t *testing.T) {
 	oldManifest.Files[".."] = "h2"
 
 	var out bytes.Buffer
-	errs := fsops.New("test").RemoveStale(root, oldManifest, fsops.NewManifestState(), &out)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, fsops.NewManifestState(), &out)
 	if len(errs) != 2 {
 		t.Fatalf("want one error per escaping entry, got %d: %v", len(errs), errs)
 	}
@@ -255,7 +254,7 @@ func TestRemoveStale_KeepsTrackingAFileItCannotRemove(t *testing.T) {
 	newManifest := fsops.NewManifestState()
 
 	var out bytes.Buffer
-	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, &out)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, newManifest, &out)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "remove stale") {
 		t.Fatalf("want one removal failure, got %v", errs)
 	}
@@ -280,7 +279,7 @@ func TestRemoveStale_DropsEntriesWhoseDirectoryBecameAFile(t *testing.T) {
 	oldManifest.Files["extra/sub/SKILL.md"] = "h2"
 	newManifest := fsops.NewManifestState()
 
-	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, newManifest, nil)
 	if len(errs) != 0 {
 		t.Fatalf("want no errors, got %v", errs)
 	}
@@ -309,7 +308,7 @@ func TestRemoveStale_FollowsSymlinksThatStayInside(t *testing.T) {
 	oldManifest := fsops.NewManifestState()
 	oldManifest.Files["via/stale.md"] = "h1"
 
-	errs := fsops.New("test").RemoveStale(root, oldManifest, fsops.NewManifestState(), nil)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, fsops.NewManifestState(), nil)
 	if len(errs) != 0 {
 		t.Fatalf("a symlink staying inside the root was refused: %v", errs)
 	}
@@ -419,7 +418,7 @@ func TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved(t *testi
 	oldManifest.Files["loop/SKILL.md"] = "h1"
 	newManifest := fsops.NewManifestState()
 
-	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	errs := fsops.New("test").RemoveStale(root, nil, oldManifest, newManifest, nil)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "remove stale") {
 		t.Fatalf("want one removal failure, got %v", errs)
 	}

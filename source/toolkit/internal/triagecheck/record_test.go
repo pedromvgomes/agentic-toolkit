@@ -436,10 +436,19 @@ func TestAStepsCommitsAreItsFixesAndNothingElse(t *testing.T) {
 		wantFailure(t, "a commit no fix names", r.recordPass(red, []any{dismissal("fp-1")}),
 			violating("commit "+sha[:12]+" is in this step's range and neither a reported fix nor other_commits names it"))
 	})
+	// A pass `loop run` opened that holds no review is one it can restart, so a
+	// report of it is judged, and one made off its start contradicts git.
 	t.Run("a head off the step's start", func(t *testing.T) {
 		r := newRepo(t)
-		r.commit("a.go", 1)
 		r.mustBegin("pass")
+		r.mustRecordPass([]any{}, []any{})
+		r.commit("a.go", 1)
+		if res := r.run(func(o Options) (int, error) {
+			_, code, err := reviewloop.OpenReview(o, "local", nil)
+			return code, err
+		}); res.code != 0 {
+			t.Fatalf("the review's pass did not open (exit %d):\n%s", res.code, res.stderr)
+		}
 		start := r.head()
 		r.git("reset", "--quiet", "--hard", "HEAD~1")
 		wantFailure(t, "a head off the start", r.recordPass([]any{}, []any{}),
@@ -447,6 +456,17 @@ func TestAStepsCommitsAreItsFixesAndNothingElse(t *testing.T) {
 				"HEAD "+r.head()[:12]+" does not descend from the step's start "+start[:12]))
 		r.git("reset", "--quiet", "--hard", start)
 		r.mustRecordPass([]any{}, []any{})
+	})
+	t.Run("a step begin opened whose start is gone", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		r.mustRecordPass([]any{}, []any{})
+		start := r.commit("a.go", 1)
+		r.mustBegin("pass")
+		r.git("reset", "--quiet", "--hard", "HEAD~1")
+		wantFailure(t, "a stranded step", r.recordPass([]any{}, []any{}),
+			"triage rejected: the pass began at "+start[:12]+", which is not in this branch's history, "+
+				"so the commits it made cannot be accounted for. The owner decides what happens to the step: ask them.\n")
 	})
 	t.Run("changes no commit accounts for", func(t *testing.T) {
 		r := newRepo(t)

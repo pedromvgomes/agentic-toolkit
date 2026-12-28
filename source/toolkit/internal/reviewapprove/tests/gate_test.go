@@ -407,3 +407,22 @@ func TestTheNewestReviewOfTheHeadIsWhatIsRead(t *testing.T) {
 		t.Errorf("the earlier review of this head decided the gate:\n%s", missing(refusals))
 	}
 }
+
+// A question about the marking, a sentence that begins with its words and a
+// fenced example of it are not markings.
+func TestAReplyThatOnlyDiscussesTheMarkingClearsNothing(t *testing.T) {
+	for _, body := range []string{
+		"agtk: false positive?",
+		"agtk: false positives need a reason",
+		"I disagree, do not write:\n```\nagtk: false positive: x\n```",
+	} {
+		reply := githubapp.ThreadReply{Body: body, AuthorAssociation: githubapp.AssociationOwner}
+		refusals := gate(
+			[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+			[]githubapp.AnsweredThread{threadFor(red, reply)},
+		)
+		if len(refusals) != 1 {
+			t.Errorf("%q cleared a finding:\n%s", body, missing(refusals))
+		}
+	}
+}

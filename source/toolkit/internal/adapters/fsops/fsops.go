@@ -4,7 +4,8 @@
 // .agtk-manifest.json keyed by path relative to the tracked root, replace
 // files by rename and never write through a link, refuse to
 // overwrite anything on disk that isn't already tracked (unless the caller
-// forces it), and remove files a re-render no longer plans to write.
+// forces it), and remove files a re-render no longer plans to write before
+// writing the ones it does.
 //
 // A caller names itself once via New(prefix) — the prefix appears in every
 // error message this package returns, so two adapters sharing this
@@ -133,8 +134,8 @@ func (o Ops) BuildBundleOps(
 	// read by following it. fs.WalkDir follows a link at its root, so the
 	// root is checked with Lstat before the walk and refused when it is one.
 	// A link beneath it is resolved lexically in the repository and only the
-	// canonical file it names is read: a local bundle's RepoFS is a plain
-	// os.DirFS that would follow any link handed to it, wherever it points.
+	// canonical file it names is read, so the result does not depend on
+	// whether RepoFS itself follows links.
 	// Local and fetched bundles are resolved alike, so a publisher's render
 	// fails exactly where a consumer's would.
 	rootInfo, lerr := fs.Lstat(d.SourceFS, walkRoot)
@@ -350,18 +351,62 @@ func SingleFileOp(root, dirName, name string, content []byte) WholeOp {
 	}
 }
 
-// DetectCollisions returns one error per existing-but-unmanaged target.
-func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState) []error {
+// DetectCollisions returns one error per target a render must not replace: an
+// existing file manifest does not track, unless force is set, and, force or
+// not, a directory holding anything but directories and files manifest tracks.
+// A directory of those alone is no collision: RemoveStale empties it of its
+// files and ApplyWholeOp removes what is left. An untracked file where a target
+// needs a directory is an error with or without force, as no write replaces it.
+func (o Ops) DetectCollisions(ops []WholeOp, manifest ManifestState, force bool) []error {
 	var errs []error
 	for _, op := range ops {
-		if _, tracked := manifest.Files[op.RelPath]; tracked {
+		info, err := os.Lstat(op.AbsPath)
+		if errors.Is(err, syscall.ENOTDIR) {
+			if file, key := fileAbove(op); manifest.Files[key] == "" {
+				errs = append(errs, fmt.Errorf("%s: cannot write %s: %s is a file agtk did not write; move it elsewhere and render again", o.Prefix, op.AbsPath, file))
+			}
+		}
+		if err != nil {
 			continue
 		}
-		if _, err := os.Lstat(op.AbsPath); err == nil {
+		if info.IsDir() {
+			if err := onlyTracked(op, manifest); err != nil {
+				errs = append(errs, fmt.Errorf("%s: cannot replace directory %s with a file: %w", o.Prefix, op.AbsPath, err))
+			}
+			continue
+		}
+		if _, tracked := manifest.Files[op.RelPath]; !tracked && !force {
 			errs = append(errs, fmt.Errorf("%s: %s exists and is not tracked by agtk; rerun with --force to overwrite", o.Prefix, op.AbsPath))
 		}
 	}
 	return errs
+}
+
+// fileAbove returns the path and manifest key of the file that stands where op
+// needs a directory. The caller has seen ENOTDIR for op, so there is one.
+func fileAbove(op WholeOp) (file, key string) {
+	file, key = filepath.Dir(op.AbsPath), path.Dir(op.RelPath)
+	for {
+		if _, err := os.Stat(file); err == nil {
+			return file, key
+		}
+		file, key = filepath.Dir(file), path.Dir(key)
+	}
+}
+
+// onlyTracked fails on the first thing below the directory at op's path that is
+// neither a directory nor a file manifest tracks. A link is not followed.
+func onlyTracked(op WholeOp, manifest ManifestState) error {
+	return filepath.WalkDir(op.AbsPath, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		key := path.Join(op.RelPath, filepath.ToSlash(strings.TrimPrefix(p, op.AbsPath)))
+		if _, tracked := manifest.Files[key]; !tracked {
+			return fmt.Errorf("it holds %s, which agtk did not write; move it elsewhere and render again", p)
+		}
+		return nil
+	})
 }
 
 // ApplyWholeOp writes one op, recording its hash and execute bit in
@@ -390,8 +435,14 @@ func (o Ops) ApplyWholeOp(op WholeOp, oldManifest, newManifest ManifestState, st
 	return nil
 }
 
-// write puts op's content at its path, making the directory it belongs in.
+// write puts op's content at its path, making the directory it belongs in and
+// clearing an empty directory tree that holds the name.
 func (o Ops) write(op WholeOp) error {
+	if info, err := os.Lstat(op.AbsPath); err == nil && info.IsDir() {
+		if err := removeEmptyDirs(op.AbsPath); err != nil {
+			return fmt.Errorf("%s: clear directory %s: %w", o.Prefix, op.AbsPath, err)
+		}
+	}
 	dir := filepath.Dir(op.AbsPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- 0755: a directory of agent assets in the user's repo, meant to be committed
 		return fmt.Errorf("%s: mkdir %s: %w", o.Prefix, dir, err)
@@ -400,6 +451,18 @@ func (o Ops) write(op WholeOp) error {
 		return fmt.Errorf("%s: write %s: %w", o.Prefix, op.AbsPath, err)
 	}
 	return nil
+}
+
+// removeEmptyDirs removes dir and the directories below it. It removes no file
+// and no link, so it fails when the tree holds one.
+func removeEmptyDirs(dir string) error {
+	entries, _ := os.ReadDir(dir) // unread, dir is removed only if it is empty
+	for _, entry := range entries {
+		if entry.IsDir() {
+			_ = removeEmptyDirs(filepath.Join(dir, entry.Name())) // a directory left behind fails the Remove below
+		}
+	}
+	return os.Remove(dir)
 }
 
 // replaceFile puts content at dest by renaming a new file over it, so whatever
@@ -422,9 +485,10 @@ func replaceFile(dest string, content []byte, mode os.FileMode) error {
 	return err
 }
 
-// RemoveStale deletes paths tracked by oldManifest but absent from
-// newManifest — files a previous render owned that this one no longer
-// plans to write.
+// RemoveStale deletes paths tracked by oldManifest that no op writes —
+// files a previous render owned that this one no longer plans to write. A
+// render calls it before writing, so that a path that changes between file
+// and directory is free for what replaces it.
 //
 // The manifest is a committed file, so a key that does not stay below root
 // lexically is reported and left alone. Where the links on a key lead is
@@ -440,10 +504,11 @@ func replaceFile(dest string, content []byte, mode os.FileMode) error {
 // hash: dropped from the manifest, it would be a file no later render
 // knows to prune. A refused key is dropped, so it fails one render rather
 // than every one after it.
-func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, stdout io.Writer) []error {
+func (o Ops) RemoveStale(root string, ops []WholeOp, oldManifest, newManifest ManifestState, stdout io.Writer) []error {
+	planned := plannedPaths(ops)
 	var errs []error
 	for relPath := range oldManifest.Files {
-		if _, kept := newManifest.Files[relPath]; kept {
+		if planned[relPath] {
 			continue
 		}
 		if !localKey(relPath) {
@@ -462,6 +527,15 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 		}
 	}
 	return errs
+}
+
+// plannedPaths is the manifest keys ops writes.
+func plannedPaths(ops []WholeOp) map[string]bool {
+	planned := make(map[string]bool, len(ops))
+	for _, op := range ops {
+		planned[op.RelPath] = true
+	}
+	return planned
 }
 
 // gone reports whether err says the path cannot hold a file: it does not
@@ -489,15 +563,9 @@ func (o Ops) ReportDryRunWholeOps(stdout io.Writer, ops []WholeOp, root string, 
 			fmt.Fprintf(stdout, "unchanged %s\n", op.AbsPath)
 		}
 	}
+	planned := plannedPaths(ops)
 	for relPath := range manifest.Files {
-		stillTracked := false
-		for _, op := range ops {
-			if op.RelPath == relPath {
-				stillTracked = true
-				break
-			}
-		}
-		if !stillTracked {
+		if !planned[relPath] {
 			fmt.Fprintf(stdout, "would remove %s\n", filepath.Join(root, relPath))
 		}
 	}

@@ -995,3 +995,49 @@ func TestBumpCheckSaysUntilWhenAWaitingChildBecomesEligible(t *testing.T) {
 		t.Errorf("the report lacks %q:\n%s", want, res.stdout)
 	}
 }
+
+func TestBumpCheckJudgesAQualifiedRefAsTheRefItNames(t *testing.T) {
+	r := fooRemote(t)
+	// A tag and a branch share the name v1.0.0, and only the branch moves on it.
+	moved := r.repo.Commit(bumpAgo(30), "moved", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.repo.Branch("v1.0.0", moved)
+	tagged := r.release(20, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "three")})
+	// Committing advances the remote's main, so it is put back.
+	r.repo.Branch("main", moved)
+
+	for _, tc := range []struct{ ref, candidateRef, candidateSHA string }{
+		{"refs/heads/main", "refs/heads/main", moved},
+		{"heads/main", "heads/main", moved},
+		{"refs/heads/v1.0.0", "refs/heads/v1.0.0", moved},
+		{"heads/v1.0.0", "heads/v1.0.0", moved},
+		{"refs/tags/v1.0.0", "refs/tags/v1.1.0", tagged},
+		{"tags/v1.0.0", "tags/v1.1.0", tagged},
+		{"v1.0.0", "v1.1.0", tagged},
+	} {
+		t.Run(tc.ref, func(t *testing.T) {
+			row := lockfile.ResolvedSource{URL: r.repo.URL(), Ref: tc.ref, SHA: r.locked}
+			dir := bumpConsumer(t, []string{r.stackRef(tc.ref)}, "", map[string]string{}, row)
+
+			rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+			if len(rep.Pins) != 1 {
+				t.Fatalf("pins = %+v", rep.Pins)
+			}
+			p := rep.Pins[0]
+			if p.Status != "proposed" || p.Ref != tc.ref || p.CandidateRef != tc.candidateRef || p.CandidateSHA != tc.candidateSHA || p.Error != "" {
+				t.Errorf("pin = %+v, want %s proposing %s at %s", p, tc.ref, tc.candidateRef, tc.candidateSHA)
+			}
+		})
+	}
+}
+
+func TestBumpCheckKeepsTheQualifiedFormOfAWaitingTag(t *testing.T) {
+	r := fooRemote(t)
+	r.release(1, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	row := lockfile.ResolvedSource{URL: r.repo.URL(), Ref: "refs/tags/v1.0.0", SHA: r.locked}
+	dir := bumpConsumer(t, []string{r.stackRef("refs/tags/v1.0.0")}, "", map[string]string{}, row)
+
+	p := bumpCheckJSON(t, dir, 0).Pins[0]
+	if p.Status != "waiting" || p.CandidateRef != "refs/tags/v1.1.0" {
+		t.Errorf("pin = %+v, want refs/tags/v1.1.0 waiting", p)
+	}
+}

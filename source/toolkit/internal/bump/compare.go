@@ -1199,8 +1199,13 @@ func origins(req Request, locked *Base, base *resolver.Plan, prov *Provider) []s
 		}
 		set[d.StackName] = true
 	}
+	// A reference naming no ref is to the row count answers it with.
 	names := func(r srcKey) bool {
-		return r.URL == move.URL && (r.Ref == move.Ref || (r.Ref == "" && rows == 1))
+		if r.Ref == "" {
+			row, _ := count.Lookup(r.URL, "")
+			r.Ref = row.Ref
+		}
+		return r.URL == move.URL && r.Ref == move.Ref
 	}
 	for _, r := range rootRefs(req.Root) {
 		if names(r) {

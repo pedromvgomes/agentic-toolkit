@@ -47,7 +47,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   reports action needed with exit 8. `agtk config`, `update` and `version` run on the
   `go.vipengele.org/config` and `go.vipengele.org/update` libraries
 - `source/toolkit/internal/` — CLI implementation (private packages): `resolver`, `lockfile`,
-  `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `review`/`reviewrun`/`reviewpost`/
+  `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `gitenv` (the variables that name a repository to git; `sourcestore` runs git without them, and every test package that runs git unsets them in `TestMain`), `review`/`reviewrun`/`reviewpost`/
   `reviewapprove` (code-review flow; a review reads the review notes of the stacks the base manifest
   names, remote stack content from the source cache through a provider that never fetches and
   refuses symlinks, ADR 0050; a pull request's Markdown documents, at the tip of the branch it lands on, are written beside the copy under review, ADR 0066; a stacked change's rules are read where it left the branch its stack lands on, ADR 0069), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog

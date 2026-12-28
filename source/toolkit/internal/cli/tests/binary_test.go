@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
 )
 
 // actAsAgtk, set in a child's environment, makes this test binary run the agtk
@@ -36,6 +37,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	gitenv.Unset()
 	os.Exit(m.Run())
 }
 

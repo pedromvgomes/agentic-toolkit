@@ -214,3 +214,13 @@ func TestTheOfferOfMorePassesSaysWhenItIsTheLast(t *testing.T) {
 		}
 	}
 }
+
+// A rejected step with no refused report is one `more` drops, so the question
+// says that rather than that a count starts again.
+func TestMoreOnAStepWithNoRefusedReportSaysTheStepIsDropped(t *testing.T) {
+	body := reviewpost.QuestionBody(reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewpost.OptionMore}},
+		About: reviewpost.AskRejected, Why: "Its start is gone."})
+	if want := "- `agtk: more`: the step is dropped, and the loop goes on from the last one it recorded.\n"; !strings.Contains(body, want) {
+		t.Errorf("the question lacks %q:\n%s", want, body)
+	}
+}

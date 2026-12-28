@@ -34,12 +34,16 @@ func NewCacheOnlyProvider(cache *Cache, lock *lockfile.Lockfile) *CacheOnlyProvi
 // worktree, or opens anything but a regular file or a directory: what it
 // serves is handed to reviewers as written, and a review note has no
 // companion a link could stand in for.
-// Errors with ErrPinNotFound if no pin matches, and with ErrSourceNotCached
+// Errors with ErrPinNotFound if no pin matches, lockfile.ErrSeveralRefs when s
+// names no ref and no pin can be chosen for it, and with ErrSourceNotCached
 // if the pinned commit is absent from the cache.
 func (p *CacheOnlyProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
-	pin, ok := p.pins.lookup(s)
-	if !ok {
-		return nil, resolver.ResolvedRef{}, fmt.Errorf("%w: %s@%s; run `agtk sync` to pin it", ErrPinNotFound, s.URL, s.Ref)
+	pin, err := p.pins.lock.Lookup(s.URL, s.Ref)
+	if errors.Is(err, ErrPinNotFound) {
+		return nil, resolver.ResolvedRef{}, fmt.Errorf("%w: %s@%s; run `agtk sync` to pin it", err, s.URL, s.Ref)
+	}
+	if err != nil {
+		return nil, resolver.ResolvedRef{}, fmt.Errorf("%w: %s@%s", err, s.URL, s.Ref)
 	}
 	repoURL, subPath := splitURL(s.URL)
 	if !p.pins.cache.has(repoURL, pin.SHA) {

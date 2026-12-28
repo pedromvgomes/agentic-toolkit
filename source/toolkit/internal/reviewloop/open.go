@@ -98,11 +98,12 @@ func readLocal(dir, branch, head string) (*Ledger, string, error) {
 	if l == nil {
 		return nil, lost, err
 	}
-	// A ledger with no recorded step is held to the history by its open one. With
-	// one, the branch is the ledger's, and what the open step's review reported
-	// stands though the commit it began at was reworded since.
-	if open := openStepOf(l.doc); len(ledgerdoc.AsList(l.doc["steps"])) == 0 && open.Head != "" && !git.IsAncestor(open.Head, head) {
-		return nil, "its open step began at " + ledgerdoc.Prefix(open.Head, 12) + ", which is not in this branch's history", nil
+	// A ledger with no recorded step is held to the history by its open one, a
+	// rejected step included. With one, the branch is the ledger's, and what the
+	// open step's review reported stands though the commit it began at was
+	// reworded since.
+	if why := firstStartLost(git, l.doc, head); why != "" {
+		return nil, why, nil
 	}
 	return l, "", nil
 }

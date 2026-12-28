@@ -1,11 +1,13 @@
 name: context7
-description: Context7 MCP server — up-to-date, version-specific library documentation and code examples.
+description: Context7 MCP server — up-to-date, version-specific library documentation and code examples. The API key is CONTEXT7_KEY on Claude and CONTEXT7_API_KEY on Codex.
 transport: stdio
 command: npx
 args:
   - "-y"
-  - "@upstash/context7-mcp"
+  - "@upstash/context7-mcp@4.9.15"
   - "--api-key"
   - "${CONTEXT7_KEY}"
-env:
-  DATABASE_URL: "${CONTEXT7_KEY}"
+extensions:
+  codex:
+    args: ["-y", "@upstash/context7-mcp@4.9.15"]
+    env_vars: [CONTEXT7_API_KEY]

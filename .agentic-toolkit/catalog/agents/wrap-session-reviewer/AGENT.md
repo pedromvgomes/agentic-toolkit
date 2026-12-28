@@ -221,7 +221,8 @@ If unsure whether something is a rule, prefer AGENTS.md. Bias toward fewer, high
 
 **d. Render (agtk-managed only).**
 
-Once every bucket is done, if anything under `rules_src` or `instructions_src`, or `context_file`, was written, run `agtk render` from
+Once every bucket is done, if anything under `rules_src` or `instructions_src`, or `context_file`, was written, `git add` any of those files that is new (`agtk` reads no untracked
+file), then run `agtk render` from
 `repo_root` — `render`, not `sync`, since only local sources changed and `sync` would re-resolve remote refs. If `agtk` is not
 installed or the render fails, report that and its stderr in the Notes and leave the rendered files alone; hand-editing them to
 match is exactly the edit the next render discards.

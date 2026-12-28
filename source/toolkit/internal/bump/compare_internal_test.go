@@ -581,6 +581,9 @@ func (f *fakeProber) DateTags(string, []string) (map[string]sourcestore.TagDate,
 func (f *fakeProber) FindBranchCandidate(string, string, string, time.Time) (sourcestore.BranchCandidate, error) {
 	return sourcestore.BranchCandidate{}, f.branchErr
 }
+func (f *fakeProber) DateCommit(string, string) (time.Time, error) {
+	return time.Time{}, f.dateErr
+}
 func (f *fakeProber) Fetch(_, _, sha string) (fs.FS, error) {
 	if err := f.fetchErr[sha]; err != nil {
 		return nil, err

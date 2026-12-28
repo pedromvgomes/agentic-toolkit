@@ -167,7 +167,26 @@ func TestALinkedDirectoryOnTheWayIsResolvedTheSameWay(t *testing.T) {
 
 func TestADanglingLinkIsRefused(t *testing.T) {
 	root := tree(t, nil, map[string]string{"skills/a/notes.txt": "missing.txt"})
-	requireRefused(t, root, "skills/a/notes.txt", "")
+	requireRefused(t, root, "skills/a/notes.txt", "symbolic link leads to skills/a/missing.txt, which does not exist")
+}
+
+// A caller skips what does not exist, so a broken link is told apart from a
+// file that a linked directory simply does not hold.
+func TestOnlyAnAbsentTargetIsABrokenLink(t *testing.T) {
+	root := tree(t, map[string]string{"real/kept.md": "x"}, map[string]string{
+		"dir":   "real",
+		"gone":  "missing/deep",
+		"chain": "gone/more",
+	})
+	for name, absent := range map[string]bool{
+		"nowhere.md": true, "dir/nowhere.md": true, "dir/a/b.md": true,
+		"gone": false, "gone/x.md": false, "chain": false, "chain/x.md": false,
+	} {
+		_, _, err := linkfs.Resolve(os.DirFS(root), name)
+		if err == nil || errors.Is(err, fs.ErrNotExist) != absent {
+			t.Errorf("%s: err = %v, want absent %v", name, err, absent)
+		}
+	}
 }
 
 func TestANameIoFSForbidsIsRefused(t *testing.T) {

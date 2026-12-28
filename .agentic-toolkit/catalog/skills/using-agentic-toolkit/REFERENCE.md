@@ -89,11 +89,14 @@ stacks:
   - ./.agentic-toolkit/catalog/stacks/extras.yaml
 ```
 
-Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins.
+Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins. `agtk sync`
+re-locks when the entry manifest, or a local stack it composes, has changed since it was locked.
+With `--dry-run` it previews that lockfile write and leaves the file alone, though it still
+resolves refs and fills the cache.
 
 URL entries must contain `.git/` as the boundary between the repo URL and the in-repo path, and
 the in-repo path points at the *file* for a file-shaped category and at the *bundle directory*
-for a skill or an agent. `@ref` is optional; see the gotcha on empty refs below.
+for a skill or an agent. `@ref` is optional; see the gotchas on empty refs and pins below.
 
 A repo that publishes a catalog also has a short form, `owner/repo.git#<name>[@ref]`, which expands
 to `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>` with the category directory taken
@@ -500,9 +503,38 @@ must agree with it — except a skill imported by URL, which renders under the n
 strings, with no canonicalization — adding or dropping a `https://` prefix, a trailing slash or
 a `www.` is a different source, so re-spelling a locked URL always means another `agtk lock`.
 
-**An empty `ref:` resolves only when the URL has exactly one pin.** Omitting `@ref` makes the
-lookup fall back to the unique lockfile pin for that URL; two pins for the same URL under
-different refs are ambiguous and refused rather than guessed at.
+**An empty `ref:`, or `@HEAD`, is answered by the URL's only pin, or by the one marked `default: true`.**
+`agtk lock` writes the mark, on the default branch's row, when a URL has more than one. A
+lockfile with several unmarked rows for a URL referenced without a ref is refused with
+`the repository is pinned at several refs`: run `agtk lock`. `agtk` older than the mark refuses
+a lockfile that carries it.
+
+**A ref is a branch, a tag or a full commit SHA.** A name is matched whole, as `git fetch` does:
+a tag wins over a branch of the same name. An abbreviated SHA is not a ref.
+
+**A pin outlives its ref.** When a locked ref has moved, or the remote says it has no such ref,
+the pinned commit is fetched by SHA, or else found in history, and the verified commit is always
+the pin. `agtk lock` then fails for a manifest that still names the gone ref, and
+`agtk bump check` reports its pin as an error. Any other fetch failure, such as an unreachable
+host, is reported at once.
+
+**An agent's `model:` is not written for `codex`**, since it names Claude's models: the subagent
+inherits the session's model and the render says so. `extensions.codex.model` pins a Codex one.
+An agent's `extensions.codex.mcp_servers` names `mcp` definitions (one with no
+server rendered for Codex is left out and reported), and `skills_config` is a list, written as
+`[[skills.config]]`.
+On `codex` an agent's `tools:` restricts nothing and the files beside its `AGENT.md` are not written
+(the render reports both, the first only without `extensions.codex.sandbox_mode`). A skill with
+`disable_model_invocation` and a converted command get an `agents/openai.yaml` that hides them from the model.
+
+**Codex expands no `${VAR}` in an MCP server.** The adapter translates an `env` entry
+`NAME: ${NAME}`, a header that is exactly `${VAR}` and `Authorization: Bearer ${VAR}`. A server
+with a reference anywhere else is left out and named by the render; give it a form Codex takes with
+`extensions.codex` `args`, `url`, `env_vars` (replaces the `env` entries it names) or
+`bearer_token_env_var` (replaces `Authorization`). Context7 reads `CONTEXT7_KEY` on Claude and
+`CONTEXT7_API_KEY` on Codex.
+`extensions.codex.bearer_token_env_var` is written for a streamable http server only; on stdio the
+render leaves it out and says so.
 
 **On the `codex` platform only, a skill and a command sharing a name collide.** Both resolve to
 `.agents/skills/<name>/SKILL.md`; the skill wins and the command is dropped from the Codex
@@ -515,30 +547,51 @@ whole-owned file a render wrote (skills, agents, commands, rules) with its conte
 in it is overwritten freely; a file present on disk but *absent* from it makes the render refuse
 with `exists and is not tracked by agtk; rerun with --force to overwrite`. Deleting the manifest
 does not reset anything — it escalates every previously-rendered file to untracked, so the next
-render refuses on all of them.
+render refuses on all of them. A directory where a render writes a file is replaced when it holds
+nothing but files the sidecar records, or no file; otherwise the render refuses, `--force` or not,
+until you move your files out of it. A file of yours where a render needs a directory is refused
+the same way.
 
 The sidecar also lists the files rendered executable. A render rewrites a file when its content, or
 the execute bit of its source, differs from that record; it does not read the mode on disk, so
-`agtk status` does not notice a manual `chmod`. A rendered file is replaced, never written through:
+`agtk status` does not notice a manual `chmod`. Status compares the recorded files of both
+platforms (a Codex line opens with `codex:`), not the managed keys of `settings.json` or
+`config.toml`. A rendered file is replaced, never written through:
 a symbolic link at its name becomes a regular file (an untracked one needs `--force`).
 
 Every path a project render reads, writes or removes (rendered files, `settings.json`,
 `.mcp.json`, `CLAUDE.md`, `.codex/config.toml`, the sidecars and every file they record) has to
 stay inside the project and out of any `.git` directory once its links are followed. Otherwise that
-platform's render writes nothing and `agtk status` reports the refusal (for Codex, status reads
-only the sidecar, so it reports only that path). Links that stay inside the project work, such as
+platform's render writes nothing and `agtk status` reports the refusal. Links that stay inside the project work, such as
 `CLAUDE.md -> AGENTS.md`. For an existing link that leaves it, `.claude/skills` into a dotfiles
 repository say, remove the link and render again. A sidecar entry that climbs out of its root with
 `..` fails the same way until it is deleted. `--scope user` is exempt: it follows a
 directory you link elsewhere, and still replaces a link at a rendered file's own name.
 
+In a git repository, a local definition, context file, local stack or bundle companion is read only
+when git tracks it, `--source` and `--with` trees each by their own repository: `git add` a new one
+you wrote before rendering it, or the command fails with `git does not track <file>`. When it names a
+file you did not write, do not stage it: a branch can point a render at a private file. A submodule's
+files and those marked `skip-worktree` or `assume-unchanged` are refused too. The entry manifest, the
+lockfile and the memory store are not covered.
+
+The context file, local definitions and local stacks may be relative links to a regular file inside
+the project and outside `.git`; an absolute link, one that leaves it and a linked scanned directory
+fail the command, as do a dangling link and a skill, agent or command group that is a link to a
+directory. A linked lockfile or manifest is read and written only when it leads inside the project
+(for a lockfile under `--source`, the apply directory) and outside `.git`. A `--config` or `--with`
+path elsewhere has to stay in the git repository it is written in.
+
 **`CLAUDE.md` has a managed region.** `agtk` owns only what sits between
 `<!-- BEGIN AGTK MANAGED -->` and `<!-- END AGTK MANAGED -->`; content outside the markers
 survives verbatim, and a hand-edit inside them is overwritten by the next render with no warning.
+A marker counts only alone on its line. A file with marker lines other than one BEGIN followed by
+one END is refused and left as it is, and so is an instruction body with a marker line.
 A `CLAUDE.md` with no markers gets the block appended; a missing one is created with just the
 block. To change what is inside the region, change an instruction definition. Under the `codex`
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of
-`rules:` on every render.
+`rules:` on every render. Under `--scope user` it is `~/.codex/AGENTS.md`, with absolute rule
+links (`$CODEX_HOME` is not read).
 
 **Before your first render, move existing MCP servers, hooks and permissions into definitions,
 or the render replaces them.** In `.claude/settings.json`, `.mcp.json` and `.codex/config.toml`,

@@ -25,7 +25,7 @@ const (
 	codeReviewAskSummary = "Ask a pull request's owner what its review loop cannot decide, as the App"
 	codeReviewAskLong    = "Reads the pr phase's ledger and posts one comment thread per question only\n" +
 		"the owner can answer: a bug whose redesign failed, a bug the last pass left\n" +
-		"unfixed, a step whose reports were rejected, a standing prompt-injection\n" +
+		"unfixed, a step the loop rejected, a standing prompt-injection\n" +
 		"finding, and a pass cap reached with commits no review has read. Each says\n" +
 		"what happened, what was tried and the replies that decide it. The cap is asked\n" +
 		"about only when nothing else is, and not once ten passes are taken. A review\n" +
@@ -436,7 +436,7 @@ func capQuestion(status map[string]any) reviewpost.Question {
 	}
 }
 
-// stepQuestion asks what happens to the open step, whose reports were rejected.
+// stepQuestion asks what happens to the open step, which takes no further report.
 func stepQuestion(open reviewloop.OpenStep, status map[string]any) reviewpost.Question {
 	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{Pass: open.Pass, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
 		About: reviewpost.AskRejected, Step: open.Step,

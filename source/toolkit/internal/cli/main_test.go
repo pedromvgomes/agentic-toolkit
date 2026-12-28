@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
 )
 
 // TestMain has git's own directory lead PATH: macOS's /usr/bin/git is a launcher
@@ -17,6 +19,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	gitenv.Unset()
 	execPath, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		panic(err)

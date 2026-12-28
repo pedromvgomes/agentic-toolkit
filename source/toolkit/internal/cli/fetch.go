@@ -37,22 +37,22 @@ func newFetchSpec() *spec.Command {
 		Description: fetchLong,
 		Flags:       append(manifest.Flags(), cache),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
 			}
-			return runFetch(env, cache.Get(inv))
+			return runFetch(ctx, env, cache.Get(inv))
 		},
 	}
 }
 
-func runFetch(env *Env, cacheRoot string) error {
+func runFetch(ctx context.Context, env *Env, cacheRoot string) error {
 	lock, err := loadLockfile(env)
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}

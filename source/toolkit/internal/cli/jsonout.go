@@ -58,6 +58,8 @@ type sourceJSON struct {
 	Ref  string `json:"ref"`
 	SHA  string `json:"sha"`
 	Kind string `json:"kind"`
+	// Default is set by a lockfile row only.
+	Default bool `json:"default,omitempty"`
 }
 
 type defJSON struct {
@@ -127,7 +129,7 @@ func lockfileJSON(lf *lockfile.Lockfile) *lockfileJSONT {
 	out := &lockfileJSONT{Version: lf.Version}
 	for _, s := range lf.Sources {
 		out.Sources = append(out.Sources, sourceJSON{
-			URL: s.URL, Ref: s.Ref, SHA: s.SHA,
+			URL: s.URL, Ref: s.Ref, SHA: s.SHA, Default: s.Default,
 		})
 	}
 	return out

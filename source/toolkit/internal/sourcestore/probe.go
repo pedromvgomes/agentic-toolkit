@@ -1,6 +1,7 @@
 package sourcestore
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -52,6 +53,25 @@ type RemoteRefs struct {
 	Heads []RemoteRef
 }
 
+// Lookup finds the tag or branch a ref stands for, short or qualified
+// (`heads/main`, `refs/tags/v1.0.0`), in the order git resolves a ref name,
+// and returns its name without the refs/tags/ or refs/heads/ prefix.
+func (r RemoteRefs) Lookup(ref string) (name string, branch, ok bool) {
+	for _, full := range fullNames(ref) {
+		if name, cut := strings.CutPrefix(full, "refs/tags/"); cut && advertised(r.Tags, name) {
+			return name, false, true
+		}
+		if name, cut := strings.CutPrefix(full, "refs/heads/"); cut && advertised(r.Heads, name) {
+			return name, true, true
+		}
+	}
+	return "", false, false
+}
+
+func advertised(refs []RemoteRef, name string) bool {
+	return slices.ContainsFunc(refs, func(r RemoteRef) bool { return r.Name == name })
+}
+
 // ListRefs lists the tags and branches url advertises. url may carry an
 // in-repo path after `.git/`; only the repository half is contacted.
 func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
@@ -59,7 +79,7 @@ func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
 	if err := checkRemoteURL(repoURL); err != nil {
 		return RemoteRefs{}, err
 	}
-	out, err := runProbeGit("", "ls-remote", "--tags", "--heads", "--", gitTransportURL(repoURL))
+	out, err := runProbeGit(p.cache.ctx, "", "ls-remote", "--tags", "--heads", "--", gitTransportURL(repoURL))
 	if err != nil {
 		return RemoteRefs{}, fmt.Errorf("ls-remote %s: %w", repoURL, err)
 	}
@@ -70,7 +90,7 @@ func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
 // the remote advertises no symbolic HEAD, which leaves no branch to name.
 func (p *Prober) DefaultBranch(url string) (string, error) {
 	repoURL, _ := splitURL(url)
-	_, branch, err := gitResolveRef(repoURL, "")
+	_, branch, _, err := gitResolveRef(p.cache.ctx, repoURL, "")
 	if err != nil {
 		return "", fmt.Errorf("resolve default branch of %s: %w", repoURL, err)
 	}
@@ -168,11 +188,11 @@ func (p *Prober) DateTags(url string, tags []string) (map[string]TagDate, error)
 			local := "refs/tags/" + tag
 			args = append(args, "+"+local+":"+local)
 		}
-		if err := fetchBlobless(dir, args...); err != nil {
+		if err := fetchBlobless(p.cache.ctx, dir, args...); err != nil {
 			return fmt.Errorf("fetch %d tags from %s: %w", len(tags), repoURL, err)
 		}
 		for _, tag := range tags {
-			d, err := readTagDate(dir, repoURL, tag)
+			d, err := readTagDate(p.cache.ctx, dir, repoURL, tag)
 			if errors.Is(err, errNotCommit) {
 				continue
 			}
@@ -194,10 +214,10 @@ func (p *Prober) DateTags(url string, tags []string) (map[string]TagDate, error)
 var errNotCommit = errors.New("tag does not point at a commit")
 
 // readTagDate reads tag's dates and commit from the scratch repository dir.
-func readTagDate(dir, repoURL, tag string) (TagDate, error) {
+func readTagDate(ctx context.Context, dir, repoURL, tag string) (TagDate, error) {
 	var d TagDate
 	local := "refs/tags/" + tag
-	out, err := runProbeGit(dir, "for-each-ref",
+	out, err := runProbeGit(ctx, dir, "for-each-ref",
 		"--format=%(objecttype) %(taggerdate:unix) %(*committerdate:unix) %(committerdate:unix)", local)
 	if err != nil {
 		return d, err
@@ -223,7 +243,7 @@ func readTagDate(dir, repoURL, tag string) (TagDate, error) {
 			return d, err
 		}
 	}
-	sha, err := runProbeGit(dir, "rev-parse", local+"^{commit}")
+	sha, err := runProbeGit(ctx, dir, "rev-parse", local+"^{commit}")
 	if err != nil {
 		return d, err
 	}
@@ -289,40 +309,40 @@ func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Tim
 	err := p.withScratch(repoURL, func(dir string) error {
 		local := "refs/heads/" + branch
 		refspec := "+" + local + ":" + local
-		if err := findBranchCandidate(dir, local, refspec, branch, repoURL, locked, cutoff, &c); err != nil {
+		if err := findBranchCandidate(p.cache.ctx, dir, local, refspec, branch, repoURL, locked, cutoff, &c); err != nil {
 			return err
 		}
-		return checkLockedLine(dir, refspec, locked, &c)
+		return checkLockedLine(p.cache.ctx, dir, refspec, locked, &c)
 	})
 	return c, err
 }
 
 // findBranchCandidate fills c from branch fetched into dir, deepening the
 // fetch until a commit old enough for cutoff appears.
-func findBranchCandidate(dir, local, refspec, branch, repoURL, locked string, cutoff time.Time, c *BranchCandidate) error {
+func findBranchCandidate(ctx context.Context, dir, local, refspec, branch, repoURL, locked string, cutoff time.Time, c *BranchCandidate) error {
 	for _, w := range branchWindows {
 		since := "--shallow-since=@" + strconv.FormatInt(cutoff.Add(-w).Unix(), 10)
-		if err := fetchBlobless(dir, since, refspec); err != nil {
+		if err := fetchBlobless(ctx, dir, since, refspec); err != nil {
 			// A head older than the window selects no commits, which git
 			// reports as a failure; the next window reaches further.
 			continue
 		}
-		found, err := readBranchCandidate(dir, local, locked, cutoff, c)
+		found, err := readBranchCandidate(ctx, dir, local, locked, cutoff, c)
 		if err != nil {
 			return err
 		}
-		if found || !isShallow(dir) {
+		if found || !isShallow(ctx, dir) {
 			return nil
 		}
 	}
 	args := []string{refspec}
-	if isShallow(dir) {
+	if isShallow(ctx, dir) {
 		args = append([]string{"--unshallow"}, args...)
 	}
-	if err := fetchBlobless(dir, args...); err != nil {
+	if err := fetchBlobless(ctx, dir, args...); err != nil {
 		return fmt.Errorf("fetch branch %q from %s: %w", branch, repoURL, err)
 	}
-	_, err := readBranchCandidate(dir, local, locked, cutoff, c)
+	_, err := readBranchCandidate(ctx, dir, local, locked, cutoff, c)
 	return err
 }
 
@@ -331,61 +351,61 @@ func findBranchCandidate(dir, local, refspec, branch, repoURL, locked string, cu
 // there, the branch is fetched whole and the question asked again, because a
 // shallow fetch cannot tell a locked commit older than the window from one
 // the branch dropped.
-func checkLockedLine(dir, refspec, locked string, c *BranchCandidate) error {
-	if locked == "" || c.SHA == "" || locked == c.SHA || isAncestor(dir, locked, c.SHA) {
+func checkLockedLine(ctx context.Context, dir, refspec, locked string, c *BranchCandidate) error {
+	if locked == "" || c.SHA == "" || locked == c.SHA || isAncestor(ctx, dir, locked, c.SHA) {
 		return nil
 	}
-	if isAncestor(dir, c.SHA, locked) {
+	if isAncestor(ctx, dir, c.SHA, locked) {
 		// The window already holds both commits and the locked one is ahead of
 		// the candidate, as a branch locked inside the cooldown is; deepening
 		// would fetch the whole history to learn what this shows. Its date was
 		// read with the candidate.
 		return nil
 	}
-	if isShallow(dir) {
-		if err := fetchBlobless(dir, "--unshallow", refspec); err != nil {
+	if isShallow(ctx, dir) {
+		if err := fetchBlobless(ctx, dir, "--unshallow", refspec); err != nil {
 			return fmt.Errorf("deepen branch to place locked commit: %w", err)
 		}
-		if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
+		if _, d, err := commitAndDate(ctx, dir, locked+"^{commit}"); err == nil {
 			c.LockedCommitted = d
 		}
-		if isAncestor(dir, locked, c.SHA) {
+		if isAncestor(ctx, dir, locked, c.SHA) {
 			return nil
 		}
 	}
-	c.LockedDiverged = !isAncestor(dir, c.SHA, locked)
+	c.LockedDiverged = !isAncestor(ctx, dir, c.SHA, locked)
 	return nil
 }
 
 // isAncestor reports whether ancestor is reachable from descendant in dir. A
 // commit dir does not hold is not an ancestor of anything.
-func isAncestor(dir, ancestor, descendant string) bool {
-	_, err := runProbeGit(dir, "merge-base", "--is-ancestor", "--end-of-options", ancestor, descendant)
+func isAncestor(ctx context.Context, dir, ancestor, descendant string) bool {
+	_, err := runProbeGit(ctx, dir, "merge-base", "--is-ancestor", "--end-of-options", ancestor, descendant)
 	return err == nil
 }
 
 // isShallow reports whether the repository at dir lacks part of the history
 // of what it fetched.
-func isShallow(dir string) bool {
-	out, err := runProbeGit(dir, "rev-parse", "--is-shallow-repository")
+func isShallow(ctx context.Context, dir string) bool {
+	out, err := runProbeGit(ctx, dir, "rev-parse", "--is-shallow-repository")
 	return err == nil && strings.TrimSpace(out) == "true"
 }
 
 // readBranchCandidate fills c from the fetched branch local in dir and
 // reports whether a commit old enough for cutoff was found on its
 // first-parent line.
-func readBranchCandidate(dir, local, locked string, cutoff time.Time, c *BranchCandidate) (bool, error) {
-	head, headDate, err := commitAndDate(dir, local)
+func readBranchCandidate(ctx context.Context, dir, local, locked string, cutoff time.Time, c *BranchCandidate) (bool, error) {
+	head, headDate, err := commitAndDate(ctx, dir, local)
 	if err != nil {
 		return false, err
 	}
 	c.Head, c.HeadCommitted = head, headDate
 	if locked != "" {
-		if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
+		if _, d, err := commitAndDate(ctx, dir, locked+"^{commit}"); err == nil {
 			c.LockedCommitted = d
 		}
 	}
-	out, err := runProbeGit(dir, "rev-list", "-1", "--first-parent",
+	out, err := runProbeGit(ctx, dir, "rev-list", "-1", "--first-parent",
 		"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), "--end-of-options", local)
 	if err != nil {
 		return false, err
@@ -394,12 +414,23 @@ func readBranchCandidate(dir, local, locked string, cutoff time.Time, c *BranchC
 	if sha == "" {
 		return false, nil
 	}
-	_, date, err := commitAndDate(dir, sha)
+	_, date, err := commitAndDate(ctx, dir, sha)
 	if err != nil {
 		return false, err
 	}
 	c.SHA, c.Committed = sha, date
 	return true, nil
+}
+
+// DateCommit returns the committer date of the commit sha of url, fetching it
+// into the cache when it is not there yet.
+func (p *Prober) DateCommit(url, sha string) (time.Time, error) {
+	if _, err := p.Fetch(url, sha, sha); err != nil {
+		return time.Time{}, err
+	}
+	repoURL, _ := splitURL(url)
+	_, date, err := commitAndDate(p.cache.ctx, p.cache.shaDir(repoURL, sha), sha)
+	return date, err
 }
 
 // Fetch returns the tree of sha in url, fetching it into the cache when it
@@ -409,7 +440,7 @@ func readBranchCandidate(dir, local, locked string, cutoff time.Time, c *BranchC
 func (p *Prober) Fetch(url, ref, sha string) (fs.FS, error) {
 	repoURL, subPath := splitURL(url)
 	if !p.cache.has(repoURL, sha) {
-		if err := gitFetch(repoURL, ref, sha, p.cache.shaDir(repoURL, sha)); err != nil {
+		if err := gitFetch(p.cache.ctx, repoURL, ref, sha, p.cache.shaDir(repoURL, sha)); err != nil {
 			return nil, err
 		}
 	}
@@ -427,18 +458,18 @@ func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
 		return err
 	}
 	defer os.RemoveAll(dir) // #nosec G104 -- best-effort removal of a scratch repo nothing reads again
-	if _, err := runProbeGit(dir, "init", "--quiet", "--bare"); err != nil {
+	if _, err := runProbeGit(p.cache.ctx, dir, "init", "--quiet", "--bare"); err != nil {
 		return err
 	}
-	if _, err := runProbeGit(dir, "remote", "add", "origin", "--", gitTransportURL(repoURL)); err != nil {
+	if _, err := runProbeGit(p.cache.ctx, dir, "remote", "add", "origin", "--", gitTransportURL(repoURL)); err != nil {
 		return err
 	}
 	return fn(dir)
 }
 
 // commitAndDate resolves rev to a commit and its committer date.
-func commitAndDate(dir, rev string) (string, time.Time, error) {
-	out, err := runProbeGit(dir, "log", "-1", "--format=%H %ct", "--end-of-options", rev)
+func commitAndDate(ctx context.Context, dir, rev string) (string, time.Time, error) {
+	out, err := runProbeGit(ctx, dir, "log", "-1", "--format=%H %ct", "--end-of-options", rev)
 	if err != nil {
 		return "", time.Time{}, err
 	}

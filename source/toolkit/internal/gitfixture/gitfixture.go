@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
 )
 
 // Repo is a bare remote plus the working clone that feeds it. Every mutating
@@ -22,13 +24,19 @@ type Repo struct {
 }
 
 // New creates an empty repository whose default branch is main. It isolates
-// git from the host's configuration, hooks and signing setup for the rest of
-// the test. It fails the test when git is not installed: every caller needs it.
+// git from the host's configuration, hooks and signing setup, and from a
+// repository named in the environment, for the rest of the test. It fails the
+// test when git is not installed: every caller needs it.
 func New(t testing.TB) *Repo {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Fatalf("git is required: %v", err)
 	}
+	// Setenv has the test restore each variable that Unset then removes.
+	for _, name := range gitenv.Locating {
+		t.Setenv(name, "")
+	}
+	gitenv.Unset()
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 	home := t.TempDir()

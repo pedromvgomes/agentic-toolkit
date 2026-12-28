@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"go.vipengele.org/cli/spec"
 
@@ -99,11 +98,11 @@ func runCodeReviewInit(env *Env, force, dryRun bool) error {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- 0755: the review manifest's directory in the user's repo
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
+	if err := checkProjectFile(root, path); err != nil {
+		return err
 	}
-	if err := os.WriteFile(path, review.DefaultManifestYAML(), 0o644); err != nil { // #nosec G306 -- 0644: the review manifest in the user's repo, meant to be committed
-		return fmt.Errorf("write %s: %w", path, err)
+	if err := writeProjectFile(path, review.DefaultManifestYAML()); err != nil {
+		return err
 	}
 
 	fmt.Fprintf(env.Stdout, "Wrote %s.\n", path)

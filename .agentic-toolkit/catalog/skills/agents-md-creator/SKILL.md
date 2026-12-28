@@ -40,7 +40,7 @@ through its source, and a file it does not render is handled exactly as below:
 - `AGENTS.md` and `CLAUDE.md` in subdirectories are not rendered, so they follow the workflow below unchanged. [#119](https://github.com/pedromvgomes/agentic-toolkit/issues/119) tracks
   rendering them, and this changes when it lands.
 
-Run `agtk render` after changing any of those sources.
+Run `agtk render` after changing any of those sources, `git add`ing a new one first: it reads no untracked file.
 
 1. **Analyze the codebase** — Before writing anything, explore the repository to understand its structure,
    tech stack, conventions, and existing documentation (README, CONTRIBUTING, etc.)
