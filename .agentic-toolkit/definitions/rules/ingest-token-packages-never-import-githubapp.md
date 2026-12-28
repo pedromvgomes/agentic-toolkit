@@ -15,8 +15,9 @@ forgetting to remove one.
 `source/toolkit/internal/collector`, `source/toolkit/internal/monitor` and
 `source/toolkit/internal/sessioninit`, and any file added to any of them. Only `usagetoken` reads the token; only `usageingest` sends a credential off GitHub. The `collector` does neither:
 it holds a `usageingest.Sender` and never sees the token. The `monitor` resolves the token through
-`usagetoken` only, to refuse a `start` without one and to build the Sender in `run`; it never
-prints, logs or passes it, and the collector it spawns resolves the token itself. `sessioninit` never
+`usagetoken` only, to refuse a `start` without one and to build the Sender in `run` and in `status`,
+which asks the ingest service about it and prints its key id; it never
+prints, logs or passes the token, and the collector it spawns resolves the token itself. `sessioninit` never
 sees the token: it builds the body posted to the collector.
 
 ## Example

@@ -44,7 +44,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
 - `source/toolkit/cmd/agtk/` — CLI entrypoint
 - `source/toolkit/internal/cli/` — every command is a `go.vipengele.org/cli` library command, not cobra.
   A usage error exits 2 (only `guard footers` opts in to a different code on purpose); `pr wait`
-  reports action needed with exit 8. `agtk config`, `update` and `version` run on the
+  reports action needed with exit 8, and `monitor status` exits 8 when it lists a problem. `agtk config`, `update` and `version` run on the
   `go.vipengele.org/config` and `go.vipengele.org/update` libraries
 - `source/toolkit/internal/` — CLI implementation (private packages): `resolver`, `lockfile`,
   `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `gitenv` (the variables that name a repository to git; `sourcestore` runs git without them, and every test package that runs git unsets them in `TestMain`), `review`/`reviewrun`/`reviewpost`/
