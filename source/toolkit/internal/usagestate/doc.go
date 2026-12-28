@@ -28,7 +28,8 @@
 // is acknowledged even when some of its rows were rejected: a rejected row is
 // invalid for the contract and re-sending it cannot succeed, so it is written
 // to rejected.log and never retried. A row too large for a batch of its own
-// to fit the bound is logged there too.
+// to fit the bound is logged there too, and so is a rejected row that was sent
+// without the Outbox; neither names a batch.
 //
 // The flush stamps record the last flush that left nothing pending for its
 // destination and the last that failed. They belong to the one destination the

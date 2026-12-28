@@ -60,7 +60,8 @@ side effects on its rows: it stores nothing from a refused request. A
 stops the run as misconfigured with the batch kept. A 429 honours `Retry-After`, capped at 30
 seconds. Rejects are written to `rejected.log` only when their Outbox batch is acknowledged, so a
 retry does not log them twice, and a reason is truncated and has the token's secret removed before
-it is written.
+it is written. Rows sent without the Outbox have no batch, so their rejects are logged when they are
+answered.
 
 **An empty batch is valid and authenticated.** `agtk usage status` probes the endpoint with a batch
 of zero rows, which proves reachability and the token in one request and writes nothing. Each probe

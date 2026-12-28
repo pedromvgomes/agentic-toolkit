@@ -81,16 +81,21 @@ func (s *Server) flush(ctx context.Context) error {
 // that Stage, so OverflowDrops never ends below zero; it can read -n for the
 // moment between this ack and the receiver adding the Stage's count.
 func (s *Server) ack(b usagestate.Batch, rejected []usageingest.Rejection) error {
+	gone, err := s.store.AckRejected(b, rejectedRows(rejected))
+	if err != nil {
+		return err
+	}
+	s.count(usagestate.Counters{RejectedRows: int64(len(rejected)), OverflowDrops: -int64(gone)})
+	return nil
+}
+
+// rejectedRows returns ingest's rejections as the Store logs them.
+func rejectedRows(rejected []usageingest.Rejection) []usagestate.Rejected {
 	rs := make([]usagestate.Rejected, 0, len(rejected))
 	for _, r := range rejected {
 		rs = append(rs, usagestate.Rejected{RequestID: r.RequestID, Reason: r.Reason})
 	}
-	gone, err := s.store.AckRejected(b, rs)
-	if err != nil {
-		return err
-	}
-	s.count(usagestate.Counters{RejectedRows: int64(len(rs)), OverflowDrops: -int64(gone)})
-	return nil
+	return rs
 }
 
 // failed stamps err as the last failed flush, unless ctx ended, and returns

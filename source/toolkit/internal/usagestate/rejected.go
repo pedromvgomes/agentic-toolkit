@@ -92,14 +92,7 @@ func (s *Store) AckRejected(b Batch, rejected []Rejected) (gone int, err error) 
 		return unheldRows(s.dir, b)
 	}
 	if len(rejected) > 0 {
-		at := time.Now().UTC().Format(time.RFC3339)
-		entries := make([][]byte, 0, len(rejected))
-		for _, r := range rejected {
-			// An entry of strings always marshals.
-			raw, _ := json.Marshal(rejectedEntry{At: at, Batch: b.ID, RequestID: clipID(r.RequestID), Reason: clip(r.Reason)})
-			entries = append(entries, append(raw, '\n'))
-		}
-		if err := appendLog(s.dir, rejectedLogName, entries); err != nil {
+		if err := appendRejected(s.dir, b.ID, rejected); err != nil {
 			return 0, err
 		}
 		if s.hooks.AfterRejectLog != nil {
@@ -109,6 +102,38 @@ func (s *Store) AckRejected(b Batch, rejected []Rejected) (gone int, err error) 
 		}
 	}
 	return 0, removeBatch(s.dir, b)
+}
+
+// LogRejected appends one JSON line per rejected row to rejected.log, under no
+// batch: it is for rows Ingest answered that the Outbox never held. An empty
+// list touches no file.
+func (s *Store) LogRejected(rejected []Rejected) (err error) {
+	if len(rejected) == 0 {
+		return nil
+	}
+	lk, err := acquire(s.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rerr := lk.release(); rerr != nil && err == nil {
+			err = fmt.Errorf("usagestate: release lock: %w", rerr)
+		}
+	}()
+	return appendRejected(s.dir, "", rejected)
+}
+
+// appendRejected appends one line per rejected row to dir's rejected.log under
+// the batch id batch. The caller holds the usage lock.
+func appendRejected(dir, batch string, rejected []Rejected) error {
+	at := time.Now().UTC().Format(time.RFC3339)
+	entries := make([][]byte, 0, len(rejected))
+	for _, r := range rejected {
+		// An entry of strings always marshals.
+		raw, _ := json.Marshal(rejectedEntry{At: at, Batch: batch, RequestID: clipID(r.RequestID), Reason: clip(r.Reason)})
+		entries = append(entries, append(raw, '\n'))
+	}
+	return appendLog(dir, rejectedLogName, entries)
 }
 
 // unheldRows counts b's rows whose request id no batch in dir's Outbox holds.

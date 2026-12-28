@@ -20,7 +20,8 @@ import (
 // before the reply, under ctx bounded by the request timeout. A send that fails
 // answers 503, since the exporter may not treat the export as delivered; the
 // rows of the requests ingest answered before it failed are counted as
-// accepted or rejected, and only the rest are counted lost. The send is
+// accepted or rejected, and only the rest are counted lost. The rejected rows
+// are logged to rejected.log whether or not the send failed. The send is
 // stamped as the last flush or the last failure, as a flush is, except that one
 // cut off because ctx ended is stamped as neither.
 func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usagestate.Counters) (int, usagestate.StageResult) {
@@ -50,6 +51,11 @@ func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usages
 	answer, sendErr := s.sender.Send(sendCtx, send)
 	answered := answer.Accepted + len(answer.Rejected)
 	delta.RejectedRows += int64(len(answer.Rejected))
+	if len(answer.Rejected) > 0 {
+		// Failing to write the log changes neither the reply nor the counters:
+		// ingest has answered these rows, and no batch holds them for a retry.
+		_ = s.store.LogRejected(rejectedRows(answer.Rejected))
+	}
 	if sendErr != nil {
 		delta.LostRows += int64(len(send) - answered)
 		// Judged on ctx: the request timeout running out is a failure.

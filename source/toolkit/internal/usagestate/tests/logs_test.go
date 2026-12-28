@@ -321,3 +321,24 @@ func TestTheLogIsCappedWithOneRotatedGeneration(t *testing.T) {
 	}
 	assertNoLeftovers(t, stateDir)
 }
+
+func TestLogRejectedLogsRowsUnderNoBatchAndLeavesTheOutbox(t *testing.T) {
+	s, stateDir := newStore(t)
+	if err := s.LogRejected(nil); err != nil {
+		t.Fatalf("LogRejected(nil): %v", err)
+	}
+	assertAbsent(t, filepath.Join(stateDir, "usage.lock"))
+	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
+
+	onePending(t, s, "req_1")
+	if err := s.LogRejected([]usagestate.Rejected{{RequestID: "req_2", Reason: "nope"}}); err != nil {
+		t.Fatalf("LogRejected: %v", err)
+	}
+	got := rejectedLog(t, stateDir)
+	if len(got) != 1 || got[0].Batch != "" || got[0].RequestID != "req_2" || got[0].Reason != "nope" || got[0].At == "" {
+		t.Errorf("rejected.log = %+v, want req_2 rejected as nope under no batch", got)
+	}
+	if bs := mustPending(t, s); len(bs) != 1 {
+		t.Errorf("pending = %d batches, want 1", len(bs))
+	}
+}
