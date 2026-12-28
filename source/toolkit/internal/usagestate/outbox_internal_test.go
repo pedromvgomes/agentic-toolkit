@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
@@ -122,6 +123,24 @@ func TestPendingHereReadsAnUnchangedBatchOfAnotherDestinationOnce(t *testing.T) 
 		t.Errorf("PendingHere = %+v, %v; want the rebound batch with its row too", bs, err)
 	}
 	wantReads(t, reads(), 1, 3)
+}
+
+func TestRecordFlushIfDrainedReadsAnUnchangedBatchOnce(t *testing.T) {
+	dir := t.TempDir()
+	stageID(t, openTest(t, dir).WithDestination("other"), "a")
+
+	s := openTest(t, dir).WithDestination("here")
+	reads := readsOf(s)
+	record := func() {
+		t.Helper()
+		if drained, err := s.RecordFlushIfDrained(time.Now()); err != nil || !drained {
+			t.Fatalf("RecordFlushIfDrained = %v, %v; want true", drained, err)
+		}
+	}
+	record()
+	wantReads(t, reads(), 1)
+	record()
+	wantReads(t, reads())
 }
 
 func TestABatchFileReplacedByAnotherProcessIsReadAgain(t *testing.T) {

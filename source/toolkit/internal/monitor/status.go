@@ -113,7 +113,10 @@ type Status struct {
 	// Silent is ordered by id.
 	Silent []SilentSession
 
-	// LastFlush and LastFailure are zero when it has not happened.
+	// LastFlush, LastFailure and FailureReason are of the running daemon's
+	// destination, or of this process's token when no daemon runs, and are zero
+	// when the recorded ones are of another. A zero time means it has not
+	// happened. When that destination is unknown they are as recorded.
 	LastFlush     time.Time
 	LastFailure   time.Time
 	FailureReason string
@@ -165,9 +168,6 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		PendingBytes:   report.PendingBytes,
 		Counters:       report.Counters,
 		Sessions:       len(report.Sessions),
-		LastFlush:      report.Flush.LastFlush,
-		LastFailure:    report.Flush.LastFailure,
-		FailureReason:  oneLine(report.Flush.FailureReason),
 	}
 	switch daemon.Kind {
 	case sessionreg.Daemon:
@@ -186,6 +186,15 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		login = "`agtk usage login`, and unset the token this shell's environment holds, which wins over the saved one"
 	}
 	running := st.Daemon == DaemonRunning
+	destination := tok.Destination()
+	if running {
+		destination = daemon.Destination
+	}
+	if destination == "" || report.Flush.Destination == destination {
+		st.LastFlush = report.Flush.LastFlush
+		st.LastFailure = report.Flush.LastFailure
+		st.FailureReason = oneLine(report.Flush.FailureReason)
+	}
 	// refused: starting a collector with this token cannot work.
 	refused := false
 	var parseErr *usagetoken.ParseError

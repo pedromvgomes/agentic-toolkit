@@ -19,10 +19,14 @@ const (
 	flushVersion = 1
 )
 
-// FlushState is when a flush last succeeded and when one last failed. A
-// successful flush leaves no batch pending for the destination of the Store
-// that stamps it. A zero time means it has not happened.
+// FlushState is when a flush to Destination last succeeded and when one last
+// failed. A successful flush leaves no batch pending for that destination. A
+// zero time means it has not happened.
 type FlushState struct {
+	// Destination is that of the Store that wrote the stamps, as in
+	// Batch.Destination. The stamps say nothing of any other destination. It is
+	// "" when the file names none.
+	Destination string
 	LastFlush   time.Time
 	LastFailure time.Time
 	// FailureReason is what the last failure reported, cut to a bound. The
@@ -32,11 +36,12 @@ type FlushState struct {
 
 // flushDoc is the on-disk form:
 //
-//	{"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
+//	{"version": 1, "destination": "...", "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
 //
-// A time that has not happened is omitted.
+// A time that has not happened is omitted, and so is an empty destination.
 type flushDoc struct {
 	Version       int        `json:"version"`
+	Destination   string     `json:"destination,omitempty"`
 	LastFlush     *time.Time `json:"last_flush,omitempty"`
 	LastFailure   *time.Time `json:"last_failure,omitempty"`
 	FailureReason string     `json:"failure_reason,omitempty"`
@@ -50,7 +55,7 @@ func parseFlush(raw []byte) (FlushState, error) {
 	if doc.Version != flushVersion {
 		return FlushState{}, fmt.Errorf("version %d, want %d", doc.Version, flushVersion)
 	}
-	var st FlushState
+	st := FlushState{Destination: doc.Destination}
 	if doc.LastFlush != nil {
 		st.LastFlush = *doc.LastFlush
 	}
@@ -62,7 +67,7 @@ func parseFlush(raw []byte) (FlushState, error) {
 }
 
 func (st FlushState) marshal() ([]byte, error) {
-	doc := flushDoc{Version: flushVersion, FailureReason: st.FailureReason}
+	doc := flushDoc{Version: flushVersion, Destination: st.Destination, FailureReason: st.FailureReason}
 	if !st.LastFlush.IsZero() {
 		t := st.LastFlush.UTC()
 		doc.LastFlush = &t
@@ -78,9 +83,9 @@ func (st FlushState) marshal() ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
-// FlushState reads the flush stamps without taking the lock, so a caller can
-// decide to return at once without waiting behind a running flush. The file
-// is only ever replaced whole, so the read sees one complete version of it. A
+// FlushState reads the flush stamps, whatever destination they are of, without
+// taking the lock, so a caller can decide to return at once without waiting
+// behind a running flush. The file is only ever replaced whole, so the read sees one complete version of it. A
 // missing, unreadable or unparsable file reads as the zero FlushState: losing
 // a stamp costs at most one flush that a stamp would have skipped, and an
 // error here would stop the flush that moves the file aside. The error return
@@ -99,7 +104,7 @@ func (s *Store) FlushState() (FlushState, error) {
 }
 
 // RecordFlush stamps at as the last successful flush, whatever the Outbox
-// holds. The last failure is kept.
+// holds. The destination's last failure is kept.
 func (s *Store) RecordFlush(at time.Time) error {
 	return s.updateFlush(func(st *FlushState) { st.LastFlush = at })
 }
@@ -114,7 +119,7 @@ func (s *Store) RecordFlushIfDrained(at time.Time) (bool, error) {
 	drained := false
 	err := s.updateFlushIf(func(st *FlushState) (bool, error) {
 		var write bool
-		ob, _, err := readOutbox(s.dir, false, false)
+		ob, _, err := s.cache.readOutbox(s.dir, false, false)
 		if err != nil {
 			return write, err
 		}
@@ -129,7 +134,7 @@ func (s *Store) RecordFlushIfDrained(at time.Time) (bool, error) {
 }
 
 // RecordFailure stamps at as the last failed flush, with reason cut to a
-// bound. The last successful flush is kept.
+// bound. The destination's last successful flush is kept.
 func (s *Store) RecordFailure(at time.Time, reason string) error {
 	return s.updateFlush(func(st *FlushState) {
 		st.LastFailure = at
@@ -138,8 +143,9 @@ func (s *Store) RecordFailure(at time.Time, reason string) error {
 }
 
 // updateFlush applies change to the flush stamps under the lock and replaces
-// the file atomically. A corrupt file is moved aside to a quarantine name
-// first and the stamps start from zero.
+// the file atomically. The stamps start from zero when the file's are not of
+// the Store's destination, and when the file is corrupt, which is first moved
+// aside to a quarantine name.
 func (s *Store) updateFlush(change func(*FlushState)) error {
 	return s.updateFlushIf(func(st *FlushState) (bool, error) {
 		change(st)
@@ -176,6 +182,9 @@ func (s *Store) updateFlushIf(change func(*FlushState) (bool, error)) (err error
 		if _, err := quarantine(path); err != nil {
 			return err
 		}
+	}
+	if st.Destination != s.dest {
+		st = FlushState{Destination: s.dest}
 	}
 	write, err := change(&st)
 	if err != nil || !write {

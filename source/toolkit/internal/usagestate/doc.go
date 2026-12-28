@@ -9,7 +9,7 @@
 //	usage.lock      flock target serialising the writers of the state and the readers but ReadReport and FlushState
 //	deliver.lock    flock target held by the one flusher posting the Outbox and stamping its outcome
 //	outbox/         one file per pending batch: {"version": 2, "id": "<hex>", "destination": "...", "rows": [...]}
-//	flush.json      {"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
+//	flush.json      {"version": 1, "destination": "...", "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
 //	counters.json   {"version": 1, "unregistered_drops": n, "overflow_drops": n, "ignored_events": n, "rejected_rows": n, "lost_rows": n}
 //	sessions.json   {"version": 1, "sessions": {"<session id>": {"project": "...", "repo": "...", "monitoring_environment": "...", "parent_session_id": "...", "destination": "...", "cwd_digest": "<sha256 hex>", "last_seen": "<RFC 3339>", "last_event": "<RFC 3339>", "source": "..."}}}
 //	log.lock        flock target serialising appends to, and rotation of, the log
@@ -31,8 +31,10 @@
 // to fit the bound is logged there too.
 //
 // The flush stamps record the last flush that left nothing pending for its
-// destination and the last that failed, and are read without the lock so a caller can decide to
-// return before waiting for it. The log is capped at 256 KiB with one rotated
+// destination and the last that failed. They belong to the one destination the
+// file names: a Store bound to another starts them from zero when it writes.
+// FlushState reads them without the lock so a caller can decide to return
+// before waiting for it. The log is capped at 256 KiB with one rotated
 // generation.
 //
 // The counters and the session table are read and written under the same lock.
@@ -42,10 +44,11 @@
 // Caller contract:
 //
 //   - Every state file is read and written under the lock, except that
-//     flush.json is read without it and the log is appended to under the log
-//     lock, taken while the state lock is held. Every state file is replaced
-//     by an atomic rename, so a process killed at any point leaves each one
-//     whole. Callers in one process take the state lock in the order they
+//     ReadReport reads every one, and FlushState reads flush.json, without it,
+//     and the log is appended to under the log lock, taken while the state
+//     lock is held. Every state file is replaced by an atomic rename, so a
+//     read without the lock sees a whole file, and a process killed at any
+//     point leaves each one whole. Callers in one process take the state lock in the order they
 //     asked for it. A caller that cannot take a lock within a bounded wait
 //     gets ErrBusy rather than hanging.
 //   - A flusher takes the delivery lock with TryDeliver before reading the

@@ -94,8 +94,9 @@ type statusCase struct {
 	port   string // "" is the daemon, "none", "foreign"
 	// token is "" for a good one, "none", "malformed", "insecure" or "symlink",
 	// a link leading out of the state directory.
-	token   string
-	daemon  func(*sessionreg.Result)
+	token  string
+	daemon func(*sessionreg.Result)
+	// state is given a Store bound to the destination of the case's token.
 	state   func(t *testing.T, s *usagestate.Store)
 	corrupt string // a state file to write garbage into
 
@@ -108,6 +109,18 @@ type statusCase struct {
 func failedAfterFlush(t *testing.T, s *usagestate.Store) {
 	must(t, s.RecordFlush(time.Now().Add(-time.Hour)))
 	must(t, s.RecordFailure(time.Now(), "usageingest: HTTP 500\x1b[2J\nforged"))
+}
+
+// failedElsewhere is failedAfterFlush for another destination than the
+// daemon's and the token's.
+func failedElsewhere(t *testing.T, s *usagestate.Store) {
+	failedAfterFlush(t, s.WithDestination("sha256:other"))
+}
+
+func wantNoStamps(t *testing.T, st Status) {
+	if !st.LastFlush.IsZero() || !st.LastFailure.IsZero() || st.FailureReason != "" {
+		t.Errorf("stamps of another destination are shown: %+v", st)
+	}
 }
 
 func flushedAfterFailure(t *testing.T, s *usagestate.Store) {
@@ -198,6 +211,17 @@ func TestReadStatusVerdicts(t *testing.T) {
 					t.Errorf("state = %q", st.Token.State)
 				}
 			}},
+		"no token and a forward failed for another destination than the daemon's": {token: "none", healthy: true,
+			state: failedElsewhere, check: wantNoStamps},
+		"a forward failed for another destination than the daemon's": {healthy: true, state: failedElsewhere, check: wantNoStamps},
+		"no daemon and a forward failed for another destination than the token's": {port: "none", state: failedElsewhere,
+			want: []string{"problem: no collector listens | agtk monitor start"}, check: wantNoStamps},
+		"no token and the forward of a daemon of another destination failed": {token: "none", state: failedElsewhere,
+			daemon: func(d *sessionreg.Result) { d.Destination = "sha256:other" },
+			want:   []string{"problem: last forward failed | agtk monitor start"}},
+		"no token and a forward failed with a daemon that names no destination": {token: "none", state: failedElsewhere,
+			daemon: func(d *sessionreg.Result) { d.Destination = "" },
+			want:   []string{"problem: last forward failed | agtk monitor start"}},
 		"no token and no forward tried": {token: "none", healthy: true},
 		"failure newer than success": {state: failedAfterFlush, healthy: true,
 			want: []string{"warning: last forward failed | sent again"}},
@@ -270,7 +294,7 @@ func TestReadStatusVerdicts(t *testing.T) {
 				store, err := usagestate.Open(dir, statusBound)
 				must(t, err)
 				if c.state != nil {
-					c.state(t, store)
+					c.state(t, store.WithDestination(dest))
 				}
 				if c.corrupt != "" {
 					must(t, os.WriteFile(filepath.Join(dir, c.corrupt), []byte("{"), 0o600))
