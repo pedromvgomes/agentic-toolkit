@@ -443,7 +443,10 @@ others, not a regular file or one that cannot be opened, or a refused or revoked
 that cannot be reached or a wrong endpoint; a Collector sending with another token (`agtk monitor
 start`); and, in a shell with no token, a Collector whose last forward failed. A shell with no token is
 otherwise healthy while a Collector runs, and the output says the token was not checked. Warnings: a
-failed last forward while the token is accepted (rows held for this token are resent, not those held for another, or lost at bound 0); a Claude Code
+failed last forward while the token is accepted (rows held for this token are resent, not those held for another, or lost at bound 0); rows held for another
+ingest token than the Collector's, or than this shell's when no Collector runs (only a Collector whose
+token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound
+displaces them); a Claude Code
 session with no telemetry yet (`agtk monitor init`; normal before its first prompt); a session
 registered under another token (resume it or run `/clear`); an expiring token; dropped or lost rows;
 events of unregistered sessions; an unreadable state file; a Collector of another version or Outbox

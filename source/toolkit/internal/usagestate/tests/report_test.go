@@ -84,6 +84,17 @@ func TestAReportAgreesWithStats(t *testing.T) {
 	}
 }
 
+func TestAReportCountsPendingRowsByDestination(t *testing.T) {
+	s, dir := newStore(t)
+	mustStage(t, s.WithDestination("a"), rows(idRange(0, 3)...))
+	mustStage(t, s.WithDestination("b"), rows(idRange(3, 5)...))
+	mustStage(t, s.WithDestination("a"), rows(idRange(5, 6)...))
+	got := mustReport(t, dir, t0).PendingByDestination
+	if want := map[string]int{"a": 4, "b": 2}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pending by destination = %v, want %v", got, want)
+	}
+}
+
 func TestAReportListsSessionsOfEveryDestinationButNotIdleOnes(t *testing.T) {
 	s, dir := newStore(t)
 	for id, put := range map[string]struct {

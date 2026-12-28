@@ -242,6 +242,9 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 			st.judgeDaemon(cfg, "")
 		}
 		st.judgeSessions(report.Sessions, daemon.Destination)
+		st.judgeHeld(report.PendingByDestination, daemon.Destination, "the collector's")
+	} else {
+		st.judgeHeld(report.PendingByDestination, tok.Destination(), "this one")
 	}
 	st.judgeForward(cfg)
 	st.judgeState(report.Unreadable)
@@ -338,6 +341,24 @@ func (st *Status) judgeSessions(sessions map[string]usagestate.Session, destinat
 	if len(elsewhere) > 0 {
 		st.warning("registered under another ingest token than the collector's: session "+strings.Join(elsewhere, ", "),
 			"resume it or run /clear, which registers it again")
+	}
+}
+
+// judgeHeld warns of rows held for another destination than destination, which
+// is that of the token than names. An empty destination is unknown.
+func (st *Status) judgeHeld(pending map[string]int, destination, than string) {
+	if destination == "" {
+		return
+	}
+	held := 0
+	for dest, rows := range pending {
+		if dest != destination {
+			held += rows
+		}
+	}
+	if held > 0 {
+		st.warning(fmt.Sprintf("%d rows are held for another ingest token than %s", held, than),
+			"only a collector whose token has the same key id and endpoint sends them; otherwise they stay until the outbox bound displaces them")
 	}
 }
 

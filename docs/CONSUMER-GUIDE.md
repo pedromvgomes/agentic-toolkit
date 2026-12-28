@@ -1597,6 +1597,7 @@ not change the exit code.
 | no token here and the Collector's last forward failed | problem | what the recorded reason says |
 | no token here and the Collector's last forward worked, or none was tried | healthy | none; the output says the token was not checked here |
 | the last forward failed while the service accepts the token | warning | rows held for this token are sent again, not those held for another; with an Outbox bound of 0 they are lost |
+| rows held for another ingest token than the Collector's, or than this shell's when no Collector runs | warning | only a Collector whose token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound displaces them |
 | a Claude Code session with no telemetry yet | warning | `agtk monitor init`; a session before its first prompt looks the same |
 | a session registered under another ingest token | warning | resume it or run `/clear` |
 | the token is expiring | warning | `agtk usage login`, then `agtk monitor start` |

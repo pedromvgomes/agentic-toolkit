@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -121,6 +122,20 @@ func must(t *testing.T, err error) {
 	}
 }
 
+// heldRows stages one row for the daemon's destination, or for another when
+// destination is not "", with a success newer than the last failure.
+func heldRows(destination string, dest *string) func(*testing.T, *usagestate.Store) {
+	return func(t *testing.T, s *usagestate.Store) {
+		bound := *dest
+		if destination != "" {
+			bound = destination
+		}
+		_, err := s.WithDestination(bound).Stage([]usagerow.Row{{RequestID: "req_1"}})
+		must(t, err)
+		flushedAfterFailure(t, s)
+	}
+}
+
 // sessionState registers one session bound to the daemon's destination, or to
 // another when destination is not "".
 func sessionState(source, destination string, telemetry bool, dest *string) func(*testing.T, *usagestate.Store) {
@@ -199,6 +214,11 @@ func TestReadStatusVerdicts(t *testing.T) {
 		"shell session with no telemetry": {state: sessionState("SHELL", "", false, &dest), healthy: true},
 		"session under another token": {state: sessionState("CLAUDE", "sha256:other", false, &dest), healthy: true,
 			want: []string{"warning: another ingest token than the collector's: session sess-1 | /clear"}},
+		"rows held for another token": {state: heldRows("sha256:other", &dest), healthy: true,
+			want: []string{"warning: 1 rows are held for another ingest token than the collector's | same key id and endpoint"}},
+		"rows held for another token and no daemon": {port: "none", state: heldRows("sha256:other", &dest),
+			want: []string{"problem: no collector listens | agtk monitor start", "warning: held for another ingest token than this one | outbox bound"}},
+		"rows held for the collector's token": {state: heldRows("", &dest), healthy: true},
 		"token expiring": {ingest: "expiring", healthy: true,
 			want: []string{"warning: expires at 2030-01-02T03:04:05Z | agtk usage login"}},
 		"drops and lost rows": {healthy: true,

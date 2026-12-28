@@ -23,6 +23,9 @@ type Report struct {
 	PendingBatches int
 	PendingRows    int
 	PendingBytes   int64
+	// PendingByDestination counts the pending rows by Batch.Destination. It is
+	// nil when no batch is pending.
+	PendingByDestination map[string]int
 	// Sessions are those last seen less than SessionIdle ago, by id, whatever
 	// destination each is bound to. Their text comes from the file too.
 	Sessions map[string]Session
@@ -86,6 +89,12 @@ func ReadReport(dir string, now time.Time) (Report, error) {
 	rep.PendingBatches = len(ob.batches)
 	rep.PendingRows = len(ob.pending)
 	rep.PendingBytes = ob.bytes
+	for _, b := range ob.batches {
+		if rep.PendingByDestination == nil {
+			rep.PendingByDestination = map[string]int{}
+		}
+		rep.PendingByDestination[b.Destination] += len(b.requestIDs)
+	}
 	rep.Unreadable = append(rep.Unreadable, corrupt...)
 	return rep, nil
 }
