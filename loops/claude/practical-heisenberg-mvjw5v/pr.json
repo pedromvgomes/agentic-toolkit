@@ -712,11 +712,122 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "622e6cf5a0bb": {
+        "category": "security:threat-model",
+        "end_line": 111,
+        "failure_scenario": "The user runs `agtk monitor init` (source/toolkit/internal/cli/monitor.go:166) and does not run `agtk monitor start`, or the collector has stopped. Another local process listens on 127.0.0.1:43180. Every later Claude Code session posts its events there with OTEL_LOG_TOOL_DETAILS=1, including commands such as `curl -H 'Authorization: Bearer \u2026'`, and nothing reports the foreign listener. On Claude Code 2.1.112 or older with HTTPS_PROXY set, the same data goes to the proxy, and init still exits 0 with only a sentence in its output.",
+        "fingerprint": "622e6cf5a0bb",
+        "issue": "The change adds a new accepted risk to the threat model, and review-notes/threat-model.md requires that to be filed so the owner confirms it. The base document accepts only that the collector's unauthenticated callers can relabel rows. This row also accepts that whatever program holds the collector's port receives every session's account email and full command text, inline tokens included. It also rests on a condition the command never enforces: Claude Code 2.1.113 or newer. A program able to take the port already runs on the user's machine, which the document puts out of scope, so it gains little beyond the access it holds.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
+        "roots": [
+          5068488506
+        ],
+        "severity": "AMBER",
+        "start_line": 111,
+        "suggestion": "The owner should confirm this accepted risk, including that its Claude Code version condition is documented and not enforced."
+      },
+      "6cd04c4dacf1": {
+        "category": "security:secret-exposure",
+        "end_line": 260,
+        "failure_scenario": "The user's settings.json env holds `\"ENABLE_BETA_TRACING_DETAILED\": \"1 \"` (or the shell exports `\"true \"`) and `BETA_TRACING_ENDPOINT=https://otel.vendor.example`. OTEL_LOG_TOOL_DETAILS and OTEL_TRACES_EXPORTER are unset. The user runs `agtk monitor init` (internal/cli/monitor.go newMonitorInitSpec -> InitTelemetry -> refusal -> tracesRefusal). isOn(\"1 \") compares \"1 \" with \"1\" and returns false, so tracesRefusal returns nil and init writes OTEL_LOG_TOOL_DETAILS=1. The next session trims the switch, activates detailed beta tracing, and sends every Bash command's text to the vendor endpoint. With \"1\" unpadded, the same setup is refused.",
+        "fingerprint": "6cd04c4dacf1",
+        "issue": "isOn lowercases a switch but does not trim it. Claude Code's own truthiness check, as I remember it, trims whitespace before comparing with 1/true/yes/on; I could not confirm that against the installed binary. If so, a padded ENABLE_BETA_TRACING_DETAILED is on for Claude Code but off for init. The beta-tracing refusal in tracesRefusal is then skipped, and init turns on OTEL_LOG_TOOL_DETAILS without the opt-in this check exists to require. Full command text, inline tokens included, then goes to the remote BETA_TRACING_ENDPOINT. The person who sets the variable already owns the machine and gains nothing, but the failure silently discloses their commands to a third-party endpoint. The question is whether the gap is worth closing here, where the value is classified. The sibling check for OTEL_TRACES_EXPORTER does trim.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
+        "roots": [
+          5068488522
+        ],
+        "severity": "AMBER",
+        "start_line": 258,
+        "suggestion": "Trim in isOn as tracesRefusal already does for the exporter: strings.ToLower(strings.TrimSpace(fmt.Sprint(v))). Add a padded value to the refusal and accepted-spelling tests."
+      },
+      "c9799895c399": {
+        "category": "security:secret-exposure",
+        "end_line": 175,
+        "failure_scenario": "A CI image or workstation has Claude Code pinned at 2.1.112 and HTTPS_PROXY/HTTP_PROXY set to a corporate proxy. Its setup script runs the documented `agtk sync && agtk monitor init`. Nothing in refusal() looks at the proxy or the version, so init writes the six variables and exits 0; the warning is buried in unattended output. Each later session posts its log events, tool inputs such as `curl -H 'Authorization: Bearer ...'` included, as plain HTTP through the proxy, where they can be read and logged. The change's own memory candidate records measuring this on 2.1.42 to 2.1.112, even with NO_PROXY=127.0.0.1.",
+        "fingerprint": "c9799895c399",
+        "issue": "init knows that Claude Code older than 2.1.113 sends the loopback export through HTTPS_PROXY/HTTP_PROXY, yet it enables tool details anyway and only mentions the problem inside a long success line printed after the write. It neither reads the proxy variables nor checks the version. On an affected machine, the proxy operator receives the full text of commands and inline tokens, plus the account email. Such an operator would otherwise see only TLS tunnels. This contradicts ADR 0058, which says OTEL_LOG_TOOL_DETAILS=1 \"never lets a prompt, a tool input or a working directory leave the machine\". It also leaves the condition on the newly accepted threat-model risk (2.1.113 or newer) unenforced. The person running init already holds this data and chose to run it, so the question is whether the gap should be closed where telemetry is enabled. Every other off-machine route init can see is refused.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
+        "roots": [
+          5068488510
+        ],
+        "severity": "AMBER",
+        "start_line": 171,
+        "suggestion": "When a proxy variable is set in the file's env or the environment, read the installed Claude Code version and refuse if it is older than 2.1.113. Newer versions, cloud sessions included, stay unaffected. If the owner prefers not to check, have them confirm that explicitly as an accepted risk."
+      },
+      "e57e8efeda8a": {
+        "category": "correctness",
+        "end_line": 260,
+        "failure_scenario": "The user's settings.json env, or the shell that runs `agtk monitor init` (entry point source/toolkit/internal/cli/monitor.go:166), holds ENABLE_BETA_TRACING_DETAILED=\"1 \" (trailing space, for example from an env file) and BETA_TRACING_ENDPOINT=https://otel.example.com. OTEL_LOG_TOOL_DETAILS and OTEL_TRACES_EXPORTER are unset. tracesRefusal calls isOn(\"1 \"), which compares \"1 \" with \"1\" and returns false, so there is no refusal. Init writes OTEL_LOG_TOOL_DETAILS=1 and exits 0. If Claude Code trims the switch, detailed beta tracing is active and every later session sends full Bash command text to that endpoint, although the person never opted in.",
+        "fingerprint": "e57e8efeda8a",
+        "issue": "isOn does not trim whitespace, while the sibling check on OTEL_TRACES_EXPORTER does. A beta-tracing switch padded with whitespace is read as off, so the refusal that protects a person without an opt-in is skipped. Init then sets OTEL_LOG_TOOL_DETAILS=1, and command text, including any inline token, goes to the person's BETA_TRACING_ENDPOINT. The person running agtk sets this variable, so nobody gains access. The harm is that their own command text is silently sent to a remote endpoint, which the command promises to refuse. The unconfirmed step is that Claude Code trims the value before testing it for truthiness.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/telemetry.go",
+        "reviewed_head": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
+        "roots": [
+          5068488515
+        ],
+        "severity": "AMBER",
+        "start_line": 258,
+        "suggestion": "Trim before comparing, as the exporter check does: strings.ToLower(strings.TrimSpace(fmt.Sprint(v))). Add a padded value to the beta-tracing refusal cases."
+      }
+    },
     "head": "7c0246d1f3066dda72e71eed0f5dd0c4b044af37",
+    "locks": {
+      "622e6cf5a0bb": {
+        "category": "security:threat-model",
+        "finding": "yes",
+        "harm": "security",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "6cd04c4dacf1": {
+        "category": "security:secret-exposure",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "the switch's value is padded with whitespace (source/toolkit/internal/monitor/telemetry.go:259)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "c9799895c399": {
+        "category": "security:secret-exposure",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "the installed Claude Code is older than 2.1.113 (source/toolkit/internal/monitor/telemetry.go:43)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "e57e8efeda8a": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "the switch's value is padded with whitespace (source/toolkit/internal/monitor/telemetry.go:259)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      }
+    },
     "pass": 4,
     "review_base": "5254956a0619da769b2d20b420def0a83b43fc38",
     "started": "2026-12-27T21:10:01Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2026-12-28T05:18:36Z",
+        "errors": [
+          "622e6cf5a0bb: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"
+        ],
+        "head": "7c462a8bb0215e65e6d6bfcc02e3b61432ac89d6"
+      }
+    ]
   },
   "origin_base": "4df8640b72824a0cb5b0a0f93e7c3d5765704780",
   "phase": "pr",
