@@ -42,7 +42,7 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `githubapp` | GitHub as the App, or read-only with a token | `identity` |
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
-| `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp` |
+| `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp`; `monitor` also `provider` (the version of Claude Code) |
 | `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
 | `sessionreg` | the one client of the collector's loopback port: probe, registration and prompt report, and the wire bodies both ends name | nothing internal |
 
@@ -83,7 +83,8 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
 
 `agtk` meets the outside at GitHub (`githubapp`, `relay`), git remotes (`sourcestore`), the model
 command-line tools (`curator`, `reviewrun`), the ingest server (`usageingest`) and one loopback port
-(`collector`, whose clients reach it through `sessionreg`). What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
+(`collector`, whose clients reach it through `sessionreg`). `monitor` and `provider` also run
+`claude --version`, which starts no model, and `monitor` edits Claude Code's user settings file. What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
 
 ## Cross-cutting concerns
 
