@@ -96,6 +96,11 @@ type statusCase struct {
 	// a link leading out of the state directory.
 	token  string
 	daemon func(*sessionreg.Result)
+	// record is the pid file, "" for one naming the daemon and its port, "none"
+	// for no file, "pid" or "port" for one naming another.
+	record string
+	// bound is the configured outbox bound, nil for statusBound.
+	bound *int64
 	// state is given a Store bound to the destination of the case's token.
 	state   func(t *testing.T, s *usagestate.Store)
 	corrupt string // a state file to write garbage into
@@ -166,9 +171,40 @@ func sessionState(source, destination string, telemetry bool, dest *string) func
 	}
 }
 
+// dirNames lists dir after its own path, or nothing when dir does not exist.
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	must(t, err)
+	names := []string{dir}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
 func TestReadStatusVerdicts(t *testing.T) {
 	var dest string // the destination of the case's token
-	bound0 := func(d *sessionreg.Result) { zero := int64(0); d.OutboxMaxBytes = &zero }
+	zero := int64(0)
+	bound0 := func(d *sessionreg.Result) { d.OutboxMaxBytes = &zero }
+	// everythingWrong is state each part of which is a finding when it is the
+	// daemon's own.
+	everythingWrong := func(t *testing.T, s *usagestate.Store) {
+		sessionState("CLAUDE", "", false, &dest)(t, s)
+		heldRows("sha256:other", &dest)(t, s)
+		must(t, s.AddCounters(usagestate.Counters{OverflowDrops: 1, LostRows: 1, UnregisteredDrops: 1, RejectedRows: 1}))
+		must(t, s.RecordFailure(time.Now().Add(time.Hour), "failed"))
+	}
+	const unrecorded = "problem: is not the collector | usage.collector_port to another port"
+	wantUnjudged := func(t *testing.T, st Status) {
+		wantNoStamps(t, st)
+		if len(st.Silent) != 0 {
+			t.Errorf("silent = %v", st.Silent)
+		}
+	}
 	cases := map[string]statusCase{
 		"healthy": {healthy: true, state: flushedAfterFailure, check: func(t *testing.T, st Status) {
 			if st.Daemon != DaemonRunning || st.Version != statusVersion || st.Token.State != TokenActive || st.Token.KeyID != "k_status" {
@@ -242,6 +278,24 @@ func TestReadStatusVerdicts(t *testing.T) {
 			want: []string{"warning: 1 rows are held for another ingest token than the collector's | same key id and endpoint"}},
 		"rows held for another token and no daemon": {port: "none", state: heldRows("sha256:other", &dest),
 			want: []string{"problem: no collector listens | agtk monitor start", "warning: held for another ingest token than this one | outbox bound"}},
+		"rows held for another token at bound 0": {state: heldRows("sha256:other", &dest), daemon: bound0, bound: &zero, healthy: true,
+			want: []string{"warning: 1 rows are held | nothing displaces them, as the outbox bound is 0"}},
+		"rows held for another token at a configured bound 0 the daemon does not run with": {state: heldRows("sha256:other", &dest), bound: &zero, healthy: true,
+			want: []string{"warning: outbox bound of 1048576 bytes | agtk monitor stop", "warning: 1 rows are held | until the outbox bound displaces them"}},
+		"rows held for another token at bound 0 and no daemon": {port: "none", state: heldRows("sha256:other", &dest), bound: &zero,
+			want: []string{"problem: no collector listens | agtk monitor start", "warning: 1 rows are held | nothing displaces them, as the outbox bound is 0"}},
+		"daemon of another state directory":            {record: "none", state: everythingWrong, want: []string{unrecorded}, check: wantUnjudged},
+		"daemon of another pid than the recorded one":  {record: "pid", state: everythingWrong, want: []string{unrecorded}, check: wantUnjudged},
+		"daemon of another port than the recorded one": {record: "port", state: everythingWrong, want: []string{unrecorded}, check: wantUnjudged},
+		"no token and the daemon of another state directory": {record: "none", token: "none", state: everythingWrong,
+			want: []string{unrecorded}, check: wantUnjudged},
+		"daemon of another state directory, token, version and bound": {record: "none", corrupt: "counters.json",
+			daemon: func(d *sessionreg.Result) { d.KeyID, d.Version = "k_other", "v0.0.1"; bound0(d) },
+			want: []string{unrecorded,
+				"problem: another ingest token | from the shell whose state directory started that collector, with this token",
+				"warning: agtk v0.0.1 | from the shell whose state directory started that collector",
+				"warning: outbox bound of 0 bytes | from the shell whose state directory started that collector",
+				"warning: counters.json | moves it aside"}},
 		"rows held for the collector's token": {state: heldRows("", &dest), healthy: true},
 		"token expiring": {ingest: "expiring", healthy: true,
 			want: []string{"warning: expires at 2030-01-02T03:04:05Z | agtk usage login"}},
@@ -249,7 +303,8 @@ func TestReadStatusVerdicts(t *testing.T) {
 			state: func(t *testing.T, s *usagestate.Store) {
 				must(t, s.AddCounters(usagestate.Counters{OverflowDrops: 2, LostRows: 3, UnregisteredDrops: 4, IgnoredEvents: 5, RejectedRows: 6}))
 			},
-			want: []string{"warning: 2 rows were dropped | outbox_max_bytes", "warning: 3 rows were lost | not sent", "warning: 4 events | agtk session init"}},
+			want: []string{"warning: 2 rows were dropped | outbox_max_bytes", "warning: 3 rows were lost | not sent",
+				"warning: the ingest service refused 6 rows | rejected.log in the usage state directory", "warning: 4 events | agtk session init"}},
 		"unreadable state file": {corrupt: "counters.json", healthy: true,
 			want: []string{"warning: counters.json | moves it aside"}},
 		"daemon of another version": {daemon: func(d *sessionreg.Result) { d.Version = "v0.0.1" }, healthy: true,
@@ -272,7 +327,7 @@ func TestReadStatusVerdicts(t *testing.T) {
 			dest = tok.Destination()
 
 			bound := statusBound
-			daemon := sessionreg.Result{Version: statusVersion, KeyID: tok.KeyID(), Destination: dest, OutboxMaxBytes: &bound}
+			daemon := sessionreg.Result{PID: 4242, Version: statusVersion, KeyID: tok.KeyID(), Destination: dest, OutboxMaxBytes: &bound}
 			if c.daemon != nil {
 				c.daemon(&daemon)
 			}
@@ -281,8 +336,8 @@ func TestReadStatusVerdicts(t *testing.T) {
 					http.NotFound(w, nil)
 					return
 				}
-				fmt.Fprintf(w, `{"daemon":%q,"agtk_version":%q,"key_id":%q,"destination":%q,"outbox_max_bytes":%d}`,
-					sessionreg.IdentityName, daemon.Version, daemon.KeyID, daemon.Destination, *daemon.OutboxMaxBytes)
+				fmt.Fprintf(w, `{"daemon":%q,"pid":%d,"agtk_version":%q,"key_id":%q,"destination":%q,"outbox_max_bytes":%d}`,
+					sessionreg.IdentityName, daemon.PID, daemon.Version, daemon.KeyID, daemon.Destination, *daemon.OutboxMaxBytes)
 			}))
 			defer listener.Close()
 			port := serverPort(t, listener.URL)
@@ -300,6 +355,23 @@ func TestReadStatusVerdicts(t *testing.T) {
 					must(t, os.WriteFile(filepath.Join(dir, c.corrupt), []byte("{"), 0o600))
 				}
 			}
+
+			if c.port == "" && c.record != "none" {
+				pid, recordedPort := daemon.PID, port
+				switch c.record {
+				case "pid":
+					pid++
+				case "port":
+					recordedPort++
+				}
+				must(t, os.MkdirAll(dir, 0o700))
+				must(t, WritePid(dir, pid, recordedPort, 0))
+			}
+			configured := statusBound
+			if c.bound != nil {
+				configured = *c.bound
+			}
+			before := dirNames(t, dir)
 
 			resolve := func() (usagetoken.Token, usagetoken.Source, error) { return tok, usagetoken.SourceFile, nil }
 			switch c.token {
@@ -328,7 +400,7 @@ func TestReadStatusVerdicts(t *testing.T) {
 
 			began := time.Now()
 			st, err := ReadStatus(context.Background(), StatusConfig{
-				Dir: dir, Port: port, RequestTimeout: statusTimeout, OutboxMaxBytes: statusBound,
+				Dir: dir, Port: port, RequestTimeout: statusTimeout, OutboxMaxBytes: configured,
 				Version: statusVersion, ResolveToken: resolve,
 			})
 			must(t, err)
@@ -355,10 +427,8 @@ func TestReadStatusVerdicts(t *testing.T) {
 			if c.check != nil {
 				c.check(t, st)
 			}
-			if c.state == nil && c.corrupt == "" {
-				if _, err := os.Stat(dir); !os.IsNotExist(err) {
-					t.Errorf("the state directory was created: %v", err)
-				}
+			if after := dirNames(t, dir); !slices.Equal(before, after) {
+				t.Errorf("the state directory went from %q to %q", before, after)
 			}
 		})
 	}

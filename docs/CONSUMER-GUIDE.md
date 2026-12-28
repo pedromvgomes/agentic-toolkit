@@ -1580,7 +1580,8 @@ its version and Outbox bound, the ingest token's key id, state and expiry, what 
 registered sessions seen in the last 24 hours, the last successful and last failed forward, and the
 rows dropped, lost and rejected by the ingest service and the events dropped and ignored, as totals
 since the usage state directory was created. Ignored events are those the Collector does not read, so
-a large number is normal. Then come the problems and warnings, each with its next step, and a
+a large number is normal. The last forwards shown are those of the running Collector's ingest token,
+or of this shell's when no Collector runs. Then come the problems and warnings, each with its next step, and a
 one-line verdict. A **problem** means collection does not work and needs a person; a **warning** does
 not change the exit code.
 
@@ -1589,18 +1590,20 @@ not change the exit code.
 | no Collector listens | problem | `agtk monitor start` |
 | another program holds the port | problem | set `usage.collector_port` to another port, then `agtk monitor start` |
 | the listener did not identify itself in time | problem | run it again; if it stays so, change the port |
+| the Collector on the port is not the one this usage state directory records, as when it was started under another `XDG_STATE_HOME` | problem | run it from the shell whose state directory started that Collector, or set `usage.collector_port` to another port, then `agtk monitor start`; until then the sessions, held rows, last forwards and totals here are not judged |
 | no ingest token here and no Collector | problem | `agtk usage login`, then `agtk monitor start` |
 | the token is malformed, or its file is readable by others, is not a regular file or cannot be opened | problem | `agtk usage login` |
 | the ingest service refuses the token, or it is revoked | problem | `agtk usage login`, then `agtk monitor start` |
 | the ingest service cannot be reached, or the endpoint is wrong | problem | what the printed reason says |
-| the Collector sends with another ingest token than this shell's | problem | `agtk monitor start` |
+| the Collector sends with another ingest token than this shell's | problem | `agtk monitor start`, run with this token from the shell whose state directory started that Collector when this one does not record it |
 | no token here and the Collector's last forward failed | problem | what the recorded reason says |
 | no token here and the Collector's last forward worked, or none was tried | healthy | none; the output says the token was not checked here |
 | the last forward failed while the service accepts the token | warning | rows held for this token are sent again, not those held for another; with an Outbox bound of 0 they are lost |
-| rows held for another ingest token than the Collector's, or than this shell's when no Collector runs | warning | only a Collector whose token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound displaces them |
+| rows held for another ingest token than the Collector's, or than this shell's when no Collector runs | warning | only a Collector whose token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound displaces them, or, with a bound of 0, which displaces nothing, until such a Collector runs |
 | a Claude Code session with no telemetry yet | warning | `agtk monitor init`; a session before its first prompt looks the same |
 | a session registered under another ingest token | warning | resume it or run `/clear` |
 | the token is expiring | warning | `agtk usage login`, then `agtk monitor start` |
+| the ingest service rejected rows | warning | they are not sent again; the reasons are in `rejected.log` in the usage state directory |
 | rows dropped or lost, events of unregistered sessions, an unreadable state file, a Collector of another version or Outbox bound | warning | printed with each |
 
 When the token is set in the environment, the advice to log in also says to unset it, since it wins

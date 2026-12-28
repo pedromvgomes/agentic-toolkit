@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -199,6 +200,39 @@ func TestMonitorStatusNamesTheStartForADaemonWithAnotherToken(t *testing.T) {
 	if strings.Contains(out, secretOf(token)) {
 		t.Errorf("status printed its own token's secret:\n%s", out)
 	}
+}
+
+// countRejected records n rows the ingest service refused in home's state.
+func countRejected(t *testing.T, home string, n int64) {
+	t.Helper()
+	store, err := usagestate.Open(filepath.Join(home, ".state", "agentic-toolkit", "usage"), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddCounters(usagestate.Counters{RejectedRows: n}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMonitorStatusWarnsOfRowsTheServiceRefused(t *testing.T) {
+	t.Parallel()
+	h := statusHome(t, statusIngest(t, http.StatusOK, http.StatusOK), "")
+	countRejected(t, h.opts.Home, 2)
+	mustRun(t, h, "monitor", "start")
+	status(t, h, h.opts, 0, "warning: the ingest service refused 2 rows", "rejected.log", "verdict: collection works (warnings: 1)")
+}
+
+func TestMonitorStatusRefusesToJudgeTheCollectorOfAnotherStateDirectory(t *testing.T) {
+	t.Parallel()
+	h := statusHome(t, statusIngest(t, http.StatusOK, http.StatusOK), "")
+	mustRun(t, h, "monitor", "start")
+
+	other := h.opts
+	other.Home = t.TempDir()
+	countRejected(t, other.Home, 2)
+	status(t, h, other, 8, "collector: running, port "+h.port(t),
+		"problem: port "+h.port(t)+" is served by pid ", "which is not the collector ",
+		"usage.collector_port to another port", "verdict: action needed (problems: 1, warnings: 0)")
 }
 
 func TestMonitorStatusNamesThePortSettingForAForeignListener(t *testing.T) {

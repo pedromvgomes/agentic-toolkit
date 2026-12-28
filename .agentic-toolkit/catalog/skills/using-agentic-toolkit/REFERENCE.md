@@ -436,19 +436,25 @@ When a session shows no data, run `agtk monitor status` first. It prints one fac
 Collector and its port, version and Outbox bound, the token's key id, state and expiry, the Outbox,
 sessions seen in the last 24 hours, the last forwards, and totals since the state directory was
 created of dropped, lost, rejected and ignored; a large ignored number is normal), then the problems
-and warnings with their next steps, and a one-line verdict. Problems: no Collector (`agtk monitor
+and warnings with their next steps, and a one-line verdict. The last forwards shown are those of the
+running Collector's ingest token, or of this shell's when no Collector runs. Problems: no Collector (`agtk monitor
 start`); the port held by another program, or a listener that does not identify itself in time
-(`usage.collector_port`); no token here and no Collector, a malformed token, a token file readable by
+(`usage.collector_port`); a Collector this usage state directory does not record, as when it was
+started under another `XDG_STATE_HOME` (run it from the shell whose state directory started that
+Collector, or set `usage.collector_port` to another port, then `agtk monitor start`; the sessions,
+held rows, last forwards and totals here are not judged); no token here and no Collector, a malformed token, a token file readable by
 others, not a regular file or one that cannot be opened, or a refused or revoked token (`agtk usage login`); an ingest service
 that cannot be reached or a wrong endpoint; a Collector sending with another token (`agtk monitor
-start`); and, in a shell with no token, a Collector whose last forward failed. A shell with no token is
+start`, with this token from the shell whose state directory started it when this one does not record it); and, in a shell with no token, a Collector whose last forward failed. A shell with no token is
 otherwise healthy while a Collector runs, and the output says the token was not checked. Warnings: a
 failed last forward while the token is accepted (rows held for this token are resent, not those held for another, or lost at bound 0); rows held for another
 ingest token than the Collector's, or than this shell's when no Collector runs (only a Collector whose
 token has the same key id and endpoint sends them; otherwise they stay until the Outbox bound
-displaces them); a Claude Code
+displaces them, or at bound 0, which displaces nothing, until such a Collector runs); a Claude Code
 session with no telemetry yet (`agtk monitor init`; normal before its first prompt); a session
 registered under another token (resume it or run `/clear`); an expiring token; dropped or lost rows;
+rows the ingest service rejected (not sent again; the reasons are in `rejected.log` in the usage state
+directory);
 events of unregistered sessions; an unreadable state file; a Collector of another version or Outbox
 bound. It takes no lock, changes and creates nothing, sends the token only to the endpoint it names, as
 an empty batch that stores nothing, within `usage.request_timeout`, and prints no token secret, email,

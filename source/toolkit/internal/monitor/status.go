@@ -116,7 +116,8 @@ type Status struct {
 	// LastFlush, LastFailure and FailureReason are of the running daemon's
 	// destination, or of this process's token when no daemon runs, and are zero
 	// when the recorded ones are of another. A zero time means it has not
-	// happened. When that destination is unknown they are as recorded.
+	// happened. When that destination is unknown they are as recorded. They are
+	// zero too when Dir does not record the running daemon.
 	LastFlush     time.Time
 	LastFailure   time.Time
 	FailureReason string
@@ -186,11 +187,24 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		login = "`agtk usage login`, and unset the token this shell's environment holds, which wins over the saved one"
 	}
 	running := st.Daemon == DaemonRunning
+	// unrecorded: another state directory's daemon answers, so nothing in Dir
+	// is judged as its own.
+	unrecorded := false
+	if running {
+		// Read after the probe: a collector records its pid before it serves.
+		pid, port, err := ReadPid(cfg.Dir)
+		unrecorded = err != nil || pid != daemon.PID || port != cfg.Port
+	}
+	if unrecorded {
+		st.problem(fmt.Sprintf("port %d is served by pid %d, which is not the collector %s records, so the figures here are not its own",
+			cfg.Port, daemon.PID, oneLine(PidPath(cfg.Dir))),
+			"run `agtk monitor status` from the shell whose state directory started that collector, or set usage.collector_port to another port, then `agtk monitor start`")
+	}
 	destination := tok.Destination()
 	if running {
 		destination = daemon.Destination
 	}
-	if destination == "" || report.Flush.Destination == destination {
+	if !unrecorded && (destination == "" || report.Flush.Destination == destination) {
 		st.LastFlush = report.Flush.LastFlush
 		st.LastFailure = report.Flush.LastFailure
 		st.FailureReason = oneLine(report.Flush.FailureReason)
@@ -241,22 +255,35 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		st.problem(fmt.Sprintf("no collector listens on port %d", cfg.Port), "`agtk monitor start`")
 	}
 	if running {
-		if tok.IsZero() {
+		from, replace := "", "`agtk monitor start`"
+		switch {
+		case unrecorded:
+			// Start and Stop signal only the collector their own state
+			// directory records.
+			from = "from the shell whose state directory started that collector, with an ingest token, "
+			replace = "from the shell whose state directory started that collector, with this token, `agtk monitor start`"
+		case tok.IsZero():
 			// `agtk monitor start` needs a token.
-			st.judgeDaemon(cfg, "from a shell that holds the ingest token, ")
-		} else {
-			if !refused && (daemon.KeyID != tok.KeyID() || daemon.Destination != tok.Destination()) {
-				st.problem("the collector sends with another ingest token than this one", "`agtk monitor start`")
-			}
-			st.judgeDaemon(cfg, "")
+			from = "from a shell that holds the ingest token, "
 		}
+		if !tok.IsZero() && !refused && (daemon.KeyID != tok.KeyID() || daemon.Destination != tok.Destination()) {
+			st.problem("the collector sends with another ingest token than this one", replace)
+		}
+		st.judgeDaemon(cfg, from)
+	}
+	switch {
+	case unrecorded:
+	case running:
 		st.judgeSessions(report.Sessions, daemon.Destination)
-		st.judgeHeld(report.PendingByDestination, daemon.Destination, "the collector's")
-	} else {
-		st.judgeHeld(report.PendingByDestination, tok.Destination(), "this one")
+		st.judgeHeld(cfg, report.PendingByDestination, daemon.Destination, "the collector's")
+	default:
+		st.judgeHeld(cfg, report.PendingByDestination, tok.Destination(), "this one")
 	}
 	st.judgeForward(cfg)
-	st.judgeState(report.Unreadable)
+	if !unrecorded {
+		st.judgeCounters()
+	}
+	st.judgeUnreadable(report.Unreadable)
 
 	slices.SortStableFunc(st.Findings, func(a, b Finding) int {
 		// "problem" sorts before "warning".
@@ -353,9 +380,18 @@ func (st *Status) judgeSessions(sessions map[string]usagestate.Session, destinat
 	}
 }
 
+// outboxBound is the running daemon's outbox bound, or the configured one when
+// no daemon reports one.
+func (st *Status) outboxBound(cfg StatusConfig) int64 {
+	if st.OutboxMaxBytes != nil {
+		return *st.OutboxMaxBytes
+	}
+	return cfg.OutboxMaxBytes
+}
+
 // judgeHeld warns of rows held for another destination than destination, which
 // is that of the token than names. An empty destination is unknown.
-func (st *Status) judgeHeld(pending map[string]int, destination, than string) {
+func (st *Status) judgeHeld(cfg StatusConfig, pending map[string]int, destination, than string) {
 	if destination == "" {
 		return
 	}
@@ -365,10 +401,15 @@ func (st *Status) judgeHeld(pending map[string]int, destination, than string) {
 			held += rows
 		}
 	}
-	if held > 0 {
-		st.warning(fmt.Sprintf("%d rows are held for another ingest token than %s", held, than),
-			"only a collector whose token has the same key id and endpoint sends them; otherwise they stay until the outbox bound displaces them")
+	if held == 0 {
+		return
 	}
+	otherwise := "otherwise they stay until the outbox bound displaces them"
+	if st.outboxBound(cfg) == 0 {
+		otherwise = "nothing displaces them, as the outbox bound is 0, so they stay until such a collector runs"
+	}
+	st.warning(fmt.Sprintf("%d rows are held for another ingest token than %s", held, than),
+		"only a collector whose token has the same key id and endpoint sends them; "+otherwise)
 }
 
 // judgeForward warns of a failed forward while the service accepts the token.
@@ -378,19 +419,15 @@ func (st *Status) judgeForward(cfg StatusConfig) {
 	if !accepted || !st.LastFailure.After(st.LastFlush) {
 		return
 	}
-	bound := cfg.OutboxMaxBytes
-	if st.OutboxMaxBytes != nil {
-		bound = *st.OutboxMaxBytes
-	}
 	next := "nothing: the rows held for this token are sent again"
-	if bound == 0 {
+	if st.outboxBound(cfg) == 0 {
 		next = "nothing brings those rows back, as the outbox bound is 0; look into the reason if it repeats"
 	}
 	st.warning("the last forward failed: "+st.FailureReason, next)
 }
 
-// judgeState warns of what was let go and of state files that cannot be read.
-func (st *Status) judgeState(unreadable []string) {
+// judgeCounters warns of what was let go.
+func (st *Status) judgeCounters() {
 	c := st.Counters
 	if c.OverflowDrops > 0 {
 		st.warning(fmt.Sprintf("%d rows were dropped because the outbox was full", c.OverflowDrops),
@@ -400,10 +437,18 @@ func (st *Status) judgeState(unreadable []string) {
 		st.warning(fmt.Sprintf("%d rows were lost: neither held nor answered by the service", c.LostRows),
 			"they are not sent again")
 	}
+	if c.RejectedRows > 0 {
+		st.warning(fmt.Sprintf("the ingest service refused %d rows", c.RejectedRows),
+			"they are not sent again; the reasons are in rejected.log in the usage state directory")
+	}
 	if c.UnregisteredDrops > 0 {
 		st.warning(fmt.Sprintf("%d events were dropped as their session was not registered", c.UnregisteredDrops),
 			"`agtk session init` registers a session; resume it or run /clear")
 	}
+}
+
+// judgeUnreadable warns of state files that cannot be read.
+func (st *Status) judgeUnreadable(unreadable []string) {
 	for _, path := range unreadable {
 		st.warning("unreadable state file "+oneLine(path),
 			"what it held is missing from this report; the collector moves it aside when it next reads it")
