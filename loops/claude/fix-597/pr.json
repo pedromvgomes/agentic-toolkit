@@ -1,0 +1,17 @@
+{
+  "branch": "claude/fix-597",
+  "created": "2026-12-28T00:44:53Z",
+  "entries": [],
+  "max": 1,
+  "open": {
+    "head": "176f0fac89e0b268ab74c07507577c69f25ecc0e",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-28T00:44:53Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
