@@ -220,12 +220,13 @@ func (s *Server) Stats() (usagestate.Stats, error) {
 func (s *Server) handleIdentity(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
-		Daemon      string `json:"daemon"`
-		AgtkVersion string `json:"agtk_version"`
-		PID         int    `json:"pid"`
-		KeyID       string `json:"key_id"`
-		Destination string `json:"destination"`
-	}{sessionreg.IdentityName, s.version, os.Getpid(), s.sender.KeyID(), s.dest})
+		Daemon         string `json:"daemon"`
+		AgtkVersion    string `json:"agtk_version"`
+		PID            int    `json:"pid"`
+		KeyID          string `json:"key_id"`
+		Destination    string `json:"destination"`
+		OutboxMaxBytes int64  `json:"outbox_max_bytes"`
+	}{sessionreg.IdentityName, s.version, os.Getpid(), s.sender.KeyID(), s.dest, s.store.MaxBytes()})
 }
 
 // readBody returns the request's JSON body, gzip decoded, writing the error

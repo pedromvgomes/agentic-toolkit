@@ -20,7 +20,9 @@ import (
 // before the reply, under ctx bounded by the request timeout. A send that fails
 // answers 503, since the exporter may not treat the export as delivered; the
 // rows of the requests ingest answered before it failed are counted as
-// accepted or rejected, and only the rest are counted lost.
+// accepted or rejected, and only the rest are counted lost. The send is
+// stamped as the last flush or the last failure, as a flush is, except that one
+// cut off because ctx ended is stamped as neither.
 func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usagestate.Counters) (int, usagestate.StageResult) {
 	if len(rows) == 0 {
 		return http.StatusOK, usagestate.StageResult{}
@@ -39,18 +41,24 @@ func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usages
 		return http.StatusOK, res
 	}
 	send := firstOfEachID(rows)
+	sendCtx := ctx
 	if s.timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.timeout)
+		sendCtx, cancel = context.WithTimeout(ctx, s.timeout)
 		defer cancel()
 	}
-	answer, sendErr := s.sender.Send(ctx, send)
+	answer, sendErr := s.sender.Send(sendCtx, send)
 	answered := answer.Accepted + len(answer.Rejected)
 	delta.RejectedRows += int64(len(answer.Rejected))
 	if sendErr != nil {
 		delta.LostRows += int64(len(send) - answered)
+		// Judged on ctx: the request timeout running out is a failure.
+		_ = s.failed(ctx, sendErr)
 		return http.StatusServiceUnavailable, res
 	}
+	// The stamp is a diagnostic: the rows are delivered whether or not it is
+	// written.
+	_, _ = s.store.RecordFlushIfDrained(s.now())
 	return http.StatusOK, res
 }
 

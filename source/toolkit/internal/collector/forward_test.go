@@ -423,6 +423,10 @@ func TestUnheldRowsAreAnsweredByIngestBeforeTheReply(t *testing.T) {
 			if exists(t, filepath.Join(r.dir, "rejected.log")) {
 				t.Error("a rejection of a row sent at once was logged")
 			}
+			st, _ := r.store.FlushState()
+			if delivered := tc.code == 200; st.LastFlush.Equal(fixedNow) != delivered || st.LastFailure.Equal(fixedNow) == delivered || (st.FailureReason == "") != delivered {
+				t.Errorf("flush state %+v, delivered %v", st, delivered)
+			}
 		})
 	}
 }
@@ -434,6 +438,10 @@ func TestAnUnheldSendPastTheRequestTimeoutIsLost(t *testing.T) {
 	want(t, postLogs(t, r.base, api("r1", "known")), 503)
 	if c := r.counters(t); c != (usagestate.Counters{LostRows: 1}) {
 		t.Errorf("counters %+v", c)
+	}
+	st, _ := r.store.FlushState()
+	if !st.LastFailure.Equal(fixedNow) || !strings.Contains(st.FailureReason, context.DeadlineExceeded.Error()) {
+		t.Errorf("flush state %+v, want the timeout stamped", st)
 	}
 }
 

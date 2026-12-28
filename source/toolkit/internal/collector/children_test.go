@@ -871,6 +871,10 @@ func TestShutdownCountsChildRowsLostWhenItsContextEndsDuringASend(t *testing.T) 
 			<-fired
 			<-r.s.children.done
 			r.wantLost(t, tc.lost)
+			// A send Shutdown cut off is no failure of the endpoint.
+			if st, _ := r.store.FlushState(); !st.LastFailure.IsZero() || (!tc.deaf && !st.LastFlush.IsZero()) {
+				t.Errorf("flush state %+v", st)
+			}
 			if got := r.wire.sent(); !maps.Equal(got, map[string]int{"r1": 1}) {
 				t.Errorf("sent %v, want r1 alone", got)
 			}

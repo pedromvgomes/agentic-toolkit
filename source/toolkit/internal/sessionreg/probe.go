@@ -31,16 +31,19 @@ const (
 	Foreign
 )
 
-// Result is what a probe found. Version, PID, KeyID and Destination are set
-// only for a Daemon. KeyID and Destination identify the ingest token the
-// Daemon sends with, never its secret; a Daemon that does not report them
-// leaves them empty, which differs from every token's.
+// Result is what a probe found. Version, PID, KeyID, Destination and
+// OutboxMaxBytes are set only for a Daemon. KeyID and Destination identify the
+// ingest token the Daemon sends with, never its secret; a Daemon that does not
+// report them leaves them empty, which differs from every token's.
+// OutboxMaxBytes is the Outbox bound the Daemon runs with, nil when it does not report one, which
+// differs from a bound of 0.
 type Result struct {
-	Kind        Kind
-	Version     string
-	PID         int
-	KeyID       string
-	Destination string
+	Kind           Kind
+	Version        string
+	PID            int
+	KeyID          string
+	Destination    string
+	OutboxMaxBytes *int64
 	// TimedOut: the probe's time ran out before the listener identified itself,
 	// so it may be a slow Daemon.
 	TimedOut bool
@@ -73,14 +76,15 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 		return Result{Kind: Foreign}
 	}
 	var id struct {
-		Daemon      string `json:"daemon"`
-		AgtkVersion string `json:"agtk_version"`
-		PID         int    `json:"pid"`
-		KeyID       string `json:"key_id"`
-		Destination string `json:"destination"`
+		Daemon         string `json:"daemon"`
+		AgtkVersion    string `json:"agtk_version"`
+		PID            int    `json:"pid"`
+		KeyID          string `json:"key_id"`
+		Destination    string `json:"destination"`
+		OutboxMaxBytes *int64 `json:"outbox_max_bytes"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != IdentityName {
 		return Result{Kind: Foreign, TimedOut: ctx.Err() != nil}
 	}
-	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination}
+	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination, OutboxMaxBytes: id.OutboxMaxBytes}
 }

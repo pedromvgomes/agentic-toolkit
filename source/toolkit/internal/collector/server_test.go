@@ -77,6 +77,19 @@ func gz(t *testing.T, b []byte) []byte {
 	return buf.Bytes()
 }
 
+func TestIdentityAnswersABoundOfZero(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	resp, err := http.Get(r.base + "/v1/identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(got), `"outbox_max_bytes":0`) {
+		t.Errorf("identity body %q, want a bound of 0", got)
+	}
+}
+
 func TestRoutesAndStatuses(t *testing.T) {
 	_, base := start(t, t.TempDir(), nil)
 
@@ -91,7 +104,7 @@ func TestRoutesAndStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantBody := fmt.Sprintf(`{"daemon":"agtk-collector","agtk_version":"9.9.9","pid":%d,"key_id":%q,"destination":%q}`+"\n", os.Getpid(), tok.KeyID(), tok.Destination())
+	wantBody := fmt.Sprintf(`{"daemon":"agtk-collector","agtk_version":"9.9.9","pid":%d,"key_id":%q,"destination":%q,"outbox_max_bytes":%d}`+"\n", os.Getpid(), tok.KeyID(), tok.Destination(), 1<<20)
 	if string(got) != wantBody {
 		t.Errorf("identity body %q, want %q", got, wantBody)
 	}

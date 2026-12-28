@@ -52,6 +52,17 @@ func TestProbeLeavesTheTokenIdentifiersEmptyWhenTheDaemonDoesNotReportThem(t *te
 	}
 }
 
+func TestProbeTellsABoundOfZeroFromNoBound(t *testing.T) {
+	daemon := `{"daemon":"` + IdentityName + `"`
+	got := ProbeAt(context.Background(), stub(t, 200, daemon+`,"outbox_max_bytes":0}`))
+	if got.OutboxMaxBytes == nil || *got.OutboxMaxBytes != 0 {
+		t.Errorf("bound %v, want 0", got.OutboxMaxBytes)
+	}
+	if got := ProbeAt(context.Background(), stub(t, 200, daemon+`}`)); got.OutboxMaxBytes != nil {
+		t.Errorf("bound %d, want none", *got.OutboxMaxBytes)
+	}
+}
+
 func TestProbeReportsForeignForAnythingElse(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status int

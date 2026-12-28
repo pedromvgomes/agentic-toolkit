@@ -72,6 +72,11 @@ func (s *Store) WithDestination(dest string) *Store {
 	return &c
 }
 
+// MaxBytes is the bound the Store was opened with.
+func (s *Store) MaxBytes() int64 {
+	return s.maxBytes
+}
+
 // StageResult says what one Stage call did. It is populated whenever Stage
 // got as far as reading the state, including when it returns an error beside
 // it.
