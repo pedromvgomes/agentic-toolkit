@@ -211,7 +211,8 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		st.Token.State = TokenInvalid
 		st.problem("the token file is readable by others or is not a regular file", login)
 	default:
-		return Status{}, fmt.Errorf("monitor: read the ingest token: %w", tokenErr)
+		st.Token.State = TokenInvalid
+		st.problem("the ingest token cannot be read: "+oneLine(tokenErr.Error()), login)
 	}
 	// Judged here: a context that ended makes the probe read a listener that
 	// is not there.

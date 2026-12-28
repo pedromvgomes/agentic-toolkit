@@ -1590,13 +1590,13 @@ not change the exit code.
 | another program holds the port | problem | set `usage.collector_port` to another port, then `agtk monitor start` |
 | the listener did not identify itself in time | problem | run it again; if it stays so, change the port |
 | no ingest token here and no Collector | problem | `agtk usage login`, then `agtk monitor start` |
-| the token is malformed, or its file is readable by others or not a regular file | problem | `agtk usage login` |
+| the token is malformed, or its file is readable by others, is not a regular file or cannot be opened | problem | `agtk usage login` |
 | the ingest service refuses the token, or it is revoked | problem | `agtk usage login`, then `agtk monitor start` |
 | the ingest service cannot be reached, or the endpoint is wrong | problem | what the printed reason says |
 | the Collector sends with another ingest token than this shell's | problem | `agtk monitor start` |
 | no token here and the Collector's last forward failed | problem | what the recorded reason says |
 | no token here and the Collector's last forward worked, or none was tried | healthy | none; the output says the token was not checked here |
-| the last forward failed while the service accepts the token | warning | held rows are sent again; with an Outbox bound of 0 they are lost |
+| the last forward failed while the service accepts the token | warning | rows held for this token are sent again, not those held for another; with an Outbox bound of 0 they are lost |
 | a Claude Code session with no telemetry yet | warning | `agtk monitor init`; a session before its first prompt looks the same |
 | a session registered under another ingest token | warning | resume it or run `/clear` |
 | the token is expiring | warning | `agtk usage login`, then `agtk monitor start` |

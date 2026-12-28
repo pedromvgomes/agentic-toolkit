@@ -439,11 +439,11 @@ created of dropped, lost, rejected and ignored; a large ignored number is normal
 and warnings with their next steps, and a one-line verdict. Problems: no Collector (`agtk monitor
 start`); the port held by another program, or a listener that does not identify itself in time
 (`usage.collector_port`); no token here and no Collector, a malformed token, a token file readable by
-others or not a regular file, or a refused or revoked token (`agtk usage login`); an ingest service
+others, not a regular file or one that cannot be opened, or a refused or revoked token (`agtk usage login`); an ingest service
 that cannot be reached or a wrong endpoint; a Collector sending with another token (`agtk monitor
 start`); and, in a shell with no token, a Collector whose last forward failed. A shell with no token is
 otherwise healthy while a Collector runs, and the output says the token was not checked. Warnings: a
-failed last forward while the token is accepted (rows are resent, or lost at bound 0); a Claude Code
+failed last forward while the token is accepted (rows held for this token are resent, not those held for another, or lost at bound 0); a Claude Code
 session with no telemetry yet (`agtk monitor init`; normal before its first prompt); a session
 registered under another token (resume it or run `/clear`); an expiring token; dropped or lost rows;
 events of unregistered sessions; an unreadable state file; a Collector of another version or Outbox

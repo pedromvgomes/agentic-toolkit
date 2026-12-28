@@ -91,7 +91,8 @@ func serverPort(t *testing.T, url string) int {
 type statusCase struct {
 	ingest string // "" is accepts; "down" is nothing listening
 	port   string // "" is the daemon, "none", "foreign"
-	// token is "" for a good one, "none", "malformed" or "insecure".
+	// token is "" for a good one, "none", "malformed", "insecure" or "symlink",
+	// a link leading out of the state directory.
 	token   string
 	daemon  func(*sessionreg.Result)
 	state   func(t *testing.T, s *usagestate.Store)
@@ -151,7 +152,14 @@ func TestReadStatusVerdicts(t *testing.T) {
 		"no token and no daemon":         {port: "none", token: "none", want: []string{"problem: no ingest token here and no collector | agtk usage login"}},
 		"malformed token":                {token: "malformed", want: []string{"problem: malformed | agtk usage login"}},
 		"token file readable by others":  {token: "insecure", want: []string{"problem: readable by others | agtk usage login"}},
-		"service refuses the token":      {ingest: "401", want: []string{"problem: refuses the token | agtk usage login`, then `agtk monitor start"}},
+		"token file links out of the state directory": {token: "symlink", state: flushedAfterFailure,
+			want: []string{"problem: cannot be read | agtk usage login"},
+			check: func(t *testing.T, st Status) {
+				if st.Token.State != TokenInvalid || st.Daemon != DaemonRunning || st.Version != statusVersion || st.LastFlush.IsZero() {
+					t.Errorf("facts = %+v", st)
+				}
+			}},
+		"service refuses the token": {ingest: "401", want: []string{"problem: refuses the token | agtk usage login`, then `agtk monitor start"}},
 		"token revoked": {ingest: "revoked", want: []string{"problem: revoked | agtk usage login"}, check: func(t *testing.T, st Status) {
 			if st.Token.State != TokenRevoked {
 				t.Errorf("state = %q", st.Token.State)
@@ -255,13 +263,19 @@ func TestReadStatusVerdicts(t *testing.T) {
 				resolve = func() (usagetoken.Token, usagetoken.Source, error) {
 					return usagetoken.Token{}, usagetoken.SourceFile, usagetoken.ErrNoToken
 				}
-			case "malformed", "insecure":
+			case "malformed", "insecure", "symlink":
 				t.Setenv("XDG_STATE_HOME", t.TempDir())
 				t.Setenv(usagetoken.EnvVar, "")
 				path, err := usagetoken.File()
 				must(t, err)
 				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
-				must(t, os.WriteFile(path, []byte("agtk_v1.nonsense\n"), 0o600))
+				if c.token == "symlink" {
+					target := filepath.Join(t.TempDir(), "token")
+					must(t, os.WriteFile(target, []byte(tok.String()+"\n"), 0o600))
+					must(t, os.Symlink(target, path))
+				} else {
+					must(t, os.WriteFile(path, []byte("agtk_v1.nonsense\n"), 0o600))
+				}
 				if c.token == "insecure" {
 					must(t, os.Chmod(path, 0o644))
 				}
