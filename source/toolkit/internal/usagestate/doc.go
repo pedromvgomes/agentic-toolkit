@@ -30,8 +30,8 @@
 // to rejected.log and never retried. A row too large for a batch of its own
 // to fit the bound is logged there too.
 //
-// The flush stamps record the last flush that delivered everything and the
-// last that failed, and are read without the lock so a caller can decide to
+// The flush stamps record the last flush that left nothing pending for its
+// destination and the last that failed, and are read without the lock so a caller can decide to
 // return before waiting for it. The log is capped at 256 KiB with one rotated
 // generation.
 //

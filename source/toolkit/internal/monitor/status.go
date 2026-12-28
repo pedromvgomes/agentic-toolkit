@@ -351,7 +351,7 @@ func (st *Status) judgeForward(cfg StatusConfig) {
 	if st.OutboxMaxBytes != nil {
 		bound = *st.OutboxMaxBytes
 	}
-	next := "nothing: the held rows are sent again"
+	next := "nothing: the rows held for this token are sent again"
 	if bound == 0 {
 		next = "nothing brings those rows back, as the outbox bound is 0; look into the reason if it repeats"
 	}

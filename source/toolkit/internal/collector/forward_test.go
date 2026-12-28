@@ -642,9 +642,10 @@ func TestAFlushSendsOnlyBatchesBoundToItsDestination(t *testing.T) {
 	}
 	// The server has a batch before the Sender takes it off the Outbox.
 	eventually(t, "only the foreign row to be left pending", func() bool { return r.pending(t) == 1 })
-	if fs, _ := r.store.FlushState(); !fs.LastFlush.IsZero() {
-		t.Error("a flush that left a batch pending was stamped as drained")
-	}
+	eventually(t, "the flush to be stamped while the foreign batch is pending", func() bool {
+		fs, _ := r.store.FlushState()
+		return fs.LastFlush.Equal(fixedNow)
+	})
 }
 
 func TestAServerSendsNothingStagedForAnotherTokensDestination(t *testing.T) {

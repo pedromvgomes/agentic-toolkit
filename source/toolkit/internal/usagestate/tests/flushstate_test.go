@@ -117,6 +117,24 @@ func TestRecordFlushIfDrainedStampsNothingWhileABatchIsPending(t *testing.T) {
 	}
 }
 
+func TestRecordFlushIfDrainedCountsOnlyTheStoresDestination(t *testing.T) {
+	s, _ := newStore(t)
+	mine := s.WithDestination("sha256:aa")
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	mustStage(t, s.WithDestination("sha256:bb"), rows("req_1"))
+
+	if drained, err := mine.RecordFlushIfDrained(at); err != nil || !drained {
+		t.Fatalf("RecordFlushIfDrained with only another destination's batch = %v, %v; want true", drained, err)
+	}
+	mustStage(t, mine, rows("req_2"))
+	if drained, err := mine.RecordFlushIfDrained(at.Add(time.Hour)); err != nil || drained {
+		t.Fatalf("RecordFlushIfDrained with its own batch pending = %v, %v; want false", drained, err)
+	}
+	if st := mustFlushState(t, s); !st.LastFlush.Equal(at) {
+		t.Errorf("LastFlush = %v, want %v", st.LastFlush, at)
+	}
+}
+
 func TestRecordFlushIfDrainedReturnsErrBusyWhileAnotherHolderKeepsTheLock(t *testing.T) {
 	s, stateDir := newStore(t)
 	holdLock(t, filepath.Join(stateDir, "usage.lock"))

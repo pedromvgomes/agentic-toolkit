@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -18,8 +19,9 @@ const (
 	flushVersion = 1
 )
 
-// FlushState is when a flush last delivered every pending batch and when one
-// last failed. A zero time means it has not happened.
+// FlushState is when a flush last succeeded and when one last failed. A
+// successful flush leaves no batch pending for the destination of the Store
+// that stamps it. A zero time means it has not happened.
 type FlushState struct {
 	LastFlush   time.Time
 	LastFailure time.Time
@@ -96,18 +98,18 @@ func (s *Store) FlushState() (FlushState, error) {
 	return st, nil
 }
 
-// RecordFlush stamps at as the last flush that delivered every pending batch.
-// The last failure is kept.
+// RecordFlush stamps at as the last successful flush, whatever the Outbox
+// holds. The last failure is kept.
 func (s *Store) RecordFlush(at time.Time) error {
 	return s.updateFlush(func(st *FlushState) { st.LastFlush = at })
 }
 
 // RecordFlushIfDrained stamps at as the last flush only when the Outbox holds
-// no batch, and reports whether it did. The Outbox is read under the same lock
-// the stamp is written under, so a batch staged while a delivery was sending
-// its snapshot of the Outbox, or one held back for another destination, leaves
-// no stamp and the next --min-interval run is not skipped while it is pending.
-// A corrupt batch is skipped and left in place, as Pending moves it aside.
+// no batch bound to the Store's destination, the batches PendingHere returns,
+// and reports whether it did. A batch bound to another destination is not this
+// Store's to send, so it does not hold the stamp back. The Outbox is read under
+// the same lock the stamp is written under, so a batch staged while a delivery
+// was sending its snapshot of the Outbox leaves no stamp. A corrupt batch is skipped and left in place, as Pending moves it aside.
 func (s *Store) RecordFlushIfDrained(at time.Time) (bool, error) {
 	drained := false
 	err := s.updateFlushIf(func(st *FlushState) (bool, error) {
@@ -116,7 +118,7 @@ func (s *Store) RecordFlushIfDrained(at time.Time) (bool, error) {
 		if err != nil {
 			return write, err
 		}
-		if len(ob.batches) > 0 {
+		if slices.ContainsFunc(ob.batches, func(b Batch) bool { return b.Destination == s.dest }) {
 			return write, nil
 		}
 		st.LastFlush = at
