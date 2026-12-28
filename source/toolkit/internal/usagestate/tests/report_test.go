@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -187,5 +188,42 @@ func TestAReportOfAStateDirectoryThatIsAFileIsAnError(t *testing.T) {
 	}
 	if _, err := usagestate.ReadReport(path, t0); err == nil {
 		t.Fatal("ReadReport succeeded")
+	}
+}
+
+func TestAReportOfAPathThatCannotBeStattedIsAnError(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := usagestate.ReadReport(filepath.Join(file, "state"), t0); !errors.Is(err, syscall.ENOTDIR) {
+		t.Fatalf("ReadReport = %v, want ENOTDIR", err)
+	}
+}
+
+func TestAReportRefusesAnOutboxOthersCanWrite(t *testing.T) {
+	s, dir := newStore(t)
+	mustStage(t, s, rows("req_1"))
+	if err := os.Chmod(filepath.Join(dir, "outbox"), 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := usagestate.ReadReport(dir, t0); err == nil {
+		t.Fatalf("ReadReport = %+v, want an error", rep)
+	}
+}
+
+func TestASessionFileWithNoTableIsAnEmptyOneThatTakesSessions(t *testing.T) {
+	s, dir := newStore(t)
+	if err := os.WriteFile(filepath.Join(dir, "sessions.json"), []byte(`{"version":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rep := mustReport(t, dir, t0); len(rep.Sessions) != 0 || len(rep.Unreadable) != 0 {
+		t.Fatalf("report = %+v, want no sessions and nothing unreadable", rep)
+	}
+	if err := s.PutSession("sess-1", usagestate.Session{LastSeen: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if rep := mustReport(t, dir, t0); len(rep.Sessions) != 1 {
+		t.Errorf("sessions = %+v, want sess-1", rep.Sessions)
 	}
 }

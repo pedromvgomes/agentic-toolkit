@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -91,7 +92,7 @@ func serverPort(t *testing.T, url string) int {
 
 type statusCase struct {
 	ingest string // "" is accepts; "down" is nothing listening
-	port   string // "" is the daemon, "none", "foreign"
+	port   string // "" is the daemon, "none", "foreign", "silent"
 	// token is "" for a good one, "none", "malformed", "insecure" or "symlink",
 	// a link leading out of the state directory.
 	token  string
@@ -213,9 +214,11 @@ func TestReadStatusVerdicts(t *testing.T) {
 		}},
 		"nothing listens":                {port: "none", want: []string{"problem: no collector listens | agtk monitor start"}},
 		"another program holds the port": {port: "foreign", want: []string{"problem: not the collector | usage.collector_port"}},
-		"no token and no daemon":         {port: "none", token: "none", want: []string{"problem: no ingest token here and no collector | agtk usage login"}},
-		"malformed token":                {token: "malformed", want: []string{"problem: malformed | agtk usage login"}},
-		"token file readable by others":  {token: "insecure", want: []string{"problem: readable by others | agtk usage login"}},
+		"the port holder never answers": {port: "silent",
+			want: []string{"problem: did not identify itself in time | usage.collector_port"}},
+		"no token and no daemon":        {port: "none", token: "none", want: []string{"problem: no ingest token here and no collector | agtk usage login"}},
+		"malformed token":               {token: "malformed", want: []string{"problem: malformed | agtk usage login"}},
+		"token file readable by others": {token: "insecure", want: []string{"problem: readable by others | agtk usage login"}},
 		"token file links out of the state directory": {token: "symlink", state: flushedAfterFailure,
 			want: []string{"problem: cannot be read | agtk usage login"},
 			check: func(t *testing.T, st Status) {
@@ -331,7 +334,11 @@ func TestReadStatusVerdicts(t *testing.T) {
 			if c.daemon != nil {
 				c.daemon(&daemon)
 			}
-			listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if c.port == "silent" {
+					<-r.Context().Done()
+					return
+				}
 				if c.port == "foreign" {
 					http.NotFound(w, nil)
 					return
@@ -444,5 +451,30 @@ func TestReadStatusOfACancelledContextIsAnError(t *testing.T) {
 	})
 	if err == nil {
 		t.Errorf("ReadStatus = %+v, want an error", st)
+	}
+}
+
+// With no token the ingest service is not asked, and the ended context is still
+// an error rather than a finding that no collector listens.
+func TestReadStatusOfACancelledContextWithNoTokenIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	st, err := ReadStatus(ctx, StatusConfig{
+		Dir: t.TempDir(), Port: freePort(t),
+		ResolveToken: func() (usagetoken.Token, usagetoken.Source, error) {
+			return usagetoken.Token{}, usagetoken.SourceFile, usagetoken.ErrNoToken
+		},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("ReadStatus = %+v, %v; want the context's error", st, err)
+	}
+}
+
+func TestReadStatusOfAStateDirectoryOthersCanWriteIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.Chmod(dir, 0o770))
+	st, err := ReadStatus(context.Background(), StatusConfig{Dir: dir, Port: freePort(t)})
+	if err == nil || !strings.Contains(err.Error(), "writable by accounts other than its owner") {
+		t.Errorf("ReadStatus = %+v, %v; want the directory refused", st, err)
 	}
 }

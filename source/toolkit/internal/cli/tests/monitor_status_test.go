@@ -266,6 +266,49 @@ func TestMonitorStatusExitsOneOnAConfigThatDoesNotLoad(t *testing.T) {
 	}
 }
 
+func TestMonitorStatusWithNothingToReportShowsTheExpiry(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"schema_version":1,"accepted":0,"rejected":[],"token":{"state":"active","expires_at":"2030-01-02T03:04:05Z"}}`)
+	}))
+	t.Cleanup(srv.Close)
+	h := statusHome(t, srv.URL, "")
+	mustRun(t, h, "monitor", "start")
+	status(t, h, h.opts, 0, "ingest token expires: 2030-01-02T03:04:05Z\n", "\nverdict: collection works\n")
+}
+
+func TestMonitorStatusSaysThereIsNoToken(t *testing.T) {
+	t.Parallel()
+	h := statusHome(t, statusIngest(t, http.StatusOK, http.StatusOK), "")
+	h.opts.Env = nil
+	status(t, h, h.opts, 8, "ingest token: none\n", "problem: there is no ingest token here")
+}
+
+func TestMonitorStatusExitsOneWhenItCannotBeWorkedOut(t *testing.T) {
+	t.Parallel()
+	shared := t.TempDir()
+	dir := filepath.Join(shared, "agentic-toolkit", "usage")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		env  []string
+		want string
+	}{
+		"no home to find the state directory in": {[]string{"HOME=", "XDG_STATE_HOME="}, "locate home"},
+		"a state directory others can write":     {[]string{"XDG_STATE_HOME=" + shared}, "writable by accounts other than its owner"},
+	}
+	for name, c := range cases {
+		run := runBinaryWith(t, binaryOptions{Env: c.env}, "monitor", "status")
+		if run.Code != 1 || run.Stdout != "" || !strings.Contains(run.Stderr, c.want) {
+			t.Errorf("%s: status = exit %d, stdout %q, stderr %q; want exit 1 saying %q", name, run.Code, run.Stdout, run.Stderr, c.want)
+		}
+	}
+}
+
 func TestMonitorStatusHelpListsItsExitCodes(t *testing.T) {
 	t.Parallel()
 	run := runBinary(t, "monitor", "status", "--help")
