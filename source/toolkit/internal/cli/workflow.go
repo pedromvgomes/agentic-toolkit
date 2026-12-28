@@ -54,12 +54,12 @@ func newWorkflowSpec() *spec.Command {
 				Args:        spec.ExactArgs(1),
 				Flags:       []spec.Flag{cache, jsonOut},
 				FlagGroups:  []spec.FlagGroup{manifest.Group()},
-				Run: func(_ context.Context, inv *spec.Invocation) error {
+				Run: func(ctx context.Context, inv *spec.Invocation) error {
 					env, err := manifest.Env(inv)
 					if err != nil {
 						return err
 					}
-					return runWorkflowShow(env, cache.Get(inv), inv.Args[0], jsonOut.Get(inv))
+					return runWorkflowShow(ctx, env, cache.Get(inv), inv.Args[0], jsonOut.Get(inv))
 				},
 			},
 			{
@@ -94,7 +94,7 @@ type workflowShowJSON struct {
 	Definition map[string]any `json:"definition"`
 }
 
-func runWorkflowShow(env *Env, cacheRoot, id string, jsonOut bool) error {
+func runWorkflowShow(ctx context.Context, env *Env, cacheRoot, id string, jsonOut bool) error {
 	target, err := loadResolveInput(env)
 	if err != nil {
 		return err
@@ -103,7 +103,7 @@ func runWorkflowShow(env *Env, cacheRoot, id string, jsonOut bool) error {
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}

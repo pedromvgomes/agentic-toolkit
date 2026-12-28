@@ -129,7 +129,7 @@ func newBumpCheckSpec() *spec.Command {
 		Description: bumpCheckLong,
 		Flags:       append(manifest.Flags(), cache, jsonOut, nowFlag),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
@@ -142,7 +142,7 @@ func newBumpCheckSpec() *spec.Command {
 				}
 				now = t.UTC()
 			}
-			return codedExit(runBumpCheck(env, cache.Get(inv), now, jsonOut.Get(inv)))
+			return codedExit(runBumpCheck(ctx, env, cache.Get(inv), now, jsonOut.Get(inv)))
 		},
 	}
 }
@@ -230,7 +230,7 @@ type pinResult struct {
 	sideErrs []error
 }
 
-func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error {
+func runBumpCheck(ctx context.Context, env *Env, cacheRoot string, now time.Time, jsonOut bool) error {
 	target, err := loadResolveInput(env)
 	if err != nil {
 		return err
@@ -242,7 +242,7 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}
@@ -299,6 +299,9 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		results = append(results, r)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if jsonOut {
 		if err := writeSafeJSON(env, c.reportJSON(results, days)); err != nil {
 			return err

@@ -73,7 +73,7 @@ func TestRenderFailsWhenTheEphemeralReportCannotBeWritten(t *testing.T) {
 	write("kit/.agentic-toolkit/catalog/stacks/try.yaml", "skills:\n  - dup\n")
 
 	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: failingWriter{}, WorkDir: work}
-	err := runRender(env, t.TempDir(), "project", false, false, false, []string{"kit/.agentic-toolkit/catalog/stacks/try.yaml"})
+	err := runRender(t.Context(), env, t.TempDir(), "project", false, false, false, []string{"kit/.agentic-toolkit/catalog/stacks/try.yaml"})
 	if err == nil || !strings.Contains(err.Error(), "write failed") {
 		t.Fatalf("runRender = %v, want the write failure", err)
 	}
@@ -214,7 +214,7 @@ func TestGateLiveContentAsksOnlyForLiveCode(t *testing.T) {
 		var stdout, stderr strings.Builder
 		env := &Env{Stdin: strings.NewReader(tc.answer), Stdout: &stdout, Stderr: &stderr,
 			StdinIsTerminal: func() bool { return tc.terminal }}
-		err := gateLiveContent(env, tc.plan, tc.dryRun, tc.yes)
+		err := gateLiveContent(t.Context(), env, tc.plan, tc.dryRun, tc.yes)
 		code := 0
 		if err != nil {
 			var coded *exitCodeError
@@ -315,7 +315,7 @@ func TestLiveExecutableListsAFallbackThatRunsCodeOnAnotherPlatform(t *testing.T)
 // A gate whose list cannot be written fails before it asks anything.
 func TestGateLiveContentFailsWhenItsListCannotBeWritten(t *testing.T) {
 	env := &Env{Stdin: strings.NewReader("y\n"), Stdout: io.Discard, Stderr: failingWriter{}, StdinIsTerminal: func() bool { return true }}
-	err := gateLiveContent(env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, true), false, false)
+	err := gateLiveContent(t.Context(), env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, true), false, false)
 	if err == nil || !strings.Contains(err.Error(), "write failed") {
 		t.Errorf("gateLiveContent = %v, want the write failure", err)
 	}
@@ -325,7 +325,7 @@ func TestGateLiveContentFailsWhenItsListCannotBeWritten(t *testing.T) {
 // every write does not fail it.
 func TestGateLiveContentWritesNothingWithoutLiveContent(t *testing.T) {
 	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: failingWriter{}, StdinIsTerminal: func() bool { return false }}
-	if err := gateLiveContent(env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, false), false, false); err != nil {
+	if err := gateLiveContent(t.Context(), env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, false), false, false); err != nil {
 		t.Errorf("gateLiveContent = %v, want nothing written and no error", err)
 	}
 }

@@ -532,7 +532,10 @@ func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *
 		return nil
 	}
 	printLabelsPlan(env, repo, changes, plan)
-	if !confirmed(env) {
+	if !confirmed(ctx, env) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return &exitCodeError{code: 1, err: fmt.Errorf("not confirmed: nothing was changed on %s", repo)}
 	}
 
@@ -623,15 +626,25 @@ func printLabelledItems(env *Env, items []backlog.LabelledItem, line func(kind s
 
 // confirmed asks on stdout and reads one line from stdin. Only `y` or `yes`,
 // in any case, is a yes; an empty line, end of input and a failed read are
-// all a no.
-func confirmed(env *Env) bool {
+// all a no. So is ctx being done before an answer: a read of a terminal cannot
+// be ended, so it is left behind.
+func confirmed(ctx context.Context, env *Env) bool {
 	fmt.Fprint(env.Stdout, "Proceed? [y/N] ")
-	line, err := bufio.NewReader(env.Stdin).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	answered := make(chan bool, 1)
+	go func() {
+		line, err := bufio.NewReader(env.Stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			line = ""
+		}
+		answer := strings.ToLower(strings.TrimSpace(line))
+		answered <- answer == "y" || answer == "yes"
+	}()
+	select {
+	case yes := <-answered:
+		return yes
+	case <-ctx.Done():
 		return false
 	}
-	answer := strings.ToLower(strings.TrimSpace(line))
-	return answer == "y" || answer == "yes"
 }
 
 // issueNumbers writes numbers as `#3, #5`.

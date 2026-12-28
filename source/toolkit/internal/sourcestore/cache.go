@@ -1,6 +1,7 @@
 package sourcestore
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -20,12 +21,24 @@ import (
 // without `.git`).
 type Cache struct {
 	root string
+	// ctx ends the git calls that fill the cache. A Cache lives for one
+	// command, and resolver.SourceProvider, which reads through it, has no
+	// context of its own to pass.
+	ctx context.Context
 }
 
 // NewCache returns a Cache rooted at the given directory. The directory
 // is created on demand by hydration calls; NewCache itself does not
 // touch the filesystem.
-func NewCache(root string) *Cache { return &Cache{root: root} }
+func NewCache(root string) *Cache {
+	return &Cache{root: root, ctx: context.Background()}
+}
+
+// Under returns the cache with every git call made through it ended once ctx
+// is done.
+func (c *Cache) Under(ctx context.Context) *Cache {
+	return &Cache{root: c.root, ctx: ctx}
+}
 
 // DefaultCache returns a Cache rooted at $XDG_CACHE_HOME/agentic-toolkit
 // (or ~/.cache/agentic-toolkit if XDG_CACHE_HOME is unset).

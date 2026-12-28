@@ -22,7 +22,7 @@ func TestScratchDirOfAnUnusableRootReturnsNoDirectory(t *testing.T) {
 }
 
 func TestGitResolveRefOfAnOptionShapedURLReturnsNothing(t *testing.T) {
-	sha, ref, name, err := gitResolveRef("--upload-pack=x", "")
+	sha, ref, name, err := gitResolveRef(t.Context(), "--upload-pack=x", "")
 	if err == nil || sha != "" || ref != "" || name != "" {
 		t.Errorf("gitResolveRef = %q, %q, %q, %v; want nothing and an error", sha, ref, name, err)
 	}

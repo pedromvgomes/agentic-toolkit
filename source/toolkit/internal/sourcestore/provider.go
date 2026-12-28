@@ -48,7 +48,7 @@ func (p *LiveProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef,
 		return nil, resolver.ResolvedRef{}, err
 	}
 	if !p.cache.has(repoURL, sha) {
-		if err := gitFetch(repoURL, resolvedRef, sha, p.cache.shaDir(repoURL, sha)); err != nil {
+		if err := gitFetch(p.cache.ctx, repoURL, resolvedRef, sha, p.cache.shaDir(repoURL, sha)); err != nil {
 			return nil, resolver.ResolvedRef{}, err
 		}
 	}
@@ -71,7 +71,7 @@ func (p *LiveProvider) resolve(repoURL, ref string) (sha, resolvedRef string, er
 	if rr, ok := p.resolved[asked]; ok {
 		return rr.SHA, rr.Ref, nil
 	}
-	sha, resolvedRef, fullName, err := gitResolveRef(repoURL, ref)
+	sha, resolvedRef, fullName, err := gitResolveRef(p.cache.ctx, repoURL, ref)
 	if err != nil {
 		return "", "", fmt.Errorf("ls-remote %s: %w", repoURL, err)
 	}
@@ -119,7 +119,7 @@ func (p *FrozenProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRe
 	}
 	repoURL, subPath := splitURL(s.URL)
 	if !p.cache.has(repoURL, pin.SHA) {
-		if err := gitFetch(repoURL, pin.Ref, pin.SHA, p.cache.shaDir(repoURL, pin.SHA)); err != nil {
+		if err := gitFetch(p.cache.ctx, repoURL, pin.Ref, pin.SHA, p.cache.shaDir(repoURL, pin.SHA)); err != nil {
 			return nil, resolver.ResolvedRef{}, err
 		}
 	}
@@ -145,7 +145,7 @@ func (p *FrozenProvider) Hydrate() error {
 		if p.cache.has(repoURL, pin.SHA) {
 			continue
 		}
-		if err := gitFetch(repoURL, pin.Ref, pin.SHA, p.cache.shaDir(repoURL, pin.SHA)); err != nil {
+		if err := gitFetch(p.cache.ctx, repoURL, pin.Ref, pin.SHA, p.cache.shaDir(repoURL, pin.SHA)); err != nil {
 			errs = append(errs, fmt.Errorf("hydrate %s@%s: %w", pin.URL, pin.Ref, err))
 		}
 	}

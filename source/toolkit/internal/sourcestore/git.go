@@ -36,7 +36,7 @@ import (
 // the default branch with the `refs/heads/` prefix stripped. A tag can carry
 // the default branch's name, so fullName tells the two apart: it is what the
 // remote calls the ref that was chosen.
-func gitResolveRef(repoURL, ref string) (sha, resolvedRef, fullName string, err error) {
+func gitResolveRef(ctx context.Context, repoURL, ref string) (sha, resolvedRef, fullName string, err error) {
 	if err := checkRemoteURL(repoURL); err != nil {
 		return "", "", "", err
 	}
@@ -44,7 +44,7 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef, fullName string, err 
 		return ref, ref, ref, nil
 	}
 	probe := cmp.Or(ref, "HEAD")
-	out, err := runProbeGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
+	out, err := runProbeGit(ctx, "", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
 	if err != nil {
 		return "", "", "", err
 	}
@@ -93,7 +93,7 @@ func fullNames(probe string) []string {
 // gitFetch fetches ref from repoURL into a fresh worktree at dest, then
 // verifies the checked-out commit equals expectedSHA. dest must not yet
 // exist; the function creates it atomically via tmp+rename.
-func gitFetch(repoURL, ref, expectedSHA, dest string) error {
+func gitFetch(ctx context.Context, repoURL, ref, expectedSHA, dest string) error {
 	if err := checkRemoteURL(repoURL); err != nil {
 		return err
 	}
@@ -117,10 +117,15 @@ func gitFetch(repoURL, ref, expectedSHA, dest string) error {
 			os.RemoveAll(tmp) // #nosec G104 -- best-effort removal of a temp dir we are abandoning anyway
 		}
 	}()
-	if _, err := runGit(tmp, "init", "--quiet"); err != nil {
+	if _, err := runGit(ctx, tmp, "init", "--quiet"); err != nil {
 		return err
 	}
-	if err := fetchPinned(tmp, repoURL, ref, expectedSHA); err != nil {
+	if err := fetchPinned(ctx, tmp, repoURL, ref, expectedSHA); err != nil {
+		// A fallback that was interrupted looks like a commit that is not
+		// there, since checkoutFetched keeps no error.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return err
 	}
 	if err := os.Rename(tmp, dest); err != nil {
@@ -154,18 +159,18 @@ const fullHistoryDepth = "2147483647"
 // A ref that cannot be fetched at all is recovered from only when the failure
 // shows the remote answering (see refIsRefused). Any other failure, such as an
 // unreachable host, is returned at once rather than waited for again.
-func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
+func fetchPinned(ctx context.Context, dir, repoURL, ref, expectedSHA string) error {
 	url := gitTransportURL(repoURL)
 	byCommit := []string{"--depth", "1", "--", url, expectedSHA}
 
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, ref); err != nil {
-		if refIsRefused(err) && (checkoutFetched(dir, expectedSHA, byCommit...) ||
-			checkoutFetched(dir, expectedSHA, "--", url, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*")) {
+	if _, err := runGit(ctx, dir, "fetch", "--quiet", "--depth", "1", "--", url, ref); err != nil {
+		if refIsRefused(err) && (checkoutFetched(ctx, dir, expectedSHA, byCommit...) ||
+			checkoutFetched(ctx, dir, expectedSHA, "--", url, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*")) {
 			return nil
 		}
 		return fmt.Errorf("fetch %s ref %q: %w", repoURL, ref, err)
 	}
-	got, err := checkout(dir, "FETCH_HEAD")
+	got, err := checkout(ctx, dir, "FETCH_HEAD")
 	if err != nil {
 		return err
 	}
@@ -182,8 +187,8 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	// depth is raised explicitly because dir is already shallow from the
 	// fetches above, and a plain fetch adds nothing to a shallow clone whose
 	// tip it already has.
-	if checkoutFetched(dir, expectedSHA, byCommit...) ||
-		checkoutFetched(dir, expectedSHA, "--depth", fullHistoryDepth, "--", url, ref) {
+	if checkoutFetched(ctx, dir, expectedSHA, byCommit...) ||
+		checkoutFetched(ctx, dir, expectedSHA, "--depth", fullHistoryDepth, "--", url, ref) {
 		return nil
 	}
 
@@ -202,9 +207,9 @@ func refIsRefused(err error) bool {
 
 // checkoutFetched fetches into dir with args and reports whether dir then
 // checks out exactly sha. A fetch that fails leaves no sha to check out.
-func checkoutFetched(dir, sha string, args ...string) bool {
-	_, _ = runGit(dir, append([]string{"fetch", "--quiet"}, args...)...)
-	got, _ := checkout(dir, sha)
+func checkoutFetched(ctx context.Context, dir, sha string, args ...string) bool {
+	_, _ = runGit(ctx, dir, append([]string{"fetch", "--quiet"}, args...)...)
+	got, _ := checkout(ctx, dir, sha)
 	return got == sha
 }
 
@@ -213,21 +218,21 @@ func checkoutFetched(dir, sha string, args ...string) bool {
 // the filter sends blobs anyway and git warns; a host that refuses it fails
 // the fetch, and the same fetch is retried without the filter, so a probe
 // costs more against such a host but still answers.
-func fetchBlobless(dir string, args ...string) error {
+func fetchBlobless(ctx context.Context, dir string, args ...string) error {
 	filtered := append([]string{"fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin"}, args...)
-	if _, err := runProbeGit(dir, filtered...); err == nil {
+	if _, err := runProbeGit(ctx, dir, filtered...); err == nil {
 		return nil
 	}
-	_, err := runProbeGit(dir, append([]string{"fetch", "--quiet", "--no-tags", "origin"}, args...)...)
+	_, err := runProbeGit(ctx, dir, append([]string{"fetch", "--quiet", "--no-tags", "origin"}, args...)...)
 	return err
 }
 
 // checkout checks out rev and reports the commit landed on.
-func checkout(dir, rev string) (string, error) {
-	if _, err := runGit(dir, "checkout", "--quiet", rev); err != nil {
+func checkout(ctx context.Context, dir, rev string) (string, error) {
+	if _, err := runGit(ctx, dir, "checkout", "--quiet", rev); err != nil {
 		return "", err
 	}
-	out, err := runGit(dir, "rev-parse", "HEAD")
+	out, err := runGit(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -266,23 +271,32 @@ func gitTimeout() time.Duration {
 	return defaultGitTimeout
 }
 
-// runGit invokes `git <args...>`, optionally inside dir, under the content-fetch
-// deadline (gitFetchTimeout). It is for content fetches, which move as much
+// runGit invokes `git <args...>`, optionally inside dir, until ctx is done or the
+// content-fetch deadline (gitFetchTimeout) passes. It is for content fetches, which move as much
 // data as the repository holds; a remote that stops answering still fails the
 // call that contacted it instead of hanging the run.
-func runGit(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitFetchTimeout())
-	defer cancel()
-	return runGitContext(ctx, dir, args...)
+func runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return runGitWithin(ctx, gitFetchTimeout(), dir, args...)
 }
 
 // runProbeGit is runGit under the probe deadline (gitTimeout), so a remote
 // that stops answering fails the one call that contacted it instead of
 // hanging the run.
-func runProbeGit(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
+func runProbeGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return runGitWithin(ctx, gitTimeout(), dir, args...)
+}
+
+// runGitWithin is runGitContext with a deadline. A git ended by ctx, rather than
+// by the deadline, reports ctx's error: git's own names only the signal that
+// killed it, and a caller could not tell an interrupted run from a failed one.
+func runGitWithin(ctx context.Context, limit time.Duration, dir string, args ...string) (string, error) {
+	timed, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	return runGitContext(ctx, dir, args...)
+	out, err := runGitContext(timed, dir, args...)
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return out, err
 }
 
 // runGitContext invokes `git <args...>` under ctx. Stdout is returned

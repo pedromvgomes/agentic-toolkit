@@ -40,17 +40,17 @@ func newSyncSpec() *spec.Command {
 		Description: syncLong,
 		Flags:       append(manifest.Flags(), cache, scope, dryRun, force),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
 			}
-			return runSync(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
+			return runSync(ctx, env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
 		},
 	}
 }
 
-func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
+func runSync(ctx context.Context, env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 	scope, err := parseScope(scopeFlag)
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 		return err
 	}
 	if lock == nil {
-		if lock, err = relock(env, target, cache, digest, dryRun); err != nil {
+		if lock, err = relock(ctx, env, target, cache, digest, dryRun); err != nil {
 			return err
 		}
 	}
@@ -84,12 +84,12 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 		return fmt.Errorf("resolve: %w", err)
 	}
 
-	return renderPlatforms(plan, env, scope, dryRun, force)
+	return renderPlatforms(ctx, plan, env, scope, dryRun, force)
 }
 
 // relock resolves every ref against the network and returns the lockfile that
 // pins them, writing it unless dryRun.
-func relock(env *Env, target *resolveInput, cache *sourcestore.Cache, digest string, dryRun bool) (*lockfile.Lockfile, error) {
+func relock(ctx context.Context, env *Env, target *resolveInput, cache *sourcestore.Cache, digest string, dryRun bool) (*lockfile.Lockfile, error) {
 	fmt.Fprintln(env.Stdout, "sync: locking against the network")
 	plan, err := target.resolve(sourcestore.NewLiveProvider(cache))
 	if err != nil {
@@ -110,6 +110,9 @@ func relock(env *Env, target *resolveInput, cache *sourcestore.Cache, digest str
 	if dryRun {
 		fmt.Fprintln(env.Stdout, "would write", path)
 		return lock, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return lock, writeProjectFile(path, data)
 }

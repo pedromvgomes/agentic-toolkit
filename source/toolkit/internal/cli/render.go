@@ -67,7 +67,7 @@ func newRenderSpec() *spec.Command {
 		Description: renderLong,
 		Flags:       append(manifest.Flags(), cache, scope, dryRun, force, with, yes),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			if err := checkWithUsage(inv.Env.WorkDir, with.Get(inv), yes.Get(inv), scope.Get(inv),
 				manifest.source.Get(inv), manifest.stack.Get(inv)); err != nil {
 				return err
@@ -77,7 +77,7 @@ func newRenderSpec() *spec.Command {
 				return err
 			}
 			env.StdinIsTerminal = func() bool { return inv.Env.IsTerminal(spec.Stdin) }
-			return codedExit(runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv), yes.Get(inv), with.Get(inv)))
+			return codedExit(runRender(ctx, env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv), yes.Get(inv), with.Get(inv)))
 		},
 	}
 }
@@ -89,7 +89,7 @@ func newRenderSpec() *spec.Command {
 // CI's render composes, so nothing here writes the manifest or the lockfile.
 // Executable content resolved live is confirmed, or yes given, before the
 // first write.
-func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, with []string) error {
+func runRender(ctx context.Context, env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, with []string) error {
 	scope, err := parseScope(scopeFlag)
 	if err != nil {
 		return err
@@ -102,7 +102,7 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, w
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}
@@ -114,13 +114,13 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, w
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
 	}
-	if err := gateLiveContent(env, plan, dryRun, yes); err != nil {
+	if err := gateLiveContent(ctx, env, plan, dryRun, yes); err != nil {
 		return err
 	}
 	if err := reportEphemeral(env.Stderr, plan); err != nil {
 		return err
 	}
-	return renderPlatforms(plan, env, scope, dryRun, force)
+	return renderPlatforms(ctx, plan, env, scope, dryRun, force)
 }
 
 // renderPlatforms dispatches plan to the adapter of each platform the entry
@@ -130,10 +130,16 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, w
 // definition's own platforms: allowlist, just not one this render dispatch
 // recognizes as a target.
 //
+// Nothing is written once ctx is done; a render that has started writing runs to
+// its end, so an interrupt leaves no half-rendered tree.
+//
 // Claude renders before Codex whatever order the manifest has: where CLAUDE.md
 // is a link to AGENTS.md, Claude writes its region into the file Codex owns
 // whole, and Codex has to have the last word on it.
-func renderPlatforms(plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, force bool) error {
+func renderPlatforms(ctx context.Context, plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, force bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var errs []error
 	for _, p := range slices.Sorted(slices.Values(plan.EffectivePlatforms())) {
 		plan := narrowToPlatform(plan, p)

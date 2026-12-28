@@ -56,12 +56,12 @@ func newStatusSpec() *spec.Command {
 		Description: statusLong,
 		Flags:       append(manifest.Flags(), cache, scope, jsonOut),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
 			}
-			err = runStatus(env, cache.Get(inv), scope.Get(inv), jsonOut.Get(inv))
+			err = runStatus(ctx, env, cache.Get(inv), scope.Get(inv), jsonOut.Get(inv))
 			if errors.Is(err, errStatusDrift) {
 				// The bucket report is already printed; the error only sets the exit code.
 				return spec.Coded(1, spec.Reported(err))
@@ -71,7 +71,7 @@ func newStatusSpec() *spec.Command {
 	}
 }
 
-func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
+func runStatus(ctx context.Context, env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 	scope, err := parseScope(scopeFlag)
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 		return err
 	}
 	lock, lockErr := loadLockfileIfPresent(env)
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}
@@ -104,6 +104,9 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 		// Resolver errors are non-fatal here — we surface them as drift
 		// rather than aborting the status report.
 		plan, rerr := target.resolve(sourcestore.NewFrozenProvider(cache, lock))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if rerr != nil {
 			bucket3 = []string{fmt.Sprintf("resolve: %v", rerr)}
 		} else {

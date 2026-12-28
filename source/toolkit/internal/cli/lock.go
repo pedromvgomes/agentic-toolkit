@@ -43,22 +43,22 @@ func newLockSpec() *spec.Command {
 		Description: lockLong,
 		Flags:       append(manifest.Flags(), cache, frozen, jsonOut),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
 			}
-			return runLock(env, cache.Get(inv), frozen.Get(inv), jsonOut.Get(inv))
+			return runLock(ctx, env, cache.Get(inv), frozen.Get(inv), jsonOut.Get(inv))
 		},
 	}
 }
 
-func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
+func runLock(ctx context.Context, env *Env, cacheRoot string, frozen, jsonOut bool) error {
 	target, err := loadResolveInput(env)
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	cache, err := buildCache(ctx, cacheRoot)
 	if err != nil {
 		return err
 	}
@@ -85,6 +85,9 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 		return runLockFrozen(env, path, data, resolved, jsonOut)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := writeProjectFile(path, data); err != nil {
 		return err
 	}
@@ -232,12 +235,16 @@ func (t *resolveInput) resolve(provider resolver.SourceProvider, with ...resolve
 }
 
 // buildCache resolves the cache root: explicit override wins, otherwise
-// XDG-default location.
-func buildCache(override string) (*sourcestore.Cache, error) {
+// XDG-default location. Every git call made through the cache ends with ctx.
+func buildCache(ctx context.Context, override string) (*sourcestore.Cache, error) {
 	if override != "" {
-		return sourcestore.NewCache(override), nil
+		return sourcestore.NewCache(override).Under(ctx), nil
 	}
-	return sourcestore.DefaultCache()
+	cache, err := sourcestore.DefaultCache()
+	if err != nil {
+		return nil, err
+	}
+	return cache.Under(ctx), nil
 }
 
 // digest is what a lockfile records of the files its pins were resolved from:
