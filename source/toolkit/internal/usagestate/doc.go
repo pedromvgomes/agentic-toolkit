@@ -6,7 +6,7 @@
 //
 // Layout:
 //
-//	usage.lock      flock target serialising every reader and writer of the state
+//	usage.lock      flock target serialising the writers of the state and the readers but ReadReport and FlushState
 //	deliver.lock    flock target held by the one flusher posting the Outbox and stamping its outcome
 //	outbox/         one file per pending batch: {"version": 2, "id": "<hex>", "destination": "...", "rows": [...]}
 //	flush.json      {"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}

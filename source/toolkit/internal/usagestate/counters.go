@@ -78,13 +78,22 @@ func readCounters(dir string) (Counters, error) {
 		return Counters{}, nil
 	}
 	if err == nil {
-		var doc countersDoc
-		if json.Unmarshal(raw, &doc) == nil && doc.Version == countersVersion {
-			return doc.Counters, nil
+		if c, ok := parseCounters(raw); ok {
+			return c, nil
 		}
 	}
 	if _, err := quarantine(path); err != nil {
 		return Counters{}, err
 	}
 	return Counters{}, nil
+}
+
+// parseCounters decodes a counters document, reporting false for one that does
+// not parse.
+func parseCounters(raw []byte) (Counters, bool) {
+	var doc countersDoc
+	if json.Unmarshal(raw, &doc) != nil || doc.Version != countersVersion {
+		return Counters{}, false
+	}
+	return doc.Counters, true
 }

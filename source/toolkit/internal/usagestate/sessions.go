@@ -209,11 +209,8 @@ func (s *Store) updateSessions(change func(map[string]Session) bool) (err error)
 	m := map[string]Session{}
 	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own session table in its state directory
 	if err == nil {
-		var doc sessionsDoc
-		if json.Unmarshal(raw, &doc) == nil && doc.Version == sessionsVersion {
-			if doc.Sessions != nil {
-				m = doc.Sessions
-			}
+		if stored, ok := parseSessions(raw); ok {
+			m = stored
 		} else if _, err := quarantine(path); err != nil {
 			return err
 		}
@@ -230,4 +227,17 @@ func (s *Store) updateSessions(change func(map[string]Session) bool) (err error)
 		return fmt.Errorf("usagestate: marshal sessions: %w", err)
 	}
 	return WriteFileAtomic(path, append(out, '\n'))
+}
+
+// parseSessions decodes a session table, reporting false for a document that
+// does not parse. The map it returns beside true is never nil.
+func parseSessions(raw []byte) (map[string]Session, bool) {
+	var doc sessionsDoc
+	if json.Unmarshal(raw, &doc) != nil || doc.Version != sessionsVersion {
+		return nil, false
+	}
+	if doc.Sessions == nil {
+		return map[string]Session{}, true
+	}
+	return doc.Sessions, true
 }

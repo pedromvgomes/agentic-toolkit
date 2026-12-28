@@ -214,24 +214,24 @@ func (c *batchCache) store(files map[string]cachedBatch) {
 
 // readOutbox is batchCache.readOutbox with nothing cached: it reads every
 // batch file.
-func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
+func readOutbox(dir string, mend, withRows bool) (ob *outbox, corrupt []string, err error) {
 	return new(batchCache).readOutbox(dir, mend, withRows)
 }
 
 // readOutbox scans dir's Outbox. A missing directory is an empty Outbox. When
-// mend is true, a batch file that cannot be read or parsed is moved aside to a
-// quarantine name and returned in quarantined; when it is false the file is
-// left in place and skipped, so the scan writes nothing. Either way a corrupt
-// batch never stops the scan. A skipped or quarantined batch still counts
-// towards highest, so a new batch is never written over it. Batch.Rows is
-// filled only when withRows is true; the request ids come either way. Given
-// dests, only a batch bound to one of them is sure to have its rows. A file
-// unchanged since the last scan is taken from the cache unless its rows are
-// wanted.
+// mend is true, a batch file that cannot be read or parsed is moved aside and
+// its quarantine name returned in corrupt; when it is false the file is left in
+// place and skipped, its own path returned in corrupt, so the scan writes
+// nothing. Either way a corrupt batch never stops the scan. A skipped or
+// quarantined batch still counts towards highest, so a new batch is never
+// written over it. Batch.Rows is filled only when withRows is true; the request
+// ids come either way. Given dests, only a batch bound to one of them is sure to
+// have its rows. A file unchanged since the last scan is taken from the cache
+// unless its rows are wanted.
 // An Outbox directory that is a symlink, is owned by another account or is
 // writable by one is an error, as it is to writeBatch: a batch planted there
 // would be sent under the operator's credential.
-func (c *batchCache) readOutbox(dir string, mend, withRows bool, dests ...string) (ob *outbox, quarantined []string, err error) {
+func (c *batchCache) readOutbox(dir string, mend, withRows bool, dests ...string) (ob *outbox, corrupt []string, err error) {
 	ob = &outbox{pending: map[string]int{}}
 	odir := outboxDir(dir)
 	fi, err := os.Lstat(odir)
@@ -286,13 +286,14 @@ func (c *batchCache) readOutbox(dir string, mend, withRows bool, dests ...string
 		}
 		if rerr != nil {
 			if !mend {
+				corrupt = append(corrupt, path)
 				continue
 			}
 			q, qerr := quarantine(path)
 			if qerr != nil {
 				return nil, nil, qerr
 			}
-			quarantined = append(quarantined, q)
+			corrupt = append(corrupt, q)
 			continue
 		}
 		ob.batches = append(ob.batches, b)
@@ -306,7 +307,7 @@ func (c *batchCache) readOutbox(dir string, mend, withRows bool, dests ...string
 	}
 	c.store(scanned)
 	sort.Slice(ob.batches, func(i, j int) bool { return ob.batches[i].Number < ob.batches[j].Number }) // [lydite:exclude_from_mutation][the comparator differs between < and <= only for two batches with the same number, whose relative order sort.Slice leaves unspecified either way]
-	return ob, quarantined, nil
+	return ob, corrupt, nil
 }
 
 // writeBatch writes raw, a serialised batch, into dir's Outbox as batch
