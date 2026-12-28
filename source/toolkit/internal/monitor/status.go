@@ -116,8 +116,8 @@ type Status struct {
 	// LastFlush, LastFailure and FailureReason are of the running daemon's
 	// destination, or of this process's token when no daemon runs, and are zero
 	// when the recorded ones are of another. A zero time means it has not
-	// happened. When that destination is unknown they are as recorded. They are
-	// zero too when Dir does not record the running daemon.
+	// happened. When that destination or the recorded ones' is unknown they are
+	// as recorded. They are zero too when Dir does not record the running daemon.
 	LastFlush     time.Time
 	LastFailure   time.Time
 	FailureReason string
@@ -178,7 +178,7 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 	if running {
 		destination = daemon.Destination
 	}
-	if !unrecorded && (destination == "" || report.Flush.Destination == destination) {
+	if !unrecorded && (destination == "" || report.Flush.Destination == "" || report.Flush.Destination == destination) {
 		st.LastFlush = report.Flush.LastFlush
 		st.LastFailure = report.Flush.LastFailure
 		st.FailureReason = oneLine(report.Flush.FailureReason)

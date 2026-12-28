@@ -437,7 +437,8 @@ Collector and its port, version and Outbox bound, the token's key id, state and 
 sessions seen in the last 24 hours, the last forwards, and totals since the state directory was
 created of dropped, lost, rejected and ignored; a large ignored number is normal), then the problems
 and warnings with their next steps, and a one-line verdict. The last forwards shown are those of the
-running Collector's ingest token, or of this shell's when no Collector runs. Problems: no Collector (`agtk monitor
+running Collector's ingest token, or of this shell's when no Collector runs; forwards recorded without
+naming a token, as by an older Collector, are shown too. Problems: no Collector (`agtk monitor
 start`); the port held by another program, or a listener that does not identify itself in time
 (`usage.collector_port`); a Collector this usage state directory does not record, as when it was
 started under another `XDG_STATE_HOME` (run it from the shell whose state directory started that

@@ -1581,7 +1581,8 @@ registered sessions seen in the last 24 hours, the last successful and last fail
 rows dropped, lost and rejected by the ingest service and the events dropped and ignored, as totals
 since the usage state directory was created. Ignored events are those the Collector does not read, so
 a large number is normal. The last forwards shown are those of the running Collector's ingest token,
-or of this shell's when no Collector runs. Then come the problems and warnings, each with its next step, and a
+or of this shell's when no Collector runs; forwards recorded without naming a token, as by an older
+Collector, are shown too. Then come the problems and warnings, each with its next step, and a
 one-line verdict. A **problem** means collection does not work and needs a person; a **warning** does
 not change the exit code.
 
