@@ -1,0 +1,380 @@
+package monitor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+// StatusConfig is what ReadStatus needs.
+type StatusConfig struct {
+	// Dir is the usage state directory. It need not exist.
+	Dir string
+	// Port is usage.collector_port.
+	Port int
+	// RequestTimeout is usage.request_timeout. It bounds asking the ingest
+	// service, retries included. Zero is usageingest.DefaultRequestTimeout.
+	RequestTimeout time.Duration
+	// OutboxMaxBytes is the configured usage.outbox_max_bytes.
+	OutboxMaxBytes int64
+	// Version is this binary's agtk version.
+	Version string
+	// ResolveToken returns this process's ingest token. Nil is
+	// usagetoken.Resolve.
+	ResolveToken func() (usagetoken.Token, usagetoken.Source, error)
+}
+
+// DaemonState says what answers on the collector's port.
+type DaemonState string
+
+// The states of the collector's port.
+const (
+	DaemonNotListening DaemonState = "not listening"
+	DaemonRunning      DaemonState = "running"
+	DaemonForeign      DaemonState = "held by another program"
+)
+
+// TokenStatus says what is known of the ingest token.
+type TokenStatus string
+
+// The states of the ingest token.
+const (
+	TokenMissing TokenStatus = "none"
+	TokenInvalid TokenStatus = "unusable"
+	// TokenNotChecked: this process has no token and the daemon, which has
+	// one, is not asked about it.
+	TokenNotChecked TokenStatus = "not checked here"
+	TokenActive     TokenStatus = usageingest.TokenActive
+	TokenExpiring   TokenStatus = usageingest.TokenExpiring
+	TokenRevoked    TokenStatus = usageingest.TokenRevoked
+	TokenRefused    TokenStatus = "refused"
+	// TokenUnknown: the service did not say.
+	TokenUnknown TokenStatus = "unknown"
+)
+
+// TokenInfo is the token of this process. It holds nothing secret.
+type TokenInfo struct {
+	// KeyID is "" when this process has no usable token.
+	KeyID     string
+	State     TokenStatus
+	ExpiresAt *time.Time
+}
+
+// Severity says whether a finding needs a person.
+type Severity string
+
+// A problem means collection does not work; a warning does not.
+const (
+	Problem Severity = "problem"
+	Warning Severity = "warning"
+)
+
+// Finding is one thing wrong and what to do about it.
+type Finding struct {
+	Severity Severity
+	Text     string
+	Next     string
+}
+
+// SilentSession is a registered Claude Code session that sent no telemetry.
+type SilentSession struct {
+	ID      string
+	Project string
+}
+
+// Status is the collector as ReadStatus found it. Every string in it is safe
+// to print: text from a file, the daemon or the service is passed through
+// termsafe.Visible and kept to one line. It holds no credential, email,
+// account id or working directory.
+type Status struct {
+	Daemon DaemonState
+	Port   int
+	// Version and OutboxMaxBytes are the running daemon's. OutboxMaxBytes is
+	// nil when no daemon reports one.
+	Version        string
+	OutboxMaxBytes *int64
+
+	PendingBatches int
+	PendingRows    int
+	PendingBytes   int64
+	Counters       usagestate.Counters
+	// Sessions counts those seen within usagestate.SessionIdle.
+	Sessions int
+	// Silent is ordered by id.
+	Silent []SilentSession
+
+	// LastFlush and LastFailure are zero when it has not happened.
+	LastFlush     time.Time
+	LastFailure   time.Time
+	FailureReason string
+
+	Token TokenInfo
+	// Findings holds the problems before the warnings.
+	Findings []Finding
+}
+
+// Healthy reports whether no finding is a Problem.
+func (s Status) Healthy() bool {
+	return !slices.ContainsFunc(s.Findings, func(f Finding) bool { return f.Severity == Problem })
+}
+
+func (s *Status) problem(text, next string) {
+	s.Findings = append(s.Findings, Finding{Problem, text, next})
+}
+
+func (s *Status) warning(text, next string) {
+	s.Findings = append(s.Findings, Finding{Warning, text, next})
+}
+
+// oneLine is termsafe.Visible with newlines escaped too, so a value cannot
+// start a line of its own.
+func oneLine(s string) string {
+	return strings.ReplaceAll(termsafe.Visible(s), "\n", `\n`)
+}
+
+// ReadStatus reads the state directory, asks the port who listens and asks the
+// ingest service whether this process's token is accepted, and judges what it
+// finds. It changes nothing on disk and takes no lock. An error means the
+// status could not be worked out, which a ctx that ends is: everything else
+// that is wrong is a Finding.
+func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
+	resolve := cfg.ResolveToken
+	if resolve == nil {
+		resolve = usagetoken.Resolve
+	}
+	report, err := usagestate.ReadReport(cfg.Dir, time.Now())
+	if err != nil {
+		return Status{}, fmt.Errorf("monitor: %w", err)
+	}
+	daemon := sessionreg.Probe(ctx, cfg.Port)
+	st := Status{
+		Daemon:         DaemonNotListening,
+		Port:           cfg.Port,
+		PendingBatches: report.PendingBatches,
+		PendingRows:    report.PendingRows,
+		PendingBytes:   report.PendingBytes,
+		Counters:       report.Counters,
+		Sessions:       len(report.Sessions),
+		LastFlush:      report.Flush.LastFlush,
+		LastFailure:    report.Flush.LastFailure,
+		FailureReason:  oneLine(report.Flush.FailureReason),
+	}
+	switch daemon.Kind {
+	case sessionreg.Daemon:
+		st.Daemon = DaemonRunning
+		st.Version = oneLine(daemon.Version)
+		st.OutboxMaxBytes = daemon.OutboxMaxBytes
+	case sessionreg.Foreign:
+		st.Daemon = DaemonForeign
+	}
+
+	tok, source, tokenErr := resolve()
+	// The token file is what `agtk usage login` writes, and a token set in the
+	// environment wins over it.
+	login := "`agtk usage login`"
+	if source == usagetoken.SourceEnv {
+		login = "`agtk usage login`, and unset the token this shell's environment holds, which wins over the saved one"
+	}
+	running := st.Daemon == DaemonRunning
+	// refused: starting a collector with this token cannot work.
+	refused := false
+	var parseErr *usagetoken.ParseError
+	switch {
+	case tokenErr == nil:
+		if err := st.askService(ctx, tok, cfg.RequestTimeout, login); err != nil {
+			return Status{}, err
+		}
+		refused = st.Token.State == TokenRefused || st.Token.State == TokenRevoked
+	case errors.Is(tokenErr, usagetoken.ErrNoToken) && running:
+		st.Token.State = TokenNotChecked
+		if st.LastFailure.After(st.LastFlush) {
+			st.problem("the collector's last forward failed: "+st.FailureReason,
+				"fix what the reason says; for a refused token, "+login+", then `agtk monitor start`")
+		}
+	case errors.Is(tokenErr, usagetoken.ErrNoToken):
+		st.Token.State = TokenMissing
+		st.problem("there is no ingest token here and no collector is running", login+", then `agtk monitor start`")
+	case errors.As(tokenErr, &parseErr):
+		st.Token.State = TokenInvalid
+		st.problem("the ingest token is malformed: "+oneLine(parseErr.Error()), login)
+	case errors.Is(tokenErr, usagetoken.ErrInsecureFile):
+		st.Token.State = TokenInvalid
+		st.problem("the token file is readable by others or is not a regular file", login)
+	default:
+		return Status{}, fmt.Errorf("monitor: read the ingest token: %w", tokenErr)
+	}
+	// Judged here: a context that ended makes the probe read a listener that
+	// is not there.
+	if err := ctx.Err(); err != nil {
+		return Status{}, fmt.Errorf("monitor: %w", err)
+	}
+
+	switch {
+	case st.Daemon == DaemonForeign && daemon.TimedOut:
+		st.problem(fmt.Sprintf("whatever listens on port %d did not identify itself in time", cfg.Port),
+			"run `agtk monitor status` again; if it stays so, set usage.collector_port to another port")
+	case st.Daemon == DaemonForeign:
+		st.problem(fmt.Sprintf("port %d is held by a program that is not the collector", cfg.Port),
+			"set usage.collector_port to another port, then `agtk monitor start`")
+	// With no token either, the one finding about both is already made.
+	case st.Daemon == DaemonNotListening && st.Token.State != TokenMissing:
+		st.problem(fmt.Sprintf("no collector listens on port %d", cfg.Port), "`agtk monitor start`")
+	}
+	if running {
+		if tok.IsZero() {
+			// `agtk monitor start` needs a token.
+			st.judgeDaemon(cfg, "from a shell that holds the ingest token, ")
+		} else {
+			if !refused && (daemon.KeyID != tok.KeyID() || daemon.Destination != tok.Destination()) {
+				st.problem("the collector sends with another ingest token than this one", "`agtk monitor start`")
+			}
+			st.judgeDaemon(cfg, "")
+		}
+		st.judgeSessions(report.Sessions, daemon.Destination)
+	}
+	st.judgeForward(cfg)
+	st.judgeState(report.Unreadable)
+
+	slices.SortStableFunc(st.Findings, func(a, b Finding) int {
+		// "problem" sorts before "warning".
+		return strings.Compare(string(a.Severity), string(b.Severity))
+	})
+	return st, nil
+}
+
+// askService asks the ingest service about tok and records the answer.
+func (st *Status) askService(ctx context.Context, tok usagetoken.Token, timeout time.Duration, login string) error {
+	if timeout <= 0 {
+		timeout = usageingest.DefaultRequestTimeout
+	}
+	sender, err := usageingest.NewSender(tok, usageingest.Options{RequestTimeout: timeout})
+	if err != nil {
+		return fmt.Errorf("monitor: %w", err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	answer, err := sender.Probe(bounded)
+	if ctx.Err() != nil {
+		return fmt.Errorf("monitor: %w", ctx.Err())
+	}
+	st.Token = TokenInfo{KeyID: tok.KeyID(), State: TokenUnknown}
+	var sendErr *usageingest.Error
+	switch {
+	case err == nil:
+		st.Token.State = TokenStatus(answer.State)
+		st.Token.ExpiresAt = answer.ExpiresAt
+		if answer.State == usageingest.TokenExpiring {
+			expiry := "soon"
+			if answer.ExpiresAt != nil {
+				expiry = "at " + answer.ExpiresAt.UTC().Format(time.RFC3339)
+			}
+			st.warning("the ingest token expires "+expiry, login+", then `agtk monitor start`")
+		}
+	case errors.As(err, &sendErr) && sendErr.Kind == usageingest.KindAuth:
+		st.Token.State = TokenRefused
+		if sendErr.Token != nil {
+			st.Token.State = TokenRevoked
+		}
+		st.problem("the ingest service refuses the token: "+oneLine(err.Error()), login+", then `agtk monitor start`")
+	case errors.As(err, &sendErr) && sendErr.Kind == usageingest.KindMisconfigured:
+		st.problem("the ingest endpoint is wrong: "+oneLine(err.Error()),
+			"check the address in the reason; a token for the right service comes from "+login)
+	default:
+		st.problem("the ingest service cannot be reached or does not answer: "+oneLine(err.Error()),
+			"check the network and the service, then run `agtk monitor status` again")
+	}
+	return nil
+}
+
+// judgeDaemon compares the running daemon with this binary and configuration.
+// from starts the advice that needs a token.
+func (st *Status) judgeDaemon(cfg StatusConfig, from string) {
+	if st.Version != oneLine(cfg.Version) {
+		st.warning(fmt.Sprintf("the collector is agtk %s and this is %s", st.Version, oneLine(cfg.Version)),
+			from+"`agtk monitor start` replaces it")
+	}
+	// Start leaves a collector that differs only in its bound running.
+	if b := st.OutboxMaxBytes; b != nil && *b != cfg.OutboxMaxBytes {
+		st.warning(fmt.Sprintf("the collector runs with an outbox bound of %d bytes, not the configured %d", *b, cfg.OutboxMaxBytes),
+			from+"`agtk monitor stop`, then `agtk monitor start`")
+	}
+}
+
+// judgeSessions finds the sessions of a daemon sending to destination that sent
+// no telemetry, and those registered under another token, whose telemetry it
+// drops.
+func (st *Status) judgeSessions(sessions map[string]usagestate.Session, destination string) {
+	if destination == "" {
+		return
+	}
+	var silent, elsewhere []string
+	for _, id := range slices.Sorted(maps.Keys(sessions)) {
+		sess := sessions[id]
+		s := SilentSession{ID: oneLine(id), Project: oneLine(sess.Project)}
+		named := fmt.Sprintf("%s (project %s)", s.ID, s.Project)
+		switch {
+		case sess.Destination != destination:
+			elsewhere = append(elsewhere, named)
+		case sess.Source == "CLAUDE" && sess.LastEvent.IsZero():
+			st.Silent = append(st.Silent, s)
+			silent = append(silent, named)
+		}
+	}
+	if len(silent) > 0 {
+		st.warning("no telemetry yet from session "+strings.Join(silent, ", "),
+			"`agtk monitor init` turns telemetry on; a session before its first prompt looks the same")
+	}
+	if len(elsewhere) > 0 {
+		st.warning("registered under another ingest token than the collector's: session "+strings.Join(elsewhere, ", "),
+			"resume it or run /clear, which registers it again")
+	}
+}
+
+// judgeForward warns of a failed forward while the service accepts the token.
+// The last failure stays recorded after later successes, so the times decide.
+func (st *Status) judgeForward(cfg StatusConfig) {
+	accepted := st.Token.State == TokenActive || st.Token.State == TokenExpiring
+	if !accepted || !st.LastFailure.After(st.LastFlush) {
+		return
+	}
+	bound := cfg.OutboxMaxBytes
+	if st.OutboxMaxBytes != nil {
+		bound = *st.OutboxMaxBytes
+	}
+	next := "nothing: the held rows are sent again"
+	if bound == 0 {
+		next = "nothing brings those rows back, as the outbox bound is 0; look into the reason if it repeats"
+	}
+	st.warning("the last forward failed: "+st.FailureReason, next)
+}
+
+// judgeState warns of what was let go and of state files that cannot be read.
+func (st *Status) judgeState(unreadable []string) {
+	c := st.Counters
+	if c.OverflowDrops > 0 {
+		st.warning(fmt.Sprintf("%d rows were dropped because the outbox was full", c.OverflowDrops),
+			"they are not sent; usage.outbox_max_bytes sets how much is held")
+	}
+	if c.LostRows > 0 {
+		st.warning(fmt.Sprintf("%d rows were lost: neither held nor answered by the service", c.LostRows),
+			"they are not sent again")
+	}
+	if c.UnregisteredDrops > 0 {
+		st.warning(fmt.Sprintf("%d events were dropped as their session was not registered", c.UnregisteredDrops),
+			"`agtk session init` registers a session; resume it or run /clear")
+	}
+	for _, path := range unreadable {
+		st.warning("unreadable state file "+oneLine(path),
+			"what it held is missing from this report; the collector moves it aside when it next reads it")
+	}
+}

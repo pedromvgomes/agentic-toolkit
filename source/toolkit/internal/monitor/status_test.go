@@ -1,0 +1,320 @@
+package monitor
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+const (
+	statusVersion = "v1.2.3"
+	statusTimeout = 300 * time.Millisecond
+	statusBound   = int64(1 << 20)
+)
+
+var statusSecret = base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+
+// ingestStub answers POST /v1/ingest as mode says.
+func ingestStub(t *testing.T, mode string) string {
+	t.Helper()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		ok := func(state, expires string) {
+			fmt.Fprintf(w, `{"schema_version":1,"accepted":0,"rejected":[],"token":{"state":%q,"expires_at":%s}}`, state, expires)
+		}
+		switch mode {
+		case "accepts":
+			ok("active", "null")
+		case "expiring":
+			ok("expiring", `"2030-01-02T03:04:05Z"`)
+		case "401":
+			w.WriteHeader(http.StatusUnauthorized)
+		case "revoked":
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"schema_version":1,"token":{"state":"revoked","expires_at":null}}`)
+		case "404":
+			w.WriteHeader(http.StatusNotFound)
+		case "500":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "silent":
+			<-release
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	return srv.URL
+}
+
+func statusToken(t *testing.T, endpoint string) usagetoken.Token {
+	t.Helper()
+	body := "agtk_v1." + base64.RawURLEncoding.EncodeToString([]byte(endpoint)) + ".k_status." + statusSecret
+	sum := sha256.Sum256([]byte(body))
+	check := strings.ToLower(base32.StdEncoding.EncodeToString(sum[:]))[:6]
+	tok, err := usagetoken.Parse(body + "." + check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
+func serverPort(t *testing.T, url string) int {
+	t.Helper()
+	_, p, err := net.SplitHostPort(strings.TrimPrefix(url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+type statusCase struct {
+	ingest string // "" is accepts; "down" is nothing listening
+	port   string // "" is the daemon, "none", "foreign"
+	// token is "" for a good one, "none", "malformed" or "insecure".
+	token   string
+	daemon  func(*sessionreg.Result)
+	state   func(t *testing.T, s *usagestate.Store)
+	corrupt string // a state file to write garbage into
+
+	healthy bool
+	// want are the findings in order, each as "severity: part of text | part of next".
+	want  []string
+	check func(t *testing.T, st Status)
+}
+
+func failedAfterFlush(t *testing.T, s *usagestate.Store) {
+	must(t, s.RecordFlush(time.Now().Add(-time.Hour)))
+	must(t, s.RecordFailure(time.Now(), "usageingest: HTTP 500\x1b[2J\nforged"))
+}
+
+func flushedAfterFailure(t *testing.T, s *usagestate.Store) {
+	must(t, s.RecordFailure(time.Now().Add(-time.Hour), "old"))
+	must(t, s.RecordFlush(time.Now()))
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sessionState registers one session bound to the daemon's destination, or to
+// another when destination is not "".
+func sessionState(source, destination string, telemetry bool, dest *string) func(*testing.T, *usagestate.Store) {
+	return func(t *testing.T, s *usagestate.Store) {
+		bound := *dest
+		if destination != "" {
+			bound = destination
+		}
+		s = s.WithDestination(bound)
+		must(t, s.PutSession("sess-1", usagestate.Session{Project: "proj\x07", Source: source, LastSeen: time.Now(), CwdDigest: "digest-of-cwd"}))
+		if telemetry {
+			_, err := s.SeeTelemetry([]string{"sess-1"}, time.Now())
+			must(t, err)
+		}
+	}
+}
+
+func TestReadStatusVerdicts(t *testing.T) {
+	var dest string // the destination of the case's token
+	bound0 := func(d *sessionreg.Result) { zero := int64(0); d.OutboxMaxBytes = &zero }
+	cases := map[string]statusCase{
+		"healthy": {healthy: true, state: flushedAfterFailure, check: func(t *testing.T, st Status) {
+			if st.Daemon != DaemonRunning || st.Version != statusVersion || st.Token.State != TokenActive || st.Token.KeyID != "k_status" {
+				t.Errorf("facts = %+v", st)
+			}
+		}},
+		"nothing listens":                {port: "none", want: []string{"problem: no collector listens | agtk monitor start"}},
+		"another program holds the port": {port: "foreign", want: []string{"problem: not the collector | usage.collector_port"}},
+		"no token and no daemon":         {port: "none", token: "none", want: []string{"problem: no ingest token here and no collector | agtk usage login"}},
+		"malformed token":                {token: "malformed", want: []string{"problem: malformed | agtk usage login"}},
+		"token file readable by others":  {token: "insecure", want: []string{"problem: readable by others | agtk usage login"}},
+		"service refuses the token":      {ingest: "401", want: []string{"problem: refuses the token | agtk usage login`, then `agtk monitor start"}},
+		"token revoked": {ingest: "revoked", want: []string{"problem: revoked | agtk usage login"}, check: func(t *testing.T, st Status) {
+			if st.Token.State != TokenRevoked {
+				t.Errorf("state = %q", st.Token.State)
+			}
+		}},
+		"refused token and another in the daemon": {ingest: "401", daemon: func(d *sessionreg.Result) { d.KeyID = "k_other" },
+			want: []string{"problem: refuses the token | agtk usage login"}},
+		"service answers 500":   {ingest: "500", state: failedAfterFlush, want: []string{"problem: cannot be reached | check the network"}},
+		"service never answers": {ingest: "silent", want: []string{"problem: cannot be reached | check the network"}},
+		"service is down":       {ingest: "down", want: []string{"problem: cannot be reached | check the network"}},
+		"endpoint is wrong":     {ingest: "404", want: []string{"problem: endpoint is wrong | agtk usage login"}},
+		"daemon has another key": {daemon: func(d *sessionreg.Result) { d.KeyID = "k_other" },
+			want: []string{"problem: another ingest token | agtk monitor start"}},
+		"daemon has another destination": {daemon: func(d *sessionreg.Result) { d.Destination = "sha256:other" },
+			want: []string{"problem: another ingest token | agtk monitor start"}},
+		"no token and the daemon's forward failed": {token: "none", state: failedAfterFlush,
+			want: []string{`problem: last forward failed: usageingest: HTTP 500\x1b[2J\nforged | agtk monitor start`}},
+		"no token and the daemon's forward worked": {token: "none", healthy: true, state: flushedAfterFailure,
+			check: func(t *testing.T, st Status) {
+				if st.Token.State != TokenNotChecked {
+					t.Errorf("state = %q", st.Token.State)
+				}
+			}},
+		"no token and no forward tried": {token: "none", healthy: true},
+		"failure newer than success": {state: failedAfterFlush, healthy: true,
+			want: []string{"warning: last forward failed | sent again"}},
+		"failure newer than success at bound 0": {state: failedAfterFlush, daemon: bound0, healthy: true,
+			want: []string{"warning: outbox bound of 0 bytes | agtk monitor stop", "warning: last forward failed | bound is 0"}},
+		"claude session with no telemetry": {state: sessionState("CLAUDE", "", false, &dest), healthy: true,
+			want: []string{`warning: sess-1 (project proj\x07) | agtk monitor init`},
+			check: func(t *testing.T, st Status) {
+				if st.Sessions != 1 || !slices.Equal(st.Silent, []SilentSession{{"sess-1", `proj\x07`}}) {
+					t.Errorf("sessions = %d, %v", st.Sessions, st.Silent)
+				}
+			}},
+		"claude session with telemetry":   {state: sessionState("CLAUDE", "", true, &dest), healthy: true},
+		"shell session with no telemetry": {state: sessionState("SHELL", "", false, &dest), healthy: true},
+		"session under another token": {state: sessionState("CLAUDE", "sha256:other", false, &dest), healthy: true,
+			want: []string{"warning: another ingest token than the collector's: session sess-1 | /clear"}},
+		"token expiring": {ingest: "expiring", healthy: true,
+			want: []string{"warning: expires at 2030-01-02T03:04:05Z | agtk usage login"}},
+		"drops and lost rows": {healthy: true,
+			state: func(t *testing.T, s *usagestate.Store) {
+				must(t, s.AddCounters(usagestate.Counters{OverflowDrops: 2, LostRows: 3, UnregisteredDrops: 4, IgnoredEvents: 5, RejectedRows: 6}))
+			},
+			want: []string{"warning: 2 rows were dropped | outbox_max_bytes", "warning: 3 rows were lost | not sent", "warning: 4 events | agtk session init"}},
+		"unreadable state file": {corrupt: "counters.json", healthy: true,
+			want: []string{"warning: counters.json | moves it aside"}},
+		"daemon of another version": {daemon: func(d *sessionreg.Result) { d.Version = "v0.0.1" }, healthy: true,
+			want: []string{"warning: agtk v0.0.1 | agtk monitor start"}},
+		"daemon with another bound": {daemon: bound0, healthy: true,
+			want: []string{"warning: outbox bound of 0 bytes | agtk monitor stop"}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "usage")
+			endpoint := "http://127.0.0.1:1"
+			if c.ingest != "down" {
+				mode := c.ingest
+				if mode == "" {
+					mode = "accepts"
+				}
+				endpoint = ingestStub(t, mode)
+			}
+			tok := statusToken(t, endpoint)
+			dest = tok.Destination()
+
+			bound := statusBound
+			daemon := sessionreg.Result{Version: statusVersion, KeyID: tok.KeyID(), Destination: dest, OutboxMaxBytes: &bound}
+			if c.daemon != nil {
+				c.daemon(&daemon)
+			}
+			listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if c.port == "foreign" {
+					http.NotFound(w, nil)
+					return
+				}
+				fmt.Fprintf(w, `{"daemon":%q,"agtk_version":%q,"key_id":%q,"destination":%q,"outbox_max_bytes":%d}`,
+					sessionreg.IdentityName, daemon.Version, daemon.KeyID, daemon.Destination, *daemon.OutboxMaxBytes)
+			}))
+			defer listener.Close()
+			port := serverPort(t, listener.URL)
+			if c.port == "none" {
+				listener.Close()
+			}
+
+			if c.state != nil || c.corrupt != "" {
+				store, err := usagestate.Open(dir, statusBound)
+				must(t, err)
+				if c.state != nil {
+					c.state(t, store)
+				}
+				if c.corrupt != "" {
+					must(t, os.WriteFile(filepath.Join(dir, c.corrupt), []byte("{"), 0o600))
+				}
+			}
+
+			resolve := func() (usagetoken.Token, usagetoken.Source, error) { return tok, usagetoken.SourceFile, nil }
+			switch c.token {
+			case "none":
+				resolve = func() (usagetoken.Token, usagetoken.Source, error) {
+					return usagetoken.Token{}, usagetoken.SourceFile, usagetoken.ErrNoToken
+				}
+			case "malformed", "insecure":
+				t.Setenv("XDG_STATE_HOME", t.TempDir())
+				t.Setenv(usagetoken.EnvVar, "")
+				path, err := usagetoken.File()
+				must(t, err)
+				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+				must(t, os.WriteFile(path, []byte("agtk_v1.nonsense\n"), 0o600))
+				if c.token == "insecure" {
+					must(t, os.Chmod(path, 0o644))
+				}
+				resolve = nil
+			}
+
+			began := time.Now()
+			st, err := ReadStatus(context.Background(), StatusConfig{
+				Dir: dir, Port: port, RequestTimeout: statusTimeout, OutboxMaxBytes: statusBound,
+				Version: statusVersion, ResolveToken: resolve,
+			})
+			must(t, err)
+			if took := time.Since(began); took > statusTimeout+2*time.Second {
+				t.Errorf("took %s", took)
+			}
+			if st.Healthy() != c.healthy {
+				t.Errorf("healthy = %v", st.Healthy())
+			}
+			if len(st.Findings) != len(c.want) {
+				t.Fatalf("findings = %+v, want %q", st.Findings, c.want)
+			}
+			for i, want := range c.want {
+				severity, rest, _ := strings.Cut(want, ": ")
+				text, next, _ := strings.Cut(rest, " | ")
+				f := st.Findings[i]
+				if string(f.Severity) != severity || !strings.Contains(f.Text, text) || !strings.Contains(f.Next, next) {
+					t.Errorf("finding %d = %+v, want %q", i, f, want)
+				}
+			}
+			if all := fmt.Sprintf("%+v", st); strings.Contains(all, statusSecret) || strings.Contains(all, "digest-of-cwd") {
+				t.Errorf("the status holds what it must not: %s", all)
+			}
+			if c.check != nil {
+				c.check(t, st)
+			}
+			if c.state == nil && c.corrupt == "" {
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					t.Errorf("the state directory was created: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestReadStatusOfACancelledContextIsAnError(t *testing.T) {
+	tok := statusToken(t, ingestStub(t, "silent"))
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	st, err := ReadStatus(ctx, StatusConfig{
+		Dir: t.TempDir(), Port: freePort(t),
+		ResolveToken: func() (usagetoken.Token, usagetoken.Source, error) { return tok, usagetoken.SourceFile, nil },
+	})
+	if err == nil {
+		t.Errorf("ReadStatus = %+v, want an error", st)
+	}
+}
