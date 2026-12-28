@@ -1,17 +1,94 @@
 {
   "branch": "claude/festive-cray-ab7iim",
   "created": "2026-12-28T13:41:49Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9c84fea61a062c42314eb9c92941bc602c691152",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/sessionreg/probe.go:68-82"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 248,
+        "failure_scenario": "usage.collector_port is held by a listener that is not HTTP: an SSH tunnel endpoint or other banner-first server, a non-HTTP database, or a listener that accepts and closes. The user runs `agtk monitor status` (cli/monitor_status.go:59 calls ReadStatus, which calls sessionreg.Probe). loopbackClient.Do fails at once with \"malformed HTTP response\" or EOF, ctx.Err() is nil, and sessionreg/probe.go:72 returns Result{Kind: None}. The status prints \"collector: not listening\" and \"next: `agtk monitor start`\". Following that, Start also sees None, spawns a collector that fails to bind, waits 10s and says it did not answer. Running status again repeats the same advice and never mentions that the port is taken.",
+        "fingerprint": "91604afb2490",
+        "issue": "A program that holds the collector's port but does not speak HTTP is reported as \"no collector listens on port N\", with the advice to run `agtk monitor start`. The consumer guide says another program holding the port is its own problem, whose next step is changing usage.collector_port. sessionreg.ProbeAt returns Kind None for every client error that is not a timeout, including a malformed response or a connection closed after accept. ReadStatus maps None to DaemonNotListening. The diagnosis is therefore wrong in the case this command exists to explain, and the advised start cannot bind the port.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/status.go",
+        "reviewed_head": "b3ad787b453d2072207055f7ed70bce69653f334",
+        "roots": [
+          5074561136
+        ],
+        "severity": "AMBER",
+        "start_line": 246
+      },
+      "fingerprint": "91604afb2490",
+      "fix_files": [
+        "source/toolkit/internal/sessionreg/probe.go",
+        "source/toolkit/internal/sessionreg/probe_test.go",
+        "source/toolkit/internal/monitor/status_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 246,
+      "loses": "The user whose usage.collector_port is held by a non-HTTP program gets the wrong cause and a next step that cannot work.",
+      "needs": [
+        {
+          "condition": "the program holding usage.collector_port does not answer HTTP",
+          "line": "source/toolkit/internal/sessionreg/probe.go:68"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/monitor/status.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:1591",
+      "reason": "ProbeAt returned None for every client error that is not a timeout, so a port held by a program that does not speak HTTP read as free and status advised a start that cannot bind.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestProbeReportsForeignForAListenerThatDoesNotSpeakHTTP",
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "b3ad787b453d2072207055f7ed70bce69653f334",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-28T13:41:49Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "cb96db016008866d74c419d810c2d616d4cb8d15",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "9c84fea61a062c42314eb9c92941bc602c691152",
+        "31aa61132f1f9504a6f9cabef53e1be7091a9eec"
+      ],
+      "fingerprints": [
+        "91604afb2490"
+      ],
+      "head_after": "31aa61132f1f9504a6f9cabef53e1be7091a9eec",
+      "head_before": "b3ad787b453d2072207055f7ed70bce69653f334",
+      "other_commits": [
+        {
+          "commit": "31aa61132f1f9504a6f9cabef53e1be7091a9eec",
+          "reason": "ReadStatus was over the complexity limit CI gates on; split with no change in behaviour."
+        }
+      ],
+      "pass": 1,
+      "recorded": "2026-12-28T13:50:16Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
