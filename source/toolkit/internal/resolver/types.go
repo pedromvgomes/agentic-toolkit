@@ -187,6 +187,8 @@ type PlannedSource struct {
 	SHA  string
 	Kind SourceKind
 	Live bool
+	// Default reports that a reference naming no ref resolved to this source.
+	Default bool
 }
 
 // PlannedDefinition is a single resolved definition ready for downstream
@@ -392,10 +394,19 @@ func (p *Plan) Lockfile() (*lockfile.Lockfile, error) {
 		}
 		pinned[k] = s.SHA
 		out.Sources = append(out.Sources, lockfile.ResolvedSource{
-			URL: s.URL,
-			Ref: s.Ref,
-			SHA: s.SHA,
+			URL:     s.URL,
+			Ref:     s.Ref,
+			SHA:     s.SHA,
+			Default: s.Default,
 		})
+	}
+	// A url's only row answers a reference naming no ref without the mark.
+	rows := map[string]int{}
+	for _, s := range out.Sources {
+		rows[s.URL]++
+	}
+	for i, s := range out.Sources {
+		out.Sources[i].Default = s.Default && rows[s.URL] > 1
 	}
 	return out, nil
 }

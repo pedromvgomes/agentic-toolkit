@@ -1,5 +1,5 @@
 name: no-authoring-footers-claude-pre-tool-use
-description: Refuse a git commit/tag or gh pr/issue/release/api call that would publish an authoring footer.
+description: Refuse a git commit/tag/merge or gh pr/issue/release/api call that would publish an authoring footer.
 platforms: [claude]
 requires:
   - instructions/git
@@ -8,6 +8,10 @@ matcher: Bash
 handler:
   type: command
   command: |
+    # The installer's default directory, which a hook's PATH may lack. It goes
+    # last: an older agtk left there would otherwise replace the one on the
+    # PATH, and one without `guard` switches this check off.
+    export PATH="$PATH:$HOME/.local/bin"
     # A missing agtk, or one rendered from a newer stack than the installed
     # binary knows (no `guard` subcommand yet), must not block every commit —
     # the instruction still applies, but there is nothing here to enforce it

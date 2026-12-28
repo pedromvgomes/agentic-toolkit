@@ -224,6 +224,7 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		Timeout:     flags.timeout,
 		MaxParallel: flags.maxParallel,
 		StackNotes:  stackNotes,
+		Monitor:     sessionMonitor(ctx, env),
 	}
 	res.RulesBase = opts.RulesBase
 

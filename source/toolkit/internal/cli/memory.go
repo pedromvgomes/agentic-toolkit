@@ -1246,6 +1246,7 @@ func runMemoryCurate(ctx context.Context, env *Env, names []string, f memoryCura
 		Notes:    names,
 		Timeout:  f.timeout,
 		Limit:    f.limit,
+		Monitor:  sessionMonitor(ctx, env),
 	})
 	return reportCurateResult(env, f.jsonOut, f.stale, res, err)
 }

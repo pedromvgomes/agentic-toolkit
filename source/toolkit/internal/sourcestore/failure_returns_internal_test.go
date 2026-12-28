@@ -29,7 +29,7 @@ func TestCommitAndDateReturnsNothingWhenItFails(t *testing.T) {
 	r := gitfixture.New(t)
 	r.Commit(failureEpoch, "one", map[string]string{"a": "1"})
 
-	sha, date, err := commitAndDate(r.Path(), "refs/heads/absent")
+	sha, date, err := commitAndDate(t.Context(), r.Path(), "refs/heads/absent")
 	if err == nil || sha != "" || !date.IsZero() {
 		t.Errorf("commitAndDate of an absent ref = %q, %v, %v; want nothing and an error", sha, date, err)
 	}
@@ -42,7 +42,7 @@ func TestCommitAndDateReturnsNothingWhenItFails(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			stubGit(t, out)
-			sha, date, err := commitAndDate(t.TempDir(), "HEAD")
+			sha, date, err := commitAndDate(t.Context(), t.TempDir(), "HEAD")
 			if err == nil || sha != "" || !date.IsZero() {
 				t.Errorf("commitAndDate = %q, %v, %v; want nothing and an error", sha, date, err)
 			}
@@ -58,9 +58,9 @@ func TestGitResolveRefReturnsNothingWhenItFails(t *testing.T) {
 		"an unreachable remote": {"file://" + filepath.Join(t.TempDir(), "gone.git"), ""},
 		"an absent ref":         {r.URL(), "absent"},
 	} {
-		sha, ref, err := gitResolveRef(tc.url, tc.ref)
-		if err == nil || sha != "" || ref != "" {
-			t.Errorf("%s: gitResolveRef = %q, %q, %v; want nothing and an error", name, sha, ref, err)
+		sha, ref, fullName, err := gitResolveRef(t.Context(), tc.url, tc.ref)
+		if err == nil || sha != "" || ref != "" || fullName != "" {
+			t.Errorf("%s: gitResolveRef = %q, %q, %q, %v; want nothing and an error", name, sha, ref, fullName, err)
 		}
 	}
 }
@@ -78,33 +78,33 @@ func TestDefaultBranchOfADetachedRemoteIsAnErrorNamingNothing(t *testing.T) {
 	}
 }
 
-func TestCheckoutFetchHeadReturnsNothingWithoutAFetch(t *testing.T) {
+func TestCheckoutReturnsNothingWithoutAFetch(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := runGit(dir, "init", "--quiet"); err != nil {
+	if _, err := runGit(t.Context(), dir, "init", "--quiet"); err != nil {
 		t.Fatal(err)
 	}
-	if sha, err := checkoutFetchHead(dir); err == nil || sha != "" {
-		t.Errorf("checkoutFetchHead = %q, %v; want nothing and an error", sha, err)
+	if sha, err := checkout(t.Context(), dir, "FETCH_HEAD"); err == nil || sha != "" {
+		t.Errorf("checkout = %q, %v; want nothing and an error", sha, err)
 	}
 }
 
 func TestRunGitReturnsNoOutputWhenGitFails(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := runGit(dir, "init", "--quiet"); err != nil {
+	if _, err := runGit(t.Context(), dir, "init", "--quiet"); err != nil {
 		t.Fatal(err)
 	}
 	for name, args := range map[string][]string{
 		"with a message on stderr": {"checkout", "--quiet", "absent-ref"},
 		"with silent stderr":       {"config", "--get", "absent.key"},
 	} {
-		out, err := runGit(dir, args...)
+		out, err := runGit(t.Context(), dir, args...)
 		if err == nil || out != "" {
 			t.Errorf("%s: runGit = %q, %v; want no output and an error", name, out, err)
 		}
 	}
 }
 
-func TestCheckoutFetchHeadReturnsNothingWhenTheLandedCommitCannotBeRead(t *testing.T) {
+func TestCheckoutReturnsNothingWhenTheLandedCommitCannotBeRead(t *testing.T) {
 	bin := t.TempDir()
 	script := "#!/bin/sh\n[ \"$1\" = rev-parse ] && exit 1\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
@@ -112,8 +112,8 @@ func TestCheckoutFetchHeadReturnsNothingWhenTheLandedCommitCannotBeRead(t *testi
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if sha, err := checkoutFetchHead(t.TempDir()); err == nil || sha != "" {
-		t.Errorf("checkoutFetchHead = %q, %v; want nothing and an error", sha, err)
+	if sha, err := checkout(t.Context(), t.TempDir(), "FETCH_HEAD"); err == nil || sha != "" {
+		t.Errorf("checkout = %q, %v; want nothing and an error", sha, err)
 	}
 }
 

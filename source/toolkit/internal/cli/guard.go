@@ -25,7 +25,7 @@ const (
 	guardSummary        = "Hook-invoked checks that decide whether Claude Code may run a command"
 	guardFootersSummary = "Deny a Bash command that would publish an authoring footer"
 	guardFootersLong    = "Reads a Claude Code PreToolUse hook payload from stdin and denies a\n" +
-		"git commit/tag or gh pr/issue/release/api call whose published text\n" +
+		"git commit/tag/merge or gh pr/issue/release/api call whose published text\n" +
 		"carries a Co-Authored-By, Claude-Session, claude.ai/code/session, or\n" +
 		"\"Generated with\" footer. Everything else is allowed."
 )

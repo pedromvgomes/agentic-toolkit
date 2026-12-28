@@ -1,7 +1,9 @@
 package claude
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,67 +24,15 @@ func instructionsPath(roots scopeRoots) string {
 }
 
 // renderInstructions writes the managed region of CLAUDE.md from the
-// instruction definitions in plan. Layout:
-//
-//   - File doesn't exist → create with just the managed block.
-//   - File exists with markers → replace the region between markers,
-//     preserve everything else verbatim.
-//   - File exists without markers → append the managed block to the end
-//     after a blank line, preserving existing content.
-//
-// No-op when plan has zero instructions AND no existing managed region
-// (avoids creating empty files).
+// instruction definitions in plan, as planInstructions lays it out.
 func renderInstructions(plan *resolver.Plan, roots scopeRoots, opts Options) error {
-	var defs []resolver.PlannedDefinition
-	for _, d := range plan.Definitions {
-		if d.Category != definitions.CategoryInstruction {
-			continue
-		}
-		defs = append(defs, d)
+	planned, err := planInstructions(plan, roots)
+	if err != nil {
+		return err
 	}
-	instructions := orderInstructions(defs)
-
 	target := instructionsPath(roots)
-	existing, existsErr := os.ReadFile(target) // #nosec G304 -- reads the CLAUDE.md agtk is about to update, under the scope root
-	exists := existsErr == nil
-
-	managedBody := buildInstructionsRegion(instructions)
-
-	if len(instructions) == 0 {
-		// Nothing to render. If the file has an existing managed block,
-		// strip it (kept tidy on definition removal). Otherwise leave
-		// the file (or absence) alone.
-		if !exists {
-			return nil
-		}
-		updated, changed := removeManagedRegion(string(existing))
-		if !changed {
-			return nil
-		}
-		return os.WriteFile(target, []byte(updated), 0o644) // #nosec G306 G703 -- 0644 and a scope-root-derived path: writing CLAUDE.md where the invoker asked is the command
-	}
-
-	var newContent string
-	switch {
-	case !exists:
-		newContent = managedBody + "\n"
-	default:
-		current := string(existing)
-		if strings.Contains(current, instructionsBeginMarker) && strings.Contains(current, instructionsEndMarker) {
-			newContent = replaceManagedRegion(current, managedBody)
-		} else {
-			joiner := "\n"
-			if !strings.HasSuffix(current, "\n") {
-				joiner = "\n\n"
-			} else if !strings.HasSuffix(current, "\n\n") {
-				joiner = "\n"
-			}
-			newContent = current + joiner + managedBody + "\n"
-		}
-	}
-
-	if exists && string(existing) == newContent {
-		if opts.Stdout != nil {
+	if planned.next == planned.current {
+		if planned.instructions > 0 && opts.Stdout != nil {
 			fmt.Fprintf(opts.Stdout, "unchanged %s\n", target)
 		}
 		return nil
@@ -90,13 +40,78 @@ func renderInstructions(plan *resolver.Plan, roots scopeRoots, opts Options) err
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 -- 0755: the CLAUDE.md directory in the user's repo, meant to be committed
 		return fmt.Errorf("claude: mkdir %s: %w", filepath.Dir(target), err)
 	}
-	if err := os.WriteFile(target, []byte(newContent), 0o644); err != nil { // #nosec G306 G703 -- 0644 and a scope-root-derived path: writing CLAUDE.md where the invoker asked is the command
+	if err := os.WriteFile(target, []byte(planned.next), 0o644); err != nil { // #nosec G306 G703 -- 0644 and a scope-root-derived path: writing CLAUDE.md where the invoker asked is the command
 		return fmt.Errorf("claude: write %s: %w", target, err)
 	}
 	if opts.Stdout != nil {
 		fmt.Fprintf(opts.Stdout, "wrote %s\n", target)
 	}
 	return nil
+}
+
+// instructionsUpdate is what a render does to CLAUDE.md.
+type instructionsUpdate struct {
+	// current is what the file holds, empty when there is none, and next what
+	// the render leaves in it.
+	current, next string
+	// instructions counts the instruction definitions in the plan.
+	instructions int
+}
+
+// planInstructions reads CLAUDE.md and returns what a render of plan makes of
+// it, writing nothing:
+//
+//   - No file, or an empty one → just the managed block.
+//   - A managed region → the region is replaced, or removed when plan has no
+//     instructions; everything outside it is kept byte for byte.
+//   - No region → the managed block is appended after a blank line.
+//
+// Marker lines that do not bound exactly one region are an error, as is an
+// instruction whose body holds one.
+func planInstructions(plan *resolver.Plan, roots scopeRoots) (instructionsUpdate, error) {
+	var defs []resolver.PlannedDefinition
+	for _, d := range plan.Definitions {
+		if d.Category == definitions.CategoryInstruction {
+			defs = append(defs, d)
+		}
+	}
+	instructions := orderInstructions(defs)
+	for _, inst := range instructions {
+		if order, _ := markerLines(strings.TrimSpace(inst.Body)); order != "" {
+			return instructionsUpdate{}, fmt.Errorf("claude: instruction %q has an agtk marker alone on a line; put the marker inside a sentence or a code span", inst.Name)
+		}
+	}
+
+	target := instructionsPath(roots)
+	existing, err := os.ReadFile(target) // #nosec G304 -- reads the CLAUDE.md agtk is about to update, under the scope root
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return instructionsUpdate{}, fmt.Errorf("claude: %w", err)
+	}
+	current := string(existing)
+	region, err := managedRegion(current)
+	if err != nil {
+		return instructionsUpdate{}, fmt.Errorf("claude: %s: %w", target, err)
+	}
+
+	block := buildInstructionsRegion(instructions)
+	next := current
+	switch {
+	case len(instructions) == 0:
+		if region != nil {
+			next = removeRegion(current, region[0], region[1])
+		}
+	case region != nil:
+		next = current[:region[0]] + block + current[region[1]:]
+	case current == "":
+		next = block + "\n"
+	default:
+		joiner := "\n"
+		if !strings.HasSuffix(current, "\n") {
+			joiner = "\n\n"
+		}
+		next = current + joiner + block + "\n"
+	}
+	return instructionsUpdate{current: current, next: next, instructions: len(instructions)}, nil
 }
 
 // orderInstructions places the entry manifest's `context:` instruction
@@ -158,41 +173,49 @@ func buildInstructionsRegion(instructions []*definitions.Instruction) string {
 	return b.String()
 }
 
-// replaceManagedRegion swaps out the existing managed block (markers
-// inclusive) for newRegion. If markers are unbalanced, returns content
-// unchanged.
-func replaceManagedRegion(content, newRegion string) string {
-	begin := strings.Index(content, instructionsBeginMarker)
-	end := strings.Index(content, instructionsEndMarker)
-	if begin < 0 || end < 0 || end < begin {
-		return content
+// markerLines finds the lines of content that are a marker: order has a "B" for
+// each BEGIN and an "E" for each END, first to last, and at the offset of each.
+// A marker is one only when nothing but whitespace or a byte order mark shares
+// its line: named in a sentence or a code span it is prose.
+func markerLines(content string) (order string, at []int) {
+	offset := 0
+	for _, line := range strings.SplitAfter(content, "\n") {
+		text := strings.TrimLeft(line, "\ufeff \t")
+		start := offset + len(line) - len(text)
+		switch strings.TrimRight(text, " \t\r\n") {
+		case instructionsBeginMarker:
+			order, at = order+"B", append(at, start)
+		case instructionsEndMarker:
+			order, at = order+"E", append(at, start)
+		}
+		offset += len(line)
 	}
-	endLine := end + len(instructionsEndMarker)
-	return content[:begin] + newRegion + content[endLine:]
+	return order, at
 }
 
-// removeManagedRegion strips the managed block (and a single trailing
-// newline if present) from content. Returns (updated, changed).
-func removeManagedRegion(content string) (string, bool) {
-	begin := strings.Index(content, instructionsBeginMarker)
-	end := strings.Index(content, instructionsEndMarker)
-	if begin < 0 || end < 0 || end < begin {
-		return content, false
+// managedRegion locates the managed region: content[region[0]:region[1]] runs
+// from the BEGIN marker to the last byte of the END marker. region is nil when
+// content has no marker line.
+func managedRegion(content string) (region []int, err error) {
+	order, at := markerLines(content)
+	switch order {
+	case "":
+		return nil, nil
+	case "BE":
+		return []int{at[0], at[1] + len(instructionsEndMarker)}, nil
 	}
-	endLine := end + len(instructionsEndMarker)
-	// Eat a single trailing newline introduced by the prior write.
-	if endLine < len(content) && content[endLine] == '\n' {
-		endLine++
+	return nil, fmt.Errorf("found %d BEGIN and %d END marker lines; keep one %q line followed by one %q line, or delete them all",
+		strings.Count(order, "B"), strings.Count(order, "E"), instructionsBeginMarker, instructionsEndMarker)
+}
+
+// removeRegion cuts the lines of the region at content[start:end], and the
+// blank line before them that separates an appended block.
+func removeRegion(content string, start, end int) string {
+	before := strings.TrimRight(content[:start], " \t")
+	rest := strings.TrimSuffix(strings.TrimSuffix(before, "\n"), "\r")
+	if rest == "" || strings.HasSuffix(rest, "\n") {
+		before = rest
 	}
-	// Eat the leading blank-line separator we wrote before the block,
-	// if present.
-	leading := begin
-	if leading > 0 && content[leading-1] == '\n' {
-		leading--
-		if leading > 0 && content[leading-1] == '\n' {
-			leading--
-		}
-	}
-	updated := content[:leading] + content[endLine:]
-	return updated, updated != content
+	_, after, _ := strings.Cut(content[end:], "\n")
+	return before + after
 }

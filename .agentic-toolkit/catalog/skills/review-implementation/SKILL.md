@@ -138,7 +138,7 @@ both report zero defects, and only one of them means the branch is clean; treati
 the second is how a review silently stops being one.
 
 **Rejected.** `next` is `rejected`, or `record` exited 1 and the first line of stderr is
-`triage rejected:`. Stop, report the violations and ask the owner; never proceed on that pass and
+`triage rejected:`. Stop, report the reason and any violations and ask the owner; never proceed on that pass and
 never re-run it for a different answer. When the first line is `refused:`, nothing was recorded
 and the step stays open: correct the report and retry as `triage.md`'s `refused:` bullet under
 "The checker" says.

@@ -1,4 +1,7 @@
 name: penpot
-description: Penpot's official MCP server, for reading and editing designs in Penpot. PENPOT_MCP_URL is either the remote server URL carrying the user's MCP key, or the local server started with `npx @penpot/mcp@stable`, which listens at http://localhost:4401/mcp (the default when the variable is unset).
+description: Penpot's official MCP server, for reading and editing designs in Penpot. PENPOT_MCP_URL is either the remote server URL carrying the user's MCP key, or the local server started with `npx @penpot/mcp@stable`, which listens at http://localhost:4401/mcp (the default when the variable is unset). Codex reads no variable here and takes the local server; put a remote URL, which carries the key, in ~/.codex/config.toml under another server name, unless you render with --scope user, which owns that table and drops it.
 transport: http
 url: "${PENPOT_MCP_URL:-http://localhost:4401/mcp}"
+extensions:
+  codex:
+    url: "http://localhost:4401/mcp"

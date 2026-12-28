@@ -32,7 +32,7 @@ func TestWithheldCredentialsAreGone(t *testing.T) {
 // codex hands its commands its whole environment, credentials included, unless
 // all three are set: either of the last two alone brings the rest back.
 func TestACodexRunHidesItsEnvironmentFromItsCommands(t *testing.T) {
-	p, err := provider.New("codex")
+	p, err := provider.New("codex", provider.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}

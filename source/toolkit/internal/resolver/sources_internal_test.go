@@ -17,7 +17,7 @@ func TestDefinitionSourcesAreOrderedByURLThenRefThenSHAAndAPinBeforeALiveOne(t *
 		{"a.git", ResolvedRef{Ref: "v1", SHA: "1", Live: true}},
 		{"a.git", ResolvedRef{Ref: "v1", SHA: "1"}},
 	} {
-		ts.sources.add(s.url, s.rr, SourceDefinition)
+		ts.sources.add(s.url, s.rr.Ref, s.rr, SourceDefinition)
 	}
 
 	var got []srcKey

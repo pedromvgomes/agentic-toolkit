@@ -766,3 +766,25 @@ func TestADeferralAtTheCapTakesOnePassAndNoCommit(t *testing.T) {
 		t.Errorf("a deferral after 2 of 2 passes leaves %v of %v", status["next"], status["max"])
 	}
 }
+
+// A step begin opened whose start was amended away holds no refused report, and
+// is asked about all the same; `more` drops it.
+func TestAStrandedStepIsAskedAboutAndMoreDropsIt(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.pass(5, nil)
+		p.commit(1)
+		p.begin(5)
+		loopGit(p.t, p.work, "commit", "--quiet", "--amend", "-m", "reworded")
+		p.headSHA = loopGit(p.t, p.work, "rev-parse", "HEAD")
+		loopGit(p.t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
+		return bug(4, "none")
+	})
+	wantIn(t, a.threads[len(a.threads)-1].body, "so the commits it made cannot be accounted for",
+		"- `agtk: more`: the step is dropped, and the loop goes on from the last one it recorded.\n")
+	a.reply("owner", "agtk: more", 1)
+	a.apply()
+	if status, _ := a.phase(); status["next"] != "review" {
+		t.Errorf("after more the phase is %v", status["next"])
+	}
+}

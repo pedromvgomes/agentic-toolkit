@@ -82,7 +82,7 @@ func PermissionMode() string { return permissionMode }
 // CheckProvider reports whether name resolves to a provider, without building
 // a driver or touching PATH.
 func CheckProvider(name string) error {
-	_, err := newProvider(name)
+	_, err := newProvider(name, provider.Session{})
 	return err
 }
 
@@ -110,7 +110,7 @@ type Ready struct {
 // only way to find out whether `memory.agent` resolves is to run the curator
 // and watch what happens, which is a costly way to read a config file.
 func Check(opts Options) (Ready, error) {
-	provider, err := newProvider(opts.Provider)
+	provider, err := newProvider(opts.Provider, provider.Session{})
 	if err != nil {
 		return Ready{}, err
 	}
@@ -207,6 +207,8 @@ type Options struct {
 	// Ignored under Stale, whose job names the stale list rather than the
 	// candidate backlog.
 	Limit int
+	// Monitor gives the run its own session. The zero value gives none.
+	Monitor provider.Monitor
 }
 
 // scope is the narrowing this run's grant gets.
@@ -545,7 +547,7 @@ const permissionMode = ""
 func Run(ctx context.Context, opts Options) (Result, error) {
 	usagetoken.Withhold()
 	provider.WithholdCredentials()
-	provider, err := newProvider(opts.Provider)
+	provider, err := newProvider(opts.Provider, opts.Monitor.Session(ctx, opts.Provider, opts.WorkDir))
 	if err != nil {
 		return Result{}, err
 	}
@@ -794,11 +796,11 @@ func limitedCandidateIDs(store *memory.Store, n int) (ids []string, unreadable [
 
 // newProvider resolves `memory.agent` to a provider, naming the setting in its
 // refusal so the fix is where the reader is looking.
-func newProvider(name string) (agentic.Provider, error) {
+func newProvider(name string, session provider.Session) (agentic.Provider, error) {
 	if name == "" {
 		return nil, ErrNoProvider
 	}
-	p, err := provider.New(name)
+	p, err := provider.New(name, session)
 	if err != nil {
 		return nil, fmt.Errorf("memory.agent %v", err)
 	}

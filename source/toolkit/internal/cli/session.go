@@ -11,11 +11,10 @@ import (
 	"go.vipengele.org/cli/spec"
 	"go.vipengele.org/cli/spec/paths"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
 	agtkconfig "github.com/pedromvgomes/agentic-toolkit/internal/config"
 	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
-	"github.com/pedromvgomes/agentic-toolkit/internal/monitor"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sessioninit"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 )
 
 const (
@@ -55,7 +54,7 @@ func newSessionSpec() *spec.Command {
 	return &spec.Command{
 		Name:     "session",
 		Summary:  sessionSummary,
-		Commands: []*spec.Command{newSessionInitSpec()},
+		Commands: []*spec.Command{newSessionInitSpec(), newSessionPromptSpec()},
 	}
 }
 
@@ -103,15 +102,16 @@ func runSessionInit(ctx context.Context, inv *spec.Invocation) error {
 
 // registerSession registers body with the collector. It reports a failure on
 // stderr in one line and returns nothing: the session has its id either way.
-func registerSession(ctx context.Context, inv *spec.Invocation, body collector.RegistrationBody) {
+func registerSession(ctx context.Context, inv *spec.Invocation, body sessionreg.RegistrationBody) {
 	port, err := collectorPort(ctx, inv)
 	if err != nil {
 		fmt.Fprintf(inv.Env.Stderr, "agtk: session not registered: load config: %s\n", strings.ReplaceAll(err.Error(), "\n", "; "))
 		return
 	}
-	_, err = monitor.Register(ctx, port, body)
+	err = sessionreg.Register(ctx, port, body)
 	switch {
-	case errors.Is(err, monitor.ErrRegistrationRejected):
+	case errors.Is(err, sessionreg.ErrNoCollector):
+	case errors.Is(err, sessionreg.ErrRejected):
 		fmt.Fprintf(inv.Env.Stderr, "agtk: session not registered: %v to AGTK_MONITORING_ENVIRONMENT %q\n", err, body.MonitoringEnvironment)
 	case err != nil:
 		fmt.Fprintf(inv.Env.Stderr, "agtk: session not registered: %v\n", err)

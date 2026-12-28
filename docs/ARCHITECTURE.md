@@ -31,9 +31,10 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `cli` | every command; the only package that joins the others | all of them |
 | `definitions`, `stack`, `lockfile`, `sourceref` | parse and validate the file formats | little else |
 | `resolver` | merges stacks and local content into one plan | the formats |
-| `sourcestore` | fetches and caches remote stacks | `resolver`, `linkfs`, the formats |
+| `sourcestore` | fetches and caches remote stacks | `resolver`, `linkfs`, `gitenv`, the formats |
 | `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
-| `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote` |
+| `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
+| `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
 | `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun`; `reviewapprove` also `review` |
 | `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |
@@ -42,7 +43,8 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
 | `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp` |
-| `sessioninit` | gives a session its id and resolves what its registration says | `collector` (the registration body), `usageidentity` |
+| `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
+| `sessionreg` | the one client of the collector's loopback port: probe, registration and prompt report, and the wire bodies both ends name | nothing internal |
 
 Outside the Go module: `.agentic-toolkit/catalog/` is what this repository publishes,
 `.agentic-toolkit/definitions/` is what only it uses, and `contracts/usage-ingest/` is the contract with
@@ -58,6 +60,8 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)
 - **Invariant:** `relay` and the usage packages cannot import `githubapp`.
   (`TestTheRelayCannotReachTheCredential`, `TestTheIngestTokenPackagesCannotReachTheCredential`)
+- **Invariant:** `sessionreg` cannot depend on `githubapp`, `usagetoken`, `usageingest`, `monitor` or `collector`.
+  (`TestTheSessionRegistrationClientCannotReachACredentialHolder`)
 - **Invariant:** a client holding the user's token has no method that posts, and the one that writes,
   writes labels only. (ADRs 0019 and 0034, `TestATokenClientReadsAndNothingElse`)
 - **Invariant:** nothing in the binary writes contents or refs to a GitHub repository, or merges,
@@ -79,7 +83,7 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
 
 `agtk` meets the outside at GitHub (`githubapp`, `relay`), git remotes (`sourcestore`), the model
 command-line tools (`curator`, `reviewrun`), the ingest server (`usageingest`) and one loopback port
-(`collector`). What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
+(`collector`, whose clients reach it through `sessionreg`). What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
 
 ## Cross-cutting concerns
 

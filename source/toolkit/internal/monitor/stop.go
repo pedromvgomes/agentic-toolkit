@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 )
 
 const (
@@ -32,8 +34,8 @@ type StopConfig struct {
 	// Port is the collector's loopback port, probed when the pid file does
 	// not record the port of a live process.
 	Port int
-	// Probe asks the port who answers. Nil is Probe.
-	Probe func(ctx context.Context, port int) Result
+	// Probe asks the port who answers. Nil is sessionreg.Probe.
+	Probe func(ctx context.Context, port int) sessionreg.Result
 	// Signal sends sig to pid. Nil signals through a process handle taken as
 	// soon as the pid file is read.
 	Signal func(pid int, sig syscall.Signal) error
@@ -92,7 +94,7 @@ func Stop(ctx context.Context, cfg StopConfig) (Outcome, error) {
 // its default. forRecord sets Signal.
 func (cfg StopConfig) withDefaults() StopConfig {
 	if cfg.Probe == nil {
-		cfg.Probe = Probe
+		cfg.Probe = sessionreg.Probe
 	}
 	if cfg.Alive == nil {
 		cfg.Alive = processAlive
@@ -168,12 +170,12 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 
 	res := cfg.Probe(ctx, port)
 	switch res.Kind {
-	case None:
+	case sessionreg.None:
 		if !live {
 			return discardStaleRecord(cfg.Dir)
 		}
 		return awaitDrained(ctx, cfg, pid, port)
-	case Foreign:
+	case sessionreg.Foreign:
 		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled", port)}
 	}
 

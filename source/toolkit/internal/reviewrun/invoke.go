@@ -40,6 +40,8 @@ type invoker interface {
 type driverInvoker struct {
 	// binary pins the executable instead of resolving a name on PATH.
 	binary string
+	// monitor gives each run Invoke makes its session.
+	monitor provider.Monitor
 }
 
 // errMissingProvider marks a run whose provider could not be started on this
@@ -69,8 +71,8 @@ func missingProvider(err error) error {
 // A binary that cannot be found comes back as a missing provider. An unknown
 // provider name does not: that is a manifest naming something agtk cannot
 // run anywhere, which no other machine or provider fixes.
-func (d driverInvoker) build(r review.Runner, timeout time.Duration, workDir string) (*agentic.Driver, error) {
-	p, err := provider.New(r.Provider)
+func (d driverInvoker) build(r review.Runner, timeout time.Duration, workDir string, session provider.Session) (*agentic.Driver, error) {
+	p, err := provider.New(r.Provider, session)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +98,7 @@ func (d driverInvoker) build(r review.Runner, timeout time.Duration, workDir str
 // A provider with a static bearer token answers zero and its runs go in
 // parallel.
 func (d driverInvoker) Limit(r review.Runner) (int, error) {
-	drv, err := d.build(r, time.Minute, "")
+	drv, err := d.build(r, time.Minute, "", provider.Session{})
 	if err != nil {
 		return 0, err
 	}
@@ -104,7 +106,7 @@ func (d driverInvoker) Limit(r review.Runner) (int, error) {
 }
 
 func (d driverInvoker) Invoke(ctx context.Context, r review.Runner, req agentic.Request) (agentic.Result, error) {
-	drv, err := d.build(r, req.Timeout, req.WorkDir)
+	drv, err := d.build(r, req.Timeout, req.WorkDir, d.monitor.Session(ctx, r.Provider, req.WorkDir))
 	if err != nil {
 		return agentic.Result{}, err
 	}
@@ -161,7 +163,7 @@ func readGrant(dir string) ([]string, error) {
 // were the same conversation, and agreement is the signal quorum exists to
 // produce.
 func request(r review.Runner, prompt string, schema json.RawMessage, root *Root, timeout time.Duration) (agentic.Request, error) {
-	p, err := provider.New(r.Provider)
+	p, err := provider.New(r.Provider, provider.Session{})
 	if err != nil {
 		return agentic.Request{}, err
 	}

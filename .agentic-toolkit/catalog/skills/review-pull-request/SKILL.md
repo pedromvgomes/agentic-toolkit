@@ -221,7 +221,7 @@ and decides what of it the change takes. A review summary or conversation commen
 unchecked author never takes this exit. Without `--checked-authors` this exit never applies.
 
 **Rejected.** `next` is `rejected`: the checker takes no more reports of a step, and the resolver
-stopped without replying for it. Stop, report the violations and ask the
+stopped without replying for it. Stop, report the reason and any violations and ask the
 owner; never re-run the pass for a different answer. A `refused:` `record` is not this stop: the
 step stays open, and the resolver corrects and retries it as `triage.md`'s `refused:` bullet
 under "The checker" says.

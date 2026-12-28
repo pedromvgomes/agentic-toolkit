@@ -29,14 +29,17 @@ func newSourceTable() *sourceTable {
 	return &sourceTable{byKey: map[srcKey]PlannedSource{}}
 }
 
-// add records a source. Returns true if this call inserted a new entry,
-// false if the key already existed (and the existing entry was kept).
-func (t *sourceTable) add(url string, rr ResolvedRef, kind SourceKind) bool {
+// add records a source that a reference to asked resolved to. Returns true if
+// this call inserted a new entry, false if the key already existed (and the
+// existing entry was kept, marked Default when asked names no ref).
+func (t *sourceTable) add(url, asked string, rr ResolvedRef, kind SourceKind) bool {
 	k := srcKey{URL: url, Ref: rr.Ref, SHA: rr.SHA, Live: rr.Live}
-	if _, ok := t.byKey[k]; ok {
+	if s, ok := t.byKey[k]; ok {
+		s.Default = s.Default || asked == ""
+		t.byKey[k] = s
 		return false
 	}
-	t.byKey[k] = PlannedSource{URL: url, Ref: rr.Ref, SHA: rr.SHA, Kind: kind, Live: rr.Live}
+	t.byKey[k] = PlannedSource{URL: url, Ref: rr.Ref, SHA: rr.SHA, Kind: kind, Live: rr.Live, Default: asked == ""}
 	t.order = append(t.order, k)
 	return true
 }

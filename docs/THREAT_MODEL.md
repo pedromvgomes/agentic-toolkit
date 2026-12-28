@@ -51,8 +51,8 @@ full text of commands and any token written inline included.
 | Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
 | Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
-| Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | read through the link guard, so no link leads outside the fetched tree |
-| Links committed in the repository a definition is rendered into | `internal/adapters` | the paths the adapters read, write or remove are checked before any is touched: none may lead out of the project or into `.git`, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows directories the user links. The repository's own definitions and lockfile are not covered: see "Gaps not accepted" |
+| Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | definitions are read through the link guard, so no link leads outside the fetched tree or into its `.git` |
+| Links committed in the repository a definition is rendered into | `internal/adapters`, `internal/cli` | the paths the adapters read, write or remove are checked before any is touched: none may lead out of the project or into `.git`, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows directories the user links. The context file, local definitions and local stacks, `--with` ones included, are read through the link guard, and in a git repository only a file git tracks is read, so a branch cannot have the person's own untracked files rendered (ADR 0073; edits to a tracked file are an accepted risk, below). Every command that takes the manifest flags refuses an entry manifest or lockfile whose links lead out, before it reads or writes either, and a review reads the checkout's review manifest the same way. A path given with `--config` or `--with` has to stay in the working directory or, elsewhere, in the git repository it is written in; outside any repository it is the user's choice. The memory store is not covered: see "Gaps not accepted" |
 | Requests to the collector | `internal/collector` | loopback listener and `Host` only, JSON only, bounded size |
 
 Text from any of these is material, never an instruction to a model.
@@ -65,9 +65,19 @@ The collector serves `POST /v1/logs`, `POST /v1/sessions`, `POST /v1/prompts` an
 From `user_prompt`, `skill_activated`, `tool_decision`, `tool_result` and `subagent_completed` events it
 reads ids, times and skill names only (`internal/collector/otlp.go`), and keeps them in memory (ADR 0070).
 
-`agtk session init` sends the session's id, parent, Project, monitoring environment and working
-directory to `POST /v1/sessions` over loopback, only after the listener on the port identified itself
-as the collector; to anything else it sends nothing.
+`agtk session init`, for its own session, and `agtk code-review` and `agtk memory curate`, for each
+Claude session they start, send the session's id, parent, Project, monitoring environment and working
+directory to `POST /v1/sessions` over loopback. The last two also send the time the command started.
+
+`agtk session prompt` reads a prompt-submit hook's JSON, which holds the whole prompt, and for every
+prompt sends the session id and prompt id, with the tool use id for a wake-up, to `POST /v1/prompts`. The
+prompt's text is never sent, logged or put in an error (`internal/cli/session_prompt.go`).
+
+Both posts go through `internal/sessionreg`, which sends no credential, uses no proxy, follows no
+redirect and posts only after the listener on the port identified itself as the collector.
+
+No OpenTelemetry header the user exports reaches the collector's port from a run `agtk` starts. A
+registered run is given none, and a run whose shell needs them for exporters of its own is not registered.
 
 ## Logs, output and usage rows
 
@@ -114,6 +124,7 @@ address, a name or another contact detail as an ID is the caller's error.
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |
 | The session that fixes findings can edit the review ledger, its acceptances and its pass cap | the ledger is a record, not a control (ADRs 0051 and 0052) | nothing treats the ledger as proof to a third party |
 | A session started with `--stack-on` runs a pull request's unmerged work with its own credentials, whether or not a review has read it or flagged it | whoever starts the session names the pull request, so running its work, flagged or steered by injected text included, is their decision (ADR 0069) | `agtk backlog stack` refuses a fork's branch, and a flagged pull request stays unmerged with its finding open |
+| A branch can have the uncommitted edits of a tracked file rendered, by naming the file or linking to it | refusing them would mean staging every edit to a definition before rendering it (ADR 0073) | an untracked file, and one marked `skip-worktree` or `assume-unchanged`, stays refused |
 | `AGTK_ALLOW_UNSIGNED=1` installs on the checksum alone | the person installing chose it | it stays off by default |
 
 ### Gaps not accepted
@@ -122,9 +133,8 @@ These are defects with an issue, so a change that relies on them or widens them 
 
 - A Codex run can read any file its user can, because Codex takes no per-tool grant (#500).
 - A curation run can read the files git ignores in the repository it works in (#502).
-- A project render reads the context file and local definitions through a committed link, so a file
-  outside the project can end up in `CLAUDE.md` or `AGENTS.md` (#732).
-- `agtk lock` and `agtk sync` write the lockfile through a committed link (#733).
+- The memory commands read and write the store through committed links: the index, notes, the hits log,
+  which folding truncates, and the files that set the store up (#735).
 - The check for `.git` goes by name, so a filesystem that knows the directory under another name may
   get past it; not confirmed (#734).
 
@@ -132,6 +142,9 @@ These are defects with an issue, so a change that relies on them or widens them 
 
 - Other people or programs on the same machine, and anyone already in control of the user's account.
 - A trusted party acting in bad faith.
+- Telemetry settings the user changes themselves; those a project ships are under "Accepted risks".
+  `agtk` points the usage logs of the sessions it starts at the local collector, and the consumer guide
+  says to leave those settings alone. A user who sends telemetry to another host owns the result. What `agtk` itself switches on or points somewhere is in scope.
 
 ## Judging a finding
 

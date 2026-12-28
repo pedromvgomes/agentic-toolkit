@@ -115,7 +115,7 @@ func (lp *loop) openReview(phase string, ready func(branch string) error) (Pass,
 	switch current["next"] {
 	case "open":
 		open := ledger.doc["open"].(obj)
-		moved, err := lp.continuable(phase, open, head)
+		moved, err := continuable(phase, open, head)
 		if err != nil {
 			return Pass{}, err
 		}
@@ -158,22 +158,21 @@ const (
 
 // continuable refuses an open step a review cannot run in: the Dismissal
 // check, a pass that holds a rejected report, a pass that already holds its
-// review, and a pass HEAD has moved past other than by commits on top of where
-// it began. The rejected report is named before the review and the commits,
+// review, and a pass `begin` owns that HEAD has moved from. The rejected report
+// is named before the review and the commits,
 // since correcting it is what the pass waits for whichever of them it holds. It reports moved when the
 // pass is to continue at HEAD rather than where it began: a pass `loop run`
 // opened that holds no review has no findings for the commits made since to
 // fix, so it begins again at HEAD with its number and review base, and its
-// review reads those commits. The untracked files it records are those present
+// review reads those commits. That holds for a start the history lost too: state
+// rejects every other step whose start is gone before a review reaches it. The untracked files it records are those present
 // when it restarts, so one added since the pass began is not a stray when the
 // pass is recorded; the pr phase records none.
 // A pass without the opened_by mark was opened by `begin`, and the skill may
 // have reviewed it without `loop run` and committed fixes on top: HEAD past its
 // start is refused, since restarting at HEAD would leave those fixes out of the
 // range `triage record` reads.
-// A pass whose start is not in HEAD's history is refused, since nothing it
-// began from survives to review against.
-func (lp *loop) continuable(phase string, open obj, head string) (bool, error) {
+func continuable(phase string, open obj, head string) (bool, error) {
 	step := ledgerdoc.AsString(open["step"])
 	if step != "pass" {
 		return false, ledgerdoc.Refuse("a %s step is open: record it with `agtk code-review triage record` before a pass reviews", step)
@@ -194,10 +193,6 @@ func (lp *loop) continuable(phase string, open obj, head string) (bool, error) {
 			"`agtk code-review loop begin --phase %s --step pass --resume` and record it with "+
 			"`agtk code-review triage record --phase %s`",
 			ledgerdoc.Prefix(start, 12), phase, phase)
-	}
-	if !lp.git.IsAncestor(start, head) {
-		return false, ledgerdoc.Refuse("the open pass began at %s and HEAD has moved since: its review would read commits "+
-			"the pass then counts as its fixes", ledgerdoc.Prefix(start, 12))
 	}
 	return true, nil
 }
@@ -261,7 +256,8 @@ func (l *Ledger) openPass(opened bool) Pass {
 // RecordReview records r in p, the pass the review ran in. The ledger is read
 // again here rather than kept from OpenReview, so a change written to it while the
 // review ran, such as a raise of its cap, is kept: only the review is added.
-// HEAD may have moved meanwhile, and what was reviewed is recorded all the same.
+// HEAD may have moved meanwhile, and what was reviewed is recorded all the same,
+// unless a rewrite of the branch lost the ledger (readStored).
 // A pass that is no longer open, or already holds a review, is refused and
 // nothing is recorded.
 func RecordReview(o Options, phase string, p Pass, r Reviewed) (int, error) {

@@ -72,7 +72,7 @@ var readOnlyTools = []string{"Read", "Grep"}
 // There is deliberately no default provider: every operation that resolves one
 // spends money and reaches outside the machine.
 func TestAnUnnamedProviderIsRefused(t *testing.T) {
-	if _, err := provider.New(""); !errors.Is(err, provider.ErrUnnamed) {
+	if _, err := provider.New("", provider.Session{}); !errors.Is(err, provider.ErrUnnamed) {
 		t.Errorf("New(\"\") = %v, want ErrUnnamed", err)
 	}
 }
@@ -80,7 +80,7 @@ func TestAnUnnamedProviderIsRefused(t *testing.T) {
 // A name the driver has no provider for is a gap to fill in the driver, and
 // the refusal names what does exist so the fix does not need the docs.
 func TestAnUnknownProviderNamesTheOnesThatExist(t *testing.T) {
-	_, err := provider.New("gemini")
+	_, err := provider.New("gemini", provider.Session{})
 	if err == nil {
 		t.Fatal("New accepted a provider that does not exist")
 	}
@@ -95,7 +95,7 @@ func TestAnUnknownProviderNamesTheOnesThatExist(t *testing.T) {
 // declaration or they drift, which is the failure this package exists for.
 func TestEveryNameInTheTableResolves(t *testing.T) {
 	for _, name := range provider.Names {
-		if _, err := provider.New(name); err != nil {
+		if _, err := provider.New(name, provider.Session{}); err != nil {
 			t.Errorf("New(%q): %v", name, err)
 		}
 	}
@@ -174,7 +174,7 @@ func TestAProviderThatExpressesNeitherIsRefused(t *testing.T) {
 func TestTheShippedProvidersCanBoundAReadOnlyRun(t *testing.T) {
 	for _, name := range provider.Names {
 		t.Run(name, func(t *testing.T) {
-			p, err := provider.New(name)
+			p, err := provider.New(name, provider.Session{})
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}

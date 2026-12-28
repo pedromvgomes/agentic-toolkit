@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -783,6 +784,28 @@ func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 			if dep == credentialPackage {
 				t.Errorf("%s depends on %s, so a package on the usage ingest path can reach the App's key", pkg, credentialPackage)
 			}
+		}
+	}
+}
+
+// sessionreg posts to a port any process on the machine can hold, so it sends no
+// credential. Keeping the package that holds the App's key, and the ones that
+// use the ingest token, out of its dependencies makes reaching one a matter of
+// adding an import rather than forgetting to remove one.
+func TestTheSessionRegistrationClientCannotReachACredentialHolder(t *testing.T) {
+	forbidden := []string{credentialPackage, usageTokenImportPath, usageIngestImportPath, monitorImportPath, collectorImportPath}
+	for _, pkg := range forbidden {
+		mustResolve(t, pkg)
+	}
+	const pkg = "github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
+	mustResolve(t, pkg)
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
+	if err != nil {
+		t.Fatalf("go list %s: %v", pkg, err)
+	}
+	for dep := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		if slices.Contains(forbidden, dep) {
+			t.Errorf("%s depends on %s", pkg, dep)
 		}
 	}
 }

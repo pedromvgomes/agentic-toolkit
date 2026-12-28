@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
@@ -25,10 +26,6 @@ import (
 
 // maxBody bounds a request body after gzip decoding.
 const maxBody = 4 << 20
-
-// IdentityName is the daemon value GET /v1/identity reports, which tells a
-// client that the process on the port is the Collector.
-const IdentityName = "agtk-collector"
 
 // ResolveFunc resolves a working directory to a Project and repo. It has the
 // shape of usageidentity.ResolveIdentity.
@@ -228,7 +225,7 @@ func (s *Server) handleIdentity(w http.ResponseWriter, _ *http.Request) {
 		PID         int    `json:"pid"`
 		KeyID       string `json:"key_id"`
 		Destination string `json:"destination"`
-	}{IdentityName, s.version, os.Getpid(), s.sender.KeyID(), s.dest})
+	}{sessionreg.IdentityName, s.version, os.Getpid(), s.sender.KeyID(), s.dest})
 }
 
 // readBody returns the request's JSON body, gzip decoded, writing the error

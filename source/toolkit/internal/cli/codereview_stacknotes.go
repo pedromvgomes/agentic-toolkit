@@ -123,8 +123,8 @@ func lockfileRepair(at string) (commit, branch string) {
 // alone leaves the review failing.
 func baseLockfileRemedy(err error, at string) error {
 	commit, branch := lockfileRepair(at)
-	if errors.Is(err, sourcestore.ErrPinNotFound) {
-		err = fmt.Errorf("the %s committed at the %s lacks a pin a remote stack needs, and the pin has to be added at the %s itself, for example by landing a re-locked %s on the %s; `agtk sync` or `agtk lock` on this branch cannot add it, because the review never reads the branch's lockfile: %w", LockFileName, at, commit, LockFileName, branch, err)
+	if errors.Is(err, sourcestore.ErrPinNotFound) || errors.Is(err, lockfile.ErrSeveralRefs) {
+		err = fmt.Errorf("the %s committed at the %s lacks a pin a remote stack needs, or the mark that says which pin answers it, and that has to be added at the %s itself, for example by landing a re-locked %s on the %s; `agtk sync` or `agtk lock` on this branch cannot add it, because the review never reads the branch's lockfile: %w", LockFileName, at, commit, LockFileName, branch, err)
 	}
 	if errors.Is(err, sourcestore.ErrSourceNotCached) {
 		err = fmt.Errorf("the pinned commit is the %s's and this machine's source cache lacks it; cache it by running `agtk fetch` (or `agtk sync`) on a checkout of the %s, since syncing this branch caches the branch's pins instead: %w", at, at, err)
@@ -249,6 +249,9 @@ func unusableBaseLockfile(err error, at string) error {
 // file.
 func machineLockfile(repo string) (*lockfile.Lockfile, error) {
 	path := filepath.Join(repo, filepath.FromSlash(LockFileName))
+	if err := checkProjectFile(repo, path); err != nil {
+		return nil, err
+	}
 	lock, err := lockfile.ParseFile(path)
 	switch {
 	case err == nil:

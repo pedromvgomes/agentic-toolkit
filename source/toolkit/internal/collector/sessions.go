@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
@@ -18,7 +19,7 @@ import (
 const maxRegistration = 64 << 10
 
 // resolveTimeout bounds resolving a registration's identity. It must stay
-// below registerTimeout in internal/monitor, so that a session whose lookup is
+// below postTimeout in internal/sessionreg, so that a session whose lookup is
 // slow is stored and answered while its client still waits; a client that has
 // given up leaves the session unregistered and its events dropped.
 const resolveTimeout = 3 * time.Second
@@ -26,19 +27,6 @@ const resolveTimeout = 3 * time.Second
 // environments are the monitoring_environment values the ingest contract
 // accepts.
 var environments = []string{"LOCAL", "GHA", "CLAUDE_CLOUD", "AGENTIC_FACTORY"}
-
-// RegistrationBody is the JSON a client posts to register a session.
-type RegistrationBody struct {
-	SessionID             string `json:"session_id"`
-	ParentSessionID       string `json:"parent_session_id"`
-	Cwd                   string `json:"cwd"`
-	MonitoringEnvironment string `json:"monitoring_environment"`
-	Project               string `json:"project"`
-	// AwaitParent asks for the session's rows to carry the prompt and skill
-	// its parent was in when the registration was received. A later registration
-	// without it undoes that only when it names another parent.
-	AwaitParent bool `json:"await_parent,omitempty"`
-}
 
 // handleSessions registers a session, replacing any registration under the
 // same id, except that the store keeps a parent the new one does not name.
@@ -54,7 +42,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var b RegistrationBody
+	var b sessionreg.RegistrationBody
 	if err := json.Unmarshal(raw, &b); err != nil || b.SessionID == "" || !slices.Contains(environments, b.MonitoringEnvironment) {
 		http.Error(w, "invalid registration", http.StatusBadRequest)
 		return
@@ -108,7 +96,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 // putRegistration stores sess and has startChild apply b, as one step to
 // every export and every other registration. cutShort says that sess's identity
 // lookup was cut short.
-func (s *Server) putRegistration(b RegistrationBody, sess usagestate.Session, cutShort bool, received time.Time) error {
+func (s *Server) putRegistration(b sessionreg.RegistrationBody, sess usagestate.Session, cutShort bool, received time.Time) error {
 	s.registering.Lock()
 	defer s.registering.Unlock()
 	var err error
@@ -120,6 +108,10 @@ func (s *Server) putRegistration(b RegistrationBody, sess usagestate.Session, cu
 	if err != nil {
 		return err
 	}
-	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, received)
+	start := received
+	if !b.StartedAt.IsZero() && !b.StartedAt.After(received) {
+		start = b.StartedAt
+	}
+	s.startChild(b.SessionID, b.ParentSessionID, b.AwaitParent, start, received)
 	return nil
 }

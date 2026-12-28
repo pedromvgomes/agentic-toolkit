@@ -263,6 +263,9 @@ func scanFiles(cat definitions.Category, fsys fs.FS, dir string) ([]scannedFile,
 
 	var out []scannedFile
 	for _, e := range entries {
+		if err := refuseLinkedDir(fsys, path.Join(dir, e.Name()), e); err != nil {
+			return nil, err
+		}
 		if isBundleCategory(cat) {
 			if !e.IsDir() {
 				continue
@@ -286,6 +289,17 @@ func scanFiles(cat definitions.Category, fsys fs.FS, dir string) ([]scannedFile,
 	return out, nil
 }
 
+// refuseLinkedDir fails for an entry that is a link the tree refuses, one to a
+// directory among them. A listing does not call such a link a directory, so
+// the scan would otherwise drop the definitions behind it without a word.
+func refuseLinkedDir(fsys fs.FS, name string, e fs.DirEntry) error {
+	if e.Type()&fs.ModeSymlink == 0 {
+		return nil
+	}
+	_, err := fs.Stat(fsys, name)
+	return err
+}
+
 // scanCommandFiles walks dir recursively; the walk's own lexicographic order
 // carries through to the scan order.
 func scanCommandFiles(fsys fs.FS, dir string) ([]scannedFile, error) {
@@ -295,6 +309,9 @@ func scanCommandFiles(fsys fs.FS, dir string) ([]scannedFile, error) {
 	var out []scannedFile
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := refuseLinkedDir(fsys, p, d); err != nil {
 			return err
 		}
 		if d.IsDir() || path.Ext(p) != ".md" {

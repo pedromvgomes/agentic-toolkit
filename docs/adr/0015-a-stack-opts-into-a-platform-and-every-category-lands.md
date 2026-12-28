@@ -88,7 +88,9 @@ and an error would fail a render that is fine on Claude.
   no key it belongs in.
 - A converted command carries its "only on an explicit user request" restriction as the
   first line of its body. Codex's `SKILL.md` frontmatter has no equivalent of Claude's
-  `disable-model-invocation`, so the restriction is prose or it is nothing.
+  `disable-model-invocation`, so the restriction is
+  that prose and the `allow_implicit_invocation: false` of an `agents/openai.yaml` beside it, which
+  keeps the skill off the list Codex offers the model.
 - A definition's own `platforms:` allowlist starts being enforced, because it finally decides
   something. The field predates this change and the schema always described it as a narrowing
   list, but with one render target there was nothing to narrow against, and nothing read it.

@@ -60,7 +60,7 @@ registered.
 **Skill cost follows the session's active skill.** The daemon reads each registered session's active
 skill from its own events: it starts at activation and ends at the next user prompt. A session `agtk`
 starts gets its own id and `--session-id`, and is registered with its parent; the daemon stamps it
-with the parent's active skill as of the registration. A skill run is `(session_id, prompt_id,
+with the parent's active skill as of the time the `agtk` command started. A skill run is `(session_id, prompt_id,
 skill_name)`, and the Worker resolves a root skill run at query time by walking parent links.
 
 ## Consequences
@@ -78,7 +78,17 @@ skill_name)`, and the Worker resolves a root skill run at query time by walking 
 - `agtk usage login` and `logout` stay; the daemon is `agtk monitor`; the session is `agtk session
   init`.
 - Not established: cloud sessions, `grpc`, a hook-started daemon receiving a session's first
-  export, compaction against the session id, and the minimum Claude Code version
-  (2.1.348 is the only one measured).
+  export, and compaction against the session id.
+- A run is measured only with Claude Code 2.1.217 or later. Up to 2.1.216, headers that Claude Code's
+  managed settings set go to the loopback endpoint with the logs, even where those settings name a backend
+  of their own. From 2.1.217 the logs go to that backend, headers included, and the run is registered but
+  has no rows. Up to 2.1.190 the logs export goes through a proxy where one is set, whatever the loopback
+  endpoint; `NO_PROXY` exempts it in 2.1.190 and not in 2.1.100. `agtk` reads the version before every run, in the directory the run starts in, because a
+  version manager can pick another one elsewhere and because Claude Code's managed settings can set a
+  proxy `agtk` does not see. An older version, or one that cannot be read, runs unregistered with the
+  shell's own telemetry settings, and nothing is printed.
+- A registered run gets no OpenTelemetry headers. Claude Code adds `OTEL_EXPORTER_OTLP_HEADERS` to the
+  logs even when `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is empty, so a shell that already enables Claude Code
+  telemetry and needs those headers for its own metrics and traces has no measured run.
 - `/clear` gives a Claude Code session a new id and a new, empty `CLAUDE_ENV_FILE`, and no hook sees what
   an earlier hook wrote there; resuming keeps the id and the file. Measured on 2.1.358.

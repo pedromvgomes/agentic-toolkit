@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sessionreg"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 )
 
@@ -68,9 +68,9 @@ type Options struct {
 // an id was resolved, which its SessionID says, also beside an error from
 // writing the variable: the session is registered either way. An error that
 // wraps ErrUsage is about an argument; any other is a failure.
-func Run(source string, id *string, opts Options) (collector.RegistrationBody, error) {
+func Run(source string, id *string, opts Options) (sessionreg.RegistrationBody, error) {
 	opts = withDefaults(opts)
-	var none collector.RegistrationBody
+	var none sessionreg.RegistrationBody
 	switch source {
 	case SourceClaude, SourceGHA, SourceShell:
 	default:
@@ -94,10 +94,10 @@ func Run(source string, id *string, opts Options) (collector.RegistrationBody, e
 		}
 	}
 
-	body := collector.RegistrationBody{
+	body := sessionreg.RegistrationBody{
 		SessionID:             session,
 		Cwd:                   opts.Dir,
-		MonitoringEnvironment: environment(opts.Getenv),
+		MonitoringEnvironment: Environment(opts.Getenv),
 		Project:               opts.Getenv(usageidentity.ProjectEnv),
 	}
 	// Only a Claude session has a parent: running GHA or SHELL again in the
@@ -170,9 +170,9 @@ func required(getenv func(string) string, name string) (string, error) {
 	return v, nil
 }
 
-// environment is where the session runs. A value the user set is passed on as
-// it is, for the Collector to refuse when it is not one it accepts.
-func environment(getenv func(string) string) string {
+// Environment is where a session runs. A value the user set is passed on as it
+// is, for the Collector to refuse when it is not one it accepts.
+func Environment(getenv func(string) string) string {
 	if v := strings.TrimSpace(getenv("AGTK_MONITORING_ENVIRONMENT")); v != "" {
 		return v
 	}

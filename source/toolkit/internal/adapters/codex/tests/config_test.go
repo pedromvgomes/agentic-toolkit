@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -132,6 +133,145 @@ func TestConfig_MCPSSEReportedNotRendered(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `mcp "streamy" not rendered`) {
 		t.Errorf("skip not reported: %q", out.String())
+	}
+}
+
+// TestConfig_MCPVariables: Codex expands nothing, so each form it has a key
+// for names the variable there, and every other reference keeps the server
+// out of the file.
+func TestConfig_MCPVariables(t *testing.T) {
+	stdio := func(m definitions.MCPServer, ext *definitions.CodexMCPExt) resolver.PlannedDefinition {
+		return pdMCP("srv", definitions.TransportStdio, &m, ext, "default")
+	}
+	remote := func(m definitions.MCPServer, ext *definitions.CodexMCPExt) resolver.PlannedDefinition {
+		return pdMCP("srv", definitions.TransportHTTP, &m, ext, "default")
+	}
+	const url = "https://example.test/mcp"
+	headers := func(name, value string) definitions.MCPServer {
+		return definitions.MCPServer{URL: url, Headers: map[string]string{name: value}}
+	}
+
+	for _, c := range []struct {
+		name    string
+		def     resolver.PlannedDefinition
+		want    map[string]any
+		refused string
+	}{
+		{
+			name: "env passed through",
+			def:  stdio(definitions.MCPServer{Command: "run", Env: map[string]string{"TOKEN": "${TOKEN}"}}, nil),
+			want: map[string]any{"command": "run", "env_vars": []any{"TOKEN"}},
+		},
+		{
+			name: "env passed through beside a literal and the extension names",
+			def: stdio(definitions.MCPServer{Command: "run", Env: map[string]string{"B": "${B}", "C": "${C}", "LEVEL": "info"}},
+				&definitions.CodexMCPExt{EnvVars: []string{"D", "B", "A"}}),
+			want: map[string]any{"command": "run", "env": map[string]any{"LEVEL": "info"}, "env_vars": []any{"A", "B", "C", "D"}},
+		},
+		{
+			name: "args override without the reference",
+			def:  stdio(definitions.MCPServer{Command: "run", Args: []string{"--key", "${KEY}"}}, &definitions.CodexMCPExt{Args: []string{"go"}}),
+			want: map[string]any{"command": "run", "args": []any{"go"}},
+		},
+		{
+			name: "dollar sign without a reference",
+			def:  stdio(definitions.MCPServer{Command: "run", Args: []string{"$HOME", "${}"}}, nil),
+			want: map[string]any{"command": "run", "args": []any{"$HOME", "${}"}},
+		},
+		{
+			name: "bearer token",
+			def:  remote(headers("authorization", "Bearer ${TOKEN}"), nil),
+			want: map[string]any{"url": url, "bearer_token_env_var": "TOKEN"},
+		},
+		{
+			name: "whole header",
+			def:  remote(headers("Authorization", "${TOKEN}"), nil),
+			want: map[string]any{"url": url, "env_http_headers": map[string]any{"Authorization": "TOKEN"}},
+		},
+		{
+			name: "literal header",
+			def:  remote(headers("X-Region", "eu"), nil),
+			want: map[string]any{"url": url, "http_headers": map[string]any{"X-Region": "eu"}},
+		},
+		{
+			name: "url override",
+			def:  remote(definitions.MCPServer{URL: "${URL:-" + url + "}"}, &definitions.CodexMCPExt{URL: url}),
+			want: map[string]any{"url": url},
+		},
+		{
+			name: "env entries the extension names",
+			def: stdio(definitions.MCPServer{Command: "run", Env: map[string]string{"A": "${A:-x}", "B": "${KEY}", "C": "literal"}},
+				&definitions.CodexMCPExt{EnvVars: []string{"A", "B", "C"}}),
+			want: map[string]any{"command": "run", "env_vars": []any{"A", "B", "C"}},
+		},
+		{
+			name: "authorization the extension names",
+			def:  remote(headers("authorization", "Bearer ${TOKEN:-}"), &definitions.CodexMCPExt{BearerTokenEnvVar: "TOKEN"}),
+			want: map[string]any{"url": url, "bearer_token_env_var": "TOKEN"},
+		},
+		{name: "another header beside a named bearer", def: remote(headers("X-Key", "k${KEY}"), &definitions.CodexMCPExt{BearerTokenEnvVar: "TOKEN"}), refused: "headers.X-Key"},
+		{name: "control characters in a name", def: stdio(definitions.MCPServer{Command: "run", Env: map[string]string{"A\x1b[2K": "${B}"}}, nil), refused: `env.A\x1b[2K`},
+		{name: "command", def: stdio(definitions.MCPServer{Command: "${HOME}/bin/x"}, nil), refused: "command"},
+		{name: "args", def: stdio(definitions.MCPServer{Command: "run", Args: []string{"a", "--key=${KEY}"}}, nil), refused: "args"},
+		{name: "args override", def: stdio(definitions.MCPServer{Command: "run"}, &definitions.CodexMCPExt{Args: []string{"${KEY}"}}), refused: "args"},
+		{name: "env under another name", def: stdio(definitions.MCPServer{Command: "run", Env: map[string]string{"A": "${B}"}}, nil), refused: "env.A"},
+		{name: "env with a default", def: stdio(definitions.MCPServer{Command: "run", Env: map[string]string{"A": "${A:-x}"}}, nil), refused: "env.A"},
+		{name: "url", def: remote(definitions.MCPServer{URL: "https://${HOST}/mcp"}, nil), refused: "url"},
+		{name: "url override with a variable", def: remote(definitions.MCPServer{URL: url}, &definitions.CodexMCPExt{URL: "${URL}"}), refused: "url"},
+		{name: "header within text", def: remote(headers("X-Key", "key=${KEY}"), nil), refused: "headers.X-Key"},
+		{name: "bearer outside Authorization", def: remote(headers("X-Key", "Bearer ${KEY}"), nil), refused: "headers.X-Key"},
+		{name: "text before bearer", def: remote(headers("Authorization", "a Bearer ${KEY}"), nil), refused: "headers.Authorization"},
+		{name: "text after bearer", def: remote(headers("Authorization", "Bearer ${KEY} b"), nil), refused: "headers.Authorization"},
+		{name: "text before header", def: remote(headers("X-Key", "a${KEY}"), nil), refused: "headers.X-Key"},
+		{name: "text after header", def: remote(headers("X-Key", "${KEY}b"), nil), refused: "headers.X-Key"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			var out bytes.Buffer
+			plan := makePlan([]resolver.PlannedDefinition{c.def}, "default")
+			if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			if c.refused != "" {
+				want := "codex: mcp \"srv\" not rendered: " + c.refused + " holds a variable reference Codex does not expand\n"
+				if out.String() != want {
+					t.Errorf("output = %q, want %q", out.String(), want)
+				}
+				if _, err := os.Stat(configPath(tmp)); !os.IsNotExist(err) {
+					t.Errorf("config.toml written for a refused server: %v", err)
+				}
+				return
+			}
+			got := subTable(t, subTable(t, mustReadTOML(t, configPath(tmp)), "mcp_servers"), "srv")
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("entry = %#v, want %#v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestConfig_MCPRefusedServerLeavesEarlierRender: a server that stops being
+// expressible takes its table with it, whether or not anything else still
+// claims the file.
+func TestConfig_MCPRefusedServerLeavesEarlierRender(t *testing.T) {
+	server := func(command string) resolver.PlannedDefinition {
+		return pdMCP("srv", definitions.TransportStdio, &definitions.MCPServer{Command: command}, nil, "default")
+	}
+	for _, others := range [][]resolver.PlannedDefinition{
+		nil,
+		{pdSetting("model", map[string]any{"model": "m"}, "default")},
+	} {
+		tmp := t.TempDir()
+		renderCodex(t, makePlan(append([]resolver.PlannedDefinition{server("run")}, others...), "default"), tmp)
+		renderCodex(t, makePlan(append([]resolver.PlannedDefinition{server("${BIN}")}, others...), "default"), tmp)
+
+		raw, err := os.ReadFile(configPath(tmp))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "mcp_servers") {
+			t.Errorf("the refused server survived:\n%s", raw)
+		}
 	}
 }
 

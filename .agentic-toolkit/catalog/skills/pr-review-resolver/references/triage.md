@@ -694,13 +694,16 @@ pass's remarks. A GREEN `security:prompt-injection` finding is triaged, carries 
 is not a remark.
 
 **A lost ledger** — absent when a phase was already under way, unreadable (not JSON, another
-version, or a key the checker reads missing or of the wrong type), or recording a head
-that is no longer in the branch's history (a rebase or reset) — is replaced
+version, or a key the checker reads missing or of the wrong type), recording a head
+that is no longer in the branch's history (a rebase or reset), or, with no step recorded and no
+report refused, holding open a step that began at such a commit — is replaced
 by `begin`, which reports `ledger_state: lost`; the `local` one is set aside as `*.lost-<time>`. A
 `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff,
 the pass counter resets, and the report says the ledger was lost and the phase restarted. On a
 pull request the range is the engine's, so a lost `pr` ledger restarts the pass count and not
-the range ("On a pull request"). When
+the range ("On a pull request"). A ledger whose owner answered `agtk: stop` is not lost to
+a rewrite of that pull request's branch: it stays `stopped`. Another pull request whose branch
+reuses the name starts its own. When
 `begin` reports `created` for a phase you know was under way, the ledger was lost all the same:
 say so.
 
@@ -817,8 +820,9 @@ Exit 0: the step is recorded, with any warnings printed on stderr. Exit 1 is one
 told apart by the first line of stderr:
 
 - `triage rejected:` — the checker takes no more reports of this step, because three of them were
-  violations or because commits a rejected one covered are no longer in the branch's history. The
-  phase is **rejected**: stop, report the violations and ask the owner; never proceed on that
+  violations, because commits a rejected one covered are no longer in the branch's history, or
+  because the step began at a commit that is not and `loop run` cannot restart it. The
+  phase is **rejected**: stop, report the reason and any violations and ask the owner; never proceed on that
   step, and never re-run it to get a different answer.
 - `refused:` — the step was not recorded and is still open, for a corrected report. A report that
   contradicts git or the contract is a **violation**: "Correcting a violation" below says what may
@@ -904,11 +908,11 @@ another clone can read on from it only when it can fetch them.
 | `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop reviewing: **left for a person**; post the replies and report them |
 | `carried` | `local` phase: as `clean`, except that findings a redesign did not close stand (`standing` names them) | stop reviewing; report them; the pull request's first review posts them |
 | `asked` | `pr` phase: the same | stop reviewing; post the replies and ask the owner ("Asking the owner") |
-| `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | with `violations`, correct the report and `record` it ("Correcting a violation"); otherwise run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true |
+| `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | with `violations`, correct the report and `record` it ("Correcting a violation"); otherwise run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true; when `begin` says the step's start is not in the history, `loop run` restarts it |
 | `stalled` | a decided fix landed no commit (`unfixed`), so the same finding stands with nothing changed | stop reviewing; post the replies and report the standing findings |
 | `capped` | the last pass, at the cap, still landed fixes nobody has reviewed, or the phase was clean and HEAD has moved past it with no pass left | stop reviewing; post the replies and report them |
-| `stopped` | `pr` phase: the owner answered `agtk: stop` (`answer` says who and where) | stop, for good: open no step and ask nothing more ("Applying the owner's answers") |
-| `rejected` | three reports of the open step were violations, or commits a rejected one covered are gone from the history (`reason`, `violations`, `missing`) | stop; report the violations and ask the owner, on a pull request as "Asking the owner" says |
+| `stopped` | `pr` phase: the owner answered `agtk: stop` (`answer` says who and where) | stop, for good, however the branch is rewritten since: open no step and ask nothing more ("Applying the owner's answers") |
+| `rejected` | three reports of the open step were violations, commits a rejected one covered are gone from the history, or the commit the step began at is and `loop run` cannot restart it (`reason`, `missing`, and `violations` when a report was refused) | stop; report the reason and any violations and ask the owner, on a pull request as "Asking the owner" says |
 
 On any `next`, `status` also lists the findings that stand `carried` or `asked` under that name, and
 under `answered` each owner's answer the next pass carries out.
@@ -921,8 +925,19 @@ recorded.
 a session that ended partway. `begin --step <that step> --resume` keeps the HEAD it began at as
 `head_before`, and the untracked files that existed then, so `record` checks every commit made
 since against the report as one step. It refuses a different step, a tracked file still
-modified, and a HEAD that no longer descends from the step's start: those commits cannot be
-accounted for, and the phase stops there. On the `pr` phase it also asks that those commits are
+modified, and a HEAD that no longer descends from the step's start, as after a rebase, a reset
+or an amend. What an open step whose start left the history does next:
+
+- With no step recorded and no report refused, the ledger is lost and the phase starts again
+  ("A lost ledger").
+- A later pass that `loop run` opened, holding no review and no refused report, with its review
+  base still in the history: `agtk code-review loop run` restarts it at HEAD, with its number and
+  review base.
+- Any other step is `rejected`, since the commits it made cannot be accounted for. On the `pr`
+  phase the owner is asked, and `agtk: more` drops the step. The `local` phase asks nothing and
+  does not prevent the pull request ("What the local phase leaves open").
+
+On the `pr` phase `begin --resume` also asks that the commits made since are
 pushed first. A plain `begin` on an open step at an unmoved HEAD
 resumes it too.
 
@@ -1188,7 +1203,7 @@ is on no thread: run `ask`. Applying twice changes nothing.
 | `agtk: defer` | gives the phase the one pass it takes, never past ten | records it `deferred`, with its issue, and reverts nothing, as "Deferral" says |
 | `agtk: direct <how>` | gives the phase the two passes it takes, never past ten | makes one attempt as directed, with no `redesign`; the pass after it reviews that attempt, and a finding it does not close ends `unfixed` or `asked` and is asked about again |
 | `agtk: more` on `capped` | gives the phase two passes, never past ten | reviews the commits no review has read; the pass after it reviews what that one changes |
-| `agtk: more` on `rejected` | starts the count of the open step's refused reports again; what they settled stays settled | the step takes a report: `status` answers `open` |
+| `agtk: more` on `rejected` | starts the count of the open step's refused reports again; what they settled stays settled. A step whose start left the history is dropped instead | the step takes a report: `status` answers `open`. After a drop, it answers what the recorded steps leave |
 | `agtk: cleared` | the prompt-injection finding no longer stands, in this pass or a later one | nothing: record the finding `left`, as before |
 | `agtk: stop` | `status` answers `stopped` | there is none: update the loop-report comment and stop. The pull request stays open, and its backlog item is labelled `agtk:failed` |
 

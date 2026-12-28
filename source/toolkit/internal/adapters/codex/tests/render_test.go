@@ -3,13 +3,16 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/goccy/go-yaml"
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/codex"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -94,16 +97,18 @@ func TestRender_SkillFrontmatter_NameAndDescriptionOnly(t *testing.T) {
 
 // TestRender_AgentTOML_Extensions verifies CodexAgentExt fields render
 // into the subagent's TOML alongside the canonical name/description/
-// developer_instructions/model.
+// developer_instructions; the model is the Codex one, not the canonical one.
 func TestRender_AgentTOML_Extensions(t *testing.T) {
 	tmp := t.TempDir()
 	plan := makePlan([]resolver.PlannedDefinition{
 		pdAgent("reviewer", "reviews things", "review body\n", "opus", "default", &definitions.CodexAgentExt{
+			Model:                "gpt-6.2-sol",
 			ModelReasoningEffort: "high",
 			SandboxMode:          "workspace-write",
 			MCPServers:           []string{"git"},
-			SkillsConfig:         map[string]any{"enabled": true},
+			SkillsConfig:         []map[string]any{{"name": "foo", "enabled": false}},
 		}),
+		pdMCP("git", definitions.TransportStdio, &definitions.MCPServer{Command: "git-mcp", Args: []string{"-q"}}, nil, "default"),
 	}, "default")
 
 	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp}); err != nil {
@@ -124,7 +129,7 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 	if got["developer_instructions"] != "review body\n" {
 		t.Errorf("unexpected developer_instructions: %v", got)
 	}
-	if got["model"] != "opus" {
+	if got["model"] != "gpt-6.2-sol" {
 		t.Errorf("unexpected model: %v", got)
 	}
 	if got["model_reasoning_effort"] != "high" {
@@ -132,6 +137,246 @@ func TestRender_AgentTOML_Extensions(t *testing.T) {
 	}
 	if got["sandbox_mode"] != "workspace-write" {
 		t.Errorf("unexpected sandbox_mode: %v", got)
+	}
+	wantServers := map[string]any{"git": map[string]any{"command": "git-mcp", "args": []any{"-q"}}}
+	if !reflect.DeepEqual(got["mcp_servers"], wantServers) {
+		t.Errorf("mcp_servers = %#v, want %#v", got["mcp_servers"], wantServers)
+	}
+	wantSkills := map[string]any{"config": []any{map[string]any{"name": "foo", "enabled": false}}}
+	if !reflect.DeepEqual(got["skills"], wantSkills) {
+		t.Errorf("skills = %#v, want %#v", got["skills"], wantSkills)
+	}
+}
+
+// TestRender_BearerTokenByTransport: the bearer token variable reaches a
+// streamable-http server only; Codex rejects the whole file for it on stdio.
+func TestRender_BearerTokenByTransport(t *testing.T) {
+	tmp := t.TempDir()
+	ext := &definitions.CodexMCPExt{BearerTokenEnvVar: "TOKEN"}
+	plan := makePlan([]resolver.PlannedDefinition{
+		pdMCP("local", definitions.TransportStdio, &definitions.MCPServer{Command: "run"}, ext, "default"),
+		pdMCP("remote", definitions.TransportHTTP, &definitions.MCPServer{URL: "https://x.test"}, ext, "default"),
+	}, "default")
+
+	var out bytes.Buffer
+	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	got := mustReadTOML(t, filepath.Join(tmp, ".codex/config.toml"))["mcp_servers"]
+	want := map[string]any{
+		"local":  map[string]any{"command": "run"},
+		"remote": map[string]any{"url": "https://x.test", "bearer_token_env_var": "TOKEN"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mcp_servers = %#v, want %#v", got, want)
+	}
+	const note = "codex: mcp \"local\": extensions.codex.bearer_token_env_var not rendered: Codex rejects it on a stdio server\n"
+	if strings.Count(out.String(), "bearer_token_env_var not rendered") != 1 || !strings.Contains(out.String(), note) {
+		t.Errorf("output = %q, want exactly the note %q", out.String(), note)
+	}
+}
+
+// TestRender_AgentMCPServerSkipped: a server Codex cannot express, or that the
+// plan does not hold, is left out of the subagent that names it and reported.
+func TestRender_AgentMCPServerSkipped(t *testing.T) {
+	tmp := t.TempDir()
+	plan := makePlan([]resolver.PlannedDefinition{
+		pdAgent("reviewer", "d", "b\n", "", "default", &definitions.CodexAgentExt{MCPServers: []string{"legacy", "git", "nowhere"}}),
+		pdMCP("git", definitions.TransportStdio, &definitions.MCPServer{Command: "git-mcp"}, nil, "default"),
+		pdMCP("legacy", definitions.TransportSSE, &definitions.MCPServer{URL: "https://x.test"}, nil, "default"),
+	}, "default")
+
+	var out bytes.Buffer
+	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	for _, want := range []string{
+		"codex: agent \"reviewer\": mcp \"legacy\" left out: no mcp definition of that name is rendered for Codex\n",
+		"codex: agent \"reviewer\": mcp \"nowhere\" left out: no mcp definition of that name is rendered for Codex\n",
+		"codex: mcp \"legacy\" not rendered: sse transport has no Codex equivalent (Codex speaks stdio and streamable http)\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	got := mustReadTOML(t, filepath.Join(tmp, ".codex/agents/reviewer.toml"))
+	want := map[string]any{"git": map[string]any{"command": "git-mcp"}}
+	if !reflect.DeepEqual(got["mcp_servers"], want) {
+		t.Errorf("mcp_servers = %#v, want %#v", got["mcp_servers"], want)
+	}
+}
+
+// TestRender_AgentLossNotes: a tool list with no sandbox mode, and the files
+// beside AGENT.md, have no Codex rendering, and each is reported on one line.
+func TestRender_AgentLossNotes(t *testing.T) {
+	const toolsNote = "codex: agent \"reviewer\": tools not rendered: the subagent is not restricted to them (extensions.codex.sandbox_mode limits what it may write)\n"
+	const filesNote = "codex: agent \"reviewer\": companion files not rendered: notes.md, ref/a.txt\n"
+	bundle := makeFS(map[string]string{"AGENT.md": "a", "notes.md": "n", "ref/a.txt": "a"})
+	for _, c := range []struct {
+		name  string
+		tools []string
+		ext   *definitions.CodexAgentExt
+		files fs.FS
+		want  string
+	}{
+		{name: "tools", tools: []string{"Read"}, want: toolsNote},
+		{name: "tools, extension without sandbox", tools: []string{"Read"}, ext: &definitions.CodexAgentExt{ModelReasoningEffort: "low"}, want: toolsNote},
+		{name: "tools with sandbox", tools: []string{"Read"}, ext: &definitions.CodexAgentExt{SandboxMode: "read-only"}},
+		{name: "companions", files: bundle, want: filesNote},
+		{name: "entry only", files: makeFS(map[string]string{"AGENT.md": "a"})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := pdAgent("reviewer", "d", "b\n", "", "default", c.ext)
+			d.Definition.(*definitions.Agent).Tools = c.tools
+			d.EntryPath, d.SourceFS = "AGENT.md", c.files
+			var out bytes.Buffer
+			err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: t.TempDir(), DryRun: true, Stdout: &out})
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			var notes strings.Builder
+			for _, line := range strings.SplitAfter(out.String(), "\n") {
+				if strings.HasPrefix(line, "codex: ") {
+					notes.WriteString(line)
+				}
+			}
+			if notes.String() != c.want {
+				t.Errorf("notes = %q, want %q", notes.String(), c.want)
+			}
+		})
+	}
+}
+
+// TestRender_SkillInvocationNotice: a skill the model may not invoke says so
+// at the top of its Codex body; any other skill's body is its own.
+func TestRender_SkillInvocationNotice(t *testing.T) {
+	const notice = "> Run this only when the user explicitly asks for it — do not invoke it on your own."
+	const head = "---\nname: foo\ndescription: d\n---\n\n"
+	for _, c := range []struct {
+		name, body, want string
+		ext              *definitions.ClaudeSkillExt
+	}{
+		{name: "disabled", body: "\nbody\n", ext: &definitions.ClaudeSkillExt{DisableModelInvocation: true}, want: head + notice + "\n\nbody\n"},
+		{name: "disabled, empty body", ext: &definitions.ClaudeSkillExt{DisableModelInvocation: true}, want: head + notice + "\n"},
+		{name: "allowed", body: "body\n", ext: &definitions.ClaudeSkillExt{}, want: head + "body\n"},
+		{name: "no extension", body: "body\n", want: head + "body\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			d := pdSkill("foo", "d", c.body, ".", "default", makeFS(map[string]string{"SKILL.md": "s"}))
+			d.EntryPath = "SKILL.md"
+			d.Definition.(*definitions.Skill).Extensions.Claude = c.ext
+			if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp}); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(tmp, ".agents/skills/foo/SKILL.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.want {
+				t.Errorf("SKILL.md = %q, want %q", got, c.want)
+			}
+			_, err = os.Stat(filepath.Join(tmp, ".agents/skills/foo/agents/openai.yaml"))
+			if written, want := err == nil, strings.HasPrefix(c.name, "disabled"); written != want {
+				t.Errorf("invocation policy written = %v, want %v", written, want)
+			}
+		})
+	}
+}
+
+// An imported skill keeps its author's frontmatter, where the restriction has
+// Claude's own spelling. It is rendered, so it is not reported as dropped.
+func TestRender_AnImportedSkillsOwnRestrictionIsKept(t *testing.T) {
+	const dropped = `frontmatter key "disable-model-invocation" not rendered`
+	for _, c := range []struct {
+		item     yaml.MapItem
+		disabled bool
+	}{
+		{yaml.MapItem{Key: "disable-model-invocation", Value: true}, true},
+		{yaml.MapItem{Key: "disable-model-invocation", Value: false}, false},
+		{yaml.MapItem{Key: "license", Value: true}, false},
+	} {
+		tmp := t.TempDir()
+		d := pdSkill("foo", "d", "b\n", ".", "default", makeFS(map[string]string{"SKILL.md": "s"}))
+		d.EntryPath = "SKILL.md"
+		d.Definition.(*definitions.Skill).Foreign = yaml.MapSlice{c.item}
+		var out bytes.Buffer
+		if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		_, err := os.Stat(filepath.Join(tmp, ".agents/skills/foo/agents/openai.yaml"))
+		if (err == nil) != c.disabled {
+			t.Errorf("%v: policy written = %v, want %v", c.item, err == nil, c.disabled)
+		}
+		if want := c.item.Key == "disable-model-invocation" && !c.disabled; strings.Contains(out.String(), dropped) != want {
+			t.Errorf("%v: reported as dropped = %v, want %v:\n%s", c.item, !want, want, out.String())
+		}
+	}
+}
+
+// A skill's own metadata file is the author's, so agtk's policy does not
+// replace it, and the render says what is lost.
+func TestRender_ASkillsOwnMetadataFileIsKept(t *testing.T) {
+	tmp := t.TempDir()
+	d := pdSkill("foo", "d", "b\n", ".", "default", makeFS(map[string]string{"SKILL.md": "s", "agents/openai.yaml": "own"}))
+	d.EntryPath = "SKILL.md"
+	d.Definition.(*definitions.Skill).Extensions.Claude = &definitions.ClaudeSkillExt{DisableModelInvocation: true}
+	var out bytes.Buffer
+	if err := codex.Render(makePlan([]resolver.PlannedDefinition{d}, "default"), codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(tmp, ".agents/skills/foo/agents/openai.yaml"))
+	if err != nil || string(got) != "own" {
+		t.Errorf("agents/openai.yaml = %q, %v; want the skill's own", got, err)
+	}
+	const note = "codex: skill \"foo\": disable_model_invocation only stated in its body: the skill ships its own agents/openai.yaml\n"
+	if !strings.Contains(out.String(), note) {
+		t.Errorf("output = %q, want %q", out.String(), note)
+	}
+}
+
+// TestRender_AgentModel: the canonical model names Claude's models, so it
+// stays out of the TOML, and the render says so only when a named model is
+// left out with nothing in its place.
+func TestRender_AgentModel(t *testing.T) {
+	const note = "codex: agent \"reviewer\": model \"opus\" not rendered: the subagent inherits the session's model (extensions.codex.model names a Codex one)\n"
+	for _, c := range []struct {
+		name, model, wantNote string
+		ext                   *definitions.CodexAgentExt
+		wantModel             any
+	}{
+		{name: "claude name", model: "opus", wantNote: note},
+		{name: "extension without model", model: "opus", ext: &definitions.CodexAgentExt{SandboxMode: "read-only"}, wantNote: note},
+		{name: "codex model", model: "opus", ext: &definitions.CodexAgentExt{Model: "gpt-6.2-sol"}, wantModel: "gpt-6.2-sol"},
+		{name: "inherit", model: "inherit"},
+		{name: "unset"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			var out bytes.Buffer
+			plan := makePlan([]resolver.PlannedDefinition{
+				pdAgent("reviewer", "reviews things", "review body\n", c.model, "default", c.ext),
+			}, "default")
+			if err := codex.Render(plan, codex.Options{Scope: codex.ScopeProject, ProjectRoot: tmp, Stdout: &out}); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			got := mustReadTOML(t, filepath.Join(tmp, ".codex/agents/reviewer.toml"))
+			if got["model"] != c.wantModel {
+				t.Errorf("model = %v, want %v", got["model"], c.wantModel)
+			}
+			if _, ok := got["skills"]; ok {
+				t.Errorf("skills = %v for an agent that configures none", got["skills"])
+			}
+			var notes string
+			for _, line := range strings.SplitAfter(out.String(), "\n") {
+				if !strings.HasPrefix(line, "wrote ") {
+					notes += line
+				}
+			}
+			if notes != c.wantNote {
+				t.Errorf("notes = %q, want %q", notes, c.wantNote)
+			}
+		})
 	}
 }
 
@@ -360,21 +605,33 @@ func TestRender_InstructionOrder_StackResolvedKeepsPlanOrder(t *testing.T) {
 	}
 }
 
-// TestRender_UserScope resolves ProjectRoot from the home directory when
-// no override is given.
+// TestRender_UserScope: user scope writes where Codex reads a user's
+// instructions, links rules by absolute path, and prunes an AGENTS.md in the
+// home directory that its sidecar records.
 func TestRender_UserScope(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
+	// A sidecar recording ~/AGENTS.md is one that owns that file.
+	stale := filepath.Join(home, "AGENTS.md")
+	mustWrite(t, stale, "old\n")
+	mustWrite(t, filepath.Join(home, ".agents/.agtk-manifest.json"),
+		`{"version":1,"files":{"AGENTS.md":"0"}}`)
+
 	plan := makePlan([]resolver.PlannedDefinition{
 		pdInstruction("only-instruction", "i", "i body", "default"),
+		pdRule("style", "style rule", "style body\n", "default"),
 	}, "default")
 	if err := codex.Render(plan, codex.Options{Scope: codex.ScopeUser}); err != nil {
 		t.Fatalf("Render user: %v", err)
 	}
-	got := mustRead(t, filepath.Join(home, "AGENTS.md"))
-	if !strings.Contains(got, "i body") {
-		t.Errorf("instruction body missing: %q", got)
+	got := mustRead(t, filepath.Join(home, ".codex/AGENTS.md"))
+	want := "i body\n\n## Rules\n\n- [style](" + filepath.ToSlash(home) + "/.agents/rules/style.md): style rule\n"
+	if got != want {
+		t.Errorf("AGENTS.md = %q, want %q", got, want)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("%s is still there (err %v)", stale, err)
 	}
 }
 
@@ -458,5 +715,15 @@ func TestRender_RuleIndexSummary(t *testing.T) {
 	}
 	if strings.Contains(agentsMD, ": \n") {
 		t.Errorf("AGENTS.md carries a dangling `: `:\n%s", agentsMD)
+	}
+}
+
+func mustWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

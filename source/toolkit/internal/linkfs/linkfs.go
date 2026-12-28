@@ -17,6 +17,7 @@
 package linkfs
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -36,11 +37,13 @@ const MaxHops = 8
 //
 // A name with a .git component is refused. A link is refused when its target
 // is empty or absolute (a leading slash, a backslash, or a volume name), when
-// the joined target leaves the root of fsys or has a .git component, or when the resolution passes through more than MaxHops links. A name
-// that passed through at least one link must end at a regular file: a link
-// to a directory, a FIFO or a device is refused. A name with no link on it
-// may end at anything fs.Lstat reports, and the caller decides what it may
-// open.
+// the joined target leaves the root of fsys or has a .git component, or when
+// the resolution passes through more than MaxHops links. One whose target does
+// not exist is refused with an error that is not fs.ErrNotExist: a caller that
+// skips an absent file must not skip a broken link. A name that passed through
+// at least one link must end at a regular file: a link to a directory, a FIFO
+// or a device is refused. A name with no link on it may end at anything
+// fs.Lstat reports, and the caller decides what it may open.
 func Resolve(fsys fs.FS, name string) (string, fs.FileInfo, error) {
 	if !fs.ValidPath(name) {
 		return "", nil, &fs.PathError{Op: "resolve", Path: name, Err: fs.ErrInvalid}
@@ -52,10 +55,14 @@ func Resolve(fsys fs.FS, name string) (string, fs.FileInfo, error) {
 	resolved := "."
 	hops := 0
 	linked := false
+	after := len(pending) // components left once the links' own targets are walked
 	for len(pending) > 0 {
 		p := path.Join(resolved, pending[0])
 		pending = pending[1:]
 		info, err := fs.Lstat(fsys, p)
+		if len(pending) >= after && errors.Is(err, fs.ErrNotExist) {
+			return "", nil, refuse(name, fmt.Errorf("symbolic link leads to %s, which does not exist", p))
+		}
 		if err != nil {
 			return "", nil, err
 		}
@@ -84,6 +91,7 @@ func Resolve(fsys fs.FS, name string) (string, fs.FileInfo, error) {
 		if InGitDir(joined) {
 			return "", nil, refuse(name, fmt.Errorf("symbolic link %s points into a .git directory (%s)", p, target))
 		}
+		after = min(after, len(pending))
 		pending = append(split(joined), pending...)
 		resolved = "."
 		linked = true

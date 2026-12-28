@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -411,6 +412,32 @@ func TestAPinTheBasesLockfileLacksMustBeAddedAtTheBase(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "committed at the origin base lacks a pin") || !strings.Contains(err.Error(), "added at the base itself") || !strings.Contains(err.Error(), url) {
 		t.Errorf("the error does not say the pin must be added at the base: %v", err)
+	}
+}
+
+// Several rows and no mark for an entry without a ref is repaired at the base
+// too: a lock run on the branch marks a lockfile the review never reads.
+func TestAnUnmarkedLockfileAtTheBaseMustBeRelockedAtTheBase(t *testing.T) {
+	cache := isolatedCache(t)
+	url, first, second := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, strings.Replace(remoteManifest(url), "@main", "", 1))
+	writeLock(t, repo.dir, url, first)
+	lockPath := filepath.Join(repo.dir, filepath.FromSlash(LockFileName))
+	raw, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := fmt.Sprintf("  - url: %s\n    ref: v1\n    sha: %s\n", url, second)
+	if err := os.WriteFile(lockPath, append(raw, row...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := repo.commit("base")
+
+	_, err = stackNotesAtBase(repo.dir, base)
+	if !errors.Is(err, lockfile.ErrSeveralRefs) || !strings.Contains(err.Error(), "added at the base itself") {
+		t.Errorf("an unmarked lockfile at the base: %v; want ErrSeveralRefs and the repair at the base", err)
 	}
 }
 
@@ -911,6 +938,24 @@ func TestAnUnparsableMachineLockfileFailsTheReview(t *testing.T) {
 	_, err := stackNotesAtBase(repo.dir, base)
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(repo.dir, filepath.FromSlash(LockFileName))) {
 		t.Errorf("an unparsable machine lockfile: %v", err)
+	}
+}
+
+func TestAMachineLockfileLinkedOutOfTheRepositoryIsNotRead(t *testing.T) {
+	repo := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "lock.yaml")
+	if err := os.WriteFile(outside, []byte("version: 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(repo, filepath.FromSlash(LockFileName))
+	if err := os.MkdirAll(filepath.Dir(link), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := machineLockfile(repo); !errors.Is(err, fsops.ErrOutsideProject) {
+		t.Errorf("machineLockfile = %v, %v; want ErrOutsideProject", lock, err)
 	}
 }
 

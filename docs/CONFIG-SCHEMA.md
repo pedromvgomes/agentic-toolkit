@@ -330,7 +330,7 @@ The resolver writes the lockfile after a successful sync. It pins every source t
 |-------|------|----------|-------------|
 | `version` | `int` | **yes** | Lockfile schema version. Currently must be 2. |
 | `sources` | `[]ResolvedSource` | **yes** | Every source the resolver touched, in deterministic order. |
-| `config_digest` | `string` | no | Digest of the entry manifest these pins were resolved from. |
+| `config_digest` | `string` | no | Digest of the entry manifest these pins were resolved from, and of the local stacks it composes. |
 
 ### `sources` entry (`ResolvedSource`)
 
@@ -339,6 +339,7 @@ The resolver writes the lockfile after a successful sync. It pins every source t
 | `url` | `string` | **yes** | Repository URL (e.g. github.com/owner/repo). |
 | `ref` | `string` | **yes** | Git ref the resolver was asked to fetch (branch, tag, or sha). The resolver records the default-branch name here when the consumer config left ref empty. |
 | `sha` | `string` | **yes** | Concrete commit sha the ref pointed to at resolution time. |
+| `default` | `bool` | no | Set on the row that also answers a reference naming no ref. Written only when the url has more than one row. |
 
 ### Example
 

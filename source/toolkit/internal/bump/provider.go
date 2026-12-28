@@ -24,6 +24,7 @@ type Prober interface {
 	DateTag(url, tag string) (sourcestore.TagDate, error)
 	DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error)
 	FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error)
+	DateCommit(url, sha string) (time.Time, error)
 	Fetch(url, ref, sha string) (fs.FS, error)
 }
 
@@ -70,7 +71,8 @@ const (
 )
 
 // Reached is a source no lock row covers, resolved live the way `agtk lock`
-// would pin it: a tag to the commit it points at, a branch to its head.
+// would pin it: a tag to the commit it points at, a branch to its head, a
+// commit SHA to itself.
 type Reached struct {
 	URL string
 	Ref string
@@ -78,7 +80,8 @@ type Reached struct {
 	// Branch reports that Ref is a branch rather than a tag.
 	Branch bool
 	// Date is the version's age reference: a tag's (the later of its commit
-	// and annotated-tag dates), or a branch head's committer date.
+	// and annotated-tag dates), or the committer date of a branch head or of
+	// the commit a SHA names.
 	Date       time.Time
 	EligibleAt time.Time
 	Status     ReachStatus
@@ -142,15 +145,22 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 		l.refs[url] = refs
 	}
 	r := Reached{URL: url, Ref: ref}
+	name, branch, found := refs.Lookup(ref)
 	switch {
-	case hasRef(refs.Tags, ref):
-		d, err := l.prober.DateTag(url, ref)
+	case lockfile.IsCommitSHA(ref):
+		date, err := l.prober.DateCommit(url, ref)
+		if err != nil {
+			return Reached{}, err
+		}
+		r.SHA, r.Date = ref, date
+	case found && !branch:
+		d, err := l.prober.DateTag(url, name)
 		if err != nil {
 			return Reached{}, err
 		}
 		r.SHA, r.Date = d.SHA, d.Date()
-	case hasRef(refs.Heads, ref):
-		c, err := l.prober.FindBranchCandidate(url, ref, "", l.now.Add(-l.cooldown))
+	case found:
+		c, err := l.prober.FindBranchCandidate(url, name, "", l.now.Add(-l.cooldown))
 		if err != nil {
 			return Reached{}, err
 		}
@@ -167,15 +177,6 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 	return r, nil
 }
 
-func hasRef(refs []sourcestore.RemoteRef, name string) bool {
-	for _, r := range refs {
-		if r.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // Provider is the resolver.SourceProvider one side of a comparison resolves
 // through. A source matching the Move's lock row gets the candidate commit,
 // reported under the candidate ref; any other source with a lock row goes to
@@ -188,8 +189,7 @@ type Provider struct {
 	frozen resolver.SourceProvider
 	live   *Live
 	move   *Move
-	rows   map[srcKey]lockfile.ResolvedSource
-	byURL  map[string][]lockfile.ResolvedSource
+	lock   *lockfile.Lockfile
 
 	// requested maps what the resolver asked for to the key it resolved to,
 	// resolved maps that key to its filesystem, and liveKeys lists the keys
@@ -209,19 +209,12 @@ func NewProvider(frozen resolver.SourceProvider, lock *lockfile.Lockfile, live *
 		frozen:    frozen,
 		live:      live,
 		move:      move,
-		rows:      map[srcKey]lockfile.ResolvedSource{},
-		byURL:     map[string][]lockfile.ResolvedSource{},
+		lock:      lock,
 		requested: map[srcKey]srcKey{},
 		resolved:  map[srcKey]fs.FS{},
 		liveKeys:  map[srcKey]bool{},
 
 		lockedRows: map[srcKey]lockfile.ResolvedSource{},
-	}
-	if lock != nil {
-		for _, s := range lock.Sources {
-			p.rows[srcKey{URL: s.URL, Ref: s.Ref}] = s
-			p.byURL[s.URL] = append(p.byURL[s.URL], s)
-		}
 	}
 	return p
 }
@@ -238,14 +231,15 @@ func (p *Provider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, err
 	p.resolved[key] = fsys
 	if isLive {
 		p.liveKeys[key] = true
-	} else if row, ok := p.lookup(s); ok {
+	} else if row, err := p.lock.Lookup(s.URL, s.Ref); err == nil {
 		p.lockedRows[srcKey{URL: row.URL, Ref: row.Ref}] = row
 	}
 	return fsys, rr, nil
 }
 
 func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, bool, error) {
-	row, locked := p.lookup(s)
+	row, err := p.lock.Lookup(s.URL, s.Ref)
+	locked := err == nil
 	if locked && p.move != nil && row.URL == p.move.URL && row.Ref == p.move.Ref {
 		fsys, err := p.live.prober.Fetch(s.URL, p.move.CandidateRef, p.move.CandidateSHA)
 		if err != nil {
@@ -279,12 +273,7 @@ func (p *Provider) pinnedOrigin(url string) bool {
 	if _, ok := originOf(url); !ok {
 		return false
 	}
-	for _, row := range p.rows {
-		if row.URL == url {
-			return true
-		}
-	}
-	return false
+	return p.lock != nil && slices.ContainsFunc(p.lock.Sources, func(row lockfile.ResolvedSource) bool { return row.URL == url })
 }
 
 // originOf returns the lower-cased scheme and host of a source url as
@@ -347,18 +336,6 @@ func scpOrigin(url string) (string, bool) {
 		return "", false
 	}
 	return "ssh://" + strings.ToLower(host), true
-}
-
-// lookup finds s's lock row the way the frozen provider does: by exact
-// (url, ref), or, for a source written without a ref, by the url's only row.
-func (p *Provider) lookup(s sourceref.Source) (lockfile.ResolvedSource, bool) {
-	if row, ok := p.rows[srcKey{URL: s.URL, Ref: s.Ref}]; ok {
-		return row, true
-	}
-	if s.Ref == "" && len(p.byURL[s.URL]) == 1 {
-		return p.byURL[s.URL][0], true
-	}
-	return lockfile.ResolvedSource{}, false
 }
 
 // Reached returns the sources this provider resolved live, sorted by url

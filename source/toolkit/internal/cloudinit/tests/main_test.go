@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
 )
 
 // actAsAgtk, set in a child's environment, makes this test binary run the
@@ -17,5 +18,6 @@ func TestMain(m *testing.M) {
 	if os.Getenv(actAsAgtk) == "1" {
 		os.Exit(cli.Execute())
 	}
+	gitenv.Unset()
 	os.Exit(m.Run())
 }
