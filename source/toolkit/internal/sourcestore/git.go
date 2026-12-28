@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitenv"
@@ -310,6 +311,7 @@ func runGitWithin(ctx context.Context, limit time.Duration, dir string, args ...
 func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
 	cmd.WaitDelay = time.Second
+	endHelpersToo(cmd)
 	cmd.Env = append(gitenv.Without(os.Environ()), "LC_ALL=C")
 	if dir != "" {
 		cmd.Dir = dir
@@ -326,6 +328,22 @@ func runGitContext(ctx context.Context, dir string, args ...string) (string, err
 		return "", errors.Join(wrapped, errors.New(msg))
 	}
 	return stdout.String(), nil
+}
+
+// endHelpersToo has the end of cmd's context reach the helpers git starts, such
+// as git-remote-https, which outlive a git that is killed and wait on a silent
+// remote for as long as it holds the connection.
+//
+// It does so only without a terminal. At one, git asks for a password there,
+// which a process outside the foreground group cannot do, and Ctrl-C reaches the
+// helpers by itself; a deadline or a signal sent to agtk alone leaves them.
+func endHelpersToo(cmd *exec.Cmd) {
+	if tty, err := os.Open("/dev/tty"); err == nil {
+		_ = tty.Close()
+		return
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 }
 
 // ErrSHAMismatch indicates the SHA recorded in the lockfile does not

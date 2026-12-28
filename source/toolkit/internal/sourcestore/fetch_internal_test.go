@@ -80,3 +80,34 @@ func TestGitFetchReportsAnInterruptWhileLookingForAMovedPin(t *testing.T) {
 		t.Errorf("an interrupted fetch left %v in the cache", entries)
 	}
 }
+
+// git's own helper does the talking to a remote, and outlives a git that is
+// killed alone.
+func TestAnInterruptEndsTheHelpersOfGit(t *testing.T) {
+	if tty, err := os.Open("/dev/tty"); err == nil {
+		_ = tty.Close()
+		t.Skip("at a terminal the helpers stay in its foreground group")
+	}
+	bin := t.TempDir()
+	beat := filepath.Join(bin, "beat")
+	script := "#!/bin/sh\n(i=0; while [ $i -lt 100 ]; do echo >> '" + beat + "'; sleep 0.1; i=$((i+1)); done) &\nwait\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	time.AfterFunc(500*time.Millisecond, cancel)
+	if _, err := runProbeGit(ctx, "", "ls-remote"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("runProbeGit = %v, want the interrupt", err)
+	}
+	ended, err := os.ReadFile(beat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if later, _ := os.ReadFile(beat); len(later) != len(ended) {
+		t.Errorf("the helper went on after git was ended: %d beats, then %d", len(ended), len(later))
+	}
+}
