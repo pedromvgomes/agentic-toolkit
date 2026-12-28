@@ -161,23 +161,7 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		return Status{}, fmt.Errorf("monitor: %w", err)
 	}
 	daemon := sessionreg.Probe(ctx, cfg.Port)
-	st := Status{
-		Daemon:         DaemonNotListening,
-		Port:           cfg.Port,
-		PendingBatches: report.PendingBatches,
-		PendingRows:    report.PendingRows,
-		PendingBytes:   report.PendingBytes,
-		Counters:       report.Counters,
-		Sessions:       len(report.Sessions),
-	}
-	switch daemon.Kind {
-	case sessionreg.Daemon:
-		st.Daemon = DaemonRunning
-		st.Version = oneLine(daemon.Version)
-		st.OutboxMaxBytes = daemon.OutboxMaxBytes
-	case sessionreg.Foreign:
-		st.Daemon = DaemonForeign
-	}
+	st := newStatus(cfg, report, daemon)
 
 	tok, source, tokenErr := resolve()
 	// The token file is what `agtk usage login` writes, and a token set in the
@@ -189,17 +173,7 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 	running := st.Daemon == DaemonRunning
 	// unrecorded: another state directory's daemon answers, so nothing in Dir
 	// is judged as its own.
-	unrecorded := false
-	if running {
-		// Read after the probe: a collector records its pid before it serves.
-		pid, port, err := ReadPid(cfg.Dir)
-		unrecorded = err != nil || pid != daemon.PID || port != cfg.Port
-	}
-	if unrecorded {
-		st.problem(fmt.Sprintf("port %d is served by pid %d, which is not the collector %s records, so the figures here are not its own",
-			cfg.Port, daemon.PID, oneLine(PidPath(cfg.Dir))),
-			"run `agtk monitor status` from the shell whose state directory started that collector, or set usage.collector_port to another port, then `agtk monitor start`")
-	}
+	unrecorded := running && st.judgeUnrecorded(cfg, daemon.PID)
 	destination := tok.Destination()
 	if running {
 		destination = daemon.Destination
@@ -209,33 +183,10 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		st.LastFailure = report.Flush.LastFailure
 		st.FailureReason = oneLine(report.Flush.FailureReason)
 	}
-	// refused: starting a collector with this token cannot work.
-	refused := false
-	var parseErr *usagetoken.ParseError
-	switch {
-	case tokenErr == nil:
-		if err := st.askService(ctx, tok, cfg.RequestTimeout, login); err != nil {
-			return Status{}, err
-		}
-		refused = st.Token.State == TokenRefused || st.Token.State == TokenRevoked
-	case errors.Is(tokenErr, usagetoken.ErrNoToken) && running:
-		st.Token.State = TokenNotChecked
-		if st.LastFailure.After(st.LastFlush) {
-			st.problem("the collector's last forward failed: "+st.FailureReason,
-				"fix what the reason says; for a refused token, "+login+", then `agtk monitor start`")
-		}
-	case errors.Is(tokenErr, usagetoken.ErrNoToken):
-		st.Token.State = TokenMissing
-		st.problem("there is no ingest token here and no collector is running", login+", then `agtk monitor start`")
-	case errors.As(tokenErr, &parseErr):
-		st.Token.State = TokenInvalid
-		st.problem("the ingest token is malformed: "+oneLine(parseErr.Error()), login)
-	case errors.Is(tokenErr, usagetoken.ErrInsecureFile):
-		st.Token.State = TokenInvalid
-		st.problem("the token file is readable by others or is not a regular file", login)
-	default:
-		st.Token.State = TokenInvalid
-		st.problem("the ingest token cannot be read: "+oneLine(tokenErr.Error()), login)
+	if tokenErr != nil {
+		st.judgeTokenError(tokenErr, login)
+	} else if err := st.askService(ctx, tok, cfg.RequestTimeout, login); err != nil {
+		return Status{}, err
 	}
 	// Judged here: a context that ended makes the probe read a listener that
 	// is not there.
@@ -243,33 +194,9 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		return Status{}, fmt.Errorf("monitor: %w", err)
 	}
 
-	switch {
-	case st.Daemon == DaemonForeign && daemon.TimedOut:
-		st.problem(fmt.Sprintf("whatever listens on port %d did not identify itself in time", cfg.Port),
-			"run `agtk monitor status` again; if it stays so, set usage.collector_port to another port")
-	case st.Daemon == DaemonForeign:
-		st.problem(fmt.Sprintf("port %d is held by a program that is not the collector", cfg.Port),
-			"set usage.collector_port to another port, then `agtk monitor start`")
-	// With no token either, the one finding about both is already made.
-	case st.Daemon == DaemonNotListening && st.Token.State != TokenMissing:
-		st.problem(fmt.Sprintf("no collector listens on port %d", cfg.Port), "`agtk monitor start`")
-	}
+	st.judgePort(cfg.Port, daemon.TimedOut)
 	if running {
-		from, replace := "", "`agtk monitor start`"
-		switch {
-		case unrecorded:
-			// Start and Stop signal only the collector their own state
-			// directory records.
-			from = "from the shell whose state directory started that collector, with an ingest token, "
-			replace = "from the shell whose state directory started that collector, with this token, `agtk monitor start`"
-		case tok.IsZero():
-			// `agtk monitor start` needs a token.
-			from = "from a shell that holds the ingest token, "
-		}
-		if !tok.IsZero() && !refused && (daemon.KeyID != tok.KeyID() || daemon.Destination != tok.Destination()) {
-			st.problem("the collector sends with another ingest token than this one", replace)
-		}
-		st.judgeDaemon(cfg, from)
+		st.judgeDaemon(cfg, daemon, tok, unrecorded)
 	}
 	switch {
 	case unrecorded:
@@ -290,6 +217,86 @@ func ReadStatus(ctx context.Context, cfg StatusConfig) (Status, error) {
 		return strings.Compare(string(a.Severity), string(b.Severity))
 	})
 	return st, nil
+}
+
+// newStatus is what the state directory and the port say, before anything is
+// judged.
+func newStatus(cfg StatusConfig, report usagestate.Report, daemon sessionreg.Result) Status {
+	st := Status{
+		Daemon:         DaemonNotListening,
+		Port:           cfg.Port,
+		PendingBatches: report.PendingBatches,
+		PendingRows:    report.PendingRows,
+		PendingBytes:   report.PendingBytes,
+		Counters:       report.Counters,
+		Sessions:       len(report.Sessions),
+	}
+	switch daemon.Kind {
+	case sessionreg.Daemon:
+		st.Daemon = DaemonRunning
+		st.Version = oneLine(daemon.Version)
+		st.OutboxMaxBytes = daemon.OutboxMaxBytes
+	case sessionreg.Foreign:
+		st.Daemon = DaemonForeign
+	}
+	return st
+}
+
+// judgeUnrecorded reports whether the running daemon, whose pid is daemonPID,
+// is another than the one cfg.Dir records, and makes that a problem.
+func (st *Status) judgeUnrecorded(cfg StatusConfig, daemonPID int) bool {
+	// Read after the probe: a collector records its pid before it serves.
+	pid, port, err := ReadPid(cfg.Dir)
+	if err == nil && pid == daemonPID && port == cfg.Port {
+		return false
+	}
+	st.problem(fmt.Sprintf("port %d is served by pid %d, which is not the collector %s records, so the figures here are not its own",
+		cfg.Port, daemonPID, oneLine(PidPath(cfg.Dir))),
+		"run `agtk monitor status` from the shell whose state directory started that collector, or set usage.collector_port to another port, then `agtk monitor start`")
+	return true
+}
+
+// judgeTokenError judges why this process has no usable token. It reads the
+// last forward, which must be set already.
+func (st *Status) judgeTokenError(tokenErr error, login string) {
+	var parseErr *usagetoken.ParseError
+	switch {
+	case errors.Is(tokenErr, usagetoken.ErrNoToken) && st.Daemon == DaemonRunning:
+		st.Token.State = TokenNotChecked
+		if st.LastFailure.After(st.LastFlush) {
+			st.problem("the collector's last forward failed: "+st.FailureReason,
+				"fix what the reason says; for a refused token, "+login+", then `agtk monitor start`")
+		}
+	case errors.Is(tokenErr, usagetoken.ErrNoToken):
+		st.Token.State = TokenMissing
+		st.problem("there is no ingest token here and no collector is running", login+", then `agtk monitor start`")
+	case errors.As(tokenErr, &parseErr):
+		st.Token.State = TokenInvalid
+		st.problem("the ingest token is malformed: "+oneLine(parseErr.Error()), login)
+	case errors.Is(tokenErr, usagetoken.ErrInsecureFile):
+		st.Token.State = TokenInvalid
+		st.problem("the token file is readable by others or is not a regular file", login)
+	default:
+		st.Token.State = TokenInvalid
+		st.problem("the ingest token cannot be read: "+oneLine(tokenErr.Error()), login)
+	}
+}
+
+// judgePort judges a port no collector answers on. timedOut says its listener
+// did not answer in time. It reads the token's state, which must be set
+// already.
+func (st *Status) judgePort(port int, timedOut bool) {
+	switch {
+	case st.Daemon == DaemonForeign && timedOut:
+		st.problem(fmt.Sprintf("whatever listens on port %d did not identify itself in time", port),
+			"run `agtk monitor status` again; if it stays so, set usage.collector_port to another port")
+	case st.Daemon == DaemonForeign:
+		st.problem(fmt.Sprintf("port %d is held by a program that is not the collector", port),
+			"set usage.collector_port to another port, then `agtk monitor start`")
+	// With no token either, the one finding about both is already made.
+	case st.Daemon == DaemonNotListening && st.Token.State != TokenMissing:
+		st.problem(fmt.Sprintf("no collector listens on port %d", port), "`agtk monitor start`")
+	}
 }
 
 // askService asks the ingest service about tok and records the answer.
@@ -336,9 +343,26 @@ func (st *Status) askService(ctx context.Context, tok usagetoken.Token, timeout 
 	return nil
 }
 
-// judgeDaemon compares the running daemon with this binary and configuration.
-// from starts the advice that needs a token.
-func (st *Status) judgeDaemon(cfg StatusConfig, from string) {
+// judgeDaemon compares the running daemon with this process's token, binary and
+// configuration. It reads the token's state, which must be set already.
+func (st *Status) judgeDaemon(cfg StatusConfig, daemon sessionreg.Result, tok usagetoken.Token, unrecorded bool) {
+	// from starts the advice that needs a token.
+	from, replace := "", "`agtk monitor start`"
+	switch {
+	case unrecorded:
+		// Start and Stop signal only the collector their own state
+		// directory records.
+		from = "from the shell whose state directory started that collector, with an ingest token, "
+		replace = "from the shell whose state directory started that collector, with this token, `agtk monitor start`"
+	case tok.IsZero():
+		// `agtk monitor start` needs a token.
+		from = "from a shell that holds the ingest token, "
+	}
+	// refused: starting a collector with this token cannot work.
+	refused := st.Token.State == TokenRefused || st.Token.State == TokenRevoked
+	if !tok.IsZero() && !refused && (daemon.KeyID != tok.KeyID() || daemon.Destination != tok.Destination()) {
+		st.problem("the collector sends with another ingest token than this one", replace)
+	}
 	if st.Version != oneLine(cfg.Version) {
 		st.warning(fmt.Sprintf("the collector is agtk %s and this is %s", st.Version, oneLine(cfg.Version)),
 			from+"`agtk monitor start` replaces it")
