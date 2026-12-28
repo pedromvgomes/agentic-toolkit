@@ -258,16 +258,70 @@
       "path": "source/toolkit/internal/monitor/status.go",
       "reason": "its fix changes what status prints",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c93a58ea5ebe3c47391daaa13cf284327d830291",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/monitor/status.go:440-458",
+        "source/toolkit/internal/monitor/start.go:32-38"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 443,
+        "failure_scenario": "1. A user runs `agtk monitor start` from a shell where HTTPS_PROXY (or SSL_CERT_FILE) names a proxy or CA file that later goes away. `collectorEnv` (source/toolkit/internal/monitor/start.go:32-38, 255-264) copies these variables into the detached Collector. 2. The user opens a new shell without that variable but with the same token, and runs `agtk monitor status`. 3. `askService` probes directly and gets 200 active. The daemon's key id, destination, version and pid all match. 4. flush.json holds a last_failure newer than last_flush, because every forward fails with a proxy or TLS error. 5. `judgeForward` adds only a Warning, so `Healthy()` is true. The CLI prints 'verdict: collection works (warnings: 1)' and exits 0. With usage.outbox_max_bytes 0, every export is answered 503 and counted in LostRows while this verdict stands. The fix, restarting the Collector from the good shell, is never suggested, and `agtk monitor start` alone would say 'already running'.",
+        "fingerprint": "d4fc3967b943",
+        "issue": "`agtk monitor status` reports 'collection works' and exits 0 when the running Collector's most recent forward failed, as long as this shell's own probe of the ingest service succeeds. The probe runs in the status process with that shell's proxy, CA and network environment. The Collector is a detached process that keeps the environment it was started with, so the probe does not show that the Collector can deliver. At Outbox bound 0 every row is being lost, yet the finding is only a Warning. At a positive bound the advice is 'nothing: the rows held for this token are sent again', which is false while the Collector's own route stays broken, and those rows are eventually displaced. The same failed forward seen from a shell without a token is a Problem with exit 8, so having a valid token hides the outage. Whoever relies on this diagnosis loses usage rows while being told all is well.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/monitor/status.go",
+        "reviewed_head": "5748d834241496e5c35c63476fdb2973156369e9",
+        "roots": [
+          5074911587
+        ],
+        "severity": "AMBER",
+        "start_line": 432
+      },
+      "fingerprint": "d4fc3967b943",
+      "fix_files": [
+        "source/toolkit/internal/monitor/status.go",
+        "source/toolkit/internal/monitor/status_test.go",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 432,
+      "loses": "The person running the collector keeps losing rows while the next step does not name the restart that fixes it.",
+      "needs": [
+        {
+          "condition": "the proxy or CA file the collector was started with stops working while it runs",
+          "line": "source/toolkit/internal/monitor/start.go:35"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/monitor/status.go",
+      "reachable_by": "source/toolkit/internal/monitor/start.go:240",
+      "reason": "This shell's probe does not show that the collector can deliver, since the collector keeps the proxy and CA settings it was started with, and the printed next step told the person to do nothing. The warning severity stays: the approved item sets it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestReadStatusVerdicts/failure_newer_than_success",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "5748d834241496e5c35c63476fdb2973156369e9",
-    "pass": 4,
-    "review_base": "3d9ec2fb9ecc405ce53c3ee36300a677a3ae3ae4",
-    "started": "2026-12-28T14:17:28Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "cb96db016008866d74c419d810c2d616d4cb8d15",
   "phase": "pr",
   "steps": [
@@ -321,6 +375,28 @@
       "head_before": "3d9ec2fb9ecc405ce53c3ee36300a677a3ae3ae4",
       "pass": 3,
       "recorded": "2026-12-28T14:13:58Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "c93a58ea5ebe3c47391daaa13cf284327d830291",
+        "feb3503145854b7e4a469b9f8d1e39fca9329bf3"
+      ],
+      "fingerprints": [
+        "d4fc3967b943"
+      ],
+      "head_after": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+      "head_before": "5748d834241496e5c35c63476fdb2973156369e9",
+      "other_commits": [
+        {
+          "commit": "feb3503145854b7e4a469b9f8d1e39fca9329bf3",
+          "reason": "Memory candidates brought in line with the review's fixes."
+        }
+      ],
+      "pass": 4,
+      "recorded": "2026-12-28T14:22:50Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
