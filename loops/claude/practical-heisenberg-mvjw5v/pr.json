@@ -93,9 +93,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
-      "commit": null,
+      "check_reason": "The no-repro tried 2.1.358 only. 2.1.190 with NO_PROXY unset, and 2.1.42, 2.1.100 and 2.1.109 to 2.1.112 even with it set, send the logs through the proxy. What closes the finding is commit 54b58b68, which refuses a readable version older than 2.1.217, not the dismissal's evidence. An unreadable version still proceeds, and the output and guide say it was not checked; that is the limit of the fix.",
+      "commit": "f0ffb5fe48df71e61f8a015305d6310c40d1f73a",
       "decision": "escalate",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": "no-repro",
       "evidence": [
         "source/toolkit/internal/monitor/telemetry.go:149"
@@ -129,14 +130,14 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 1,
       "path": "source/toolkit/internal/monitor/telemetry.go",
       "reachable_by": null,
       "reason": "no repro: ran Claude Code 2.1.358 with the variables init writes, HTTP_PROXY and HTTPS_PROXY pointing at a second logging listener, once without NO_PROXY and once with NO_PROXY=127.0.0.1. Both times the log export reached the loopback endpoint directly and the proxy listener received no logs request.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "TestTelemetryRefusesAnOlderClaudeCodeWithoutAProxy",
       "tracked": null
     },
     {
@@ -314,9 +315,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "Every no-gain condition holds on evidence outside the change: only a program running as the machine's one user can hold the port, and that account can already read the session transcripts. A probe in init would guard around the gap, since the port can be taken later.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md:72-73",
@@ -1225,9 +1227,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
+      "check_reason": "Only the explicit agtk monitor init reaches it, and it cannot do its job with the switch at 0. The destinations are ones the same person configured, tool details are not newly added to traces, and the replaced value is printed.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/monitor.go:24-28",
@@ -1400,13 +1403,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "54b58b68780ae12a8bf1fba378926e1c38afda6d",
-    "pass": 5,
-    "review_base": null,
-    "started": "2026-12-28T07:37:34Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "4df8640b72824a0cb5b0a0f93e7c3d5765704780",
   "phase": "pr",
   "steps": [
@@ -1584,6 +1581,23 @@
       "pass": 5,
       "recorded": "2026-12-28T07:37:15Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "f0ffb5fe48df71e61f8a015305d6310c40d1f73a"
+      ],
+      "fingerprints": [
+        "1b7ab70129d5",
+        "d786ad308ad2",
+        "f42c0f612d63"
+      ],
+      "head_after": "f0ffb5fe48df71e61f8a015305d6310c40d1f73a",
+      "head_before": "54b58b68780ae12a8bf1fba378926e1c38afda6d",
+      "pass": 5,
+      "recorded": "2026-12-28T07:41:24Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
