@@ -177,8 +177,12 @@ This is the setup for a Claude Code cloud environment, or a container like it.
      "https://raw.githubusercontent.com/pedromvgomes/agentic-toolkit/$AGTK_VERSION/install.sh"
    AGTK_NO_COMPLETION=1 sh /tmp/install-agtk.sh
    export PATH="$HOME/.local/bin:$PATH"
-   cd /path/to/repository && agtk sync && agtk monitor init
+   cd /path/to/repository && agtk sync && agtk monitor init || echo "usage collection is not set up" >&2
    ```
+
+The last line keeps a collection failure from failing the setup script; sessions then go unmeasured
+and the setup log says why. If your sessions need the rendered configuration for more than
+measurement, let `agtk sync` fail the script.
 
 Do not start the Collector in the setup script. The container is restored from a snapshot, which
 keeps files and not processes, so the session-start hook starts it, before the session's first
