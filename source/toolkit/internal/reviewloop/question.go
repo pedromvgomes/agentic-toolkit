@@ -2,6 +2,7 @@ package reviewloop
 
 import (
 	"crypto/rand"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -130,5 +131,10 @@ func ParseQuestions(data []byte, branch string) ([]Question, error) {
 	if err != nil {
 		return nil, ledgerdoc.Refuse("the review loop's state of %s is unreadable: %v", branch, err)
 	}
-	return questionsOf(doc.(obj)), nil
+	asked := questionsOf(doc.(obj))
+	for i, q := range asked {
+		// The loop waits for no answer about a step that is not one of Steps.
+		asked[i].Closed = q.Closed || q.Step != "" && !slices.Contains(Steps, q.Step)
+	}
+	return asked, nil
 }

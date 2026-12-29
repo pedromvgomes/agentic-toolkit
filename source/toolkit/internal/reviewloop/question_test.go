@@ -206,6 +206,30 @@ func TestTheQuestionsOfABranchAreReadFromItsStateAlone(t *testing.T) {
 	}
 }
 
+// A question about a step the loop does not open holds nobody up, while the
+// ledger it is stored in still holds it open.
+func TestAQuestionAboutNoStepOfTheLoopIsReadClosed(t *testing.T) {
+	r := newRepo(t)
+	r.share()
+	r.mustBeginPR()
+	l, _, err := Load(r.dir, "pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := l.Ask(Question{Step: "cap", Pass: 1, Options: []string{"stop"}})
+	pass := l.Ask(Question{Step: "pass", Pass: 1, Options: []string{"stop"}})
+	if err := l.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, open := l.OpenQuestion(other.Subject()); !open {
+		t.Error("the ledger holds the question as closed")
+	}
+	other.Closed = true
+	if asked, err := ParseQuestions(r.state(), "feat"); err != nil || !reflect.DeepEqual(asked, []Question{other, pass}) {
+		t.Errorf("read %+v, %v; want %+v", asked, err, []Question{other, pass})
+	}
+}
+
 // The threads of a loop that started over stay on the pull request, so what they
 // ask is kept as settled.
 func TestALoopThatStartsOverKeepsItsQuestionsClosed(t *testing.T) {

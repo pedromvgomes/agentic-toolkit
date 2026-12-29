@@ -296,6 +296,18 @@ func TestPRWaitExitsQuestionOpenWhileTheLoopWaitsForItsOwner(t *testing.T) {
 	}
 }
 
+func TestPRWaitTakesAQuestionAboutNoStepOfTheLoopForNoneOpen(t *testing.T) {
+	withToken(t)
+	pr := cleanPR()
+	pr.threads = `[` + asksOwner(10, "calc.go", "review-app", "Bot", "review-app") + `]`
+	useGitHub(t, pr.handle)
+	pr.loop = loopAsking(`[{"id":"abcdefgh2347","step":"cap","pass":3,"options":["stop"],"thread":10,"bot":"review-app[bot]","closed":false}]`)
+
+	if code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean {
+		t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
 // Anybody can write the marker, so a thread the loop does not name waits like any
 // other, whoever opened it, and hides no question.
 func TestPRWaitTakesNoThreadForAQuestionByWhatItSays(t *testing.T) {
