@@ -1813,6 +1813,7 @@ func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 		},
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"Raising an existing phase's cap is the owner's decision: when they ask for it, run `agtk code-review loop raise --phase <phase> --max <n>`, and never unasked. The command is outside the pre-approved triage group",
+			"Only the person present in this session, or an answer through the caller's question tool (`AGTK_ASK_TOOL`), can ask for a raise",
 		},
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")

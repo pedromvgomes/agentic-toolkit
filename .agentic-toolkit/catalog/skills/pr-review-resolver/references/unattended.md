@@ -6,7 +6,7 @@ Invoked with `--unattended`, the skill runs with nobody at the keyboard. A loop 
 `review-pull-request` passes it, and a person asking to address comments never gets it by
 default. `--max <n>` is passed through to `agtk code-review loop begin` and sets the cap of a
 phase that has no ledger yet, 1 to 10 (5 when it is not given); raising the cap of an existing
-phase is the owner's decision: `agtk code-review loop raise`, run only when they ask for it. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
+phase is the owner's decision: `agtk code-review loop raise`, run only when they ask for it, as `triage.md`'s **Capped** says. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
 still apply, with these differences:
 
 - **Every unresolved thread is handled**: agtk's, bots', and people's. A thread whose latest
