@@ -337,16 +337,176 @@
       "path": "source/worker/src/router.ts",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:licence-policy",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/go.mod:12-39",
+        ".lydite/config.yml:3",
+        "source/worker/package-lock.json:927"
+      ],
+      "finding": {
+        "category": "correctness:licence-policy",
+        "failure_scenario": "A pull request adds, or a Dependabot gomod bump pulls in transitively, a Go module licensed LGPL-3.0-or-later or MPL-2.0 in source/toolkit/go.mod. At the base, the allow list (Apache-2.0, BSD, ISC, MIT, Unicode-3.0) fails the toolkit's licence row. With this change the row is green, and .lydite/exemptions.yml lets a patch or minor go.mod bump with green licence and SCA rows merge unread. GoReleaser then links the module into the released binary. No such module is in the tree today that I looked for; the trigger is any future go.mod change.",
+        "fingerprint": "a3e974e46421",
+        "issue": "The Worker's build tools need LGPL-3.0-or-later (sharp's libvips) and MPL-2.0 (lightningcss), but the allow list is repository-wide, so the copyleft allowance also applies to the Go module. That module is compiled statically into the distributed `agtk` binary. The licence check no longer refuses LGPL or MPL code there, and the owner could ship a binary with relinking or source obligations nobody noticed. The change's own memory candidate says the list \"is repository-wide\", yet nothing narrows it.",
+        "origin": "introduced",
+        "path": ".lydite/config.yml",
+        "reviewed_head": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+        "roots": [
+          5086054280
+        ],
+        "severity": "AMBER",
+        "start_line": 3
+      },
+      "fingerprint": "a3e974e46421",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 3,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "No requirement in source/toolkit/go.mod with a cached licence file is under either licence (mousetrap had none to read), and the change does not touch go.mod.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": ".lydite/config.yml",
+      "reachable_by": null,
+      "reason": "The scenario needs a future Go dependency under LGPL or MPL, and nothing in the tree supplies one.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:dependency-updates",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".lydite/exemptions.yml:14-16",
+        ".gt-repo.yaml:19-23",
+        "source/worker/wrangler.jsonc:10-12"
+      ],
+      "finding": {
+        "category": "security:dependency-updates",
+        "failure_scenario": "An advisory is published for the pinned wrangler, vitest or a transitive package in source/worker/package-lock.json. Dependabot version updates never open a pull request, because no `npm` entry covers /source/worker. The lydite scan stays green, because it does no npm advisory check (.agentic-toolkit/memory/candidates/20261229-lydite-excludes-keeps-source-scans.md). CI keeps installing and running the vulnerable version through `npm --prefix source/worker ci` and `run check` (.github/workflows/ci-test.yml:41-42), as do developers, with nothing in the repository saying so.",
+        "fingerprint": "d49cc98fcacc",
+        "issue": "The change adds an npm project with 234 locked packages, all exactly pinned, but registers no npm ecosystem for updates. `.gt-repo.yaml` and the `.github/dependabot.yml` rendered from it list only `github-actions` at `/` and `gomod` at `/source/toolkit`. The change's own memory candidate records that lydite reports nothing for a vulnerable npm package. So no configured check in the repository reports or bumps a vulnerable Worker dependency, and the pins go stale silently.",
+        "origin": "introduced",
+        "path": "source/worker/package.json",
+        "reviewed_head": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+        "roots": [
+          5086054291
+        ],
+        "severity": "AMBER",
+        "start_line": 16
+      },
+      "fingerprint": "d49cc98fcacc",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "pedromvgomes/agentic-toolkit#765",
+      "line": 16,
+      "loses": "Developers and CI keep a locked Worker tool with a published advisory until somebody notices.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 2,
+      "path": "source/worker/package.json",
+      "reachable_by": ".github/workflows/ci-test.yml:41",
+      "reason": "Registering npm is done with gt repo sync, which also rewrites .lydite/exemptions.yml, and that file asks to change in a pull request of its own. gt is not available in this session, and the rendered files are not hand-edited. Waiting leaves only local and CI tooling exposed, since nothing deploys the Worker.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:dependency-monitoring",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".lydite/exemptions.yml:14-16",
+        ".gt-repo.yaml:19-23",
+        "source/worker/wrangler.jsonc:10-12"
+      ],
+      "finding": {
+        "category": "security:dependency-monitoring",
+        "failure_scenario": "An advisory is published for a locked version, for example wrangler 4.176.0, vite 8.4.5, undici 8.13.1 or ws 8.23.1. Dependabot has no `npm` entry for `/source/worker`, so it opens no scheduled version-update PR. The `worker` job (`.github/workflows/ci-test.yml:41-42`) runs `npm ci`, which installs the affected version from the lockfile, and then `npm run check` executes it. lydite's `worker` component reports nothing, by the change's own recorded observation, so ci-gate stays green. The vulnerable tool keeps running in CI and wherever a developer runs `npx wrangler dev`, until a person happens to notice. Whether GitHub's Dependabot alerts are enabled in the repository settings cannot be seen from the tree.",
+        "fingerprint": "69a7dd55d3a0",
+        "issue": "The change adds a third dependency ecosystem (5 exact-pinned npm packages, 234 locked) but does not register it with the repository's dependency-update mechanism. `.gt-repo.yaml:19-23`, and the `.github/dependabot.yml:12` and `:31` rendered from it, list only `github-actions` and `gomod`. No other CI check covers the gap: `ci-test.yml` runs only `npm ci` and `npm run check`, with no `npm audit`. The change's own memory candidate (`20261229-lydite-excludes-keeps-source-scans.md:11`) records that lydite v0.8.0 'reported nothing for a vulnerable npm package with the component declared'. A lockfile version later found vulnerable or compromised therefore stays installed on every CI run and developer machine with nothing in the repository reporting it. wrangler also bundles the Worker that will be deployed. The threat model accepts trusting a dependency once vetted, and accepts Dependabot's updates; it does not accept having no update or advisory path.",
+        "origin": "introduced",
+        "path": "source/worker/package.json",
+        "reviewed_head": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+        "roots": [
+          5086054302
+        ],
+        "severity": "AMBER",
+        "start_line": 16
+      },
+      "fingerprint": "69a7dd55d3a0",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "pedromvgomes/agentic-toolkit#765",
+      "line": 16,
+      "loses": "Developers and CI keep a locked Worker tool with a published advisory until somebody notices.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 2,
+      "path": "source/worker/package.json",
+      "reachable_by": ".github/workflows/ci-test.yml:41",
+      "reason": "Registering npm is done with gt repo sync, which also rewrites .lydite/exemptions.yml, and that file asks to change in a pull request of its own. gt is not available in this session, and the rendered files are not hand-edited. Waiting leaves only local and CI tooling exposed, since nothing deploys the Worker.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:http-semantics",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "e52b0a64206a",
+      "fix_files": [],
+      "line": 42,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": "source/worker/src/router.ts",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "0c6c96160eef45f2882d4a87e77a093d267955a0",
-    "pass": 2,
-    "review_base": "1c9d72b25299691d6c7b49164d59890c61dcf1c5",
-    "started": "2026-12-29T13:00:28Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "8442dbb2e4e0289e60d06eda79c4fb53fd4ed407",
   "phase": "pr",
   "steps": [
@@ -389,6 +549,21 @@
       "warnings": [
         "ea81521083c3: fixed by 0c6c96160eef, which touches none of source/worker/package.json"
       ]
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "69a7dd55d3a0",
+        "a3e974e46421",
+        "d49cc98fcacc"
+      ],
+      "head_after": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+      "head_before": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+      "pass": 2,
+      "recorded": "2026-12-29T13:01:29Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
     }
   ],
   "unreliable": null,
