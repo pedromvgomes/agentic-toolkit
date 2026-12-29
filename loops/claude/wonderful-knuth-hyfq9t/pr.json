@@ -1498,6 +1498,13 @@
           "other_commits 0 is a str, not an object"
         ],
         "head": "1a51d3bf9af3095b77296506a284c560ad7aa538"
+      },
+      {
+        "at": "2026-12-29T05:51:26Z",
+        "errors": [
+          "a7d5f93d883c: received no verdict"
+        ],
+        "head": "1a51d3bf9af3095b77296506a284c560ad7aa538"
       }
     ]
   },
