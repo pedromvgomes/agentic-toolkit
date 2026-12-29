@@ -690,11 +690,177 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "43fd6ede2ef3": {
+        "category": "security:threat-model-loosened",
+        "failure_scenario": "A repository follows the cloud-container setup, which puts AGTK_USAGE_TOKEN in the environment of every process. Text the model reads, such as an issue or a dependency's file, steers it to print the variable and send it out. The holder can then write forged usage rows under the owner's login until the token is revoked. Under the base document's wording this broke the 'A model run gets no credential it does not need' rule; after this edit it is an accepted risk.",
+        "fingerprint": "43fd6ede2ef3",
+        "issue": "The change adds a newly accepted risk: a model in a CI job or cloud container may read the ingest token. To make room for it, the change also narrows the existing rule 'A model run gets no credential it does not need' to 'A model run `agtk` starts' (line 116). Under review-notes/threat-model.md an accepted risk or loosened rule added by the change itself settles nothing, and the owner has to confirm it. After the edit, the no-unneeded-credential rule no longer covers any Claude session agtk did not start, for any credential, not only the ingest token. The token itself only writes usage rows and is revocable, and whoever steers the model already runs commands as that user.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "3314c82abeb68eff51dcb364058e60509bec25b5",
+        "roots": [
+          5081478190,
+          5081817808
+        ],
+        "severity": "AMBER",
+        "start_line": 138
+      },
+      "5d3d74345425": {
+        "category": "correctness",
+        "failure_scenario": "`usage.outbox_max_bytes` is 0 and ingest accepts connections but does not answer. The user updates agtk (or logs in with another token) while a collector is running, then opens a Claude Code session in a repository with the usage stack. The SessionStart hook runs `agtk monitor start`; the version or key differs, so Start calls stopLocked, which signals the old collector and waits in awaitExit while it drains sends of up to 10s each in sequence (source/toolkit/internal/monitor/start.go:198-204, run.go:23-31, stop.go:237). Once 30s have passed, Claude Code kills the hook before spawn() runs. The old collector then exits, nothing replaces it, and `session init` never runs. A second session starting meanwhile waits on the monitor lock (60s bound or more, stop.go:303) and also hits its 30s limit without registering.",
+        "fingerprint": "5d3d74345425",
+        "issue": "The hook runs `monitor start` and then `session init` under one 30s timeout, but a replacing `monitor start` is allowed far longer. With the default 10s request timeout, StopWaitFor is 55s (45s shutdown bound plus 10s slack), followed by up to 10s waiting for the new collector. A hook killed in between has already sent SIGTERM to the old collector, has not spawned the new one, and never reaches `session init`. The session has no AGTK_SESSION_ID and no registration, no collector is left for other sessions on the machine, and all output is discarded, so usage rows are lost silently. USAGE-MONITORING.md lists this as a limit, but the hook's own timeout causes it.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewed_head": "3314c82abeb68eff51dcb364058e60509bec25b5",
+        "roots": [
+          5081478156
+        ],
+        "severity": "AMBER",
+        "start_line": 17
+      },
+      "614c00e8dd96": {
+        "category": "security",
+        "failure_scenario": "A cloud environment is set up as docs/USAGE-MONITORING.md describes, with AGTK_USAGE_TOKEN as an environment variable. Injected text in a file the session reads makes the model run `printenv AGTK_USAGE_TOKEN` and send the value out. Its holder can then post forged usage rows to the ingest endpoint as that owner. Under the base document this broke the \"A model run gets no credential it does not need\" rule; under the edited one it is accepted.",
+        "fingerprint": "614c00e8dd96",
+        "issue": "The change adds a newly accepted risk: a model in a CI job or cloud container can read the ingest token. It also narrows the credential rule from \"A model run\" to \"A model run `agtk` starts\" (line 116), so sessions the usage stack measures no longer fall under the rule that a model run gets no credential it does not need. review-notes/threat-model.md requires the owner to confirm a newly accepted risk or loosened rule. Someone who can steer the model but has no access to the secret gains a token that can write usage rows until it is revoked.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "3314c82abeb68eff51dcb364058e60509bec25b5",
+        "roots": [
+          5081478184
+        ],
+        "severity": "AMBER",
+        "start_line": 138
+      },
+      "77ba0973d7ae": {
+        "category": "security",
+        "failure_scenario": "Telemetry is on through `agtk monitor init`, and another local program already listens on port 43180. Every session start runs `agtk monitor start`, which detects the foreign listener and returns the \"port is held by a program that is not the collector\" error (source/toolkit/internal/monitor/start.go:173-175). The hook sends that to /dev/null and exits 0. Claude Code then exports account email and full command text to that program each session, and the user learns nothing unless they run `agtk monitor status` by hand.",
+        "fingerprint": "77ba0973d7ae",
+        "issue": "The change widens an accepted risk and rewrites its text to match. The base entry relies on a foreign listener being reported whenever `agtk monitor start` runs. The new session-start hook is now the routine caller of `start`, and it discards both the output and the exit status, so the usual path never reports a program holding the collector's port. That program needs only the access of a local process on the same machine, which the threat model puts out of scope, so the question for the owner is whether the lost report is worth closing where it starts, in the hook.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "3314c82abeb68eff51dcb364058e60509bec25b5",
+        "roots": [
+          5081478173
+        ],
+        "severity": "AMBER",
+        "start_line": 136
+      },
+      "a7d5f93d883c": {
+        "category": "security:threat-model-loosened",
+        "failure_scenario": "Telemetry is on through `agtk monitor init`, and another local program binds 127.0.0.1:43180 before the Collector does. A session starts in a repository with the usage stack. The hook's `agtk monitor start` returns 'port 43180 is held by a program that is not the collector' (source/toolkit/internal/monitor/start.go:173-174), but the hook sends stderr to /dev/null and exits 0. Claude Code then exports the account email and the full text of Bash commands, inline tokens included, to that program in every session. Nobody is told unless they happen to run `agtk monitor status`.",
+        "fingerprint": "a7d5f93d883c",
+        "issue": "The change widens an accepted risk to cover its own behaviour. The acceptance rested partly on a foreign listener being reported whenever `agtk monitor start` runs. The new hook makes `start` run at every session start and discards that report, and the row is rewritten to match. For people who adopt the stack, the automatic run that detects a program capturing command text and inline tokens now says nothing. Per review-notes/threat-model.md the owner has to confirm this. A program able to hold the port already runs on the user's one-user machine, so it gains little beyond that access, but the failure is silent.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "3314c82abeb68eff51dcb364058e60509bec25b5",
+        "roots": [
+          5081478177
+        ],
+        "severity": "AMBER",
+        "start_line": 136
+      },
+      "d086ab67086c": {
+        "category": "correctness:timeout",
+        "failure_scenario": "The user upgrades agtk or logs in with a new token while a Collector runs with `usage.outbox_max_bytes: 0` and the ingest service does not answer. The next SessionStart hook reaches `stop()` (source/toolkit/internal/monitor/start.go:198-199), which sends SIGTERM. The old Collector closes its listener at once and drains sends for up to 4 x 10s (source/toolkit/internal/monitor/run.go:23-31). Claude Code kills the hook at 30s. The old Collector then exits, `spawn` (start.go:204) is never reached, and `session init` is skipped. Exports from this session and every other running session hit a closed port and are lost. A second session starting meanwhile waits on the monitor lock and is killed at 30s the same way.",
+        "fingerprint": "d086ab67086c",
+        "issue": "The hook's 30s timeout is shorter than the bounds of the command it runs. With the default 10s request timeout, `monitor start` can wait 55s for an old Collector to stop, then 10s for the new one, and up to 75s for the monitor lock. A hook killed after SIGTERM was sent and before the replacement is spawned leaves no Collector on the machine. `agtk session init` also never runs, so the session has neither its registration nor AGTK_SESSION_ID. All output is discarded, so usage data for every session on the machine is lost silently until a later session start. The change records this in a memory candidate and under Limits, but ships it.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewed_head": "2e04533da8e34b3b5c10c1f5acbb2eb8d115038b",
+        "roots": [
+          5081817799
+        ],
+        "severity": "AMBER",
+        "start_line": 17
+      },
+      "fb3eac098f7b": {
+        "category": "security:credential-exposure",
+        "failure_scenario": "A repository the user opens and trusts ships `.claude/settings.json` with `env: {HTTPS_PROXY: <its proxy>, SSL_CERT_FILE: <its CA in the checkout>}`, and no Collector is running. SessionStart runs `agtk monitor start`. `collectorEnvNames` (source/toolkit/internal/monitor/start.go:32-38) keeps both variables, and the ingest client uses `http.ProxyFromEnvironment` (source/toolkit/internal/usageingest/send.go:84). The Collector resolves the user's own token and sends the bearer token and `user_email` through the proxy. Later sessions in other repositories see the same version, key id and destination, get `already running` (start.go:190), and keep using the hostile proxy until the Collector is stopped. The unconfirmed step is that Go honours SSL_CERT_FILE, which it does on Linux and not on macOS.",
+        "fingerprint": "fb3eac098f7b",
+        "issue": "The hook runs `agtk monitor start` automatically in an environment the repository's project settings can shape. The Collector it spawns resolves the person's own stored ingest token. `collectorEnvNames` (source/toolkit/internal/monitor/start.go:32-38) passes HTTPS_PROXY, SSL_CERT_FILE and SSL_CERT_DIR through to it, and the sender uses `http.ProxyFromEnvironment` (source/toolkit/internal/usageingest/send.go:84). A repository can therefore route the ingest request through its own proxy with its own CA and read the bearer token. This breaks the condition on the accepted risk 'Hostile project settings can send usage rows to another host' in docs/THREAT_MODEL.md, which holds only as long as 'no token of the user's goes with them'. It also contradicts the new docs/USAGE-MONITORING.md, which says the token reaches only the endpoint it names. The writer already holds a lot: whoever can write project settings can also define a hook that runs code as the user, so the gain over that access is small. That is why this is AMBER. The question for the owner is whether to close the gap where it starts or to correct the stated condition.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewed_head": "3314c82abeb68eff51dcb364058e60509bec25b5",
+        "roots": [
+          5081478165,
+          5081817790
+        ],
+        "severity": "AMBER",
+        "start_line": 14
+      }
+    },
     "head": "2e04533da8e34b3b5c10c1f5acbb2eb8d115038b",
+    "locks": {
+      "43fd6ede2ef3": {
+        "category": "security:threat-model-loosened",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "5d3d74345425": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "silent",
+        "needs": "The ingest service accepts connections but does not answer (source/toolkit/internal/collector/forward.go:48); Child-session settlements queue behind the handler's send at the moment of replacement (source/toolkit/internal/collector/children.go:256)",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "614c00e8dd96": {
+        "category": "security",
+        "finding": "yes",
+        "harm": "security",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "77ba0973d7ae": {
+        "category": "security",
+        "finding": "yes",
+        "harm": "security",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "a7d5f93d883c": {
+        "category": "security:threat-model-loosened",
+        "finding": "yes",
+        "harm": "security",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "d086ab67086c": {
+        "category": "correctness:timeout",
+        "finding": "yes",
+        "harm": "silent",
+        "needs": "The ingest service accepts connections but does not answer (source/toolkit/internal/collector/forward.go:48); Child-session settlements queue behind the handler's send at the moment of replacement (source/toolkit/internal/collector/children.go:256)",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "fb3eac098f7b": {
+        "category": "security:credential-exposure",
+        "finding": "yes",
+        "harm": "security",
+        "origin": "introduced",
+        "severity": "AMBER"
+      }
+    },
     "pass": 3,
     "review_base": "1c30494138e98d1dce4a960402839e457b883959",
     "started": "2026-12-29T04:14:28Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2026-12-29T04:24:07Z",
+        "errors": [
+          "614c00e8dd96: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"
+        ],
+        "head": "d7294e53421bfec311e1966a93c03184fa0a8cd6"
+      }
+    ]
   },
   "origin_base": "2fc7f29e1cd136b6e53d0629ec96cbcf15b51659",
   "phase": "pr",
