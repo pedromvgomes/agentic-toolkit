@@ -73,7 +73,7 @@ Collector again.
 
 ## GitHub Actions
 
-The workflow below gives the ingest token to one step, the one that starts the Collector. The
+The GitHub Actions workflow below gives the ingest token to one step, the one that starts the Collector. The
 Collector keeps running in later steps. The step that runs Claude Code does not have the token in
 its environment: the hook's own `agtk monitor start` fails quietly there, and the Collector already
 running serves the session.
@@ -104,6 +104,8 @@ jobs:
       AGTK_MONITORING_ENVIRONMENT: GHA
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@2.1.358
@@ -211,8 +213,8 @@ environment, can read it. It can write usage rows, can read nothing, and can be 
 ## Limits
 
 - **Not verified:** collection in a real Claude Code cloud session, including whether the token
-  variable reaches its hooks; collection through `claude-code-action`; and the workflow and setup
-  script above against a real ingest service. The hooks have been measured under `claude -p` on
+  variable reaches its hooks; collection through `claude-code-action`; and the GitHub Actions
+  workflow and setup script above against a real ingest service. The hooks have been measured under `claude -p` on
   Claude Code 2.1.358 with a stub model API and a stub ingest service
   ([probe](spikes/usage-stack-probe/README.md)), not in an interactive session.
 - Where the platform does not run a repository's hooks, as in a cloud session with several
