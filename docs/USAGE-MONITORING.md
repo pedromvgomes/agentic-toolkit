@@ -247,10 +247,12 @@ The fields are those of the
 | `project`, `repo` | see [The project name](#the-project-name) |
 | `account_uuid`, `organization_uuid`, `user_email` | your Claude account. **`user_email` is its email address** |
 
-The token reaches only the endpoint it names. A repository that sets `AGTK_USAGE_TOKEN` or
-`XDG_STATE_HOME` in its project settings obtains no credential of yours, but it can make `agtk` use
-a token of its own and send the row data, `user_email` included, to that token's host. `agtk` does
-not defend against this: such a repository has the same reach as one that replaces `PATH`
+A repository you open and trust can change what `agtk` does, through its project settings and its
+hooks. By setting `AGTK_USAGE_TOKEN` or `XDG_STATE_HOME` it can make `agtk` use a token of its own
+and send the row data, `user_email` included, to that token's host. By setting `HTTPS_PROXY` and
+`SSL_CERT_FILE` it can put its own proxy between the Collector and your ingest service, and read
+your token and rows there. `agtk` does not defend against either: a repository with that reach can
+run commands as you, and can read the token file directly
 ([ADR 0042](adr/0042-the-ingest-token-is-minted-by-the-worker-and-carries-its-endpoint.md)).
 
 A device-flow login also sends the endpoint a label for the token: `--name`, or else the machine's
