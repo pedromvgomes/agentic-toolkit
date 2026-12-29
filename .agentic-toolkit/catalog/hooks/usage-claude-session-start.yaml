@@ -1,0 +1,17 @@
+name: usage-claude-session-start
+description: Start the usage Collector and register the session when a Claude Code session starts.
+platforms: [claude]
+event: SessionStart
+handler:
+  type: command
+  command: |
+    export PATH="$HOME/.local/bin:$PATH"
+    command -v agtk >/dev/null 2>&1 || exit 0
+
+    # A hook's output enters the session, so both calls are silent. The hook
+    # input on stdin belongs to `session init`, which `monitor start` must not
+    # consume and whose failure must not skip it.
+    agtk monitor start </dev/null >/dev/null 2>&1
+    agtk session init CLAUDE >/dev/null 2>&1
+    exit 0
+timeout: 30

@@ -1,0 +1,7 @@
+description: |
+  Usage stack — measures what a Claude Code session spends. A session-start hook starts the
+  Collector and registers the session, and a prompt-submit hook reports each prompt's ids.
+  Both do nothing on a machine without agtk. Claude-only and opt-in.
+hooks:
+  - usage-claude-session-start
+  - usage-claude-user-prompt-submit
