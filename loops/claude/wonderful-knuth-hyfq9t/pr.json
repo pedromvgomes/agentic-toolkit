@@ -43,17 +43,356 @@
     }
   ],
   "created": "2026-12-29T03:05:08Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14-17",
+        "source/toolkit/internal/collector/server.go:194-212",
+        "source/toolkit/internal/collector/forward.go:38-51",
+        "source/toolkit/internal/collector/children.go:254-258",
+        "source/toolkit/internal/monitor/run.go:23-31"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The machine has usage.outbox_max_bytes: 0 and an ingest that does not answer. The user updates agtk while sessions are running, then opens a new session. Claude Code runs the rendered SessionStart hook. `monitor start` sees a Collector of another version (start.go:176, 198), sends SIGTERM and waits for it to exit. The old Collector may drain for up to 4*request_timeout+5s = 45s (run.go:29-31). At 30s Claude Code kills the hook. The old Collector has closed its port and exits, `spawn` (start.go:204) is never reached, and `session init` never ran. A second session opened at the same time waits on the monitor lock and is killed the same way. The one unconfirmed step is that the timeout kill reaches the agtk child and not only the shell.",
+        "fingerprint": "5d3d74345425",
+        "issue": "The hook runs `monitor start` before `session init` under one 30-second budget, but the bounds inside `monitor start` are longer than that. It waits up to 60s or more for the monitor lock (DefaultLockBound, start.go:128-133), at least 40s for an old Collector to exit (StopWaitFor, stop.go:292), and then up to 10s for the new one to answer. A hook killed in that window loses two things. `session init` never runs, so the session gets no AGTK_SESSION_ID and no registration. If the old Collector was already signalled, the replacement is never spawned, so every other running session on the machine silently loses its usage events until a later session start. The change records this in a memory candidate and partly in the guide's Limits, but ships it unmitigated.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewed_head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "roots": [
+          5081390384
+        ],
+        "severity": "AMBER",
+        "start_line": 17
+      },
+      "fingerprint": "5d3d74345425",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 17,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "Ingest accepts the connection and does not answer while a Collector is being replaced",
+          "line": "source/toolkit/internal/collector/forward.go:48"
+        },
+        {
+          "condition": "A child session's settlement is under way and outlasts the handler's send",
+          "line": "source/toolkit/internal/collector/children.go:256"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+      "reachable_by": null,
+      "reason": "The old Collector outlasts the hook's 30 seconds only when two unlikely conditions meet, and the loss is unreported usage events.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:timeout-ordering",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14-17",
+        "source/toolkit/internal/collector/server.go:194-212",
+        "source/toolkit/internal/collector/forward.go:38-51",
+        "source/toolkit/internal/collector/children.go:254-258",
+        "source/toolkit/internal/monitor/run.go:23-31"
+      ],
+      "finding": {
+        "category": "correctness:timeout-ordering",
+        "failure_scenario": "agtk is updated while a collector of the old version is running and has slow sends in flight to an unresponsive ingest service. A new Claude Code session starts, and Claude Code runs this rendered SessionStart hook. `monitor start` sees a version mismatch (source/toolkit/internal/monitor/start.go:198), sends SIGTERM and waits in awaitExit (stop.go:245). The old collector closes its listener at once and drains for more than 30s. Claude Code kills the hook at 30s. The old collector then exits, no replacement was spawned, and `session init` was never reached. Every already registered session now exports to a closed port and loses its rows until some later session start brings a collector up. A second session started meanwhile blocks on the monitor lock and can also time out before `session init`.",
+        "fingerprint": "ddc147047a05",
+        "issue": "The hook runs `agtk monitor start` synchronously before `agtk session init`, under a 30 second hook timeout, but `monitor start` can legitimately block for longer than that. It waits up to 60s for the monitor lock (DefaultLockBound), up to about 55s for an old collector to exit (StopWaitFor with the default 10s request timeout), then up to 10s for the new one. If the hook is killed in that window, `session init` never runs, so the session is neither registered nor given AGTK_SESSION_ID. If the kill lands after the old collector got SIGTERM and before the replacement is spawned, no collector is left for any session on the machine. Usage rows are lost with nothing printed. The Limits section of docs/USAGE-MONITORING.md mentions only that the starting session goes unmeasured, not that other running sessions lose their collector or that sessions queued on the lock are affected too.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewed_head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "roots": [
+          5081390391
+        ],
+        "severity": "AMBER",
+        "start_line": 16
+      },
+      "fingerprint": "ddc147047a05",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 16,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "Ingest accepts the connection and does not answer while a Collector is being replaced",
+          "line": "source/toolkit/internal/collector/forward.go:48"
+        },
+        {
+          "condition": "A child session's settlement is under way and outlasts the handler's send",
+          "line": "source/toolkit/internal/collector/children.go:256"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+      "reachable_by": null,
+      "reason": "The old Collector outlasts the hook's 30 seconds only when two unlikely conditions meet, and the loss is unreported usage events.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "1c30494138e98d1dce4a960402839e457b883959",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A user adopts the stack and has an ingest token, but the spawned Collector exits before it serves, for example because its state store cannot be opened. On every SessionStart (startup, resume, clear, compact) the hook runs `monitor start`, and awaitStarted polls for the whole DefaultStartWait of 10s (start.go:20, 293-327) before failing silently. Each session start is delayed by about 10s, against the documented promise.",
+        "fingerprint": "4af5d38ff334",
+        "issue": "The guide says both hooks never block a session, and docs/USAGE-MONITORING.md and REFERENCE.md repeat it. The SessionStart hook is synchronous: the new render test asserts it is not async. `agtk monitor start` waits in the foreground for up to 10s for the Collector to answer, and longer when it replaces one or waits for the lock, up to the hook's 30s timeout. The Limits section says only that such a session goes unmeasured, not that its start is held up. A user who meets a slow start has been told the hooks cannot be the cause, and the hooks print nothing.",
+        "origin": "introduced",
+        "path": "docs/CONSUMER-GUIDE.md",
+        "reviewed_head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "roots": [
+          5081390398
+        ],
+        "severity": "AMBER",
+        "start_line": 1318
+      },
+      "fingerprint": "4af5d38ff334",
+      "fix_files": [
+        "docs/CONSUMER-GUIDE.md",
+        "docs/USAGE-MONITORING.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1318,
+      "loses": "A user with a slow session start is told the hooks cannot be the cause.",
+      "needs": [
+        {
+          "condition": "The spawned Collector exits before it serves, so the start wait runs out",
+          "line": "source/toolkit/internal/monitor/run.go:81"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/CONSUMER-GUIDE.md",
+      "reachable_by": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14",
+      "reason": "The guides say the hooks never fail a session and that the session-start hook can hold its start for up to 30 seconds.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "time": "2026-12-29T03:07:13Z"
+      },
+      "accepted_by": "the owner answered \"yes\" in the session to accepting this risk",
+      "category": "security",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security",
+        "failure_scenario": "A cloud environment is set up as docs/USAGE-MONITORING.md describes, with AGTK_USAGE_TOKEN as an environment variable. A model in that session follows injected text from a file it reads, prints the variable and sends it out. The holder can then post fabricated usage rows to the owner's ingest until the token is revoked. In the documented GitHub Actions job the token is readable from the Collector's process instead.",
+        "fingerprint": "614c00e8dd96",
+        "issue": "This row adds a newly accepted risk, which review-notes/threat-model.md asks to have filed so the owner confirms it. It loosens the document's own rule that \"A model run gets no credential it does not need\" (Mechanisms to reuse), which `usagetoken.Withhold` and `DenyTools` enforce for the runs agtk starts. For CI jobs and cloud containers it accepts that the model can read the ingest token. Whoever steers that model gains the power to write usage rows to the owner's ingest until the token is revoked. They already run code as the same user in that job or container, so the added access is limited to that write-only token.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "roots": [
+          5081390404
+        ],
+        "severity": "AMBER",
+        "start_line": 138
+      },
+      "fingerprint": "614c00e8dd96",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 138,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts that a model in a CI job or cloud container can read the ingest token.",
+      "risk": "A model steered by text it reads takes the token and submits forged usage rows under the owner's name until it is revoked.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "time": "2026-12-29T03:07:11Z"
+      },
+      "accepted_by": "the owner answered \"yes\" in the session to accepting this risk",
+      "category": "security:accepted-risk",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:accepted-risk",
+        "failure_scenario": "A repository adopts the recipe in docs/USAGE-MONITORING.md. The 'Start the Collector' step sets AGTK_USAGE_TOKEN, and collectorEnv (source/toolkit/internal/monitor/start.go:255-263) passes it to the detached Collector. usagetoken.Withhold only unsets the variable inside the Go process, so it stays in that process's initial environment. The later 'Run Claude' step runs as the same user. Text injected through repository content makes the model read /proc/<collector pid>/environ and send the token out. The holder can then post forged usage rows under the owner's login until someone revokes the token. In the cloud recipe the token is directly in the model's own environment.",
+        "fingerprint": "8c84623aa606",
+        "issue": "The change adds a newly accepted risk to the threat model: a model running in CI or a cloud container may read the ingest token. The base accepts token exposure only for a Codex run reading the token file. This row extends it to every Claude session under the documented GitHub Actions and cloud recipes, through the environment or the Collector's process. review-notes/threat-model.md says a newly accepted risk must be confirmed by the owner. Whoever steers the model already runs commands as the same user in that job or container. The token adds only the ability to write usage rows to the ingest service, including from elsewhere, until it is revoked. The open question is whether that gap is worth closing where it starts, for example with a short-lived or per-job token.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+        "roots": [
+          5081390413
+        ],
+        "severity": "AMBER",
+        "start_line": 138
+      },
+      "fingerprint": "8c84623aa606",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 138,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts that a model in a CI job or cloud container can read the ingest token.",
+      "risk": "A model steered by text it reads takes the token and submits forged usage rows under the owner's name until it is revoked.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "category": "conventions:domain-vocabulary",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "e5dd32202c97",
+      "fix_files": [],
+      "line": 74,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "docs/USAGE-MONITORING.md",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:least-privilege",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "96a16f6686a2",
+      "fix_files": [],
+      "line": 104,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "docs/USAGE-MONITORING.md",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "5c9e66ab760e",
+      "fix_files": [],
+      "line": 203,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/tests/usage_flow_test.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-29T03:05:08Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "2fc7f29e1cd136b6e53d0629ec96cbcf15b51659",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "1c30494138e98d1dce4a960402839e457b883959"
+      ],
+      "fingerprints": [
+        "4af5d38ff334",
+        "5d3d74345425",
+        "614c00e8dd96",
+        "8c84623aa606",
+        "ddc147047a05"
+      ],
+      "head_after": "1c30494138e98d1dce4a960402839e457b883959",
+      "head_before": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+      "pass": 1,
+      "recorded": "2026-12-29T03:10:41Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
