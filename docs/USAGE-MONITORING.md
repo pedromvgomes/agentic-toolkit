@@ -77,8 +77,10 @@ Collector keeps running in later steps. The step that runs Claude Code does not 
 its environment: the hook's own `agtk monitor start` fails quietly there, and the Collector already
 running serves the session.
 
-Store `AGTK_USAGE_TOKEN` (the token `agtk usage login <endpoint> --print` prints) and
-`ANTHROPIC_API_KEY` as secrets, and replace `vX.Y.Z` with the `agtk` release to install.
+Create a GitHub environment named `claude`, restrict its deployment branches to the default
+branch, and store `AGTK_USAGE_TOKEN` (the token `agtk usage login <endpoint> --print` prints) and
+`ANTHROPIC_API_KEY` as secrets of that environment, not of the repository: `workflow_dispatch` can
+run any branch's version of the job. Replace `vX.Y.Z` with the `agtk` release to install.
 
 ```yaml
 name: claude
@@ -92,6 +94,7 @@ permissions:
 jobs:
   claude:
     runs-on: ubuntu-latest
+    environment: claude
     env:
       AGTK_VERSION: vX.Y.Z
       # Forward each export at once: the job's disk is lost with the job.
