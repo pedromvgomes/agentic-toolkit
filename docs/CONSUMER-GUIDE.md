@@ -1315,7 +1315,8 @@ on the machine can post to it.
 **The `usage` stack** (`.agentic-toolkit/catalog/stacks/usage.yaml`) is how a repository adopts
 collection. It renders two Claude Code hooks: at `SessionStart`, `agtk monitor start` and then
 `agtk session init CLAUDE`; at `UserPromptSubmit`, `agtk session prompt`. Both are silent and never
-block or fail a session, and the stack sets no environment variable. It is opt-in and no other stack
+fail a session, and the stack sets no environment variable. The session-start hook can hold a
+session's start for up to 30 seconds while the Collector starts or is replaced. It is opt-in and no other stack
 extends it. [Usage monitoring](USAGE-MONITORING.md) is the guide to adopting it on a developer
 machine, in GitHub Actions and in a cloud container, and to what leaves the machine.
 

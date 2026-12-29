@@ -5,7 +5,8 @@ Claude Code hooks: one starts the **Collector** and registers the session when t
 the other reports each submitted prompt's ids so that work done in the background counts to the
 right skill. It is opt-in: no other stack extends it.
 
-The hooks never block or fail a session, and print nothing into it. On a machine without `agtk`, or
+The hooks never fail a session, and print nothing into it. A session's start can wait for the
+Collector to start or be replaced, usually briefly and at most 30 seconds. On a machine without `agtk`, or
 without an ingest token, they do nothing you can see. `agtk monitor status` is where a failure is
 explained. The Collector's settings, commands and limits are in the
 [consumer guide](CONSUMER-GUIDE.md#the-collector).
@@ -215,8 +216,10 @@ environment, can read it. It can write usage rows, can read nothing, and can be 
 - A lost export is a gap. Nothing is recovered from transcripts.
 - `agtk code-review` or `agtk memory curate` run from a plain terminal is not measured, and Codex
   runs are not.
-- The session-start hook has 30 seconds. Replacing a stuck Collector can take longer, and the
-  session then goes unmeasured until it is resumed, cleared or compacted.
+- The session-start hook has 30 seconds, and holds the session's start while it runs. Replacing a
+  stuck Collector can take longer. The session then goes unmeasured until it is resumed, cleared or
+  compacted, and a replacement cut off there can leave no Collector running, so other sessions on
+  the machine go unmeasured until a later session start.
 - On a developer machine the token is in a file only your user can read, which includes anything
   running as you.
 

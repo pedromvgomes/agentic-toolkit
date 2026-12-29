@@ -297,8 +297,8 @@ newer release exists, 0 when up to date and 1 for a dev build. Usage errors exit
 The opt-in `usage` stack
 (`github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/usage.yaml@main` under
 `stacks:`) renders two Claude Code hooks: at `SessionStart`, `agtk monitor start` then `agtk session
-init CLAUDE`; at `UserPromptSubmit`, `agtk session prompt`. Both are silent, never block or fail a
-session and set no environment variable, so a machine still needs `agtk usage login` and `agtk
+init CLAUDE`; at `UserPromptSubmit`, `agtk session prompt`. Both are silent, never fail a session
+(the first can hold its start for up to 30 seconds) and set no environment variable, so a machine still needs `agtk usage login` and `agtk
 monitor init`. Adoption on a developer machine, in GitHub Actions and in a cloud container, and what
 leaves the machine, are in [`docs/USAGE-MONITORING.md`](https://github.com/pedromvgomes/agentic-toolkit/blob/main/docs/USAGE-MONITORING.md).
 
