@@ -26,10 +26,16 @@
       "tried": []
     }
   ],
-  "created": "2026-12-29T03:03:31Z",
+  "created": "2026-12-29T03:05:08Z",
   "entries": [],
   "max": 5,
-  "open": null,
+  "open": {
+    "head": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-29T03:05:08Z",
+    "step": "pass"
+  },
   "phase": "pr",
   "steps": [],
   "unreliable": null,
