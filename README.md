@@ -91,8 +91,7 @@ make install    # go install with the same ldflags
 ```
 
 The Worker in `source/worker` is a separate npm project that the Makefile does not cover. It needs
-Node 22.19 or later (`.node-version` pins one) and npm 11.10 or later, and `npm ci` fails on an
-older npm. The npm bundled with Node 22 is older, so upgrade it with `npm install -g npm@11`. From
+Node 26 or later (`.node-version` pins one), and `npm ci` fails on an older Node. From
 `source/worker`:
 
 ```bash

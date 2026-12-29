@@ -35,9 +35,8 @@ before writing about any of those concepts. Terms there are precise and words li
 Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo root, so a bare
 `go test ./...` from the root finds no module — use the Makefile, or `go -C source/toolkit`.
 
-The Makefile covers the Go module only. The Worker has its own npm scripts and needs Node 22.19 or
-later (`source/worker/.node-version` pins one) and npm 11.10 or later. The npm bundled with Node 22
-is older, so upgrade it with `npm install -g npm@11`:
+The Makefile covers the Go module only. The Worker has its own npm scripts and needs Node 26 or
+later (`source/worker/.node-version` pins one):
 
 - **Install**: `npm --prefix source/worker ci`
 - **Test**: `npm --prefix source/worker test`
