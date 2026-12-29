@@ -6,9 +6,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:licence-policy",
+      "check_reason": "Nothing supplies a copyleft Go module; possible but not reached. Dependabot bumps can merge past the referral, so 'a person reads it' holds only for a hand-made addition.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/go.mod:12-39",
@@ -56,9 +57,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:policy-loosened",
+      "check_reason": "The unattended path is real but no required module relicensing reaches it.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/go.mod:12-39",
@@ -106,9 +108,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:test-coverage",
-      "commit": null,
+      "check_reason": "An existing issue does not justify a deferral; this change introduces the ungated project.",
+      "commit": "0c6c96160eef45f2882d4a87e77a093d267955a0",
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         ".github/workflows/ci-test.yml:29",
@@ -141,23 +144,24 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "fixed",
       "pass": 1,
       "path": "source/worker/package.json",
       "reachable_by": ".github/workflows/ci-test.yml:29",
       "reason": "CI jobs for the Worker are the work of #172; this change adds no CI workflow.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "the ci-test worker job fails on a Worker type error or failing test",
       "tracked": null
     },
     {
       "acceptance": null,
       "accepted_by": null,
       "category": "security:dependency-monitoring",
+      "check_reason": "The dependabot list is outside the change, and npm bumps would auto-merge untested until CI runs the Worker.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".gt-repo.yaml:19-23",
@@ -204,9 +208,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:dependency-updates",
+      "check_reason": "Same cause and scope as 69a7dd55d3a0.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".gt-repo.yaml:19-23",
@@ -253,9 +258,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:observability",
+      "check_reason": "Nothing in the tree deploys the Worker.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/worker/wrangler.jsonc:10-12",
@@ -334,13 +340,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "1c9d72b25299691d6c7b49164d59890c61dcf1c5",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-29T12:54:46Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "8442dbb2e4e0289e60d06eda79c4fb53fd4ed407",
   "phase": "pr",
   "steps": [
@@ -361,6 +361,28 @@
       "step": "pass",
       "unfixed": [],
       "warnings": []
+    },
+    {
+      "commits": [
+        "0c6c96160eef45f2882d4a87e77a093d267955a0"
+      ],
+      "fingerprints": [
+        "3ac60cda8e2b",
+        "447eccedc74a",
+        "69a7dd55d3a0",
+        "bef00d6de3d9",
+        "d49cc98fcacc",
+        "ea81521083c3"
+      ],
+      "head_after": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+      "head_before": "1c9d72b25299691d6c7b49164d59890c61dcf1c5",
+      "pass": 1,
+      "recorded": "2026-12-29T12:56:47Z",
+      "step": "check",
+      "unfixed": [],
+      "warnings": [
+        "ea81521083c3: fixed by 0c6c96160eef, which touches none of source/worker/package.json"
+      ]
     }
   ],
   "unreliable": null,
