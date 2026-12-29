@@ -1810,6 +1810,7 @@ func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 		".claude/skills/review-implementation/SKILL.md": {
 			"stop and ask the owner whether to raise it: on their yes run `agtk code-review loop raise --phase local --max <n>`, and never run it unasked",
 			"On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask the owner whether to raise it.",
+			"With nobody present, ask nothing: report that command and return to the caller.",
 		},
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"Raising an existing phase's cap is the owner's decision: when they ask for it, run `agtk code-review loop raise --phase <phase> --max <n>`, and never unasked. The command is outside the pre-approved triage group",

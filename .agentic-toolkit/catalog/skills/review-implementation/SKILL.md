@@ -153,8 +153,9 @@ report the standing findings, and say the loop stalled rather than that it was c
 call for different things from whoever reads it.
 
 **Capped.** `next` is `capped`: the last pass the cap allows landed fixes no review has read.
-Stop and report them, and ask the owner whether to raise the cap: on their yes run
+Stop and report them. With a person present, ask whether to raise the cap: on their yes run
 `agtk code-review loop raise --phase local --max <n>` and go on with the loop; never run it unasked.
+With nobody present, ask nothing: report that command and return to the caller.
 
 The loop reaches stalled and capped through the Dismissal check whenever a dismissal or deferral
 awaits it: `status` answers `check` with `then` first, and the check runs before the stop, as
