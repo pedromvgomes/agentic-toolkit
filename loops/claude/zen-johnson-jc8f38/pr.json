@@ -1,17 +1,161 @@
 {
   "branch": "claude/zen-johnson-jc8f38",
   "created": "2026-12-29T06:08:56Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:upgrade-compatibility",
+      "commit": "babe45ab7dcae1c01ce454aa17c0a4c6db048852",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewloop/question.go:136"
+      ],
+      "finding": {
+        "category": "correctness:upgrade-compatibility",
+        "failure_scenario": "With v0.37.0, a `pr` phase ends capped and `agtk code-review ask` saves a question `{step: \"cap\", closed: false, thread: N}` to `loops/<branch>/pr.json` on `agtk-state`. The machine or CI then upgrades to this version. Somebody runs `agtk pr wait owner/repo#N`, which is documented to run in any directory without a checkout. `loopQuestions` (prwait.go:292-296) parses the stored question and passes `Open: !q.Closed`, which is true, so `prwait.Wait` finishes with `QuestionOpen` (exit 9) although every check passed. It repeats on every run until `ask` or `answers --apply` is run from a checkout of the head branch, because only `loadAsking`'s `CloseQuestions` closes the stale question. Resolving the thread does not help, because an open question is reported whether or not its thread is resolved. At the base the same state exits 0; the deleted assertion in tests/prwait_test.go covered exactly this.",
+        "fingerprint": "a8a1f6c31e1b",
+        "issue": "`agtk pr wait` now treats every question that is not closed as one the loop waits for. That includes the `step: \"cap\"` offers that the released v0.37.0 (CHANGELOG, #747) saved to `agtk-state` with `closed: false`. Such an offer held nothing before (`q.Waits()` excluded the cap). After the upgrade it turns a finished, green pull request into exit 9, `question-open`, for a question the loop no longer has.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prwait.go",
+        "reviewed_head": "404491c840f3f98117134d925b35cd1a4caa5889",
+        "roots": [
+          5082530903
+        ],
+        "severity": "AMBER",
+        "start_line": 295
+      },
+      "fingerprint": "a8a1f6c31e1b",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/question.go",
+        "source/toolkit/internal/reviewloop/question_test.go",
+        "source/toolkit/internal/cli/tests/prwait_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 295,
+      "loses": "Whoever waits on a finished, green pull request gets exit 9 for a question the loop does not ask.",
+      "needs": [
+        {
+          "condition": "A cap offer an earlier version saved is still open when agtk is upgraded",
+          "line": "docs/adr/0076-the-owners-word-raises-the-cap.md:16"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/prwait.go",
+      "reachable_by": "source/toolkit/CHANGELOG.md:12",
+      "reason": "A stored question about no loop step reads closed.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestPRWait/question tests added in prwait_test.go and question_test.go",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:lost-answer",
+      "commit": "76c83c1b76c8b1cc9f484aede55879e304bb4862",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_ask.go:363"
+      ],
+      "finding": {
+        "category": "correctness:lost-answer",
+        "failure_scenario": "v0.37.0 posted the cap offer on a pull request and the owner replied `agtk: more` or `agtk: stop`. This version is installed before the reply is applied. The skills run `agtk code-review answers --pr N --apply` first. `askingOf` no longer yields a cap question, so `loadAsking` marks the stored one closed and `applyAnswers` returns at the `len(asking.questions) == 0` branch before `ReadCommentThreads`. It prints \"Nothing to apply: the loop waits for no answer on this pull request.\" and the closed question is saved. The phase stays `capped` after a `more`, and is not `stopped` after a `stop`, so a later `loop raise` reopens it. Because `ledger.Questions()` is not empty, the command also goes on to `unlabelNeedsHuman`. With no token that makes it exit 1 over a label the cap offer never added, a case the base handled through `labelled`.",
+        "fingerprint": "2ca0645a65d3",
+        "issue": "An owner's reply to a cap offer that v0.37.0 already posted is discarded without a word. That thread tells the owner that `agtk: more` gives two more passes and `agtk: stop` ends the loop. After the upgrade, `answers --apply` closes the question without reading its thread and prints that the loop waits for no answer. An `agtk: stop` is lost the same way, so a loop its owner ended can be continued.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_answers.go",
+        "reviewed_head": "404491c840f3f98117134d925b35cd1a4caa5889",
+        "roots": [
+          5082531053
+        ],
+        "severity": "AMBER",
+        "start_line": 113
+      },
+      "fingerprint": "2ca0645a65d3",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_ask.go",
+        "source/toolkit/internal/cli/codereview_answers.go",
+        "source/toolkit/internal/cli/codereview_answers_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 113,
+      "loses": "The pull request's owner, whose reply on the offer is dropped without being told.",
+      "needs": [
+        {
+          "condition": "agtk is upgraded while an offer an earlier version posted is still unsettled",
+          "line": "docs/adr/0076-the-owners-word-raises-the-cap.md:16"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/codereview_answers.go",
+      "reachable_by": "source/toolkit/CHANGELOG.md:12",
+      "reason": "The command that closes the offer says no reply is applied and names loop raise.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnOfferForNoStepIsWithdrawnOutLoud",
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "9f87dbb17c05",
+      "fix_files": [],
+      "line": 3,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "docs/adr/0076-the-owners-word-raises-the-cap.md",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "404491c840f3f98117134d925b35cd1a4caa5889",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-29T06:08:56Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "2fc7f29e1cd136b6e53d0629ec96cbcf15b51659",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "babe45ab7dcae1c01ce454aa17c0a4c6db048852",
+        "76c83c1b76c8b1cc9f484aede55879e304bb4862"
+      ],
+      "fingerprints": [
+        "2ca0645a65d3",
+        "a8a1f6c31e1b"
+      ],
+      "head_after": "76c83c1b76c8b1cc9f484aede55879e304bb4862",
+      "head_before": "404491c840f3f98117134d925b35cd1a4caa5889",
+      "pass": 1,
+      "recorded": "2026-12-29T06:21:12Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
