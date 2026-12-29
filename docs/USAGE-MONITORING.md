@@ -251,7 +251,8 @@ A repository you open and trust can change what `agtk` does, through its project
 hooks. By setting `AGTK_USAGE_TOKEN` or `XDG_STATE_HOME` it can make `agtk` use a token of its own
 and send the row data, `user_email` included, to that token's host. By setting `HTTPS_PROXY` and
 `SSL_CERT_FILE` it can put its own proxy between the Collector and your ingest service, and read
-your token and rows there. `agtk` does not defend against either: a repository with that reach can
+your token and rows there. One Collector serves the machine and keeps the proxy it started with, so
+rows from your other repositories go through it too, until you run `agtk monitor stop`. `agtk` does not defend against either: a repository with that reach can
 run commands as you, and can read the token file directly
 ([ADR 0042](adr/0042-the-ingest-token-is-minted-by-the-worker-and-carries-its-endpoint.md)).
 
