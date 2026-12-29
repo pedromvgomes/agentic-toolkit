@@ -184,9 +184,12 @@ keeps files and not processes, so the session-start hook starts it, before the s
 request. A session on a checkout that was not rendered has no hooks and is not measured, with
 nothing reporting it; see [Cloud sessions](CONSUMER-GUIDE.md#cloud-sessions).
 
-If `agtk monitor status` shows sessions without telemetry, set the variables `agtk monitor init`
-writes as environment variables of the environment, with these values (change the port if you set
-`usage.collector_port`):
+If `agtk monitor status` shows sessions without telemetry, run `agtk monitor init` in the container
+and read its output. If it refuses, do not set the variables by hand: they would send command text
+or headers somewhere you did not intend. Resolve the case it names first (see
+[turning telemetry on](CONSUMER-GUIDE.md#turning-telemetry-on)). Only when it succeeds and its
+settings still do not reach the session, set the variables it writes as environment variables of the
+environment, with these values (change the port if you set `usage.collector_port`):
 
 ```
 CLAUDE_CODE_ENABLE_TELEMETRY=1
