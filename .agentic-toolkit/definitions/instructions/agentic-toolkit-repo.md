@@ -36,7 +36,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
 `go test ./...` from the root finds no module — use the Makefile, or `go -C source/toolkit`.
 
 The Makefile covers the Go module only. The Worker has its own npm scripts and needs Node 26 or
-later (`source/worker/.node-version` pins one):
+later (`source/worker/.node-version` pins one) and npm 11.10.0 or later; with an older Node or npm,
+the install fails:
 
 - **Install**: `npm --prefix source/worker ci`
 - **Test**: `npm --prefix source/worker test`
