@@ -1,0 +1,17 @@
+{
+  "branch": "feat/backlog-156-worker-scaffold",
+  "created": "2026-12-29T12:52:33Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "1c9d72b25299691d6c7b49164d59890c61dcf1c5",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-29T12:52:33Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
