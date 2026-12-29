@@ -1,0 +1,17 @@
+{
+  "branch": "claude/zen-johnson-jc8f38",
+  "created": "2026-12-29T06:08:56Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "404491c840f3f98117134d925b35cd1a4caa5889",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-29T06:08:56Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
