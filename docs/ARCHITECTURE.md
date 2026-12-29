@@ -13,7 +13,9 @@ the catalog of definitions it is most often used with.
 
 ## Code map
 
-Everything in Go is under `source/toolkit/`; packages below are in its `internal/`.
+Everything in Go is under `source/toolkit/`; packages below are in its `internal/`. The usage ingest
+server is `source/worker/`, a TypeScript Cloudflare Worker over a D1 database, with its own npm
+scripts, tests and migrations. It shares no code with the Go module.
 
 ```mermaid
 flowchart LR

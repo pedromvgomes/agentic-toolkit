@@ -23,8 +23,10 @@ install:
 test:
 	$(GO) test ./...
 
+# gofmt takes the module, not the root: from the root it also reads, and
+# rewrites, Go files inside the Worker's installed npm packages.
 fmt:
-	gofmt -s -w .
+	gofmt -s -w source/toolkit
 
 # The generated schema docs land in docs/, outside the module, so the
 # generator finds the repo root by .git rather than by go.mod.
@@ -35,9 +37,9 @@ vet:
 	$(GO) vet ./...
 
 check: fmt vet test
-	@unformatted=$$(gofmt -s -l .); \
+	@unformatted=$$(gofmt -s -l source/toolkit); \
 	if [ -n "$$unformatted" ]; then \
-	  echo "gofmt -s -l . is not clean:"; echo "$$unformatted"; exit 1; \
+	  echo "gofmt -s -l source/toolkit is not clean:"; echo "$$unformatted"; exit 1; \
 	fi
 
 # The white plate is injected ahead of the artwork rather than kept in a second

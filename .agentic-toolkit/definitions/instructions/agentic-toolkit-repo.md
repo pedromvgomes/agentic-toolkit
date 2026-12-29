@@ -9,7 +9,8 @@ settings) from source repos into consumer repos, and drives a repo-resident memo
 multi-model code-review flow. Two things in one repo: a catalog of definitions under
 `.agentic-toolkit/catalog/` plus shareable stacks in `.agentic-toolkit/catalog/stacks/` bundling them, and the `agtk` CLI that consumer repos run
 to render a chosen stack into their platform's native layout (`.claude/`, `CLAUDE.md`,
-`.agents/`, `AGENTS.md`, `.codex/`).
+`.agents/`, `AGENTS.md`, `.codex/`). Beside them, `source/worker/` holds the usage ingest server, a
+TypeScript Cloudflare Worker.
 
 Full documentation: [README.md](README.md), [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md).
 
@@ -25,7 +26,7 @@ before writing about any of those concepts. Terms there are precise and words li
 - **Install**: `make install`
 - **Test**: `make test` (`go -C source/toolkit test ./...`)
 - **Single test / package**: `go -C source/toolkit test ./internal/cli/tests -run TestName`
-- **Format**: `make fmt` (`gofmt -s -w .`)
+- **Format**: `make fmt` (`gofmt -s -w source/toolkit`)
 - **Regenerate the schema docs**: `make generate` — `docs/SCHEMA.md` and
   `docs/CONFIG-SCHEMA.md` are generated from the structs and committed
 - **Vet**: `make vet`
@@ -33,6 +34,13 @@ before writing about any of those concepts. Terms there are precise and words li
 
 Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo root, so a bare
 `go test ./...` from the root finds no module — use the Makefile, or `go -C source/toolkit`.
+
+The Makefile covers the Go module only. The Worker has its own npm scripts and needs Node 22.19 or
+later (`source/worker/.node-version` pins one):
+
+- **Install**: `npm --prefix source/worker ci`
+- **Test**: `npm --prefix source/worker test`
+- **Full check** (lint + typecheck + test + build): `npm --prefix source/worker run check`
 
 ## Project structure
 
@@ -129,6 +137,9 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   until the user deletes it
 - `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
   `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
+- `source/worker/` — the usage ingest server, a Cloudflare Worker over a D1 database, outside the
+  Go module: `src/` (the router and its routes), `test/` (Vitest, run inside the Workers runtime),
+  `migrations/` (the D1 schema) and `wrangler.jsonc`
 
 ## Definitions catalog
 
@@ -142,6 +153,7 @@ stack lists is never opened and never reported: adding the file is not adding th
 
 ### Always do
 - Run `make check` before considering a change to Go code done
+- Run `npm --prefix source/worker run check` before considering a change to the Worker done
 - Look up unfamiliar domain terms in [CONTEXT.md](CONTEXT.md) rather than guessing a synonym
 - Check `docs/adr/` before revisiting a decision that already has one
 - Keep a skill's `SKILL.md` under the size budget in `source/toolkit/internal/cli/tests/skill_size_budget_test.go`;

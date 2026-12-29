@@ -58,6 +58,10 @@ agentic-toolkit/
     cmd/agtk/           # CLI entrypoint
     internal/           # CLI implementation (private packages)
     tools/              # code generators run via `go generate`
+  source/worker/        # the usage ingest server, a TypeScript Cloudflare Worker
+    src/                # the router and its routes
+    test/               # tests, run inside the Workers runtime
+    migrations/         # D1 database migrations
   docs/                 # guides, ADRs, release notes, SCHEMA.md and CONFIG-SCHEMA.md
   .agentic-toolkit/     # the Toolkit namespace
     manifest.yaml       # this repo's entry manifest, and lock.yaml beside it
@@ -85,6 +89,18 @@ Requires Go 1.26+. Use the Makefile so the binary is stamped with `git describe`
 make build      # writes ./bin/agtk
 make install    # go install with the same ldflags
 ```
+
+The Worker in `source/worker` is a separate npm project that the Makefile does not cover. It needs
+Node 22.19 or later (`.node-version` pins one). From `source/worker`:
+
+```bash
+npm ci              # install the locked dependencies
+npm test            # run the tests in a local Workers runtime
+npm run check       # lint, typecheck, test and build
+npx wrangler dev    # serve it locally, with GET /health reporting on its database
+```
+
+None of these needs a Cloudflare account.
 
 ## Releases
 

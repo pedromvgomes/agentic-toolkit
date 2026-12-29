@@ -35,3 +35,7 @@ excludes:
 # too. The toolkit component's render tests run the helper in scratch
 # repositories, and no lydite component builds Python or JavaScript.
   - ".agentic-toolkit/catalog/skills/repo-code-review/scripts/**"
+
+# The usage ingest Worker is a TypeScript project that its own npm scripts lint,
+# typecheck, test and build, and no lydite component runs them.
+  - "source/worker/**"
