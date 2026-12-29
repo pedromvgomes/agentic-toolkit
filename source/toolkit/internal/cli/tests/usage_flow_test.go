@@ -81,8 +81,8 @@ func (in *flowIngest) received() ([]usagerow.Row, []string) {
 }
 
 // startFlowSession runs the session-start hook command as Claude Code would,
-// with agtk installed where the hook looks for it, and returns the collector's
-// port and the state directory. The collector it starts is stopped when the
+// with agtk installed where the hook looks for it, and returns the monitor home,
+// which holds the collector's port, and the state directory. The collector it starts is stopped when the
 // test ends.
 func startFlowSession(t *testing.T, agtk, hook string, in *flowIngest, usage string) (h *monitorHome, state string) {
 	t.Helper()

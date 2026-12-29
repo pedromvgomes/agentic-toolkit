@@ -113,9 +113,10 @@ address, a name or another contact detail as an ID is the caller's error.
 - **Credentials** each have one package that reads them: `internal/githubapp` for the App,
   `internal/usagetoken` for the ingest token. `credential_surface_test.go` in `internal/cli/tests` keeps
   other packages from reaching them; add a new package to its lists.
-- **A model run `agtk` starts** gets no credential it does not need: `usagetoken.Withhold` and
-  `provider.WithholdCredentials` unset them, and `usagetoken.DenyTools` closes the token file. Its read
-  tools are granted for one directory, never for every file.
+- **A model run** gets no credential it does not need; the exceptions are under "Accepted risks". For a
+  run `agtk` starts, `usagetoken.Withhold` and `provider.WithholdCredentials` unset them, and
+  `usagetoken.DenyTools` closes the token file. Its read tools are granted for one directory, never for
+  every file.
 - **A command that takes outside text** gets it in an argument list or on stdin, never in a shell string.
 - **A GitHub client holding the user's token** has no method that posts (ADR 0019).
 - **A stored secret in CI** is used only through a GitHub environment, and only one protected to the
