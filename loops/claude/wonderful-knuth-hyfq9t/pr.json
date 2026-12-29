@@ -1,0 +1,37 @@
+{
+  "branch": "claude/wonderful-knuth-hyfq9t",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "correctness:timeout-ordering",
+        "confidence": "medium",
+        "corroboration": 1,
+        "end_line": 17,
+        "evidence": "    agtk monitor start </dev/null >/dev/null 2>&1\n    agtk session init CLAUDE >/dev/null 2>&1\n    exit 0\ntimeout: 30",
+        "failure_scenario": "agtk is updated while a collector of the old version is running and has slow sends in flight to an unresponsive ingest service. A new Claude Code session starts, and Claude Code runs this rendered SessionStart hook. `monitor start` sees a version mismatch (source/toolkit/internal/monitor/start.go:198), sends SIGTERM and waits in awaitExit (stop.go:245). The old collector closes its listener at once and drains for more than 30s. Claude Code kills the hook at 30s. The old collector then exits, no replacement was spawned, and `session init` was never reached. Every already registered session now exports to a closed port and loses its rows until some later session start brings a collector up. A second session started meanwhile blocks on the monitor lock and can also time out before `session init`.",
+        "fingerprint": "ddc147047a05",
+        "id": "f1",
+        "issue": "The hook runs `agtk monitor start` synchronously before `agtk session init`, under a 30 second hook timeout, but `monitor start` can legitimately block for longer than that. It waits up to 60s for the monitor lock (DefaultLockBound), up to about 55s for an old collector to exit (StopWaitFor with the default 10s request timeout), then up to 10s for the new one. If the hook is killed in that window, `session init` never runs, so the session is neither registered nor given AGTK_SESSION_ID. If the kill lands after the old collector got SIGTERM and before the replacement is spawned, no collector is left for any session on the machine. Usage rows are lost with nothing printed. The Limits section of docs/USAGE-MONITORING.md mentions only that the starting session goes unmeasured, not that other running sessions lose their collector or that sessions queued on the lock are affected too.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewer": "unified",
+        "severity": "AMBER",
+        "start_line": 15,
+        "suggestion": "Raise the hook timeout above the longest lock, stop and start wait that `monitor start` can take with default settings, as the cloud-init hook does by setting 120 for its own worst case. If 30 seconds is kept on purpose, correct the Limits entry to say that every running session can lose its collector, not only the one starting.",
+        "unverified": false
+      },
+      "fingerprint": "ddc147047a05",
+      "outcome": "unfixed",
+      "reason": "Losing a Collector takes both a replacement of a running one and an ingest service that does not answer, and loses measurements only.",
+      "tried": []
+    }
+  ],
+  "created": "2026-12-29T03:03:31Z",
+  "entries": [],
+  "max": 5,
+  "open": null,
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
