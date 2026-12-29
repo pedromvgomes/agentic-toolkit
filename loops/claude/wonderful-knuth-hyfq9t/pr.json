@@ -83,9 +83,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The hook's fixed 30 seconds can cut a replacement off when usage.request_timeout is raised above it and ingest does not answer.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14-17",
@@ -130,7 +131,7 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "unfixed",
       "pass": 1,
       "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
       "reachable_by": null,
@@ -144,9 +145,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:timeout-ordering",
+      "check_reason": "The hook's fixed 30 seconds can cut a replacement off when usage.request_timeout is raised above it and ingest does not answer.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14-17",
@@ -191,7 +193,7 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "unfixed",
       "pass": 1,
       "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
       "reachable_by": null,
@@ -406,9 +408,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The hook's fixed 30 seconds can cut a replacement off when usage.request_timeout is raised above it and ingest does not answer.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14-17",
@@ -453,7 +456,7 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "unfixed",
       "pass": 2,
       "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
       "reachable_by": null,
@@ -719,9 +722,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The hook's fixed 30 seconds can cut a replacement off when usage.request_timeout is raised above it and ingest does not answer.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/forward.go:38-51",
@@ -764,7 +768,7 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "unfixed",
       "pass": 3,
       "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
       "reachable_by": null,
@@ -778,9 +782,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:timeout",
+      "check_reason": "The hook's fixed 30 seconds can cut a replacement off when usage.request_timeout is raised above it and ingest does not answer.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/forward.go:38-51",
@@ -823,7 +828,7 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "unfixed",
       "pass": 3,
       "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
       "reachable_by": null,
@@ -837,9 +842,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:credential-exposure",
+      "check_reason": "The writer of the project's settings already runs commands as the user, or the listener already has that reach.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/monitor/start.go:32-38",
@@ -888,9 +894,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security",
+      "check_reason": "The writer of the project's settings already runs commands as the user, or the listener already has that reach.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/config/config.go:47",
@@ -944,9 +951,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model-loosened",
+      "check_reason": "A program holding the port runs as the user and can already repoint the logs endpoint in the user's settings.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/monitor/start.go:172-175",
@@ -1098,9 +1106,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The hook's fixed 30 seconds can cut a replacement off when usage.request_timeout is raised above it and ingest does not answer.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/collector/forward.go:38-51",
@@ -1144,7 +1153,7 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "introduced",
-      "outcome": "dismissed",
+      "outcome": "unfixed",
       "pass": 4,
       "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
       "reachable_by": null,
@@ -1158,9 +1167,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:credential-exposure",
+      "check_reason": "The writer of the project's settings already runs commands as the user, or the listener already has that reach.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/monitor/start.go:32-38",
@@ -1362,9 +1372,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "The writer of the project's settings already runs commands as the user, or the listener already has that reach.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/adapters/claude/settings.go:82-95",
@@ -1413,9 +1424,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "The writer of the project's settings already runs commands as the user, or the listener already has that reach.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/adapters/claude/settings.go:82-95",
@@ -1462,52 +1474,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "325962bf521469a957f4edc76ee60538d965aee4",
-    "locks": {
-      "5d3d74345425": {
-        "verdict": "overturn"
-      },
-      "77ba0973d7ae": {
-        "verdict": "agree"
-      },
-      "87a191c4fdaa": {
-        "verdict": "agree"
-      },
-      "9329e5cf8a38": {
-        "verdict": "agree"
-      },
-      "d086ab67086c": {
-        "verdict": "overturn"
-      },
-      "ddc147047a05": {
-        "verdict": "overturn"
-      },
-      "fb3eac098f7b": {
-        "verdict": "agree"
-      }
-    },
-    "pass": 4,
-    "review_base": null,
-    "started": "2026-12-29T05:44:41Z",
-    "step": "check",
-    "violations": [
-      {
-        "at": "2026-12-29T05:51:06Z",
-        "errors": [
-          "other_commits 0 is a str, not an object"
-        ],
-        "head": "1a51d3bf9af3095b77296506a284c560ad7aa538"
-      },
-      {
-        "at": "2026-12-29T05:51:26Z",
-        "errors": [
-          "a7d5f93d883c: received no verdict"
-        ],
-        "head": "1a51d3bf9af3095b77296506a284c560ad7aa538"
-      }
-    ]
-  },
+  "open": null,
   "origin_base": "2fc7f29e1cd136b6e53d0629ec96cbcf15b51659",
   "phase": "pr",
   "refused_acceptances": [
@@ -1599,6 +1566,38 @@
       "recorded": "2026-12-29T05:44:30Z",
       "step": "pass",
       "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "1a51d3bf9af3095b77296506a284c560ad7aa538"
+      ],
+      "fingerprints": [
+        "5d3d74345425",
+        "77ba0973d7ae",
+        "87a191c4fdaa",
+        "9329e5cf8a38",
+        "a7d5f93d883c",
+        "d086ab67086c",
+        "ddc147047a05",
+        "fb3eac098f7b"
+      ],
+      "head_after": "1a51d3bf9af3095b77296506a284c560ad7aa538",
+      "head_before": "325962bf521469a957f4edc76ee60538d965aee4",
+      "other_commits": [
+        {
+          "commit": "1a51d3bf9af3095b77296506a284c560ad7aa538",
+          "reason": "The owner asked for the threat model and guide to say a collector's proxy carries every repository's rows."
+        }
+      ],
+      "pass": 4,
+      "recorded": "2026-12-29T05:51:56Z",
+      "step": "check",
+      "unfixed": [
+        "5d3d74345425",
+        "d086ab67086c",
+        "ddc147047a05"
+      ],
       "warnings": []
     }
   ],
