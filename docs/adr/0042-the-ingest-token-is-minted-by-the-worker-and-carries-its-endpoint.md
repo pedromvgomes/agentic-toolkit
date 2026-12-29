@@ -44,12 +44,15 @@ time would be unverified.
 
 ## What this does and does not defend
 
-The token reaches only the endpoint it names, so a repository that redirects where agtk looks for a
-token, by setting `AGTK_USAGE_TOKEN` or `XDG_STATE_HOME` in its project settings, obtains no credential
-of the user's. It can make agtk read a token of its own and send *row data* (project, repo, branch,
-account) to that token's host. A process whose environment is hostile has the same reach as one that
-replaces `PATH`, and this decision does not defend against it. The consumer guide states this in the same
-words, next to the list of fields that leave the machine.
+A token names its endpoint, so changing where agtk looks for a token, by setting `AGTK_USAGE_TOKEN`
+or `XDG_STATE_HOME` in a repository's project settings, does not send the user's token anywhere else.
+It does make agtk read a token of the repository's own and send *row data* (project, repo, branch,
+account) to that token's host. The endpoint in the token does not protect it from the process's
+environment: project settings that set `HTTPS_PROXY` and `SSL_CERT_FILE` put a proxy of the
+repository's between the collector and the endpoint, which reads the user's token and rows. A
+repository with that reach can also run commands as the user and read the token file, and this
+decision does not defend against either. The usage monitoring guide states this next to the list of
+fields that leave the machine.
 
 ## Considered options
 
