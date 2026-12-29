@@ -1464,10 +1464,42 @@
   "max": 5,
   "open": {
     "head": "325962bf521469a957f4edc76ee60538d965aee4",
+    "locks": {
+      "5d3d74345425": {
+        "verdict": "overturn"
+      },
+      "77ba0973d7ae": {
+        "verdict": "agree"
+      },
+      "87a191c4fdaa": {
+        "verdict": "agree"
+      },
+      "9329e5cf8a38": {
+        "verdict": "agree"
+      },
+      "d086ab67086c": {
+        "verdict": "overturn"
+      },
+      "ddc147047a05": {
+        "verdict": "overturn"
+      },
+      "fb3eac098f7b": {
+        "verdict": "agree"
+      }
+    },
     "pass": 4,
     "review_base": null,
     "started": "2026-12-29T05:44:41Z",
-    "step": "check"
+    "step": "check",
+    "violations": [
+      {
+        "at": "2026-12-29T05:51:06Z",
+        "errors": [
+          "other_commits 0 is a str, not an object"
+        ],
+        "head": "1a51d3bf9af3095b77296506a284c560ad7aa538"
+      }
+    ]
   },
   "origin_base": "2fc7f29e1cd136b6e53d0629ec96cbcf15b51659",
   "phase": "pr",
