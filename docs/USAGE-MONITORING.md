@@ -99,7 +99,7 @@ jobs:
       # A GitHub Actions job is recognised as GHA without this; it is set so the value is visible.
       AGTK_MONITORING_ENVIRONMENT: GHA
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@2.1.358
