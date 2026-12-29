@@ -1,6 +1,8 @@
 # What lydite builds, tests and scans in this repository.
 #
-# One component, because there is one Go module. Its go.mod declares
+# Two components: the Go module and the usage ingest Worker's npm project.
+#
+# The toolkit's go.mod declares
 # `github.com/pedromvgomes/agentic-toolkit` — the repo path, not
 # `.../source/toolkit` — deliberately, so imports read `internal/...` rather
 # than repeating `source/toolkit` in every one; `dir` still has to name the
@@ -12,6 +14,11 @@ components:
     dir: source/toolkit
     runner: go-test
     args: ["./..."]
+  # lydite scans and licence-checks the Worker; with no runner it runs no suite
+  # here, and the Worker's tests run from its own npm scripts.
+  - name: worker
+    dir: source/worker
+    lang: typescript
 
 # The installer that ships with every release. It is generated and compared
 # byte-for-byte by a test, and declaring a component over it would have lydite
@@ -35,7 +42,3 @@ excludes:
 # too. The toolkit component's render tests run the helper in scratch
 # repositories, and no lydite component builds Python or JavaScript.
   - ".agentic-toolkit/catalog/skills/repo-code-review/scripts/**"
-
-# The usage ingest Worker is a TypeScript project that its own npm scripts lint,
-# typecheck, test and build, and no lydite component runs them.
-  - "source/worker/**"
