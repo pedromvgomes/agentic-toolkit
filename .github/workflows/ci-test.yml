@@ -2,7 +2,7 @@
 #
 # gt created it once and will never modify or delete it again.
 #
-# The Go suite, moved from ci.yml, now also producing a coverage profile.
+# The Go suite, and the Worker's lint, typecheck, tests and build.
 name: ci-test
 
 on:
@@ -27,3 +27,16 @@ jobs:
       - name: configure git
         run: git config --global init.defaultBranch main
       - run: go -C source/toolkit test ./...
+
+  worker:
+    name: worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: source/worker/.node-version
+          cache: npm
+          cache-dependency-path: source/worker/package-lock.json
+      - run: npm --prefix source/worker ci
+      - run: npm --prefix source/worker run check
