@@ -822,6 +822,7 @@
         "category": "security",
         "finding": "yes",
         "harm": "security",
+        "not_dismissed": "yes",
         "origin": "introduced",
         "severity": "AMBER"
       },
@@ -864,6 +865,13 @@
         "at": "2026-12-29T04:24:07Z",
         "errors": [
           "614c00e8dd96: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"
+        ],
+        "head": "d7294e53421bfec311e1966a93c03184fa0a8cd6"
+      },
+      {
+        "at": "2026-12-29T04:39:28Z",
+        "errors": [
+          "614c00e8dd96: harm is '', and a rejected report gave 'security'; it stays as first given"
         ],
         "head": "d7294e53421bfec311e1966a93c03184fa0a8cd6"
       }
