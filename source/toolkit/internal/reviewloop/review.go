@@ -203,10 +203,9 @@ func refuseReview(phase string, ledger obj, current obj) error {
 	next := ledgerdoc.Str(current["next"])
 	switch next {
 	case "capped":
-		how := map[string]string{"pr": "answering what the loop asks on the pull request, or "}[phase]
 		return ledgerdoc.Refuse("the phase is capped: it has taken all %d of its passes. A person decides whether it "+
-			"runs past its cap, by %srunning `agtk code-review loop raise --phase %s --max <n>` in a terminal",
-			ledgerdoc.AsInt(ledger["max"]), how, phase)
+			"runs past its cap: on their word, run `agtk code-review loop raise --phase %s --max <n>`",
+			ledgerdoc.AsInt(ledger["max"]), phase)
 	case "check":
 		if then := ledgerdoc.Str(current["then"]); current["then"] != nil {
 			return ledgerdoc.Refuse("the phase is check: a Dismissal check is due, opened with "+

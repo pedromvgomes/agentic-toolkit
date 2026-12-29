@@ -25,17 +25,15 @@ const (
 	codeReviewAskSummary = "Ask a pull request's owner what its review loop cannot decide, as the App"
 	codeReviewAskLong    = "Reads the pr phase's ledger and posts one comment thread per question only\n" +
 		"the owner can answer: a bug whose redesign failed, a bug the last pass left\n" +
-		"unfixed, a step the loop rejected, a standing prompt-injection\n" +
-		"finding, and a pass cap reached with commits no review has read. Each says\n" +
-		"what happened, what was tried and the replies that decide it. The cap is asked\n" +
-		"about only when nothing else is, and not once ten passes are taken. A review\n" +
-		"that reached no verdict is no question.\n" +
+		"unfixed, a step the loop rejected, and a standing prompt-injection\n" +
+		"finding. Each says what happened, what was tried and the replies that decide\n" +
+		"it. Reaching the pass cap is no question, and neither is a review that\n" +
+		"reached no verdict.\n" +
 		"\n" +
 		"The post is not a review: it approves nothing and counts for nothing, and its\n" +
-		"open threads hold approval. The loop waits for no answer about the cap; for any\n" +
-		"other question the pull request is then labelled agtk:needs-human, with the\n" +
-		"token in GH_TOKEN, GITHUB_TOKEN or gh's login. The label tells people; the loop\n" +
-		"never reads it.\n" +
+		"open threads hold approval. The pull request is then labelled\n" +
+		"agtk:needs-human, with the token in GH_TOKEN, GITHUB_TOKEN or gh's login. The\n" +
+		"label tells people; the loop never reads it.\n" +
 		"\n" +
 		"Each question is saved to the ledger under an id of its own before it is\n" +
 		"posted, and its thread once that is found. So the command can be run again\n" +
@@ -103,9 +101,6 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	a := &asker{env: env, t: t, route: route, ledger: ledger, questions: asking.questions}
 	if err := a.ask(ctx); err != nil {
 		return err
-	}
-	if !asking.waits() {
-		return nil
 	}
 	return labelNeedsHuman(ctx, env, t, seam)
 }
@@ -343,19 +338,13 @@ type asking struct {
 	questions []reviewpost.Question
 }
 
-// waits reports whether the loop waits for its owner. A question counts whether or
-// not it is on a thread yet.
-func (a asking) waits() bool {
-	return slices.ContainsFunc(a.questions, func(q reviewpost.Question) bool { return savedQuestion(q).Waits() })
-}
-
-// holds reports whether q is still asked.
-func (a asking) holds(q reviewloop.Question) bool {
+// waits reports whether the loop still waits for an answer to q.
+func (a asking) waits(q reviewloop.Question) bool {
 	return slices.ContainsFunc(a.questions, func(o reviewpost.Question) bool { return savedQuestion(o).Subject() == q.Subject() })
 }
 
 // loadAsking reads the pr phase's ledger of the branch checked out in root and what
-// it leaves to the owner, and closes the questions it asks no more. The caller
+// it leaves to the owner, and closes the questions it waits for no more. The caller
 // saves and releases it.
 func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
@@ -370,7 +359,7 @@ func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 		ledger.Release()
 		return nil, asking{}, err
 	}
-	ledger.CloseQuestions(asks.holds)
+	ledger.CloseQuestions(asks.waits)
 	return ledger, asks, nil
 }
 
@@ -415,25 +404,7 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	for _, n := range slices.Sorted(maps.Values(standing)) {
 		a.questions = append(a.questions, findingQuestion(entries[n], entries, status))
 	}
-	// More passes are offered only once nothing waits for the owner: the answer about
-	// a bug gives the passes it takes, and a pass is spent for nothing on a loop the
-	// owner may still stop.
-	if status["next"] == "capped" && ledgerdoc.AsInt(status["passes"]) < reviewloop.RaiseCeiling && len(a.questions) == 0 {
-		a.questions = append(a.questions, capQuestion(status))
-	}
 	return a, nil
-}
-
-// capQuestion asks whether the phase, which took every pass its cap allows, takes
-// more.
-func capQuestion(status map[string]any) reviewpost.Question {
-	passes := ledgerdoc.AsInt(status["passes"])
-	return reviewpost.Question{
-		QuestionRef: reviewpost.QuestionRef{Pass: passes, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
-		About:       reviewpost.AskCap, Step: reviewloop.StepCap,
-		Why: fmt.Sprintf("It took %d pass(es), the most its cap allows, and no review has read its last %d commit(s). "+
-			"The loop's report on this pull request lists them.", passes, len(ledgerdoc.AsList(status["unreviewed"]))),
-	}
 }
 
 // stepQuestion asks what happens to the open step, which takes no further report.

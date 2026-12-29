@@ -816,10 +816,7 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   `agtk backlog labels sync --repo owner/repo`.
 - Reply on the thread, from an account that can push, with a line the question
   offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
-  `agtk: stop`. When the loop has used all its passes, `agtk: more` gives it two
-  more, so nobody needs a checkout to raise the cap. That question is an offer:
-  nothing waits for it and it adds no label. To leave the change as it stands,
-  resolve its thread.
+  `agtk: stop`.
 - `agtk code-review answers --pr N --apply`, run from a checkout of the pull
   request's head branch, applies the answers to the loop's ledger and removes the
   label once no question waits. Without `--apply` it only reports. When the loop
@@ -828,6 +825,10 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   question waits until its answer is applied, whatever was replied. It reads the
   questions through GitHub's API, so it needs no checkout of the repository.
 - The label is only a signal. Taking it off by hand changes nothing.
+
+A loop that used all its passes asks nothing there. Ask the agent to raise the
+cap, or run `agtk code-review loop raise --phase <local|pr> --max <n>` yourself;
+ten passes are the most a phase takes (ADR 0076).
 
 The loop keeps its ledger on the branch `agtk-state` of `origin`, one file per
 pull request branch, so any clone can go on with it (ADR 0067). agtk creates that

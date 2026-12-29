@@ -73,7 +73,7 @@ and line (a prompt-injection finding by its location and its thread's link, neve
   request and what stands. An unchecked thread is linked and never quoted.
 - **On the pull request, stalled or capped:** go on to step 9 and step 10. The item stays
   `agtk:in-review`, and the closing report states the review outcome as not clean, with the
-  loop-report comment's link and, on capped, the link of the question that offers more passes when there is one.
+  loop-report comment's link and the `loop raise` command it names.
 
 ## Threads are a person's to resolve
 

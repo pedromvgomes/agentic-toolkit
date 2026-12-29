@@ -116,7 +116,7 @@ func TestReportAccountsForACappedPhase(t *testing.T) {
 		"- `fp-amber-1` at `a.go:3` (pass 1), Dismissal check: agree. the caller checks it\n" +
 		"  - Evidence: `a.go:1-2`, `b.go:4`\n" +
 		"- `fp-amber-2` at `a.go:3` (pass 1), Dismissal check: overturn\n" +
-		"\nTo let the phase take another pass, the owner runs `agtk code-review loop raise --phase local --max 3` in a terminal.\n"
+		"\nTo let the phase take another pass, the owner asks the agent to run `agtk code-review loop raise --phase local --max 3`, or runs it.\n"
 	if got := r.mustReport(); got != want {
 		t.Errorf("report =\n%s\nwant\n%s", got, want)
 	}
@@ -403,7 +403,7 @@ func TestReportDropsRowsUntilItFitsAComment(t *testing.T) {
 			if want := fmt.Sprintf(fewer, left); strings.Contains(got, want) != (left > 0) {
 				t.Errorf("with %d rows left out, the report holds %q: %v", left, want, left <= 0)
 			}
-			if !strings.HasPrefix(got, "<!-- agtk:loop-report pr -->\n") || !strings.HasSuffix(got, "`agtk code-review loop raise --phase pr --max 6` in a terminal.\n") {
+			if !strings.HasPrefix(got, "<!-- agtk:loop-report pr -->\n") || !strings.HasSuffix(got, "`agtk code-review loop raise --phase pr --max 6`, or runs it.\n") {
 				t.Error("the report lost its marker or its footer")
 			}
 		})

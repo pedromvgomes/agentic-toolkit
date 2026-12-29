@@ -422,9 +422,8 @@ type RaiseOptions struct {
 // Raise lifts the cap of the phase's ledger to r.Max and records the raise in
 // it. A phase with no ledger, or a lost one, has no cap to raise. The pr phase's is
 // raised from any clone with the branch checked out, whatever commit it is at. The
-// ledger is unauthenticated: the terminal guard on `loop raise` deters an agent's ordinary use of it
-// and stops nothing that edits it directly, which the shape check can
-// only bound.
+// ledger is unauthenticated: nothing stops a session that edits it directly, which the shape check
+// can only bound.
 func Raise(o Options, r RaiseOptions) (int, error) {
 	lp := newLoop(o)
 	return lp.finish(lp.raise(r))

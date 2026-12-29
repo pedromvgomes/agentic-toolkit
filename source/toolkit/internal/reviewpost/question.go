@@ -32,8 +32,6 @@ const (
 	AskInjection = "injection"
 	// AskRejected is a step of the loop that takes no further report.
 	AskRejected = "rejected"
-	// AskCap is a phase that took every pass its cap allows.
-	AskCap = "cap"
 )
 
 // The options a question offers. A reply takes one as "agtk: <option>".
@@ -51,7 +49,7 @@ type QuestionRef struct {
 	// ID names one asking. The same subject asked again after an answer has
 	// another.
 	ID string
-	// Finding is the fingerprint asked about, and empty for a rejected step and the cap.
+	// Finding is the fingerprint asked about, and empty for a rejected step.
 	Finding string
 	Pass    int64
 	Options []string
@@ -61,7 +59,7 @@ type QuestionRef struct {
 type Question struct {
 	QuestionRef
 	// About is one of the Ask constants, and Step the rejected step of an
-	// AskRejected and reviewloop.StepCap of an AskCap.
+	// AskRejected.
 	About, Step string
 	Path        string
 	Line        int
@@ -144,7 +142,6 @@ var questionTitles = map[string]string{
 	AskBug:       "This bug needs your decision",
 	AskInjection: "This text needs your decision",
 	AskRejected:  "The review loop needs your decision",
-	AskCap:       "The review loop used every pass it had",
 }
 
 // optionEffects says what each option does.
@@ -156,19 +153,6 @@ var optionEffects = map[string]string{
 	OptionMore:    "the count of refused reports starts again and the step is tried again.",
 	OptionCleared: "you have read the text and it is harmless. It is recorded as cleared by you.",
 	OptionStop:    "the loop ends. The pull request stays open, and its backlog item, if it has one, is marked `agtk:failed`.",
-}
-
-// capMoreEffect is what OptionMore does on an AskCap of a phase that took taken
-// passes. The loop asks no more once it took the most it can.
-func capMoreEffect(taken int64) string {
-	switch left := reviewloop.RaiseCeiling - taken; {
-	case left == 1:
-		return "the loop gets its last pass, which reviews those commits. You are not asked again after it."
-	case left == 2:
-		return "the loop gets its last two passes: one reviews those commits, and one reviews what that changes. You are not asked again after them."
-	}
-	return "the loop gets two more passes: one reviews those commits, and one reviews what that changes. " +
-		"You are asked again if fixes are still unreviewed after them."
 }
 
 // droppedMoreEffect is what OptionMore does on an AskRejected with no refused
@@ -246,17 +230,10 @@ func QuestionBody(q Question) string {
 			reply += " <how>"
 		}
 		effect := optionEffects[o]
-		switch {
-		case o != OptionMore:
-		case q.About == AskCap:
-			effect = capMoreEffect(q.Pass)
-		case q.About == AskRejected && len(q.Errors) == 0:
+		if o == OptionMore && q.About == AskRejected && len(q.Errors) == 0 {
 			effect = droppedMoreEffect
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", reply, effect)
-	}
-	if q.About == AskCap {
-		b.WriteString("\nThe loop waits for no answer. To leave the change as it stands, resolve this thread. Approval still needs a complete review of the head.\n")
 	}
 	b.WriteString("\n<sub>A reply counts from any account that can push to this repository.</sub>\n")
 	return b.String()
@@ -279,12 +256,8 @@ func BuildQuestions(questions []Question, pr githubapp.PullRequest, added AddedL
 		}
 		files = append(files, githubapp.FileComment{CommitID: pr.HeadSHA, Path: path, Body: QuestionBody(q)})
 	}
-	why := fmt.Sprintf("## The review loop needs its owner\n\nIt cannot go on without a decision on %d thread(s) below. "+
-		"Each says what happened and which reply decides it.", len(questions))
-	// The cap is asked about alone, and nothing waits for its answer.
-	if questions[0].About == AskCap {
-		why = "## The review loop can take more passes\n\nIt has used the passes its cap allows. The thread below offers its owner more."
-	}
-	body := fmt.Sprintf("%s\n%s This is not a review: nothing was read for it.\n", QuestionReviewMarker, why)
+	body := fmt.Sprintf("%s\n## The review loop needs its owner\n\nIt cannot go on without a decision on %d thread(s) below. "+
+		"Each says what happened and which reply decides it. This is not a review: nothing was read for it.\n",
+		QuestionReviewMarker, len(questions))
 	return githubapp.ReviewPayload{CommitID: pr.HeadSHA, Body: body, Event: githubapp.EventComment, Comments: comments}, files
 }

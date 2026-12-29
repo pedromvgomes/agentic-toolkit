@@ -424,67 +424,20 @@ func TestAskPostsAStandingPromptInjectionFinding(t *testing.T) {
 	}
 }
 
-// A phase capped at the most passes there are has none to give, and a review with no
-// verdict leaves its pass open.
+// Fixes no review has read end the loop and leave the owner nothing to decide,
+// and so does a review with no verdict, which leaves its pass open.
 func TestAskPostsNothingWhenNoDecisionIsTheOwners(t *testing.T) {
 	t.Parallel()
 	for name, drive := range map[string]func(prPhase){
-		"capped at ten": func(p prPhase) {
-			for n := range reviewloop.RaiseCeiling {
-				p.pass(10, nil)
-				p.commit(n + 1)
-			}
-		},
-		"no verdict": func(p prPhase) { p.begin(5) },
-		"clean":      func(p prPhase) { p.pass(5, nil) },
+		"capped alone": func(p prPhase) { p.fix(1, 1, bug(4, "one")) },
+		"no verdict":   func(p prPhase) { p.begin(5) },
+		"clean":        func(p prPhase) { p.pass(5, nil) },
 	} {
 		p := newPRPhase(t)
 		drive(p)
 		n := newAskNet(p)
 		if out, err := n.ask(); err != nil || len(n.posts) != 0 || !strings.Contains(out, "Nothing to ask") {
 			t.Errorf("%s wrote %v: %v\n%s", name, n.posts, err, out)
-		}
-	}
-}
-
-func TestAskPostsACapReachedWithUnreviewedFixes(t *testing.T) {
-	t.Parallel()
-	p := newPRPhase(t)
-	p.fix(1, 1, bug(4, "one"))
-	n := newAskNet(p)
-	q, body := n.asks()
-	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "stop"}) {
-		t.Errorf("the marker says %+v", q)
-	}
-	wantIn(t, body, "It took 1 pass(es)", "its last 1 commit(s)", "`agtk: more`: the loop gets two more passes", "`agtk: stop`", "resolve this thread")
-	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
-		t.Errorf("the cap is asked about twice: %v\n%s", err, out)
-	}
-}
-
-// More passes are offered only once nothing else waits for the owner, so no pass is
-// spent on a loop they may still stop.
-func TestAskAsksAboutTheCapOnlyWhenItAsksNothingElse(t *testing.T) {
-	t.Parallel()
-	one, stuck := bug(4, "one"), bug(4, "stuck")
-	steers, left := injection()
-	for name, c := range map[string]struct {
-		other reviewrun.Finding
-		entry map[string]any
-	}{
-		"beside a bug":        {stuck, decided(stuck, nil)},
-		"beside an injection": {steers, left},
-	} {
-		p := newPRPhase(t)
-		p.begin(1)
-		fixed := decided(one, map[string]any{"outcome": "fixed", "commit": p.commit(1)})
-		if code := p.record([]reviewrun.Finding{one, c.other}, fixed, c.entry); code != 0 {
-			t.Fatalf("%s: the pass was not recorded: %d", name, code)
-		}
-		n := newAskNet(p)
-		out, err := n.ask()
-		if asked := n.questions(); err != nil || len(asked) != 1 || asked[0].Finding != c.other.Fingerprint() {
-			t.Errorf("%s: asked %+v: %v\n%s", name, asked, err, out)
 		}
 	}
 }

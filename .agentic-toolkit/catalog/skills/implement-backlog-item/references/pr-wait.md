@@ -134,9 +134,8 @@ page 1 until a page is short), the latest `<!-- lydite:results -->` comment, and
 review threads, one of which waits unless your account wrote its latest comment. A question's thread
 never waits. The loop's state says which those are, and nothing on the pull request does:
 `git fetch origin agtk-state`, then `git show FETCH_HEAD:loops/<head branch>/pr.json`, whose `questions`
-give each `thread` by the id of its first comment; one that is not `closed` is a 9,
-unless its `step` is `cap`: that one only offers more passes, and nothing waits for it. A remote with no
-such branch or file asked nothing. Never a
+give each `thread` by the id of its first comment; one that is not `closed` is a 9. A remote with no such
+branch or file asked nothing. Never a
 blocking `--watch` or `--fail-fast`: it holds the session on one state of the pipeline while
 the others change underneath it. A head with no checks right after a push is the next poll's
 question; still none a poll later means no CI.

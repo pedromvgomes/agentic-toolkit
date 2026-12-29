@@ -27,8 +27,8 @@ const (
 		"`path` prints a path in this repository for either phase: the working files\n" +
 		"of its steps go beside it.\n" +
 		"\n" +
-		"The ledger is unauthenticated, and the\n" +
-		"terminal guard on `loop raise` deters an agent's ordinary use only.\n" +
+		"`loop raise` lifts a phase's cap, up to ten passes. A person runs it, or an\n" +
+		"agent they asked to. The ledger is unauthenticated.\n" +
 		"\n" +
 		"Exit status: 0 the command succeeded, 1 the command was refused, 2 a usage\n" +
 		"error."
@@ -36,7 +36,7 @@ const (
 	codeReviewLoopPathSummary   = "Print the path the phase's working files go beside, its ledger's on the local phase"
 	codeReviewLoopBeginSummary  = "Snapshot HEAD and open a step of the loop; refuses modified tracked files"
 	codeReviewLoopStatusSummary = "Print the ledger and what the phase does next"
-	codeReviewLoopRaiseSummary  = "Raise a phase's pass cap; run by a person at a terminal"
+	codeReviewLoopRaiseSummary  = "Raise a phase's pass cap, on its owner's word"
 	codeReviewLoopReportSummary = "Print a markdown account of the phase's ledger, for a pull request comment; writes nothing"
 
 	codeReviewLoopPhaseUsage    = "the review phase: local (before the pull request) or pr (after it); required"
@@ -45,11 +45,6 @@ const (
 	codeReviewLoopResumeUsage   = "resume the open step HEAD has moved past"
 	codeReviewLoopRaiseMaxUsage = "the phase's new cap: above its current one, and at most 10; required"
 	codeReviewLoopReportJSON    = "print the report's data as JSON instead of markdown"
-
-	// codeReviewLoopRaiseNoTerminal is raise's refusal when stdin or stdout is
-	// not a terminal.
-	codeReviewLoopRaiseNoTerminal = "refused: loop raise lets a review loop run past its cap, so a person runs it " +
-		"in a terminal; standard input and output must both be one, and an agent's shell tool has neither\n"
 )
 
 // errLedgerStatus carries the exit status 1 of a command that was refused or
@@ -182,11 +177,9 @@ func newCodeReviewLoopReportSpec() *spec.Command {
 		})
 }
 
-// newCodeReviewLoopRaiseSpec is raise. A loop that reaches its cap stops for
-// a person, and raising it is that person's call: an agent's shell tool runs
-// with no terminal, so raise refuses unless standard input and output are
-// both one, before the ledger is read. The ledger is unauthenticated,
-// so the terminal guard deters an agent's ordinary use only.
+// newCodeReviewLoopRaiseSpec is raise. Whether a capped loop runs on is its
+// owner's call, which the skills hold an agent to; the command asks for no
+// terminal, since a cloud session gives its owner none.
 func newCodeReviewLoopRaiseSpec() *spec.Command {
 	phase := reviewPhaseFlag()
 	max := spec.IntFlag("max", codeReviewLoopRaiseMaxUsage)
@@ -200,12 +193,6 @@ func newCodeReviewLoopRaiseSpec() *spec.Command {
 				return nil, &flagUsageError{msg: "--max is required"}
 			}
 			r := reviewloop.RaiseOptions{Phase: p, Max: max.Get(inv)}
-			if !inv.Env.IsTerminal(spec.Stdin) || !inv.Env.IsTerminal(spec.Stdout) {
-				return func(o reviewloop.Options) (int, error) {
-					_, err := fmt.Fprint(o.Stderr, codeReviewLoopRaiseNoTerminal)
-					return 1, err
-				}, nil
-			}
 			return func(o reviewloop.Options) (int, error) { return reviewloop.Raise(o, r) }, nil
 		})
 }

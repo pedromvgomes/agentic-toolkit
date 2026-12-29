@@ -207,7 +207,7 @@ func TestOpenReviewRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 		_, res := r.openReview(nil)
 		wantFailure(t, "a review past the cap", res,
 			"refused: the phase is capped: it has taken all 1 of its passes. A person decides whether it runs past "+
-				"its cap, by running `agtk code-review loop raise --phase local --max <n>` in a terminal\n")
+				"its cap: on their word, run `agtk code-review loop raise --phase local --max <n>`\n")
 	})
 	t.Run("check", func(t *testing.T) {
 		r := newRepo(t)

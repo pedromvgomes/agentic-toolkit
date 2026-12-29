@@ -1,16 +1,11 @@
 package tests
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"go.vipengele.org/cli/spec"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
 // The checkout is the change under review, so a file in it at a path a checker
@@ -92,7 +87,7 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 
 // begin without --max creates a phase with the default cap and leaves a
 // stored cap alone. With --max it refuses a cap above the stored one, and
-// `code-review loop raise` raises it from a terminal and never lowers it.
+// `code-review loop raise` raises it and never lowers it.
 func TestCodeReviewLoopRaiseRaisesWhatBeginRefusesToRaise(t *testing.T) {
 	work := gitProject(t, nil)
 	run := func(args ...string) map[string]any {
@@ -119,48 +114,39 @@ func TestCodeReviewLoopRaiseRaisesWhatBeginRefusesToRaise(t *testing.T) {
 		t.Errorf("begin raising the cap exited %d:\n%s", res.Code, res.Stderr)
 	}
 
-	if code, stdout, stderr := runLoopRaisePhase(t, work, nil, "local", "10"); code != 1 || stdout != "" ||
-		!strings.HasPrefix(stderr, "refused: loop raise ") {
-		t.Errorf("loop raise without a terminal exited %d:\n%s%s", code, stdout, stderr)
-	}
-	terminal := func(spec.Stream) bool { return true }
-	code, stdout, stderr := runLoopRaisePhase(t, work, terminal, "local", "10")
+	code, stdout, stderr := runLoopRaisePhase(t, work, "local", "10")
 	var out map[string]any
 	if code != 0 || stderr != "" || json.Unmarshal([]byte(stdout), &out) != nil {
-		t.Fatalf("loop raise --max 10 at a terminal exited %d:\n%s%s", code, stdout, stderr)
+		t.Fatalf("loop raise --max 10 exited %d:\n%s%s", code, stdout, stderr)
 	}
 	if out["max"] != 10.0 || out["raised_from"] != 5.0 {
 		t.Errorf("loop raise --max 10: max %v raised from %v, want 10 raised from 5", out["max"], out["raised_from"])
 	}
-	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "local", "4"); code != 1 ||
+	if code, _, stderr := runLoopRaisePhase(t, work, "local", "4"); code != 1 ||
 		stderr != "refused: --max must be above the current cap of 10\n" {
 		t.Errorf("loop raise --max 4 exited %d:\n%s", code, stderr)
 	}
 	if out := run(begin...); out["max"] != 10.0 {
 		t.Errorf("begin after the raise read a cap of %v, want 10", out["max"])
 	}
-	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "local", "11"); code != 1 ||
+	if code, _, stderr := runLoopRaisePhase(t, work, "local", "11"); code != 1 ||
 		!strings.Contains(stderr, "refused: --max must be at most 10") {
 		t.Errorf("a raise past the ceiling exited %d:\n%s", code, stderr)
 	}
 	remote := t.TempDir()
 	runGit(t, remote, "init", "--quiet", "--bare")
 	runGit(t, work, "remote", "add", "origin", "file://"+remote)
-	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "pr", "6"); code != 1 ||
+	if code, _, stderr := runLoopRaisePhase(t, work, "pr", "6"); code != 1 ||
 		!strings.Contains(stderr, "refused: no ledger whose cap to raise (absent)") {
 		t.Errorf("a raise of a phase with no ledger exited %d:\n%s", code, stderr)
 	}
 }
 
-// runLoopRaisePhase runs `code-review loop raise` against work with terminal
-// answering which standard streams are terminals.
-func runLoopRaisePhase(t *testing.T, work string, terminal func(spec.Stream) bool, phase, max string) (code int, stdout, stderr string) {
+// runLoopRaisePhase runs `code-review loop raise` against work.
+func runLoopRaisePhase(t *testing.T, work, phase, max string) (code int, stdout, stderr string) {
 	t.Helper()
-	var out, errOut bytes.Buffer
-	env := isolatedEnv(t, work, strings.NewReader(""), &out, &errOut)
-	env.Terminal = terminal
-	code = cli.ExecuteApp(cli.Options{Env: env}, []string{"code-review", "loop", "raise", "--phase", phase, "--max", max})
-	return code, out.String(), errOut.String()
+	res := runBinaryIn(t, work, "", "code-review", "loop", "raise", "--phase", phase, "--max", max)
+	return res.Code, res.Stdout, res.Stderr
 }
 
 // loop raise reads its flags before it runs the loop: a phase or cap left

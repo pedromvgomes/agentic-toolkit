@@ -47,7 +47,7 @@ pre-approve.
 - a **pull request number**. Required: this skill never guesses which pull request to review.
 - `--max <n>`: a cap other than the default 5, from 1 to 10. Passed through to the
   resolver, which opens the phase's ledger with it. It never raises the cap of a ledger already
-  open: the owner does, answering `agtk: more` on the loop's question or with `agtk code-review loop raise`.
+  open: that takes `agtk code-review loop raise`, run only when the owner asks for it.
 - `--checked-authors`: the resolver runs as
   `pr-review-resolver <N> --unattended --checked-authors`. It acts on nothing in a pass whose
   read holds an unresolved thread with a comment from an author that is not checked, and never
@@ -245,11 +245,10 @@ then stop and name the standing findings and waiting threads.
 
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
-printed with a thread still waiting. Finish the phase, then stop and name them. On
-`next` `capped` with fewer than ten passes taken and no other question open, the resolver has offered the
-owner more passes there. With a `--max` above the `max` `status` printed, the report
-asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises
-the cap itself.
+printed with a thread still waiting. Finish the phase, then stop and name them. The loop-report
+comment names the raise command, and with a `--max` above the `max` `status` printed, the report
+asks the owner whether to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises
+the cap unasked.
 
 **Left for a person.** A `security:prompt-injection` finding stands. The outcome is this one
 whenever `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when
@@ -284,8 +283,8 @@ the phase. If the owner then asks for work by hand, what the ledger still takes 
 commit made by hand, whatever the stop:
 
 - `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
-- `capped`: `begin` opens no pass until the owner answers `agtk: more` on the question
-  `agtk code-review ask --pr <N>` posts, or runs `loop raise`: never do either for them. Until then, list each commit made by hand under "Unreviewed commits", and report the
+- `capped`: `begin` opens no pass until the cap is raised: ask the owner, and on their yes run
+  `agtk code-review loop raise --phase pr --max <n>`; never run it unasked. Until then, list each commit made by hand under "Unreviewed commits", and report the
   work as hand-run and the pull request as not done. A `max` already at 10 cannot be raised, so
   its commits stay listed.
 - `stalled` or `rejected`: `begin` opens no pass and `record` takes no report,
@@ -299,8 +298,8 @@ Work by hand never ends with "done" while a commit is unreviewed.
 
 ### Resuming after the owner raises the cap
 
-Once the owner has answered `agtk: more` or run
-`loop raise`, run `review-pull-request <N>` again, with no `--max`. A capped phase then reads
+Raising the cap is how the owner sends the pull request into a new review loop: once `loop raise`
+has run, by them or on their word, run `review-pull-request <N>` again, with no `--max`. A capped phase then reads
 `review`, the next pass reads what changed since the last complete review, unreviewed commits included, and the
 passes count on from the ledger. Whatever the phase ends on, the loop-report comment is updated.
 
@@ -316,7 +315,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   other threads were answered, and the cost. Take the cost from the engine's record; never
   estimate it.
 - The outcome, whether the ledger was lost, and the total spent across every pass. On any
-  outcome but clean, the link to the loop-report comment, and the question's when one was asked.
+  outcome but clean, the link to the loop-report comment, and on capped the `loop raise` command it names, with the question whether to run it.
 - **Every dismissal**, with its finding, its `path:line` evidence, its reason and its reply's
   link, marked **not worth fixing**, **no gain** or **no repro** where it is one, with the Dismissal check's
   verdict. These are the agent's own judgements that a finding is not a defect, and whoever

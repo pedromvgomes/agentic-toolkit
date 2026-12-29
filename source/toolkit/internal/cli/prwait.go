@@ -129,9 +129,8 @@ const (
 		"waiting. Answered threads are counted and never hold the wait. A thread on\n" +
 		"which the review loop asked its owner a question is never waiting: it is an\n" +
 		"open question until `agtk code-review answers --apply` applies the answer,\n" +
-		"whatever was replied on it, and counts as answered after. The offer of more\n" +
-		"review passes waits for nothing, so it counts as answered from the start.\n" +
-		"Which threads those are is read from the loop's state on the repository's agtk-state branch,\n" +
+		"whatever was replied on it, and counts as answered after. Which threads those\n" +
+		"are is read from the loop's state on the repository's agtk-state branch,\n" +
 		"never from what a thread or a label says. A pull request with no such state\n" +
 		"has no question. Everything is read through GitHub's API, so the command runs\n" +
 		"in any directory.\n" +
@@ -293,7 +292,7 @@ func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githuba
 	asked, err := reviewloop.ParseQuestions(data, pr.HeadRef)
 	var out []prwait.Question
 	for _, q := range asked {
-		out = append(out, prwait.Question{Thread: q.Thread, Open: q.Waits()})
+		out = append(out, prwait.Question{Thread: q.Thread, Open: !q.Closed})
 	}
 	return out, err
 }

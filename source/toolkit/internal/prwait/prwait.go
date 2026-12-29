@@ -99,8 +99,7 @@
 // request does: a thread that only carries a question's marker is judged as any
 // other, whoever opened it. An open question is reported whatever was replied on
 // its thread and whether or not that is resolved. The thread of one that is closed
-// counts as answered, waiting for a person to resolve it. So does the loop's offer
-// of more passes, which is never open.
+// counts as answered, waiting for a person to resolve it.
 //
 // Only a person resolves a thread, so an answered thread stays unresolved
 // until one does. It is reported as a count beside the verdict and never

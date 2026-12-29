@@ -13,9 +13,7 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"agtk code-review ask --pr <N>",
-			"on `capped`, commits no review has read, when no row above is asked",
-			"once ten passes are taken it is not asked. A review with no verdict asks nothing",
-			"| `agtk: more` on `capped` | gives the phase two passes, never past ten |",
+			"Reaching the cap alone asks nothing, and neither does a review with no verdict",
 			"`issue` and `failure_scenario`",
 			"A question's thread is never triaged",
 			"also ask them in the session",
@@ -47,7 +45,6 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 			"Before the first review, run `agtk code-review answers --pr <N> --apply`",
 		},
 		".claude/skills/implement-backlog-item/references/pr-wait.md": {
-			"one that is not `closed` is a 9, unless its `step` is `cap`",
 			"**9, question open**",
 			"stays `agtk:in-review`",
 			"Before every wait, run `agtk code-review answers --pr <N> --apply`",

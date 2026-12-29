@@ -361,7 +361,7 @@ func TestLoopRunRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 		engine := &cannedEngine{review: reviewFor(true)}
 		_, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run)
 		wantRefused(t, "a review past the cap", err, stderr, "the phase is capped")
-		if !strings.Contains(stderr, "A person decides whether it runs past its cap, by running `agtk code-review loop raise --phase local") {
+		if !strings.Contains(stderr, "A person decides whether it runs past its cap: on their word, run `agtk code-review loop raise --phase local") {
 			t.Errorf("the refusal does not say a person raises the cap:\n%s", stderr)
 		}
 		if len(engine.calls) != 0 {

@@ -38,8 +38,8 @@ pre-approve.
 - `--max <n>` — a cap other than the default 5, from 1 to 10. A change that keeps needing passes
   is not converging, and spending more on it hides that rather than fixing it: the default stops
   at five, a person raises it knowingly, and never above ten. It sets the cap of a phase `begin`
-  creates; the cap of a phase already under way is raised only by the owner's
-  `agtk code-review loop raise --phase local --max <n>`.
+  creates; the cap of a phase already under way is raised only on the owner's word: when they ask,
+  run `agtk code-review loop raise --phase local --max <n>`, and never run it unasked.
 - `--base <branch>` and `--rules-base <branch>` — for a stacked branch: the branch below this one,
   and the branch the stack lands on. Both or neither: given one alone, say so and stop. Pass 1 hands
   both to `panel-code-review`; once it is recorded the ledger holds the bases.
@@ -84,11 +84,11 @@ no new review or triage. Then, each pass:
 
 1. `agtk code-review loop begin --phase local [--max <n>]`, passing `--max` only when the
    owner gave it. On a phase already under way it refuses a `--max` above the phase's cap: stop
-   and ask the owner to run `agtk code-review loop raise --phase local --max <n>`, and never run it
-   yourself. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
+   and ask the owner whether to raise it: on their yes run
+   `agtk code-review loop raise --phase local --max <n>`, and never run it unasked. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
    phase was already under way, means the ledger was lost — the phase restarts at pass 1 and the report says so.
    On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask
-   the owner to run `loop raise`.
+   the owner whether to raise it.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
    `--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three
@@ -153,8 +153,8 @@ report the standing findings, and say the loop stalled rather than that it was c
 call for different things from whoever reads it.
 
 **Capped.** `next` is `capped`: the last pass the cap allows landed fixes no review has read.
-Stop and report them, with the `agtk code-review loop raise --phase local --max <n>` command
-the loop's account names; never run it yourself.
+Stop and report them, and ask the owner whether to raise the cap: on their yes run
+`agtk code-review loop raise --phase local --max <n>` and go on with the loop; never run it unasked.
 
 The loop reaches stalled and capped through the Dismissal check whenever a dismissal or deferral
 awaits it: `status` answers `check` with `then` first, and the check runs before the stop, as
@@ -179,9 +179,8 @@ ledger still takes is decided by what `status` prints as `next` after each commi
 whatever the stop:
 
 - `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
-- `capped`: `begin` opens no pass until the owner runs
-  `agtk code-review loop raise --phase local --max <n>`: ask the owner to, and never run it
-  yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
+- `capped`: `begin` opens no pass until the cap is raised: ask the owner, and on their yes run
+  `agtk code-review loop raise --phase local --max <n>`; never run it unasked. Until then, list each commit made by hand under "Unreviewed commits", and report the
   work as hand-run and the branch as not done. A `max` already at 10 cannot be raised, so its
   commits stay listed.
 - `stalled` or `rejected`: `begin` opens no pass and `record` takes no report,

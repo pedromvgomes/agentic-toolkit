@@ -13,7 +13,7 @@ const (
 	AnswerDefer = "defer"
 	// AnswerDirect says how to fix a bug.
 	AnswerDirect = "direct"
-	// AnswerMore has a rejected step tried again, or gives a capped phase more passes.
+	// AnswerMore has a rejected step tried again.
 	AnswerMore = "more"
 	// AnswerCleared says a prompt-injection finding is harmless.
 	AnswerCleared = "cleared"
@@ -21,19 +21,12 @@ const (
 	AnswerStop = "stop"
 )
 
-// StepCap is the Step of the question a phase that reached its pass cap asks, and
-// of its answer. It is no step of the loop.
-const StepCap = "cap"
-
 // How many passes an answer is given.
 const (
 	// passesPerDeferral is the one that records the deferral, which edits nothing.
 	passesPerDeferral = 1
 	// passesPerDirection is the one that makes the edit and the one that reviews it.
 	passesPerDirection = 2
-	// passesPerExtension is the one that reviews the commits no review has read and
-	// the one that reviews what it changes.
-	passesPerExtension = 2
 )
 
 // RoomToDirect reports whether a phase that recorded taken passes can still give
@@ -45,8 +38,8 @@ type Answer struct {
 	// Question is the id of the question it answers, and Option one of the
 	// Answer constants.
 	Question, Option string
-	// Finding is the fingerprint asked about, and Step the rejected step or
-	// StepCap; one of them is empty.
+	// Finding is the fingerprint asked about, and Step the rejected step; one of
+	// them is empty.
 	Finding, Step string
 	// How is what a direction says. It is somebody's text, to be read as data.
 	How string
@@ -152,9 +145,9 @@ func stopped(ledger obj) obj {
 // answered it.
 //
 // A deferral or a direction gives the phase the passes that carry it out, never
-// past RaiseCeiling, and so does More at the cap. About a rejected step, More starts
-// the count of its rejected reports again and keeps its locks, since the owner
-// allowed another report and not another answer. A stop closes every question: a phase that ended asks none.
+// past RaiseCeiling. More starts the count of the open step's rejected reports
+// again and keeps its locks, since the owner allowed another report and not
+// another answer. A stop closes every question: a phase that ended asks none.
 func (l *Ledger) ApplyAnswer(a Answer) error {
 	a.Passes = passes(l.doc)
 	switch a.Option {
@@ -163,10 +156,6 @@ func (l *Ledger) ApplyAnswer(a Answer) error {
 	case AnswerDirect:
 		l.givePasses(passesPerDirection, a)
 	case AnswerMore:
-		if a.Step == StepCap {
-			l.givePasses(passesPerExtension, a)
-			break
-		}
 		if err := l.retryStep(); err != nil {
 			return err
 		}
