@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agtk-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-16",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agtk",
+      // A placeholder: local runs and tests use a database on disk or in memory.
+      // A deploy needs the id of a real D1 database here.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}
