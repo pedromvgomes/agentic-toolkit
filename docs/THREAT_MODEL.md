@@ -19,6 +19,15 @@ One command listens on a network, and only on loopback: the usage collector (`in
 sends its events to the collector's loopback port. They carry the account's email and tool inputs, the
 full text of commands and any token written inline included.
 
+The opt-in `usage` stack renders two Claude Code hooks, which run on every session of a repository
+that adopts it, whoever starts the session (`.agentic-toolkit/catalog/hooks/usage-claude-*.yaml`).
+On a machine with `agtk`, the session-start hook starts the collector and registers the session, and
+the prompt hook reports the prompt's ids.
+
+A model running in a CI job or a cloud container can read the ingest token that collects its usage:
+from the environment, or from the collector's process, which runs as the same user. The token writes
+usage rows, reads nothing and can be revoked.
+
 ## What we protect
 
 1. The review App's private key, and the installation tokens it mints: they can write to every

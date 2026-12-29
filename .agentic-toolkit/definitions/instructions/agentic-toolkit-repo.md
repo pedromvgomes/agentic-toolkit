@@ -102,13 +102,15 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   write-less-code and proportionate-defenses instructions, the proportionate-defenses review note and Claude Code's Concise output style, adoptable on its own), `maintenance.yaml`
   (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), `repo-review.yaml`
   (the `repo-code-review` skill: a whole-repository review whose state lives on a git branch, written by
-  its `scripts/review.py`), plus one stack
+  its `scripts/review.py`), `usage.yaml` (a Claude `SessionStart` and a `UserPromptSubmit` hook that start the
+  Collector, register the session and report prompts; opt-in, extended by no other stack), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`,
   `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
 - `docs/THREAT_MODEL.md` and `docs/ARCHITECTURE.md` — this repo's own trust rules and module
   invariants; there is no `DESIGN.md`, since nothing here has a user interface
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already
   settled
+- `docs/USAGE-MONITORING.md` — adopting the `usage` stack and what leaves the machine
 - `docs/FEATURE-FLOW.md` — the feature flow (`/plan-initiative` puts an approved plan on the
   GitHub-issue backlog as an Initiative, its Features written in full and their items as stubs;
   `/detail-feature` details a Feature's items; `implement-backlog-item` implements an item

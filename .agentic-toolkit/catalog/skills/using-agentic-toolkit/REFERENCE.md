@@ -294,6 +294,14 @@ newer release exists, 0 when up to date and 1 for a dev build. Usage errors exit
 
 ### The Collector
 
+The opt-in `usage` stack
+(`github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/usage.yaml@main` under
+`stacks:`) renders two Claude Code hooks: at `SessionStart`, `agtk monitor start` then `agtk session
+init CLAUDE`; at `UserPromptSubmit`, `agtk session prompt`. Both are silent, never block or fail a
+session and set no environment variable, so a machine still needs `agtk usage login` and `agtk
+monitor init`. Adoption on a developer machine, in GitHub Actions and in a cloud container, and what
+leaves the machine, are in [`docs/USAGE-MONITORING.md`](../../../docs/USAGE-MONITORING.md).
+
 The Collector receives Claude Code's OTLP logs and forwards token-usage rows to the ingest endpoint
 of the token `agtk usage login` stores. It listens, unauthenticated, on the loopback port
 `usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
@@ -412,7 +420,7 @@ child's monitoring environment is resolved as `agtk session init` resolves it. W
 a registration that fails or exceeds five seconds, the run goes ahead and nothing is printed. Codex
 runs are neither registered nor changed.
 
-`agtk session prompt` is for a Claude Code `UserPromptSubmit` hook, which no stack renders. It sends
+`agtk session prompt` is for a Claude Code `UserPromptSubmit` hook, which the `usage` stack renders. It sends
 the Collector the session and prompt ids of every submitted prompt, with the tool use id for a Wake-up,
 never the prompt's text, and sends nothing for input without both ids. It does not need
 `AGTK_SESSION_ID`, prints nothing, waits at most one second and exits 0 whether or not anything was sent

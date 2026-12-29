@@ -1312,6 +1312,13 @@ to the ingest endpoint of the stored ingest token (`agtk usage login` stores it)
 loopback port `usage.collector_port` (default `43180`) and does not authenticate its callers: anyone
 on the machine can post to it.
 
+**The `usage` stack** (`.agentic-toolkit/catalog/stacks/usage.yaml`) is how a repository adopts
+collection. It renders two Claude Code hooks: at `SessionStart`, `agtk monitor start` and then
+`agtk session init CLAUDE`; at `UserPromptSubmit`, `agtk session prompt`. Both are silent and never
+block or fail a session, and the stack sets no environment variable. It is opt-in and no other stack
+extends it. [Usage monitoring](USAGE-MONITORING.md) is the guide to adopting it on a developer
+machine, in GitHub Actions and in a cloud container, and to what leaves the machine.
+
 - **Fields kept.** Of each `api_request` event the Collector keeps `request_id`, `session.id`,
   `prompt.id`, `model`, the input, output, cache-read and cache-creation token counts, the event
   timestamp, `user.account_uuid`, `user.email`, `organization.id`, `agent.name`, `agent_id`,
@@ -1544,8 +1551,8 @@ With no Collector running, or a registration that fails
 or is not done within five seconds, the run goes ahead unregistered and nothing is printed. Codex
 runs are neither registered nor changed.
 
-`agtk session prompt` reports every submitted prompt. To use it, run it as Claude Code's
-`UserPromptSubmit` hook; no stack renders that hook. It reads the hook's JSON on stdin and sends the
+`agtk session prompt` reports every submitted prompt. It is for Claude Code's `UserPromptSubmit`
+hook, which the `usage` stack renders. It reads the hook's JSON on stdin and sends the
 Collector the session id and prompt id, and the tool use id when the prompt is a wake-up: one that starts
 with `<task-notification>` and has a `<tool-use-id>` right after its task id. It waits at most one second. The prompt's text is
 not sent, and input without both ids sends nothing. It works with or without `AGTK_SESSION_ID`, prints
