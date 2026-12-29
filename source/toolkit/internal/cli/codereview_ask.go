@@ -73,7 +73,7 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if err != nil {
 		return fmt.Errorf("locate the repository: %w", err)
 	}
-	ledger, asking, err := loadAsking(root)
+	ledger, asking, err := loadAsking(env, root)
 	if err != nil {
 		return err
 	}
@@ -344,9 +344,10 @@ func (a asking) waits(q reviewloop.Question) bool {
 }
 
 // loadAsking reads the pr phase's ledger of the branch checked out in root and what
-// it leaves to the owner, and closes the questions it waits for no more. The caller
-// saves and releases it.
-func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
+// it leaves to the owner, and closes the questions it waits for no more, saying so
+// of a thread whose question is about no step of the loop, since a reply there is
+// applied to nothing. The caller saves and releases it.
+func loadAsking(env *Env, root string) (*reviewloop.Ledger, asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
 	if err != nil {
 		return nil, asking{}, err
@@ -358,6 +359,12 @@ func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 	if err != nil {
 		ledger.Release()
 		return nil, asking{}, err
+	}
+	for _, q := range ledger.Questions() {
+		if !q.Closed && q.Thread != 0 && q.Step != "" && !slices.Contains(reviewloop.Steps, q.Step) {
+			fmt.Fprintf(env.Stdout, "withdrawn: the offer on thread %d takes no answer, and no reply on it is applied. "+
+				"Its owner raises the cap with `agtk code-review loop raise --phase pr --max <n>`.\n", q.Thread)
+		}
 	}
 	ledger.CloseQuestions(asks.waits)
 	return ledger, asks, nil

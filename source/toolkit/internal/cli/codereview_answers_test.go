@@ -631,6 +631,35 @@ func TestAQuestionTheLoopMovedPastIsClosed(t *testing.T) {
 	}
 }
 
+// A reply on a thread offering a step the loop does not have is applied to
+// nothing, so the command that closes the question says so.
+func TestAnOfferForNoStepIsWithdrawnOutLoud(t *testing.T) {
+	t.Parallel()
+	for name, run := range map[string]func(asked) (string, error){
+		"answers": func(a asked) (string, error) { return a.answersWith(true, a.seam()) },
+		"ask":     func(a asked) (string, error) { return a.ask() },
+	} {
+		p := newPRPhase(t)
+		p.pass(5, nil)
+		n := newAskNet(p)
+		ledger, _, err := reviewloop.Load(p.work, "pr")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := ledger.Ask(reviewloop.Question{Step: "cap", Pass: 1, Options: []string{"more", "stop"}})
+		q.Thread, q.Bot = 99, appLogin
+		ledger.SetQuestion(q)
+		if err := ledger.Save(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := run(asked{n, q.ID})
+		if got := storedQuestions(t, p.work); err != nil || len(got) != 1 || !got[0].Closed {
+			t.Errorf("%s leaves %+v: %v\n%s", name, got, err, out)
+		}
+		wantIn(t, out, "the offer on thread 99 takes no answer, and no reply on it is applied", "agtk code-review loop raise --phase pr --max <n>")
+	}
+}
+
 // A pull request whose loop asked nothing keeps a label somebody else put on it, and
 // a question on no thread still waits.
 func TestTheLabelComesOffOnlyOnceEveryQuestionIsSettled(t *testing.T) {

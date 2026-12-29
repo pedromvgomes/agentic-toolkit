@@ -84,7 +84,7 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	if branch := (reviewgit.Repo{Dir: root}).GitQuiet("symbolic-ref", "--quiet", "--short", "HEAD"); branch != read.pr.HeadRef {
 		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", read.slug, number, read.pr.HeadRef, branch)
 	}
-	ledger, asking, err := loadAsking(root)
+	ledger, asking, err := loadAsking(env, root)
 	if err != nil {
 		return err
 	}
