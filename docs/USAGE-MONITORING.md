@@ -257,5 +257,6 @@ and prompt text if your own settings turn prompt logging on. The Collector drops
 parses the event, before anything is buffered or sent. The prompt hook reads the whole prompt from
 Claude Code and sends the Collector the ids only.
 
-A program that holds the Collector's port in its place receives those events; see the
-[threat model](THREAT_MODEL.md#accepted-risks).
+A program that holds the Collector's port in its place receives those events, and the hooks do not
+report it. `agtk monitor status`, run after a session has started, names it and says how to move the
+Collector (`usage.collector_port`); see the [threat model](THREAT_MODEL.md#accepted-risks).
