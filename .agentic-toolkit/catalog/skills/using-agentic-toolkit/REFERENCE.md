@@ -300,7 +300,7 @@ The opt-in `usage` stack
 init CLAUDE`; at `UserPromptSubmit`, `agtk session prompt`. Both are silent, never block or fail a
 session and set no environment variable, so a machine still needs `agtk usage login` and `agtk
 monitor init`. Adoption on a developer machine, in GitHub Actions and in a cloud container, and what
-leaves the machine, are in [`docs/USAGE-MONITORING.md`](../../../docs/USAGE-MONITORING.md).
+leaves the machine, are in [`docs/USAGE-MONITORING.md`](https://github.com/pedromvgomes/agentic-toolkit/blob/main/docs/USAGE-MONITORING.md).
 
 The Collector receives Claude Code's OTLP logs and forwards token-usage rows to the ingest endpoint
 of the token `agtk usage login` stores. It listens, unauthenticated, on the loopback port
