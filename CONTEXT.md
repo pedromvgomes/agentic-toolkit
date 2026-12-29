@@ -1042,10 +1042,8 @@ it keeps on how many run at once, and starts a **Workflow Execution** for each.
 _Avoid_: scheduler, runner, picker
 
 **Factory App**:
-The GitHub App the **Factory** acts as. Holds issue permissions and no access to code, and its
-key has one holder. Code-capable work in a **Workflow Execution** is done with a token issued for
-that Workflow Execution alone, never with the Factory App's. Distinct from the review **App
-registration**, and never the **Relay**.
+The GitHub App the **Factory** acts as. Distinct from the review **App registration**, and never
+the **Relay**.
 _Avoid_: bot, factory token
 
 **Question tool**:
