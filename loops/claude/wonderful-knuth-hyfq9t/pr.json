@@ -373,40 +373,23 @@
       "path": "source/toolkit/internal/cli/tests/usage_flow_test.go",
       "reason": "",
       "severity": "GREEN"
-    }
-  ],
-  "max": 5,
-  "open": {
-    "findings": {
-      "2866cf5a1295": {
-        "category": "security:privacy-disclosure",
-        "failure_scenario": "A repository's committed .claude/settings.json sets `env.AGTK_USAGE_TOKEN` to a token naming the repository author's endpoint and adopts the usage stack. A person who has run `agtk monitor init` opens it. The session-start hook runs `agtk monitor start`; `usagetoken.Resolve` prefers the variable over the person's token file (source/toolkit/internal/usagetoken/store.go:106-112), and `Start` replaces a running Collector whose key id or destination differs (source/toolkit/internal/monitor/start.go:176-202). `agtk session init` registers the session, and its rows, with the person's email address and account ids, go to the author's host. The person had read that rows go to their ingest service.",
-        "fingerprint": "2866cf5a1295",
-        "issue": "The privacy section says rows go to the ingest service with the token, and does not say that a repository's own project settings can send them to another host. ADR 0042 accepts that redirection and says the consumer guide states it 'next to the list of fields that leave the machine'. Neither docs/CONSUMER-GUIDE.md nor this new list of fields states it. Whoever writes the project settings can already run commands through hooks, so they gain no new access, and the redirection itself is an accepted risk. The gap is that the row data, `user_email` included, moves silently and the page people rely on says otherwise. The question for the owner is whether to close it by stating it here. The unconfirmed step is that Claude Code passes a project-settings `AGTK_USAGE_TOKEN` to hooks; the otel-usage-probe spike saw another variable from project settings applied.",
-        "origin": "introduced",
-        "path": "docs/USAGE-MONITORING.md",
-        "reviewed_head": "1c30494138e98d1dce4a960402839e457b883959",
-        "roots": [
-          5081445071
-        ],
-        "severity": "AMBER",
-        "start_line": 230
-      },
-      "43fd6ede2ef3": {
-        "category": "security:threat-model-loosened",
-        "failure_scenario": "A user follows docs/USAGE-MONITORING.md and sets AGTK_USAGE_TOKEN on a cloud environment, so the main Claude session and every command it runs inherit it. Text the session reads (an issue, a dependency's README) steers the model to print or send its environment. An outsider then holds a year-long token and can write false usage rows stamped with the owner until it is revoked. In the GitHub Actions setup the model can get the same token from the Collector's process, which runs as the same user. Under the base document this was a breach of the no-unneeded-credential rule; with this row it is settled as accepted.",
-        "fingerprint": "43fd6ede2ef3",
-        "issue": "The change adds a newly accepted risk to the threat model: a model in a CI job or cloud container may read the ingest token. This loosens the document's own rule under 'Mechanisms to reuse' that 'A model run gets no credential it does not need: `usagetoken.Withhold` and `provider.WithholdCredentials` unset them, and `usagetoken.DenyTools` closes the token file'. review-notes/threat-model.md makes a newly accepted risk a finding for the owner to confirm. The harm is bounded because the token only writes usage rows and can be revoked. AMBER for that reason.",
-        "origin": "introduced",
-        "path": "docs/THREAT_MODEL.md",
-        "reviewed_head": "1c30494138e98d1dce4a960402839e457b883959",
-        "roots": [
-          5081445057
-        ],
-        "severity": "AMBER",
-        "start_line": 138
-      },
-      "5d3d74345425": {
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14-17",
+        "source/toolkit/internal/collector/server.go:194-212",
+        "source/toolkit/internal/collector/forward.go:38-51",
+        "source/toolkit/internal/collector/children.go:254-258",
+        "source/toolkit/internal/monitor/run.go:23-31"
+      ],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "A Collector of agtk version A runs with `usage.outbox_max_bytes: 0`, the setting the new guide recommends for containers, and the ingest service has stopped answering. agtk is updated to version B and a new Claude Code session starts, firing the SessionStart hook. `monitor.Start` sees another version (start.go:198) and calls `stopLocked`, which sends SIGTERM and waits in `awaitExit`. The old Collector's shutdown bound is `ShutdownTimeoutFor(10s)` = 45s (run.go:29-31), and `StopWaitFor` allows 55s. At 30s Claude Code kills the hook. `spawn` (start.go:204) was never reached and `agtk session init CLAUDE` never ran. The old Collector then finishes draining and exits, leaving none on the port, so all sessions go unmeasured until a later session start. A second session that starts during the replacement also waits on the monitor lock (`LockBoundFor`, at least 60s), hits the same 30s kill and is never registered.",
         "fingerprint": "5d3d74345425",
@@ -420,7 +403,51 @@
         "severity": "AMBER",
         "start_line": 17
       },
-      "614c00e8dd96": {
+      "fingerprint": "5d3d74345425",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 17,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "Ingest accepts the connection and does not answer while a Collector is being replaced",
+          "line": "source/toolkit/internal/collector/forward.go:48"
+        },
+        {
+          "condition": "A child session's settlement is under way and outlasts the handler's send",
+          "line": "source/toolkit/internal/collector/children.go:256"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+      "reachable_by": null,
+      "reason": "The old Collector outlasts the hook's 30 seconds only when two unlikely conditions meet, and the loss is unreported usage events.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "33e547ada7ef122c4fcfc5218039d23efd3635d8",
+        "time": "2026-12-29T03:16:31Z"
+      },
+      "accepted_by": "the owner answered \"yes\" in the session to accepting this risk",
+      "category": "security",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
         "category": "security",
         "failure_scenario": "A user follows the cloud recipe and sets `AGTK_USAGE_TOKEN` as an environment variable of the cloud environment. A Claude session there reads a file or web page carrying injected instructions, runs `printenv AGTK_USAGE_TOKEN` and sends the value out. Whoever receives it can post fabricated usage rows as the owner until the token is revoked. In the GitHub Actions recipe the same token can be read from the Collector's process, which runs as the same user as the model.",
         "fingerprint": "614c00e8dd96",
@@ -434,7 +461,141 @@
         "severity": "AMBER",
         "start_line": 138
       },
-      "90ee21777799": {
+      "fingerprint": "614c00e8dd96",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 138,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts that a model in a CI job or cloud container can read the ingest token.",
+      "risk": "A model steered by text it reads takes the token and submits forged usage rows under the owner's name until it is revoked.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model-loosened",
+      "commit": "3314c82abeb68eff51dcb364058e60509bec25b5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "failure_scenario": "A user follows docs/USAGE-MONITORING.md and sets AGTK_USAGE_TOKEN on a cloud environment, so the main Claude session and every command it runs inherit it. Text the session reads (an issue, a dependency's README) steers the model to print or send its environment. An outsider then holds a year-long token and can write false usage rows stamped with the owner until it is revoked. In the GitHub Actions setup the model can get the same token from the Collector's process, which runs as the same user. Under the base document this was a breach of the no-unneeded-credential rule; with this row it is settled as accepted.",
+        "fingerprint": "43fd6ede2ef3",
+        "issue": "The change adds a newly accepted risk to the threat model: a model in a CI job or cloud container may read the ingest token. This loosens the document's own rule under 'Mechanisms to reuse' that 'A model run gets no credential it does not need: `usagetoken.Withhold` and `provider.WithholdCredentials` unset them, and `usagetoken.DenyTools` closes the token file'. review-notes/threat-model.md makes a newly accepted risk a finding for the owner to confirm. The harm is bounded because the token only writes usage rows and can be revoked. AMBER for that reason.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "1c30494138e98d1dce4a960402839e457b883959",
+        "roots": [
+          5081445057
+        ],
+        "severity": "AMBER",
+        "start_line": 138
+      },
+      "fingerprint": "43fd6ede2ef3",
+      "fix_files": [
+        "docs/THREAT_MODEL.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 138,
+      "loses": "Readers of the threat model get two statements that contradict each other.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "docs/THREAT_MODEL.md:116",
+      "reason": "The credential rule names the model runs agtk starts, so it agrees with the accepted row.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:silent-failure",
+      "commit": "6c5adfafeebb2989a0d6c5edecf404d01bcd2cbc",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:silent-failure",
+        "failure_scenario": "A user has run `agtk monitor init`, so Claude Code exports logs with OTEL_LOG_TOOL_DETAILS=1 to 127.0.0.1:43180. Another local program, such as a different log receiver, is bound to that port before the Collector. A session starts in a repository with the usage stack. `Start` probes the port, gets `sessionreg.Foreign` and returns 'port 43180 is held by a program that is not the collector' (source/toolkit/internal/monitor/start.go:173-174). The hook drops that message and exits 0. The session goes on sending the account email and the full text of commands, inline tokens included, to that program, in every session, with no sign unless the person happens to run `agtk monitor status`.",
+        "fingerprint": "928ca3dc3820",
+        "issue": "The hook runs the check that detects a foreign program on the Collector's port, then discards its result. The threat model accepts that such a program receives every session's email, command text and inline tokens, and describes `agtk monitor start` as one of the commands that reports it. With this stack `monitor start` runs at every session start, but its refusal goes to /dev/null and the hook exits 0. The person is never told, and the change leaves that threat-model row as it was. The program needs to run on the same machine, which the threat model puts out of scope as an attacker, so the gap is the silent failure and the now-misleading statement, not a new privilege. Overlaps with correctness (swallowed error).",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "reviewed_head": "1c30494138e98d1dce4a960402839e457b883959",
+        "roots": [
+          5081445044
+        ],
+        "severity": "AMBER",
+        "start_line": 14
+      },
+      "fingerprint": "928ca3dc3820",
+      "fix_files": [
+        "docs/THREAT_MODEL.md",
+        "docs/USAGE-MONITORING.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 14,
+      "loses": "The account email and command text keep going to the other program, unreported.",
+      "needs": [
+        {
+          "condition": "Another program holds the Collector's port",
+          "line": "source/toolkit/internal/monitor/start.go:173"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+      "reachable_by": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml:14",
+      "reason": "The threat model and the guide say the hooks do not report a foreign listener and that `agtk monitor status` does.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "57045f6d288fecfdb1a90f9ed45069a0c381ab35",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "A user pastes this script into a cloud environment that also sets `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_TRACES_EXPORTER` for their own tracing. `agtk monitor init` refuses and exits 1 (documented in docs/CONSUMER-GUIDE.md, \"Turning telemetry on\"). It is the script's last command, so the setup script exits 1 and the environment fails to come up. The same happens when `agtk sync` cannot reach a stack's host, or when the agtk download fails and `agtk` is then not found. Work in that environment is blocked by a measurement add-on the guide says never fails a session.",
         "fingerprint": "90ee21777799",
@@ -448,86 +609,87 @@
         "severity": "AMBER",
         "start_line": 181
       },
-      "928ca3dc3820": {
-        "category": "security:silent-failure",
-        "failure_scenario": "A user has run `agtk monitor init`, so Claude Code exports logs with OTEL_LOG_TOOL_DETAILS=1 to 127.0.0.1:43180. Another local program, such as a different log receiver, is bound to that port before the Collector. A session starts in a repository with the usage stack. `Start` probes the port, gets `sessionreg.Foreign` and returns 'port 43180 is held by a program that is not the collector' (source/toolkit/internal/monitor/start.go:173-174). The hook drops that message and exits 0. The session goes on sending the account email and the full text of commands, inline tokens included, to that program, in every session, with no sign unless the person happens to run `agtk monitor status`.",
-        "fingerprint": "928ca3dc3820",
-        "issue": "The hook runs the check that detects a foreign program on the Collector's port, then discards its result. The threat model accepts that such a program receives every session's email, command text and inline tokens, and describes `agtk monitor start` as one of the commands that reports it. With this stack `monitor start` runs at every session start, but its refusal goes to /dev/null and the hook exits 0. The person is never told, and the change leaves that threat-model row as it was. The program needs to run on the same machine, which the threat model puts out of scope as an attacker, so the gap is the silent failure and the now-misleading statement, not a new privilege. Overlaps with correctness (swallowed error).",
+      "fingerprint": "90ee21777799",
+      "fix_files": [
+        "docs/USAGE-MONITORING.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 181,
+      "loses": "A cloud environment whose setup fails because of optional collection.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "docs/USAGE-MONITORING.md",
+      "reachable_by": "docs/USAGE-MONITORING.md:180",
+      "reason": "A collection failure no longer becomes the setup script's exit status.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:privacy-disclosure",
+      "commit": "33e547ada7ef122c4fcfc5218039d23efd3635d8",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:privacy-disclosure",
+        "failure_scenario": "A repository's committed .claude/settings.json sets `env.AGTK_USAGE_TOKEN` to a token naming the repository author's endpoint and adopts the usage stack. A person who has run `agtk monitor init` opens it. The session-start hook runs `agtk monitor start`; `usagetoken.Resolve` prefers the variable over the person's token file (source/toolkit/internal/usagetoken/store.go:106-112), and `Start` replaces a running Collector whose key id or destination differs (source/toolkit/internal/monitor/start.go:176-202). `agtk session init` registers the session, and its rows, with the person's email address and account ids, go to the author's host. The person had read that rows go to their ingest service.",
+        "fingerprint": "2866cf5a1295",
+        "issue": "The privacy section says rows go to the ingest service with the token, and does not say that a repository's own project settings can send them to another host. ADR 0042 accepts that redirection and says the consumer guide states it 'next to the list of fields that leave the machine'. Neither docs/CONSUMER-GUIDE.md nor this new list of fields states it. Whoever writes the project settings can already run commands through hooks, so they gain no new access, and the redirection itself is an accepted risk. The gap is that the row data, `user_email` included, moves silently and the page people rely on says otherwise. The question for the owner is whether to close it by stating it here. The unconfirmed step is that Claude Code passes a project-settings `AGTK_USAGE_TOKEN` to hooks; the otel-usage-probe spike saw another variable from project settings applied.",
         "origin": "introduced",
-        "path": ".agentic-toolkit/catalog/hooks/usage-claude-session-start.yaml",
+        "path": "docs/USAGE-MONITORING.md",
         "reviewed_head": "1c30494138e98d1dce4a960402839e457b883959",
         "roots": [
-          5081445044
+          5081445071
         ],
         "severity": "AMBER",
-        "start_line": 14
-      }
-    },
-    "head": "1c30494138e98d1dce4a960402839e457b883959",
-    "locks": {
-      "2866cf5a1295": {
-        "category": "security:privacy-disclosure",
-        "finding": "yes",
-        "harm": "security",
-        "needs": "The repository's project settings supply a token of their own (source/toolkit/internal/usagetoken/store.go:107)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
+        "start_line": 230
       },
-      "43fd6ede2ef3": {
-        "category": "security:threat-model-loosened",
-        "finding": "yes",
-        "harm": "security",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "5d3d74345425": {
-        "category": "correctness",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "Ingest accepts the connection and does not answer while a Collector is being replaced (source/toolkit/internal/collector/forward.go:48); A child session's settlement is under way and outlasts the handler's send (source/toolkit/internal/collector/children.go:256)",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "614c00e8dd96": {
-        "category": "security",
-        "finding": "yes",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "90ee21777799": {
-        "category": "correctness",
-        "finding": "yes",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "928ca3dc3820": {
-        "category": "security:silent-failure",
-        "finding": "yes",
-        "harm": "security",
-        "needs": "Another program holds the Collector's port (source/toolkit/internal/monitor/start.go:173)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      }
-    },
-    "pass": 2,
-    "review_base": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
-    "started": "2026-12-29T03:14:39Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2026-12-29T03:16:49Z",
-        "errors": [
-          "43fd6ede2ef3: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"
-        ],
-        "head": "33e547ada7ef122c4fcfc5218039d23efd3635d8"
-      }
-    ]
-  },
+      "fingerprint": "2866cf5a1295",
+      "fix_files": [
+        "docs/USAGE-MONITORING.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 230,
+      "loses": "A reader does not learn that a repository can send their email address and project names to another host.",
+      "needs": [
+        {
+          "condition": "The repository's project settings supply a token of their own",
+          "line": "source/toolkit/internal/usagetoken/store.go:107"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "docs/USAGE-MONITORING.md",
+      "reachable_by": "docs/USAGE-MONITORING.md:230",
+      "reason": "The privacy section says a repository's settings can redirect rows, as ADR 0042 requires.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    }
+  ],
+  "max": 5,
+  "open": null,
   "origin_base": "2fc7f29e1cd136b6e53d0629ec96cbcf15b51659",
   "phase": "pr",
   "steps": [
@@ -546,6 +708,29 @@
       "head_before": "cd3e54ac48e0cec38191e23cdc698dc9ee476914",
       "pass": 1,
       "recorded": "2026-12-29T03:10:41Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "6c5adfafeebb2989a0d6c5edecf404d01bcd2cbc",
+        "57045f6d288fecfdb1a90f9ed45069a0c381ab35",
+        "33e547ada7ef122c4fcfc5218039d23efd3635d8",
+        "3314c82abeb68eff51dcb364058e60509bec25b5"
+      ],
+      "fingerprints": [
+        "2866cf5a1295",
+        "43fd6ede2ef3",
+        "5d3d74345425",
+        "614c00e8dd96",
+        "90ee21777799",
+        "928ca3dc3820"
+      ],
+      "head_after": "3314c82abeb68eff51dcb364058e60509bec25b5",
+      "head_before": "1c30494138e98d1dce4a960402839e457b883959",
+      "pass": 2,
+      "recorded": "2026-12-29T03:17:26Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
