@@ -342,9 +342,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:licence-policy",
+      "check_reason": "Nothing supplies an LGPL or MPL Go module.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/go.mod:12-39",
@@ -392,9 +393,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:dependency-updates",
+      "check_reason": "The gap is outside the change, needs a gt render in its own pull request, and nothing deploys the Worker.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".lydite/exemptions.yml:14-16",
@@ -442,9 +444,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:dependency-monitoring",
+      "check_reason": "Same cause and scope as d49cc98fcacc.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".lydite/exemptions.yml:14-16",
@@ -506,13 +509,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "0c6c96160eef45f2882d4a87e77a093d267955a0",
-    "pass": 2,
-    "review_base": null,
-    "started": "2026-12-29T13:01:39Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "8442dbb2e4e0289e60d06eda79c4fb53fd4ed407",
   "phase": "pr",
   "steps": [
@@ -568,6 +565,21 @@
       "pass": 2,
       "recorded": "2026-12-29T13:01:29Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "69a7dd55d3a0",
+        "a3e974e46421",
+        "d49cc98fcacc"
+      ],
+      "head_after": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+      "head_before": "0c6c96160eef45f2882d4a87e77a093d267955a0",
+      "pass": 2,
+      "recorded": "2026-12-29T13:02:31Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
