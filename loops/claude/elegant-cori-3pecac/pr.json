@@ -133,13 +133,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ea7db4b4736aa9a069b15c1d00a4fc12af60940c",
-    "pass": 2,
-    "review_base": "c7c0bc83b0447c1f0724b7a8352bf2c3b56d5608",
-    "started": "2026-12-30T11:33:18Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "24ab41cf6a8a8924376a08012f83546cf5d55acc",
   "phase": "pr",
   "steps": [
@@ -155,6 +149,17 @@
       "head_before": "c7c0bc83b0447c1f0724b7a8352bf2c3b56d5608",
       "pass": 1,
       "recorded": "2026-12-30T11:03:26Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [],
+      "head_after": "ea7db4b4736aa9a069b15c1d00a4fc12af60940c",
+      "head_before": "ea7db4b4736aa9a069b15c1d00a4fc12af60940c",
+      "pass": 2,
+      "recorded": "2026-12-30T11:33:21Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
