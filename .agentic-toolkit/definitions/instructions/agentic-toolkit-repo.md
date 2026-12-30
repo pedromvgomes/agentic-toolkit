@@ -115,6 +115,9 @@ the install fails:
   Collector, register the session and report prompts; opt-in, extended by no other stack), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`,
   `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
+- `.github/actions/changes/` — the composite action the `changes` job of `ci-build.yml` and
+  `ci-test.yml` runs: on a pull request, `affected.sh` turns off the Go or Worker jobs the paths
+  changed against the default branch cannot affect
 - `docs/THREAT_MODEL.md` and `docs/ARCHITECTURE.md` — this repo's own trust rules and module
   invariants; there is no `DESIGN.md`, since nothing here has a user interface
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already
