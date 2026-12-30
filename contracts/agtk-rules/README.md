@@ -53,6 +53,8 @@ out of order and a listed one never made each fail the case.
 - `status` and `headers` are the answer's.
 - `body` is the answer as JSON. `text` is the answer byte for byte, for one that JSON cannot carry
   unchanged, such as a lone surrogate escape.
+- `leading_spaces`, when present, is how many spaces come before that answer. It is how a case
+  reaches the 1 MiB both sides read of an answer.
 
 ### Expected answer
 

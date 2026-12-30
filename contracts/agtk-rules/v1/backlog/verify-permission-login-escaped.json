@@ -1,0 +1,111 @@
+{
+  "description": "A login is escaped as Go escapes a path segment.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:backlog-item"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/graphql",
+          "request": {
+            "variables": {
+              "owner": "octo",
+              "repo": "widgets",
+              "number": 7
+            }
+          },
+          "status": 200,
+          "body": {
+            "data": {
+              "repository": {
+                "issue": {
+                  "number": 7,
+                  "body": "Do the thing.",
+                  "lastEditedAt": null,
+                  "author": {
+                    "__typename": "User",
+                    "login": "alice"
+                  },
+                  "userContentEdits": {
+                    "totalCount": 0,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": []
+                  },
+                  "timelineItems": {
+                    "totalCount": 1,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "LabeledEvent",
+                        "createdAt": "2026-01-01T12:00:00Z",
+                        "actor": {
+                          "__typename": "User",
+                          "login": "a b!'()*$&+=:@/?#[]\u00e9"
+                        },
+                        "label": {
+                          "name": "agtk:queued"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/collaborators/a%20b%21%27%28%29%2A%24%26%2B%3D%3A%40%2F%3F%23%5B%5D%C3%A9/permission",
+          "status": 404,
+          "body": {
+            "message": "Not Found"
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "could-not-determine",
+          "reason": "permission-unreadable",
+          "message": "could not read the permission of \"a b!'()*$&+=:@/?#[]\u00e9\", who queued octo/widgets#7: GitHub reports no such resource, or none this token can see: GitHub answered 404 to GET /repos/octo/widgets/collaborators/a%20b%21%27%28%29%2A$&+=:@%2F%3F%23%5B%5D%C3%A9/permission: Not Found"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "description": "An answer that is not JSON is refused in the words of Go.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "text": "<html>"
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "could-not-determine",
+          "reason": "issue-unreadable",
+          "message": "could not read octo/widgets#7: read GitHub's answer to GET /repos/octo/widgets/issues/7: invalid character '<' looking for beginning of value"
+        }
+      }
+    }
+  ]
+}

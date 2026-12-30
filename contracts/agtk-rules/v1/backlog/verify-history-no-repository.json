@@ -1,0 +1,65 @@
+{
+  "description": "A null repository with no error is not found.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:backlog-item"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/graphql",
+          "request": {
+            "variables": {
+              "owner": "octo",
+              "repo": "widgets",
+              "number": 7
+            }
+          },
+          "status": 200,
+          "body": {
+            "data": {
+              "repository": null
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "could-not-determine",
+          "reason": "history-unreadable",
+          "message": "could not read the edit history of octo/widgets#7: GitHub reports no such resource, or none this token can see: GitHub reported no issue 7 on octo/widgets"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "description": "An error body cut inside a character leaves one U+FFFD for each byte of it.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 502,
+          "text": "\u4e16",
+          "leading_spaces": 1048574
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "could-not-determine",
+          "reason": "issue-unreadable",
+          "message": "could not read octo/widgets#7: GitHub answered 502 to GET /repos/octo/widgets/issues/7: \ufffd\ufffd"
+        }
+      }
+    }
+  ]
+}

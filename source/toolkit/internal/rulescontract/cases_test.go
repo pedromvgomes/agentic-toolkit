@@ -58,6 +58,8 @@ type exchange struct {
 	// Body is a JSON answer, and Text one given byte for byte.
 	Body json.RawMessage `json:"body,omitempty"`
 	Text *string         `json:"text,omitempty"`
+	// LeadingSpaces is how many spaces the answer starts with.
+	LeadingSpaces int `json:"leading_spaces,omitempty"`
 }
 
 type answer struct {
@@ -100,6 +102,7 @@ func (s *served) RoundTrip(r *http.Request) (*http.Response, error) {
 	if next.Text != nil {
 		body = []byte(*next.Text)
 	}
+	body = append(bytes.Repeat([]byte(" "), next.LeadingSpaces), body...)
 	header := http.Header{}
 	for name, value := range next.Headers {
 		header.Set(name, value)

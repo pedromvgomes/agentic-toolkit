@@ -1,0 +1,102 @@
+{
+  "description": "Predecessors in a place the token may not read fail the list.",
+  "steps": [
+    {
+      "command": "list",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:stub&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:blocked&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:queued&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:in-progress&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:built&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:in-review&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:failed&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:needs-human&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:needs-info&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:backlog-item&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/3/dependencies/blocked_by?page=1&per_page=25",
+          "status": 403,
+          "body": {
+            "message": "Resource not accessible"
+          }
+        }
+      ],
+      "expect": {
+        "error": "list the backlog of octo/widgets with the token in GH_TOKEN: reading the predecessors of octo/widgets#3: GitHub refused this token access: GitHub answered 403 to GET /repos/octo/widgets/issues/3/dependencies/blocked_by?page=1&per_page=25: Resource not accessible"
+      }
+    }
+  ]
+}

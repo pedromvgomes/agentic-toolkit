@@ -1,0 +1,39 @@
+{
+  "description": "A mismatch inside a list is named by its place.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "labels": [
+              {
+                "name": "a"
+              },
+              7
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "could-not-determine",
+          "reason": "issue-unreadable",
+          "message": "could not read octo/widgets#7: read GitHub's answer to GET /repos/octo/widgets/issues/7: json: cannot unmarshal number into issuePayload.labels.1 of type struct { Name string \"json:\\\"name\\\"\" }"
+        }
+      }
+    }
+  ]
+}
