@@ -6,9 +6,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "No shipped or documented caller reaches it; the new trusted party is still the owner to confirm.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/github/client.ts:21-28",
@@ -59,9 +60,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "No shipped or documented store rejects with a non-Error.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/state.ts:9-14",
@@ -110,13 +112,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "c77cf703703f47401f40e4afc85690041f018b4e",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-30T13:06:44Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "716f60b6f27773db91071a1bf4cad72239842403",
   "phase": "pr",
   "steps": [
@@ -131,6 +127,20 @@
       "pass": 1,
       "recorded": "2026-12-30T13:06:42Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "5de145d20e52",
+        "662e768f48df"
+      ],
+      "head_after": "c77cf703703f47401f40e4afc85690041f018b4e",
+      "head_before": "c77cf703703f47401f40e4afc85690041f018b4e",
+      "pass": 1,
+      "recorded": "2026-12-30T13:07:31Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
