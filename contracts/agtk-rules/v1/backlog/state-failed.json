@@ -1,0 +1,89 @@
+{
+  "description": "A stop takes agtk:built off.",
+  "steps": [
+    {
+      "command": "state",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "to": "agtk:failed"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:in-progress"
+              },
+              {
+                "name": "agtk:built"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:queued",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "POST",
+          "path": "/repos/octo/widgets/issues/7/labels",
+          "request": {
+            "labels": [
+              "agtk:failed"
+            ]
+          },
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:in-progress",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:built",
+          "status": 200,
+          "body": []
+        }
+      ],
+      "expect": {
+        "result": {
+          "number": 7,
+          "to": "agtk:failed",
+          "added": [
+            "agtk:failed"
+          ],
+          "removed": [
+            "agtk:queued",
+            "agtk:in-progress",
+            "agtk:built"
+          ],
+          "failed": [],
+          "still_queued": false,
+          "no_state_label": false
+        }
+      }
+    }
+  ]
+}

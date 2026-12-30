@@ -1,0 +1,635 @@
+{
+  "description": "Each item is listed once, in number order, with every state label it carries, its predecessors and its Feature. Planning issues and pull requests are left out.",
+  "steps": [
+    {
+      "command": "list",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:stub&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 12,
+              "title": "Item 12",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:blocked"
+                },
+                {
+                  "name": "agtk:stub"
+                },
+                {
+                  "name": "agtk:backlog-item"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:blocked&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 12,
+              "title": "Item 12",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:blocked"
+                },
+                {
+                  "name": "agtk:stub"
+                },
+                {
+                  "name": "agtk:backlog-item"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:queued&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            },
+            {
+              "number": 6,
+              "title": "Item 6",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:feature"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            },
+            {
+              "number": 8,
+              "title": "Item 8",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:initiative"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            },
+            {
+              "number": 9,
+              "title": "Item 9",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:deferred"
+                },
+                {
+                  "name": "agtk:severity-amber"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            },
+            {
+              "number": 10,
+              "title": "Item 10",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:severity-red"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              },
+              "pull_request": {}
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:in-progress&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:built&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:in-review&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:failed&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:needs-human&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:needs-info&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 3,
+              "title": "Item 3",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:in-progress"
+                },
+                {
+                  "name": "agtk:built"
+                },
+                {
+                  "name": "agtk:in-review"
+                },
+                {
+                  "name": "agtk:failed"
+                },
+                {
+                  "name": "agtk:needs-human"
+                },
+                {
+                  "name": "agtk:needs-info"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:backlog-item&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": [
+            {
+              "number": 12,
+              "title": "Item 12",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:blocked"
+                },
+                {
+                  "name": "agtk:stub"
+                },
+                {
+                  "name": "agtk:backlog-item"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            },
+            {
+              "number": 5,
+              "title": "Item 5",
+              "state": "open",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:backlog-item"
+                },
+                {
+                  "name": "agtk:deferred"
+                },
+                {
+                  "name": "agtk:severity-green"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              }
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/3/dependencies/blocked_by?page=1&per_page=25",
+          "status": 200,
+          "body": [
+            {
+              "number": 2,
+              "title": "Item 2",
+              "state": "closed",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:backlog-item"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              },
+              "state_reason": "not_planned"
+            },
+            {
+              "number": 1,
+              "title": "Item 1",
+              "state": "closed",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:backlog-item"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              },
+              "state_reason": "completed"
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/3/parent",
+          "status": 200,
+          "body": {
+            "number": 1,
+            "title": "A \"Feature\"\r\n\u00e9",
+            "state": "open",
+            "labels": [
+              {
+                "name": "agtk:feature"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/5/dependencies/blocked_by?page=1&per_page=25",
+          "status": 200,
+          "body": [
+            {
+              "number": 4,
+              "title": "Item 4",
+              "state": "closed",
+              "body": "Do the thing.",
+              "labels": [
+                {
+                  "name": "agtk:queued"
+                },
+                {
+                  "name": "agtk:backlog-item"
+                }
+              ],
+              "user": {
+                "login": "alice",
+                "type": "User"
+              },
+              "state_reason": "completed"
+            }
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/5/parent",
+          "status": 404,
+          "body": {
+            "message": "Not Found"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/12/dependencies/blocked_by?page=1&per_page=25",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/12/parent",
+          "status": 404,
+          "body": {
+            "message": "Not Found"
+          }
+        }
+      ],
+      "expect": {
+        "result": [
+          {
+            "number": 3,
+            "title": "Item 3",
+            "states": [
+              "agtk:queued",
+              "agtk:in-progress",
+              "agtk:built",
+              "agtk:in-review",
+              "agtk:failed",
+              "agtk:needs-human"
+            ],
+            "stub": false,
+            "needs_info": true,
+            "predecessors": [
+              1,
+              2
+            ],
+            "predecessors_done": false,
+            "feature": {
+              "number": 1,
+              "title": "A \"Feature\"\r\n\u00e9"
+            }
+          },
+          {
+            "number": 5,
+            "title": "Item 5",
+            "states": [],
+            "stub": false,
+            "needs_info": false,
+            "predecessors": [
+              4
+            ],
+            "predecessors_done": true,
+            "feature": null
+          },
+          {
+            "number": 12,
+            "title": "Item 12",
+            "states": [
+              "agtk:blocked"
+            ],
+            "stub": true,
+            "needs_info": false,
+            "predecessors": [],
+            "predecessors_done": true,
+            "feature": null
+          }
+        ]
+      }
+    }
+  ]
+}

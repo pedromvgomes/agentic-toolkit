@@ -1,0 +1,110 @@
+{
+  "description": "A failed removal is recorded and the next still attempted.",
+  "steps": [
+    {
+      "command": "state",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "to": "agtk:built"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:in-progress"
+              },
+              {
+                "name": "agtk:in-review"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:queued",
+          "status": 500,
+          "body": {
+            "message": "Server Error"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/repos/octo/widgets/issues/7/labels",
+          "request": {
+            "labels": [
+              "agtk:built"
+            ]
+          },
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:in-progress",
+          "status": 422,
+          "body": {
+            "message": "Validation Failed",
+            "errors": [
+              {
+                "resource": "Label",
+                "field": "name",
+                "code": "invalid"
+              }
+            ]
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:in-review",
+          "status": 200,
+          "body": []
+        }
+      ],
+      "expect": {
+        "result": {
+          "number": 7,
+          "to": "agtk:built",
+          "added": [
+            "agtk:built"
+          ],
+          "removed": [
+            "agtk:in-review"
+          ],
+          "failed": [
+            {
+              "label": "agtk:queued",
+              "op": "remove",
+              "error": "GitHub answered 500 to DELETE /repos/octo/widgets/issues/7/labels/agtk:queued: Server Error"
+            },
+            {
+              "label": "agtk:in-progress",
+              "op": "remove",
+              "error": "GitHub answered 422 to DELETE /repos/octo/widgets/issues/7/labels/agtk:in-progress: Validation Failed; Label name invalid"
+            }
+          ],
+          "still_queued": true,
+          "no_state_label": false
+        },
+        "error": "could not write every label of #7: remove agtk:queued: GitHub answered 500 to DELETE /repos/octo/widgets/issues/7/labels/agtk:queued: Server Error; remove agtk:in-progress: GitHub answered 422 to DELETE /repos/octo/widgets/issues/7/labels/agtk:in-progress: Validation Failed; Label name invalid"
+      }
+    }
+  ]
+}

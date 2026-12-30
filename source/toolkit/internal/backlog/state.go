@@ -63,6 +63,18 @@ type StateResult struct {
 	NoStateLabel bool `json:"no_state_label"`
 }
 
+// States returns every target SetState accepts, StateNone last. The slice is
+// a copy.
+func States() []string {
+	return append(slices.Clone(stateTargets), StateNone)
+}
+
+// StateLabels returns the labels that name an item's state, the ones List
+// reports, in the canonical order. The slice is a copy.
+func StateLabels() []string {
+	return slices.Clone(stateLabels)
+}
+
 // ValidState reports whether to is a target SetState accepts.
 func ValidState(to string) bool {
 	return to == StateNone || slices.Contains(stateTargets, to)

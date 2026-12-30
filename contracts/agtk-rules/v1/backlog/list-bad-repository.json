@@ -1,0 +1,17 @@
+{
+  "description": "A repository is named as owner/repo.",
+  "steps": [
+    {
+      "command": "list",
+      "arguments": {
+        "owner": "-octo",
+        "repo": "widgets"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [],
+      "expect": {
+        "error": "--repo: \"-octo/widgets\" is not a repository: want owner/repo"
+      }
+    }
+  ]
+}

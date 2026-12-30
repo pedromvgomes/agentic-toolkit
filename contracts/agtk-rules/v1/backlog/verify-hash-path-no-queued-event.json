@@ -1,0 +1,70 @@
+{
+  "description": "Without GraphQL, the queuing is still required.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "sha256": "5f398191f09fb70a2eee093ea10c4086b0858d3f2ad7c9ed03d8f8aa512a1fbd"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:backlog-item"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/graphql",
+          "request": {
+            "variables": {
+              "owner": "octo",
+              "repo": "widgets",
+              "number": 7
+            }
+          },
+          "status": 403,
+          "body": {
+            "message": "GraphQL is not available from this network; use the REST API"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7/events?per_page=100&page=1",
+          "status": 200,
+          "body": []
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "not-trusted",
+          "reason": "no-queued-event",
+          "message": "octo/widgets#7 carries agtk:queued, but its timeline holds no agtk:queued labeled event that is still in force"
+        }
+      }
+    }
+  ]
+}

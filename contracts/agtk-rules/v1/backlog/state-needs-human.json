@@ -1,0 +1,59 @@
+{
+  "description": "A target already carried is not added again.",
+  "steps": [
+    {
+      "command": "state",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "to": "agtk:needs-human"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:needs-human"
+              },
+              {
+                "name": "agtk:in-progress"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/repos/octo/widgets/issues/7/labels/agtk:in-progress",
+          "status": 200,
+          "body": []
+        }
+      ],
+      "expect": {
+        "result": {
+          "number": 7,
+          "to": "agtk:needs-human",
+          "added": [],
+          "removed": [
+            "agtk:in-progress"
+          ],
+          "failed": [],
+          "still_queued": false,
+          "no_state_label": false
+        }
+      }
+    }
+  ]
+}

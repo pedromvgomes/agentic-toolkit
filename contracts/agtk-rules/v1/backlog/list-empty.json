@@ -1,0 +1,78 @@
+{
+  "description": "A backlog with no items is an empty array.",
+  "steps": [
+    {
+      "command": "list",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:stub&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:blocked&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:queued&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:in-progress&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:built&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:in-review&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:failed&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:needs-human&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:needs-info&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        },
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues?labels=agtk:backlog-item&page=1&per_page=25&state=open",
+          "status": 200,
+          "body": []
+        }
+      ],
+      "expect": {
+        "result": []
+      }
+    }
+  ]
+}

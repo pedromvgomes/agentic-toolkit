@@ -1,0 +1,19 @@
+{
+  "description": "agtk:queued is never applied.",
+  "steps": [
+    {
+      "command": "state",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "to": "agtk:queued"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [],
+      "expect": {
+        "error": "--to \"agtk:queued\" is not a state: want agtk:in-progress, agtk:built, agtk:in-review, agtk:failed, agtk:needs-human, agtk:needs-info or none"
+      }
+    }
+  ]
+}

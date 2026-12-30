@@ -1,0 +1,75 @@
+# agtk-rules contract
+
+The rules of `agtk backlog verify`, `labels`, `list` and `state` exist twice: in Go
+(`source/toolkit/internal/backlog`, which decides) and in the `agtk-rules` package
+(`source/rules`). Both answer the cases in `v1/`.
+
+The Go side is `source/toolkit/internal/rulescontract`. The cases are outside the Go module, where
+`go test` does not see them change, so it runs with `-count=1`.
+
+## Cases
+
+Each file in `v1/backlog/` is one case:
+
+```json
+{
+  "description": "what the case protects",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": { "owner": "octo", "repo": "widgets", "number": 7 },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [{ "method": "GET", "path": "/repos/octo/widgets/issues/7", "status": 200, "body": {} }],
+      "expect": { "result": {} }
+    }
+  ]
+}
+```
+
+The steps run in order. Each carries its own exchanges.
+
+### Arguments
+
+| Command | Arguments | Go command line, always with `--json` |
+|---|---|---|
+| `verify` | `owner`, `repo`, `number`, optional `trusted_app`, `sha256` | `backlog verify owner/repo#number` |
+| `labels` | optional `retired` | `backlog labels` |
+| `list` | `owner`, `repo` | `backlog list --repo owner/repo` |
+| `state` | `owner`, `repo`, `number`, `to` | `backlog state owner/repo#number --to to` |
+
+An optional string that is present is passed even when empty. One that is absent is not passed.
+
+`clock` is the time the step runs at, in RFC 3339. No answer of these four commands depends on it.
+
+### GitHub
+
+`github` lists every request the step makes, in the order it makes them. A request not listed, one
+out of order and a listed one never made each fail the case.
+
+- `method` and `path` match the request. The path and the query parameters are compared decoded, so
+  the order of parameters and the choice of percent-encoding do not matter.
+- `request`, when present, holds members of the request's JSON body, each compared as parsed JSON:
+  `variables` for a GraphQL query, `labels` for an added label.
+- `status` and `headers` are the answer's.
+- `body` is the answer as JSON. `text` is the answer byte for byte, for one that JSON cannot carry
+  unchanged, such as a lone surrogate escape.
+
+### Expected answer
+
+Values are compared as parsed JSON, and strings byte for byte.
+
+- `result` is what the command prints on stdout with `--json`: `verify`'s object, trusted or
+  refused; the array of `list` and of `labels`; `state`'s object, printed for a partial failure too.
+- `error` is the message of a failed command, and is absent for a successful one. A `verify` refusal
+  has only its `result`. An argument the command refuses has only an `error`, and no requests.
+
+`state` writes through the caller's store, so the text of a failed write (`failed[].error`, repeated
+in `error`) is the store's own. Go's is `GitHub answered <status> to <METHOD> <path>: <message>`,
+where `message` is that of the answer's body, followed by `; ` and the detail of each of its
+`errors`. A removal answered 404 is not a failure.
+
+## Coverage
+
+The Go test fails when a `verify` reason has no refusing case, a canonical label is not both printed
+by `labels` and carried by an issue in some case, a retired label is not printed, a state label is
+reported by no `list`, or a `state --to` target is in no case.

@@ -1,0 +1,54 @@
+{
+  "description": "A Feature is never acted on, and that is said before its other flags.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:feature"
+              },
+              {
+                "name": "agtk:needs-info"
+              },
+              {
+                "name": "agtk:stub"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "not-trusted",
+          "reason": "not-a-backlog-item",
+          "message": "octo/widgets#7 is an Initiative, a Feature or a deferred finding that is not a backlog item, which is never acted on"
+        }
+      }
+    }
+  ]
+}
