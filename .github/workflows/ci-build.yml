@@ -25,18 +25,21 @@ jobs:
       - id: changes
         uses: ./.github/actions/changes
 
+  # The condition is on the steps so lint and build always succeed: a skipped job can skip the stages that need it.
   lint:
     name: lint
     needs: changes
-    if: needs.changes.outputs.go != 'false'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - if: needs.changes.outputs.go != 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.go != 'false'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: source/toolkit/go.mod
           cache: true
-      - name: gofmt
+      - if: needs.changes.outputs.go != 'false'
+        name: gofmt
         run: |
           unformatted=$(gofmt -s -l .)
           if [ -n "$unformatted" ]; then
@@ -48,12 +51,14 @@ jobs:
   build:
     name: build
     needs: changes
-    if: needs.changes.outputs.go != 'false'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - if: needs.changes.outputs.go != 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.go != 'false'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: source/toolkit/go.mod
           cache: true
-      - run: go -C source/toolkit build ./...
+      - if: needs.changes.outputs.go != 'false'
+        run: go -C source/toolkit build ./...
