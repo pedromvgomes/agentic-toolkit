@@ -42,3 +42,7 @@ excludes:
 # too. The toolkit component's render tests run the helper in scratch
 # repositories, and no lydite component builds Python or JavaScript.
   - ".agentic-toolkit/catalog/skills/repo-code-review/scripts/**"
+
+# The script that picks which CI jobs a change can affect. The toolkit component's tests run it, and
+# no lydite component builds shell.
+  - ".github/actions/changes/affected.sh"
