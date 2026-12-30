@@ -1,6 +1,6 @@
 ---
 about: "agtk-rules must make the same GitHub requests in the same order as agtk, with the same error text"
-saw: "building the agtk-rules port against the shared cases"
+saw: ["building the agtk-rules port against the shared cases"]
 ---
 
 The shared cases serve GitHub's answers in order: an extra, reordered or unused request fails a case
