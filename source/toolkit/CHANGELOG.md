@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.37.0 - 2026-12-28
+## v0.37.0 - 2026-12-30
 
 ### Breaking changes
 
@@ -8,6 +8,10 @@
 
 ### Features
 
+- **code-review:** let an agent raise the pass cap on its owner's word (#763) (8442dbb)
+- **stacks:** measure onboarded repos with an opt-in usage stack (#761) (ab0544b)
+- **monitor:** say why a session shows no data with agtk monitor status (#760) (2fc7f29)
+- **monitor:** turn on claude code telemetry with agtk monitor init (#751) (cb96db0)
 - **usage:** register the sessions agtk starts and report submitted prompts (#743) (eb44f3b)
 - **code-review:** ask the owner on the pull request when the pass cap is reached (#747) (4df8640)
 - **code-review:** let an owner's acceptance stand for the rest of the phase (#748) (db71818)
@@ -28,6 +32,10 @@
 - **skills:** fix every lydite comment without replying to it (#736) (81ef795)
 - **render:** keep scripts executable and never write through a committed link (#731) (0862e95)
 - **render:** make the Claude dry run match its render and state who owns a rendered key (#729) (98f9863)
+
+### Other changes
+
+- **release:** source/toolkit@v0.37.0 (#759) (6e74ee9)
 
 ## v0.36.0 - 2026-12-26
 
