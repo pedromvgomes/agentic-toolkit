@@ -62,6 +62,7 @@ agentic-toolkit/
     src/                # the router and its routes
     test/               # tests, run inside the Workers runtime
     migrations/         # D1 database migrations
+  source/rules/         # agtk-rules, the backlog rules as a TypeScript package (an npm workspace)
   docs/                 # guides, ADRs, release notes, SCHEMA.md and CONFIG-SCHEMA.md
   .agentic-toolkit/     # the Toolkit namespace
     manifest.yaml       # this repo's entry manifest, and lock.yaml beside it
@@ -102,6 +103,10 @@ npx wrangler dev    # serve it locally, with GET /health reporting on its databa
 ```
 
 None of these needs a Cloudflare account.
+
+The rules workspace in `source/rules` has the same Node and npm requirements and also needs Go, since
+its tests compare the package with the Go code. From `source/rules`, `npm ci` installs and
+`npm run check` lints, typechecks, tests and builds.
 
 ## Releases
 
