@@ -50,6 +50,11 @@ async function reading<T>(read: Promise<T>, what: string): Promise<T> {
  * Lists every open issue carrying a canonical label, once, in number order,
  * leaving out pull requests and planning issues. It gives the whole list or
  * throws: an item left out reads the same as an item that does not exist.
+ *
+ * It requests one after another, at least once for each label it reads (10) and
+ * twice for each item, plus once for each further page. A caller whose platform
+ * caps requests per invocation can work out from this the backlog size it
+ * supports.
  */
 export async function list(
   request: RequestFunction,
