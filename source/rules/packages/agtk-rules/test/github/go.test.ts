@@ -13,6 +13,7 @@ import {
 } from "../../src/github/gojson.js";
 import {
   decodeUtf8,
+  equalFold,
   pathEscape,
   queryEscape,
   quote,
@@ -65,6 +66,15 @@ describe("strings", () => {
   it("trims the white space Go trims", () => {
     expect(trimSpace("\u0085\u00a0\n a b \u3000")).toBe("a b");
     expect(trimSpace("\ufeffa\u200b")).toBe("\ufeffa\u200b");
+  });
+
+  it("folds case as EqualFold does", () => {
+    for (const s of ["skip", "SKIP", "\u017fkip", "s\u212aip"]) {
+      expect(equalFold("Skip", s)).toBe(true);
+    }
+    for (const s of ["sk\u0130p", "sk\u0131p", "skip\n", "skips", ""]) {
+      expect(equalFold("Skip", s)).toBe(false);
+    }
   });
 
   it("escapes paths and queries as net/url does", () => {
@@ -221,8 +231,10 @@ describe("decode", () => {
     });
   });
 
+  const maxInt64 = 2n ** 63n - 1n;
+
   it("keeps an integer exact to 64 bits", () => {
-    expect(read('{"number":9223372036854775807}').number).toBe(2n ** 63n - 1n);
+    expect(read(`{"number":${maxInt64}}`).number).toBe(maxInt64);
   });
 
   it.each([
@@ -236,7 +248,7 @@ describe("decode", () => {
       "number 7.0 into Go struct field issuePayload.number of type int",
     ],
     [
-      '{"number":9223372036854775808}',
+      `{"number":${maxInt64 + 1n}}`,
       "number 9223372036854775808 into Go struct field issuePayload.number of type int",
     ],
     [

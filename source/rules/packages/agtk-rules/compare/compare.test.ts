@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { env } from "node:process";
 import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "vitest";
 import {
@@ -114,7 +115,7 @@ it("answers random cases as the Go code does", {
   timeout: 600_000,
 }, async () => {
   const seed = Number(
-    process.env.AGTK_RULES_SEED ?? Math.floor(Math.random() * 2 ** 32),
+    env.AGTK_RULES_SEED ?? Math.floor(Math.random() * 2 ** 32),
   );
   console.log(`seed ${seed}: set AGTK_RULES_SEED to it to repeat this run`);
   const reached: Record<Reason | "trusted" | "trusted by hash", number> = {
@@ -146,7 +147,7 @@ it("answers random cases as the Go code does", {
     const generator = new Generator(seed);
     const cases: { name: string; step: Step; answer: Answer }[] = [];
     for (let i = 0; i < count; i++) {
-      const scenario = generator.next();
+      const scenario = await generator.next();
       const { github, answer: own } = await answer(scenario);
       const step = {
         command: scenario.command,
@@ -176,7 +177,7 @@ it("answers random cases as the Go code does", {
       ],
       {
         cwd: toolkit,
-        env: { ...process.env, AGTK_RULES_CASES: dir },
+        env: { ...env, AGTK_RULES_CASES: dir },
         encoding: "utf8",
         maxBuffer: 1 << 30,
       },

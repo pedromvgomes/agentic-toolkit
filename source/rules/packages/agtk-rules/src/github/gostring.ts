@@ -108,10 +108,10 @@ export function toLower(s: string): string {
 }
 
 /**
- * `strings.EqualFold`: a regular expression folds case as Go does, where
- * lower-casing does not take U+017F for an s. `name` holds no character a
- * regular expression reads as its own.
+ * `strings.EqualFold` for an ASCII `name`. Beside its own two cases, only
+ * U+017F folds to an ASCII letter, which lower-casing leaves as it is, and
+ * U+212A, which lower-casing makes a k.
  */
 export function equalFold(name: string, s: string): boolean {
-  return new RegExp(`^${name}$`, "iu").test(s);
+  return s.replaceAll("\u017f", "s").toLowerCase() === name.toLowerCase();
 }

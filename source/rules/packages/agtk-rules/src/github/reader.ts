@@ -203,12 +203,15 @@ const issuesPerPage = 25;
 const eventsPerPage = 100;
 const trustPageSize = 100;
 
+/** The page and the count of the timeline are of the same events. */
+const timelineTypes = "[LABELED_EVENT,UNLABELED_EVENT]";
+
 const editsPage = `userContentEdits(first:${trustPageSize},after:$editsCursor){
         totalCount
         pageInfo{hasNextPage endCursor}
         nodes{editedAt deletedAt editor{__typename login} deletedBy{__typename login}}
       }`;
-const timelinePage = `timelineItems(first:${trustPageSize},after:$timelineCursor,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){
+const timelinePage = `timelineItems(first:${trustPageSize},after:$timelineCursor,itemTypes:${timelineTypes}){
         totalCount
         pageInfo{hasNextPage endCursor}
         nodes{
@@ -218,8 +221,7 @@ const timelinePage = `timelineItems(first:${trustPageSize},after:$timelineCursor
         }
       }`;
 const editsCount = "userContentEdits(first:1){totalCount}";
-const timelineCount =
-  "timelineItems(first:1,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){totalCount}";
+const timelineCount = `timelineItems(first:1,itemTypes:${timelineTypes}){totalCount}`;
 
 const trustQuery = (cursors: string, edits: string, timeline: string) =>
   `query($owner:String!,$repo:String!,$number:Int!${cursors}){

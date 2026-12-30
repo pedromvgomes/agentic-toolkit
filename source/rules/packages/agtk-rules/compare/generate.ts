@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { GitHubRequest } from "../src/github/client.js";
 import { label, labels, stateLabels } from "../src/labels.js";
 import type { Exchange, Step } from "../test/contract.js";
@@ -57,7 +56,8 @@ const harmless = [
 
 // JSON.rawJSON is not in the library types yet.
 const { rawJSON } = JSON as unknown as { rawJSON(text: string): unknown };
-const oddNumbers = ["9223372036854775807", "9223372036854775808", "1e2", "1.0"];
+const maxInt64 = 2n ** 63n - 1n;
+const oddNumbers = [`${maxInt64}`, `${maxInt64 + 1n}`, "1e2", "1.0"];
 
 const status403 = {
   message: "GraphQL is not available from this network; use the REST API",
@@ -76,7 +76,7 @@ export class Generator {
 
   constructor(private state: number) {}
 
-  next(): Scenario {
+  async next(): Promise<Scenario> {
     this.trouble = this.pick([0, 0.01, 0.03, 0.03, 0.1]);
     const n = this.int(100);
     if (n < 78) return this.verify();
@@ -224,7 +224,7 @@ export class Generator {
     };
   }
 
-  private verify(): Scenario {
+  private async verify(): Promise<Scenario> {
     const number = this.argument(
       this.pick([7, 7, Number.MAX_SAFE_INTEGER]),
       ...[0, -1],
@@ -375,7 +375,11 @@ export class Generator {
     ].map((e, i) => ({ id: i === misnamed ? this.pick([0, 1]) : i + 1, ...e }));
 
     const noGraphQL = this.chance(0.4);
-    const sum = createHash("sha256").update(body.toWellFormed()).digest("hex");
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(body),
+    );
+    const sum = Buffer.from(digest).toString("hex");
     const given = this.chance(noGraphQL ? 0.85 : 0.4);
     const args = {
       ...this.repository(),

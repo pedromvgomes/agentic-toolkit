@@ -3,7 +3,7 @@
 // rounds an id past 2^53, keeps a lone surrogate, and words its errors its own
 // way.
 
-import { decodeUtf8, quote } from "./gostring.js";
+import { decodeUtf8, equalFold, quote } from "./gostring.js";
 import { parseTime, zeroTime } from "./gotime.js";
 
 export type Node =
@@ -308,15 +308,15 @@ export function slice<T>(of: Type<T>): Type<T[]> {
   };
 }
 
-/** A struct, its fields by JSON name. Go matches those without regard to case. */
+/**
+ * A struct, its fields by JSON name, which is ASCII. Go matches those without
+ * regard to case.
+ */
 export function struct<T extends object>(
   go: string,
   fields: { [K in keyof T]: Type<T[K]> },
 ): Type<T> {
   const names = Object.keys(fields) as (keyof T & string)[];
-  const folded = names.map(
-    (name) => [name, new RegExp(`^${name}$`, "iu")] as const,
-  );
   return {
     go,
     zero: Object.fromEntries(names.map((n) => [n, fields[n].zero])) as T,
@@ -325,7 +325,7 @@ export function struct<T extends object>(
       if (node.kind !== "object") throw mismatch(node, go, at);
       const out = { ...previous };
       for (const [key, member] of node.members) {
-        const name = folded.find(([, pattern]) => pattern.test(key))?.[0];
+        const name = names.find((name) => equalFold(name, key));
         if (name !== undefined) {
           out[name] = fields[name].read(member, out[name], inside(at, key));
         }
