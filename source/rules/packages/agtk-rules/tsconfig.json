@@ -1,0 +1,16 @@
+{
+  // The published source runs on Workers: no Node types, so a `node:` import
+  // does not compile.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "webworker"],
+    "module": "nodenext",
+    "types": [],
+    "strict": true,
+    "isolatedModules": true,
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}
