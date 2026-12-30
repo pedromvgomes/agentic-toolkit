@@ -24,7 +24,7 @@ before writing about any of those concepts. Terms there are precise and words li
 
 - **Build**: `make build` (writes `./bin/agtk`, stamped with `git describe`)
 - **Install**: `make install`
-- **Test**: `make test` (`go -C source/toolkit test ./...`)
+- **Test**: `make test` (`go -C source/toolkit test -count=1 ./...`)
 - **Single test / package**: `go -C source/toolkit test ./internal/cli/tests -run TestName`
 - **Format**: `make fmt` (`gofmt -s -w source/toolkit`)
 - **Regenerate the schema docs**: `make generate` — `docs/SCHEMA.md` and

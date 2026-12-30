@@ -20,8 +20,9 @@ build:
 install:
 	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/agtk
 
+# -count=1: tests read files outside the module, which Go's test cache does not track.
 test:
-	$(GO) test ./...
+	$(GO) test -count=1 ./...
 
 # gofmt takes the module, not the root: from the root it also reads, and
 # rewrites, Go files inside the Worker's installed npm packages.
