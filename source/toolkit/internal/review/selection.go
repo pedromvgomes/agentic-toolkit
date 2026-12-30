@@ -154,7 +154,7 @@ func Select(m *Manifest, ctx Context, p *Profile, override string) (*Selection, 
 		// protection the repo asked for — and one that cannot be evaluated has
 		// to say so on the first review rather than on whichever later one
 		// happens to touch the right paths.
-		undecided := unreadable != "" && !fired && !(all && contextRefused)
+		undecided := unreadable != "" && !fired && (!all || !contextRefused)
 		if undecided && !m.Builtin {
 			// The remedy belongs here and not in Evaluate: it is advice only a
 			// repo that wrote the rule can take.

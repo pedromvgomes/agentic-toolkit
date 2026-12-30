@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -98,7 +99,7 @@ func TestDecisionsLandAtTheirJobIndexWhateverTheCompletionOrder(t *testing.T) {
 	// Earlier jobs answer last, so completion order is the reverse of job order.
 	slow := &slowProber{lists: map[string]int{}, delay: func(url string) time.Duration {
 		var i int
-		fmt.Sscanf(url, "github.com/o/r%d", &i)
+		i, _ = strconv.Atoi(strings.TrimPrefix(url, "github.com/o/r"))
 		return time.Duration(n-i) * 3 * time.Millisecond
 	}}
 	got := newSlowChecker(slow).decideAll(jobs)

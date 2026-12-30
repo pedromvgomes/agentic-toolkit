@@ -714,7 +714,7 @@ func TestADeviceResponseBreakingTheSchemaIsRefused(t *testing.T) {
 		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","expires_in":900}`,
 		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","expires_in":900,"interval":0.5}`,
 		`{"device_code":"d","user_code":"U\u001b[2J","verification_uri":"https://e.com/d","expires_in":900,"interval":5}`,
-		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d‮","expires_in":900,"interval":5}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d\u202e","expires_in":900,"interval":5}`,
 		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","verification_uri_complete":"javascript:x","expires_in":900,"interval":5}`,
 	} {
 		doer := &loginDoer{replies: []reply{{status: 200, body: body}}}

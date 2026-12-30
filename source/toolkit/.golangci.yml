@@ -1,0 +1,7 @@
+# lydite's scan runs golangci-lint over this module.
+version: "2"
+linters:
+  exclusions:
+    presets:
+      # Unchecked console writes, Close, Flush, Remove and Setenv are Go convention.
+      - std-error-handling

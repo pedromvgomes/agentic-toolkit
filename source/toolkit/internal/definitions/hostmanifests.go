@@ -56,7 +56,7 @@ func loadHost() {
 			return
 		}
 		if !strings.HasPrefix(name, "component.") {
-			hostErr = fmt.Errorf("host manifest %s: name must start with component.", name)
+			hostErr = fmt.Errorf("host manifest %s: name must start with \"component.\"", name)
 			return
 		}
 		ms, err := hatua.LoadManifests(raw)

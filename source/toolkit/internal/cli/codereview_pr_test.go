@@ -1196,7 +1196,7 @@ func TestARunThatReachesThePanelScrubsDispatchSecretsFirst(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "ghp_also_secret")
 	t.Setenv("AGTK_CODE_REVIEW_RELAY", "acme/relay")
 
-	runPR(t, work, runFlags{}, doer)
+	_, _ = runPR(t, work, runFlags{}, doer)
 
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "AGTK_CODE_REVIEW_RELAY"} {
 		if v, ok := os.LookupEnv(name); ok {
@@ -1236,7 +1236,7 @@ func TestAGitCallToARemoteStillGetsTheTokenAfterAReview(t *testing.T) {
 		},
 		"pull request": func(t *testing.T) {
 			work, baseSHA, headSHA := prRepo(t)
-			runPR(t, work, runFlags{}, prDoer(baseSHA, headSHA, reviewOf(headSHA, true, "looks good to me"), noThreads))
+			_, _ = runPR(t, work, runFlags{}, prDoer(baseSHA, headSHA, reviewOf(headSHA, true, "looks good to me"), noThreads))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

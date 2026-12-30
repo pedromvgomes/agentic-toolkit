@@ -2,7 +2,8 @@
 #
 # gt created it once and will never modify or delete it again.
 #
-# gofmt, vet and the build, moved from ci.yml verbatim.
+# gofmt and the build. go vet runs once, as govet inside the golangci-lint
+# that lydite's scan runs.
 name: ci-build
 
 on:
@@ -29,8 +30,6 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
-      - name: vet
-        run: go -C source/toolkit vet ./...
 
   build:
     name: build

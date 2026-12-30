@@ -696,7 +696,7 @@ func TestUsageLoginWithPrintFailsWhenStdoutCannotTakeTheTokenAndKeepsItOutOfTheE
 
 // rightToLeftOverride is U+202E, a format character that reorders the text
 // after it on a terminal.
-const rightToLeftOverride = "‮"
+const rightToLeftOverride = "\u202e"
 
 func TestUsageLoginPrintsTheEndpointGivenAndNotTheTokensSpellingOfIt(t *testing.T) {
 	t.Parallel()

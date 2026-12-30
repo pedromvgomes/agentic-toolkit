@@ -12,7 +12,7 @@ type comparableFS struct{ id int }
 
 func (comparableFS) Open(string) (fs.File, error) { return nil, fs.ErrNotExist }
 
-type uncomparableFS struct{ s []int }
+type uncomparableFS struct{ _ []int }
 
 func (uncomparableFS) Open(string) (fs.File, error) { return nil, fs.ErrNotExist }
 

@@ -511,8 +511,8 @@ func TestShutdownWaitsForARequestInFlight(t *testing.T) {
 	shut := make(chan error, 1)
 	go func() { shut <- r.s.Shutdown(context.Background()) }()
 	select {
-	case <-shut:
-		t.Fatal("Shutdown returned with a request in flight")
+	case err := <-shut:
+		t.Fatalf("Shutdown returned with a request in flight: %v", err)
 	case <-time.After(150 * time.Millisecond):
 	}
 	close(release)

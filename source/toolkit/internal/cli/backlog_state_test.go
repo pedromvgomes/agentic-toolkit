@@ -195,10 +195,10 @@ func TestAFailedRemovalOfQueuedIsNamedLoudlyAndFailsTheCommand(t *testing.T) {
 
 func TestTheStateCommandNamesAnItemLeftWithNoStateLabel(t *testing.T) {
 	doer := &routedDoer{answer: func(method, path string) (int, string) {
-		switch {
-		case method == http.MethodGet:
+		switch method {
+		case http.MethodGet:
 			return 200, queuedIssue
-		case method == http.MethodPost:
+		case http.MethodPost:
 			return 422, `{"message":"label does not exist"}`
 		}
 		return 200, `[]`
