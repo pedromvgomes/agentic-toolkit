@@ -146,6 +146,14 @@ describe("parse", () => {
     );
   });
 
+  it("reads every simple escape, and one before multibyte text", () => {
+    const text = String.raw`"\"\\\/\b\f\n\r\t\né世😀"`;
+    expect(parse(encode(text))).toEqual({
+      kind: "string",
+      value: '"\\/\b\f\n\r\t\né世😀',
+    });
+  });
+
   it("replaces a lone surrogate, and never pairs one with an invalid byte", () => {
     const bytes = encode('"\\ud83d\\ude00 \\ud83d?\\ude00"');
     bytes[bytes.indexOf(0x3f)] = 0x80;

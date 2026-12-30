@@ -67,22 +67,29 @@ export function parse(bytes: Uint8Array): Node {
   };
 
   const escapeSequence = () => {
+    // A valid escape is read from its bytes: decoding each one costs more CPU
+    // than a Worker has for a long body full of them.
+    const letter = String.fromCharCode(bytes[pos + 1]);
+    if (/["\\/bfnrt]/.test(letter)) {
+      pos += 2;
+      return;
+    }
+    const hex = String.fromCharCode(...bytes.subarray(pos + 2, pos + 6));
+    if (letter === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) {
+      pos += 6;
+      return;
+    }
     const rest = bytes.subarray(pos, pos + 6);
     const found = decodeUtf8(rest);
-    if (/^\\["\\/bfnrt]/.test(found)) {
-      pos += 2;
-    } else if (/^\\u[0-9a-fA-F]{4}$/.test(found)) {
-      pos += 6;
-    } else if (rest.length < 6 && /^\\(?:u[0-9a-fA-F]*)?$/.test(found)) {
+    if (rest.length < 6 && /^\\(?:u[0-9a-fA-F]*)?$/.test(found)) {
       pos = bytes.length;
       throw fail("in string");
-    } else {
-      const what = found[1] === "u" ? found : decodeUtf8(rest.subarray(0, 2));
-      const plain = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]*$/u.test(what);
-      const shown =
-        plain && !/[`\ufffd]/.test(what) ? `\`${what}\`` : quote(what);
-      throw new Error(`invalid escape sequence ${shown} in string`);
     }
+    const what = found[1] === "u" ? found : decodeUtf8(rest.subarray(0, 2));
+    const plain = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]*$/u.test(what);
+    const shown =
+      plain && !/[`\ufffd]/.test(what) ? `\`${what}\`` : quote(what);
+    throw new Error(`invalid escape sequence ${shown} in string`);
   };
 
   const text = (): string => {
