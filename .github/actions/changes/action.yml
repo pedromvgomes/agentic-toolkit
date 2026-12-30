@@ -1,0 +1,27 @@
+# Reports which jobs the changed paths can affect. The caller checks out with `fetch-depth: 0`.
+#
+# The comparison is with the default branch, not the pull request's base: a pull request stacked on
+# another one also answers for the changes below it.
+name: changes
+description: Report which CI jobs the changes of a pull request can affect.
+
+outputs:
+  go:
+    description: '"false" when no Go job can be affected.'
+    value: ${{ steps.affected.outputs.go }}
+  worker:
+    description: '"false" when the Worker job cannot be affected.'
+    value: ${{ steps.affected.outputs.worker }}
+
+runs:
+  using: composite
+  steps:
+    - id: affected
+      shell: bash
+      env:
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      # pipefail makes a failed diff fail the job, so its dependents never read an output.
+      run: |
+        set -euo pipefail
+        git diff -z --name-only --no-renames "origin/${DEFAULT_BRANCH}...HEAD" |
+          "$GITHUB_ACTION_PATH/affected.sh" "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
