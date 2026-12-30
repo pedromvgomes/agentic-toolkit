@@ -1,0 +1,17 @@
+{
+  "branch": "claude/amazing-hamilton-b2jmc4",
+  "created": "2026-12-30T13:05:44Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "c77cf703703f47401f40e4afc85690041f018b4e",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-30T13:05:44Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
