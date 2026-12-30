@@ -8,11 +8,11 @@ anchors:
   - path: source/toolkit/internal/review/tests/builtin_test.go
     blob: 11e3d3a3880f
   - path: source/toolkit/internal/reviewapprove/falsepositive.go
-    blob: c4a5f3e8add5
+    blob: 32d472fba7d5
   - path: source/toolkit/internal/reviewapprove/gate.go
-    blob: 764c684fa787
+    blob: b0f2efb2bfa5
   - path: .agentic-toolkit/catalog/skills/pr-review-resolver/SKILL.md
-    blob: f5d682873970
+    blob: 10f18396b9d9
   - path: docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md
     blob: a02ef4cd70b7
   - path: docs/adr/0044-a-panel-may-run-without-a-judge-or-a-validator.md
@@ -35,7 +35,7 @@ twins. No judge or validator, `validate: false` on all four. Defaults: worktree 
 
 Other pins: the goldens under `cli/tests/testdata/golden/code-review/`, and `reviewpost/tests/judgeless_test.go`.
 
-The approve gate reads `agtk: false positive`: `const Marking` at `reviewapprove/falsepositive.go:23`. The skill writes
-it as the reply's first line (`pr-review-resolver/SKILL.md:232`, `references/responding.md:48`), so the two must change
-together. The gate also requires `ByViewer` (`reviewapprove/gate.go:125,151,359`), which `githubapp/client.go:145,163`
+The approve gate reads `agtk: false positive`: `const Marking` at `reviewapprove/falsepositive.go:24`. The skill writes
+it as the reply's first line (`pr-review-resolver/SKILL.md:244`, `references/responding.md:50`), so the two must change
+together. The gate also requires `ByViewer` (`reviewapprove/gate.go:129,155,384`), which `githubapp/client.go:150,174`
 forces false on token reads (ADR 0018/0019). Dismissals kept only as run state satisfy neither.

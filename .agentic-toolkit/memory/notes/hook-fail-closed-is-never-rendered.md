@@ -4,59 +4,65 @@ kind: gotcha
 description: A hook's fail_closed parses and validates but no adapter ever writes it, so every rendered hook is fail-open on every platform.
 anchors:
   - path: source/toolkit/internal/definitions/types.go
-    blob: b9ae47818350
+    blob: 648f893ea045
   - path: docs/SCHEMA.md
-    blob: 58f205331e07
+    blob: 184399139b7f
   - path: source/toolkit/internal/adapters/*/*.go
     matches:
       - path: source/toolkit/internal/adapters/claude/diff.go
-        blob: 2c005d3f85ae
+        blob: 345898ec48ad
       - path: source/toolkit/internal/adapters/claude/ephemeral_internal_test.go
         blob: 150eef6edd04
       - path: source/toolkit/internal/adapters/claude/files.go
-        blob: d7d197676866
+        blob: 5b1a1fdd0787
       - path: source/toolkit/internal/adapters/claude/instructions.go
-        blob: 0eacdb683976
+        blob: c9055e9ff7b4
       - path: source/toolkit/internal/adapters/claude/mcp.go
-        blob: 69ecb724a03f
+        blob: 44eaacda0b24
       - path: source/toolkit/internal/adapters/claude/render.go
-        blob: 2d8567878d6d
+        blob: 9db7a849ccb8
       - path: source/toolkit/internal/adapters/claude/settings.go
-        blob: c5a0bf32cef5
+        blob: 26b483dfb930
       - path: source/toolkit/internal/adapters/codex/agent.go
-        blob: 9e16b6f60b26
+        blob: 78232a294a5c
       - path: source/toolkit/internal/adapters/codex/agentsmd.go
-        blob: d2e1abfc1661
+        blob: f8538fe791a1
       - path: source/toolkit/internal/adapters/codex/command.go
-        blob: ce675e322186
+        blob: d0aff05bb974
       - path: source/toolkit/internal/adapters/codex/config.go
-        blob: 26605d0b0b16
+        blob: cd1b1d31f9a4
       - path: source/toolkit/internal/adapters/codex/diff.go
-        blob: 04c7c964915a
+        blob: 04fb3b475a70
       - path: source/toolkit/internal/adapters/codex/ephemeral_internal_test.go
         blob: a9b348f0f130
       - path: source/toolkit/internal/adapters/codex/files.go
-        blob: ace5afbc2fb6
+        blob: 4b74d0a0f257
+      - path: source/toolkit/internal/adapters/codex/mcp.go
+        blob: 46005bfed344
       - path: source/toolkit/internal/adapters/codex/render.go
-        blob: f24e95c11a68
+        blob: d7a33fb76428
+      - path: source/toolkit/internal/adapters/fsops/drift.go
+        blob: 355cefe26ea8
       - path: source/toolkit/internal/adapters/fsops/fsops.go
-        blob: c77aebbe5190
+        blob: d07cddc19ada
+      - path: source/toolkit/internal/adapters/fsops/preflight.go
+        blob: dbbb168d4605
 confidence: verified
 ---
 
-`Hook.FailClosed` is declared at `source/toolkit/internal/definitions/types.go:312`
-(`yaml:"fail_closed,omitempty"`) and documented at `docs/SCHEMA.md:260` — "If true, a
+`Hook.FailClosed` is declared at `source/toolkit/internal/definitions/types.go:314`
+(`yaml:"fail_closed,omitempty"`) and documented at `docs/SCHEMA.md:261` — "If true, a
 non-zero exit blocks the action; default is fail-open."
 
 No adapter renders it:
 
-- **Claude.** `collectHooks` (`source/toolkit/internal/adapters/claude/settings.go:229`) is the
+- **Claude.** `collectHooks` (`source/toolkit/internal/adapters/claude/settings.go:239`) is the
   only place a `Hook` becomes a Claude `hooks` entry, and it reads `h.Event`, `h.Matcher`,
   `h.Handler.{Type,Command,Prompt,Model}` and `h.Timeout` — never `h.FailClosed`.
   The drop is silent: nothing is reported.
-- **Codex.** `collectHooks` (`source/toolkit/internal/adapters/codex/config.go:383`) drops it
-  deliberately, and says so at `config.go:380-382`: a Codex hook blocks by what it exits with, not by
-  a key in the config. Documented at `docs/CONSUMER-GUIDE.md:388` and
+- **Codex.** `collectHooks` (`source/toolkit/internal/adapters/codex/config.go:382`) drops it
+  deliberately, and says so at `config.go:379-381`: a Codex hook blocks by what it exits with, not by
+  a key in the config. Documented at `docs/CONSUMER-GUIDE.md:471` and
   `docs/adr/0015-a-stack-opts-into-a-platform-and-every-category-lands.md:87`.
 
 So `fail_closed: true` parses cleanly, validates, and silently does nothing: the platform's own

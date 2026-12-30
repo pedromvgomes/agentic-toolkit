@@ -6,7 +6,9 @@ anchors:
   - path: source/toolkit/internal/resolver/*.go
     matches:
       - path: source/toolkit/internal/resolver/entryscan.go
-        blob: 620242969e22
+        blob: 65787c8450aa
+      - path: source/toolkit/internal/resolver/localstacks.go
+        blob: fee4702ec599
       - path: source/toolkit/internal/resolver/notes.go
         blob: f0ac2030f07e
       - path: source/toolkit/internal/resolver/provider.go
@@ -14,15 +16,15 @@ anchors:
       - path: source/toolkit/internal/resolver/requires.go
         blob: 4697fbe8480b
       - path: source/toolkit/internal/resolver/resolver.go
-        blob: d9e6b778a2cb
+        blob: 98676a67b5c1
       - path: source/toolkit/internal/resolver/samefs_internal_test.go
-        blob: 9c020c5874fe
+        blob: 0d6e0e8108f8
       - path: source/toolkit/internal/resolver/sources.go
-        blob: b0e7108b3096
+        blob: 8b25efdbc25e
       - path: source/toolkit/internal/resolver/sources_internal_test.go
-        blob: 092191205a03
+        blob: 90f60df06cef
       - path: source/toolkit/internal/resolver/types.go
-        blob: 4c7777061eff
+        blob: b3d3d5d527f0
   - path: source/toolkit/internal/definitions/walk.go
     blob: db89875871f5
   - path: source/toolkit/internal/bump/scan.go
@@ -34,7 +36,7 @@ A definition reaches a render in one of three ways:
 
 1. A stack entry. `loadStack` iterates `st.EntriesFor(cat)` for each category
    (`source/toolkit/internal/resolver/resolver.go:422`) and each entry addresses one file, through
-   `resolveBare`, `resolvePath` or `resolveURL` (`:779`, `:792`, `:809`).
+   `resolveBare`, `resolvePath` or `resolveURL` (`:766`, `:779`, `:796`).
 2. A `requires:` on an already-resolved definition: `pullOne` in
    `source/toolkit/internal/resolver/requires.go` resolves each through the same `resolveBare` — a
    name, not a scan.

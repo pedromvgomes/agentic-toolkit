@@ -4,13 +4,13 @@ kind: gotcha
 description: relay.Await finds its dispatched run by id when GitHub returns one, else by matching the run title to a run-name in the separate relay repository, which no test here can check.
 anchors:
   - path: source/toolkit/internal/relay/relay.go
-    blob: adceaece2320
+    blob: 5df97f94f607
   - path: source/toolkit/internal/relay/await.go
     blob: c1af29780e33
 confidence: suspect
 ---
 
-`Dispatch` sends `return_run_details` (`relay.go:171`). If GitHub answers with a run id, `Await`
+`Dispatch` sends `return_run_details` (`relay.go:187`). If GitHub answers with a run id, `Await`
 reads that run directly (`await.go:109-115`). Otherwise `readRun` lists the workflow's recent runs
 and matches `display_title` (`await.go:134`) against `runName(req)` (`await.go:24`,
 `"<action> <repo>#<pr>"`) plus a since-cutoff truncated to the second (`:131`).

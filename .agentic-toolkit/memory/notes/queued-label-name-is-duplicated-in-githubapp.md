@@ -6,7 +6,7 @@ anchors:
   - path: source/toolkit/internal/githubapp/labels.go
     blob: 10e2be14f438
   - path: source/toolkit/internal/backlog/labels.go
-    blob: 370c5c48bc5a
+    blob: 2a437e4e322e
   - path: source/toolkit/internal/backlog/full.go
     blob: 77cb1bc7576f
 confidence: verified

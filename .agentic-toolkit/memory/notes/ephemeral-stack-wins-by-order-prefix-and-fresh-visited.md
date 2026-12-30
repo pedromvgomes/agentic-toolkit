@@ -4,13 +4,13 @@ kind: invariant
 description: "A --with stack beats the repo's own definitions only because its closure is walked after the entry manifest, under a with[i]: identifier prefix and fresh visited sets; dropping any of the three silently loses overrides."
 anchors:
   - path: source/toolkit/internal/resolver/resolver.go
-    blob: d9e6b778a2cb
+    blob: 98676a67b5c1
   - path: source/toolkit/internal/resolver/types.go
-    blob: 4c7777061eff
+    blob: b3d3d5d527f0
   - path: source/toolkit/internal/adapters/claude/diff.go
-    blob: 2c005d3f85ae
+    blob: 345898ec48ad
   - path: source/toolkit/internal/adapters/claude/render.go
-    blob: 2d8567878d6d
+    blob: 9db7a849ccb8
 confidence: verified
 ---
 
@@ -26,13 +26,13 @@ In `loadEphemeral` (`resolver.go:226`):
 - `visited` and `inDFS` start empty (`:263-264`). Without that, a stack the entry manifest already
   composes is skipped and its definitions do not win over same-named local ones.
 
-A re-applied closure displaces its own earlier copy. `sameDefinition` (`:636`) marks that override so
+A re-applied closure displaces its own earlier copy. `sameDefinition` (`:623`) marks that override so
 `Plan.EphemeralCollisions` (`types.go:148`) leaves it out of the report; for a local source it
-compares the `fs.FS` by identity (`sameFS`, `resolver.go:656`), since two filesystems can hold
+compares the `fs.FS` by identity (`sameFS`, `resolver.go:643`), since two filesystems can hold
 different files at one relative path.
 
 `claude.Diff` does not compare settings.json or CLAUDE.md content
-(`source/toolkit/internal/adapters/claude/diff.go:63-66`), so an ephemeral stack that only adds to
-those leaves no file drift. The `Ephemeral` marker in the render manifest (`render.go:134-135`,
-read at `diff.go:89`) is what makes `agtk status` report it. See
+(`source/toolkit/internal/adapters/claude/diff.go:47-50`), so an ephemeral stack that only adds to
+those leaves no file drift. The `Ephemeral` marker in the render manifest (`render.go:136-137`,
+read at `adapters/fsops/drift.go:53`) is what makes `agtk status` report it. See
 [[only-an-ephemeral-walk-resolves-live]].

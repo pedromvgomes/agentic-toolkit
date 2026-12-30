@@ -6,7 +6,7 @@ anchors:
   - path: source/toolkit/internal/cli/paths.go
     blob: 000206d72e38
   - path: source/toolkit/internal/cli/memory.go
-    blob: 3f9810d193c3
+    blob: d00be14f3de8
 confidence: verified
 ---
 

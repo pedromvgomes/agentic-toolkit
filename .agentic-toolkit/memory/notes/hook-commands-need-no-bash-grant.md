@@ -16,9 +16,9 @@ anchors:
       - path: .agentic-toolkit/catalog/settings/output-style-concise.yaml
         blob: 2aacee0cef77
       - path: .agentic-toolkit/catalog/settings/skill-permissions.yaml
-        blob: 279abe255d08
+        blob: 4a525274aee7
   - path: source/toolkit/internal/cli/tests/default_stack_render_test.go
-    blob: 6d02879986b3
+    blob: eb7a66cdffd7
 confidence: suspect
 ---
 
@@ -26,9 +26,9 @@ confidence: suspect
 directly, with no `--render`, yet no `.agentic-toolkit/catalog/settings/*.yaml` carries a
 `Bash(agtk cloud ...)` grant: the only "cloud" in that directory is a comment at
 `no-attribution.yaml:8`. The `agtk` subcommands an agent runs via Bash without a prompt do have an
-entry (`memory-permissions.yaml:7-12`, `skill-permissions.yaml:11-29`), and
+entry (`memory-permissions.yaml:7-12`, `skill-permissions.yaml:11-35`), and
 `TestPreApprovedPermissionsNameCommandsThatExist`
-(`source/toolkit/internal/cli/tests/default_stack_render_test.go:283`) checks only those.
+(`source/toolkit/internal/cli/tests/default_stack_render_test.go:289`) checks only those.
 
 The inferred reason is that a hook command is a fixed shell string run by Claude Code's hook
 runner, not a tool call subject to the allow/deny prompt. That is Claude Code behaviour and is

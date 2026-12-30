@@ -4,7 +4,7 @@ kind: gotcha
 description: schemagen discovers no top-level types; each one is a hand-written reflect.TypeOf call, so a new manifest struct documents as nothing and errors as nothing.
 anchors:
   - path: source/toolkit/internal/schemadoc/schemadoc.go
-    blob: 3df9833b7cea
+    blob: 94e6118a2190
   - path: source/toolkit/internal/schemadoc/schemadoc_test.go
     blob: a203a6555538
 confidence: verified

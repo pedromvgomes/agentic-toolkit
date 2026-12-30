@@ -6,7 +6,7 @@ anchors:
   - path: source/toolkit/internal/definitions/workflowvalidate.go
     blob: fcabc480416f
   - path: source/toolkit/internal/definitions/hostmanifests.go
-    blob: 7b5ff6a21127
+    blob: 8e528303d6dc
   - path: source/toolkit/go.mod
     blob: 939bbbdcb064
 confidence: suspect

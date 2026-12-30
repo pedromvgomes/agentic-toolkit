@@ -10,13 +10,13 @@ anchors:
   - path: source/toolkit/internal/memory/stats.go
     blob: e3c5800ed85e
   - path: source/toolkit/internal/cli/memory.go
-    blob: 3f9810d193c3
+    blob: d00be14f3de8
   - path: source/toolkit/internal/curator/curator.go
-    blob: 36f18e76803b
+    blob: daf522607029
   - path: .agentic-toolkit/catalog/agents/memory-explorer/AGENT.md
     blob: 7b665923ff0f
   - path: .agentic-toolkit/catalog/skills/open-pr/SKILL.md
-    blob: 38774350d44c
+    blob: 156a44b4bf3b
 confidence: verified
 ---
 
@@ -29,15 +29,15 @@ Every load failure is a `*memory.UnreadableCandidateError` carrying the file
   (test `cli/tests/memory_test.go:389`).
 - `agtk memory candidates`: text mode prints `unreadable:` lines (`cli/memory.go:1114`); `--json`
   carries an `unreadable` list beside `candidates`, never null (`cli/memory.go:1079`,
-  `cli/jsonout.go:197`). `staged` counts both; a consumer of `.candidates[]` alone sees only
+  `cli/jsonout.go:199`). `staged` counts both; a consumer of `.candidates[]` alone sees only
   the readable ones (test `memory_test.go:1239`).
 - `agtk memory stats`: `candidates` counts every `*.md` in the directory (`memory/stats.go:93-101`).
-- `agtk memory curate`: `Run` re-reads candidates after the child ends (`curator.go:634`), lists
-  them in `Result.Unreadable` and returns `unreadableErr` (`:652-653`, `:680`), dry
-  runs included; the CLI prints them (`cli/memory.go:1365`). The curator is told not to
+- `agtk memory curate`: `Run` re-reads candidates after the child ends (`curator.go:637`), lists
+  them in `Result.Unreadable` and returns `unreadableErr` (`:655-656`, `:683`), dry
+  runs included; the CLI prints them (`cli/memory.go:1366`). The curator is told not to
   touch them (`prompt.md:13-16`, test `curator/tests/unreadable_test.go:185`), a limited run skips
-  and counts them (`curator.go:778`), a backlog run does not fail for leaving one
-  (`verify.go:215`), and clearing never removes one (`curator.go:639`, test `unreadable_test.go:118`).
+  and counts them (`curator.go:740`, `:781`), a backlog run does not fail for leaving one
+  (`verify.go:215`), and clearing never removes one (`curator.go:642`, test `unreadable_test.go:118`).
 
 Parsing stays strict: `ParseCandidate` (`memory/candidate.go:85`) decodes with `yaml.Strict()`,
 because a typo'd key would otherwise be dropped silently and a candidate that lost `targets:` would

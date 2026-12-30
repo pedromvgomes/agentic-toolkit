@@ -6,9 +6,9 @@ anchors:
   - path: .agentic-toolkit/catalog/settings/no-attribution.yaml
     blob: 1ad9b296f12a
   - path: source/toolkit/internal/stack/parser.go
-    blob: b149c88e71d1
+    blob: b3ebc7ef7fe3
   - path: source/toolkit/internal/adapters/codex/config.go
-    blob: 26605d0b0b16
+    blob: cd1b1d31f9a4
   - path: source/toolkit/internal/cli/tests/no_attribution_stack_render_test.go
     blob: 82bc747223df
 confidence: verified
@@ -19,8 +19,8 @@ The codex adapter merges every settings definition targeting it into `.codex/con
 keeping one out is the definition's own `platforms: [claude]`
 (`.agentic-toolkit/catalog/settings/no-attribution.yaml:3`, reason at `:10-11`).
 
-It cannot be narrowed at the stack: `detectRepoOnlyFields` (`stack/parser.go:531`) rejects
-`platforms:` in a stack file as a repo property (`repoOnlyTopLevelKeys`, `:541`), since it belongs
+It cannot be narrowed at the stack: `detectRepoOnlyFields` (`stack/parser.go:537`) rejects
+`platforms:` in a stack file as a repo property (`repoOnlyTopLevelKeys`, `:547`), since it belongs
 to the entry manifest.
 
 Testing needs a second contributor: the no-attribution stack alone writes nothing to codex, so

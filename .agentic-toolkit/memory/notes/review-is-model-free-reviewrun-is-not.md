@@ -6,9 +6,9 @@ anchors:
   - path: source/toolkit/internal/review/*.go
     matches:
       - path: source/toolkit/internal/review/builtin.go
-        blob: 0217743d2ded
+        blob: a77b11ec7d38
       - path: source/toolkit/internal/review/capability.go
-        blob: 267328a581f5
+        blob: c1e7d85519a3
       - path: source/toolkit/internal/review/change.go
         blob: dab7ddcffb78
       - path: source/toolkit/internal/review/condition.go
@@ -24,7 +24,7 @@ anchors:
       - path: source/toolkit/internal/review/fuzz_test.go
         blob: 2a065f2b84ec
       - path: source/toolkit/internal/review/git.go
-        blob: fdd731d68717
+        blob: f7e45588ee01
       - path: source/toolkit/internal/review/glob.go
         blob: 4ade8fb042ce
       - path: source/toolkit/internal/review/language.go
@@ -32,11 +32,11 @@ anchors:
       - path: source/toolkit/internal/review/manifest.go
         blob: 2f0b77375bc8
       - path: source/toolkit/internal/review/parse.go
-        blob: bd9a34bd8c7c
+        blob: 87ec1f6684ce
       - path: source/toolkit/internal/review/pr.go
         blob: 68b78ca3294f
       - path: source/toolkit/internal/review/selection.go
-        blob: 2e669338b522
+        blob: 64293b1a09f9
       - path: source/toolkit/internal/review/severity.go
         blob: 54af318571d6
       - path: source/toolkit/internal/review/signal.go
@@ -46,11 +46,11 @@ anchors:
       - path: source/toolkit/internal/review/untracked.go
         blob: 8b0a17e460d1
   - path: source/toolkit/internal/reviewrun/run.go
-    blob: 22e9faca5a29
+    blob: 15b4cbc327ef
   - path: source/toolkit/internal/cli/codereview.go
-    blob: af3ba3a8e03d
+    blob: ac98471b0865
   - path: source/toolkit/internal/cli/tests/credential_surface_test.go
-    blob: a75921d8a23f
+    blob: 0f77ce490baf
   - path: source/toolkit/internal/cli/tests/deterministic_surface_test.go
     blob: d1a9402b4f4c
 confidence: verified
@@ -82,7 +82,7 @@ New GitHub-side behaviour driven by a finished review's findings belongs in
 
 **Consequence for anything credential-shaped:** a GitHub App credential belongs above `reviewrun`, in
 the CLI layer that calls it. `TestTheModelInvokingPackagesCannotReachTheCredential`
-(`source/toolkit/internal/cli/tests/credential_surface_test.go:99`) runs `go list -deps` over
+(`source/toolkit/internal/cli/tests/credential_surface_test.go:100`) runs `go list -deps` over
 `reviewrun`, `curator` and `review` and fails if `internal/githubapp` appears transitively. That list
 is hand-typed, so a *new* model-invoking package is uncovered until someone adds it — see
 [[credential-guards-are-hand-maintained-lists]].

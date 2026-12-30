@@ -6,13 +6,13 @@ anchors:
   - path: source/toolkit/internal/stack/entrymanifest.go
     blob: 43da08caa362
   - path: source/toolkit/internal/resolver/entryscan.go
-    blob: 620242969e22
+    blob: 65787c8450aa
   - path: source/toolkit/internal/resolver/resolver.go
-    blob: d9e6b778a2cb
+    blob: 98676a67b5c1
   - path: source/toolkit/internal/adapters/claude/instructions.go
-    blob: 0eacdb683976
+    blob: c9055e9ff7b4
   - path: source/toolkit/internal/adapters/codex/agentsmd.go
-    blob: d2e1abfc1661
+    blob: f8538fe791a1
 confidence: verified
 ---
 
@@ -26,10 +26,10 @@ confidence: verified
   because the manifest describes content the repo does not have.
 - Two scanned files declaring one `name:` are refused (`entryscan.go:174-177`), and a review note under
   the repo's own root is refused outright (`refuseOwnNotes`, `:128`), since a branch could rewrite it.
-- Render order of instructions (`claude/instructions.go:115-124`, `codex/agentsmd.go:25-34`):
+- Render order of instructions (`claude/instructions.go:127-153`, `codex/agentsmd.go:25-34`):
   the context instruction first, then stack-named ones in plan order, then locally scanned ones
   last, sorted by `EntryPath` rather than declared name; a file's `name:` can sort opposite to its
   filename.
 - Local content wins collisions: stacks load first (`entryscan.go:39-43`), then the scan goes through
-  the same `merge` (`resolver.go:542`), and the entry's identifier `""` is appended to the visit order
+  the same `merge` (`resolver.go:529`), and the entry's identifier `""` is appended to the visit order
   last (`entryscan.go:47`).

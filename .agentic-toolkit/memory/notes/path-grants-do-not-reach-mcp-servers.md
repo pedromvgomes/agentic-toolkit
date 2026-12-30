@@ -6,7 +6,7 @@ anchors:
   - path: source/toolkit/internal/cli/tests/memory_stack_render_test.go
     blob: d40b71185592
   - path: source/toolkit/internal/curator/curator.go
-    blob: 36f18e76803b
+    blob: daf522607029
   - path: .agentic-toolkit/catalog/mcp/serena.yaml
     blob: a44db2ac7517
 confidence: verified
@@ -15,7 +15,7 @@ confidence: verified
 The catalog's `skill-permissions.yaml` once carried `Write(./.agents/memories/**)` to
 pre-approve Serena's memory writes; `grep -rn memories .agentic-toolkit/catalog` is now empty. It
 failed three independent ways: `Write(...)` is not consulted by the file permission check (an `Edit`
-rule covers `Write`; see the comment at `source/toolkit/internal/curator/curator.go:340-343` and
+rule covers `Write`; see the comment at `source/toolkit/internal/curator/curator.go:346-349` and
 [[curator-write-grant-is-spelled-edit-with-no-mode]]); Serena keeps memories at
 `.serena/memories/`, not under `.agents/`; and `.agents/` is the codex adapter's rendered,
 gitignored, pruned-on-render tree (see [[committed-content-cannot-live-in-a-rendered-tree]]).

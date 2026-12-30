@@ -4,7 +4,7 @@ kind: gotcha
 description: After a stacked pull request is retargeted to main with its parent unmerged and then pushed to, the delta re-review reads only the new commits, so the parent's commits now in the diff go unread.
 anchors:
   - path: source/toolkit/internal/cli/codereview_pr.go
-    blob: 7939813b0942
+    blob: c57a27d7d932
   - path: source/toolkit/internal/reviewrun/marker.go
     blob: 8cfe15777f24
 confidence: suspect

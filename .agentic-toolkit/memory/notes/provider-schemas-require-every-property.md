@@ -8,13 +8,13 @@ anchors:
   - path: source/toolkit/internal/reviewrun/schema_test.go
     blob: c0448f628444
   - path: source/toolkit/internal/reviewrun/invoke.go
-    blob: 91cffca57c99
+    blob: 8324f23826e9
 confidence: verified
 ---
 
 The schemas in `source/toolkit/internal/reviewrun/schema.go` — `findingSchema`, `validatorSchema`,
 `judgeSchema` — reach a provider as `agentic.Request.Schema` (`request`,
-`source/toolkit/internal/reviewrun/invoke.go:130`).
+`source/toolkit/internal/reviewrun/invoke.go:165`, set at `:192`).
 
 OpenAI's strict structured-output mode refuses a schema where a key in `properties` is absent
 from `required`, and it refuses it **at the provider, not at the model**, so the run fails
