@@ -121,7 +121,7 @@ func TestEveryReasonLabelAndStateHasACase(t *testing.T) {
 			t.Fatalf("%q: %v", raw, err)
 		}
 	}
-	for _, c := range readCases(t) {
+	for _, c := range readCases(t, casesDir) {
 		for _, s := range c.Steps {
 			for _, x := range s.GitHub {
 				for _, name := range carried(x.Body) {

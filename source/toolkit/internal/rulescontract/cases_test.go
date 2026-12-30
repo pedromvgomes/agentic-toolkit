@@ -200,12 +200,12 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 	return (len(a) == 0) == (len(b) == 0) && reflect.DeepEqual(parse(a), parse(b))
 }
 
-// readCases reads every shared case, by file name.
-func readCases(t *testing.T) map[string]contractCase {
+// readCases reads every case in dir, by file name.
+func readCases(t *testing.T, dir string) map[string]contractCase {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join(casesDir, "*.json"))
+	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil || len(paths) == 0 {
-		t.Fatalf("no cases in %s: %v", casesDir, err)
+		t.Fatalf("no cases in %s: %v", dir, err)
 	}
 	cases := map[string]contractCase{}
 	for _, path := range paths {
@@ -229,7 +229,7 @@ func readCases(t *testing.T) map[string]contractCase {
 
 func TestGoAnswersEveryCase(t *testing.T) {
 	t.Setenv("GH_TOKEN", "the-token")
-	for name, c := range readCases(t) {
+	for name, c := range readCases(t, casesDir) {
 		t.Run(name, func(t *testing.T) {
 			for i, s := range c.Steps {
 				got := run(t, s)
@@ -239,5 +239,32 @@ func TestGoAnswersEveryCase(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAnswerGeneratedCases answers the cases another program wrote to the
+// directory AGTK_RULES_CASES names, in a file "answers" beside them. A case
+// whose requests are not the ones agtk makes gets no answer.
+func TestAnswerGeneratedCases(t *testing.T) {
+	dir := os.Getenv("AGTK_RULES_CASES")
+	if dir == "" {
+		t.Skip("AGTK_RULES_CASES names no directory of cases")
+	}
+	t.Setenv("GH_TOKEN", "the-token")
+	answers := map[string]answer{}
+	for name, c := range readCases(t, dir) {
+		t.Run(name, func(t *testing.T) {
+			got := run(t, c.Steps[0])
+			if !t.Failed() {
+				answers[name] = got
+			}
+		})
+	}
+	raw, err := json.Marshal(answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "answers"), raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
