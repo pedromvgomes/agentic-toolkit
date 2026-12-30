@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "notes": {
+    "backlog-flow-builds-only-on-merged-predecessors": {
+      "count": 1,
+      "first": "2026-12-30T09:00:31.996472905Z",
+      "last": "2026-12-30T09:00:31.996472905Z"
+    },
+    "bot-login-suffix-differs-by-api": {
+      "count": 2,
+      "first": "2026-12-30T09:00:31.970817788Z",
+      "last": "2026-12-30T09:02:16.957918855Z"
+    },
+    "catalog-only-changes-get-no-release-note": {
+      "count": 2,
+      "first": "2026-12-30T09:00:16.807480512Z",
+      "last": "2026-12-30T09:21:51.418288186Z"
+    },
+    "install-script-needs-a-signature-file": {
+      "count": 1,
+      "first": "2026-12-30T09:21:51.499463592Z",
+      "last": "2026-12-30T09:21:51.499463592Z"
+    },
+    "label-already-exists-is-matched-by-message-text": {
+      "count": 1,
+      "first": "2026-12-30T09:00:31.938150979Z",
+      "last": "2026-12-30T09:00:31.938150979Z"
+    },
+    "ledger-state-reads-the-last-pass": {
+      "count": 1,
+      "first": "2026-12-30T09:00:53.35740931Z",
+      "last": "2026-12-30T09:00:53.35740931Z"
+    },
+    "lydite-does-not-credit-in-package-test-kills": {
+      "count": 1,
+      "first": "2026-12-30T09:01:38.006189193Z",
+      "last": "2026-12-30T09:01:38.006189193Z"
+    },
+    "only-lock-resolves-refs": {
+      "count": 1,
+      "first": "2026-12-30T09:22:55.607379741Z",
+      "last": "2026-12-30T09:22:55.607379741Z"
+    },
+    "pr-wait-judges-a-failure-only-when-settled": {
+      "count": 1,
+      "first": "2026-12-30T09:00:53.284739885Z",
+      "last": "2026-12-30T09:00:53.284739885Z"
+    },
+    "prwait-fake-must-answer-every-read": {
+      "count": 1,
+      "first": "2026-12-30T09:00:53.31017681Z",
+      "last": "2026-12-30T09:00:53.31017681Z"
+    },
+    "restart-needs-the-item-requeued": {
+      "count": 1,
+      "first": "2026-12-30T09:00:31.90529752Z",
+      "last": "2026-12-30T09:00:31.90529752Z"
+    },
+    "ship-stage-signs-the-draft-releases-checksums": {
+      "count": 2,
+      "first": "2026-12-30T09:00:16.837012845Z",
+      "last": "2026-12-30T09:21:51.449968799Z"
+    },
+    "token-read-client-cannot-post-by-type": {
+      "count": 1,
+      "first": "2026-12-30T09:00:53.37965527Z",
+      "last": "2026-12-30T09:00:53.37965527Z"
+    },
+    "toleo-action-installs-the-latest-toleo": {
+      "count": 2,
+      "first": "2026-12-30T09:00:16.772867687Z",
+      "last": "2026-12-30T09:21:51.390272437Z"
+    },
+    "triage-ledger-is-writable-by-the-session": {
+      "count": 1,
+      "first": "2026-12-30T09:00:53.3315105Z",
+      "last": "2026-12-30T09:00:53.3315105Z"
+    },
+    "updater-archive-name-mirrors-goreleaser": {
+      "count": 1,
+      "first": "2026-12-30T09:21:51.475551586Z",
+      "last": "2026-12-30T09:21:51.475551586Z"
+    }
+  }
+}
