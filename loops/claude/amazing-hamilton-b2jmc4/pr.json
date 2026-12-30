@@ -1,17 +1,134 @@
 {
   "branch": "claude/amazing-hamilton-b2jmc4",
   "created": "2026-12-30T13:05:44Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/rules/packages/agtk-rules/src/github/client.ts:21-28",
+        "source/rules/packages/agtk-rules/src/github/client.ts:97",
+        "source/rules/packages/agtk-rules/src/verify.ts:124",
+        "source/rules/packages/agtk-rules/package.json:4",
+        "source/rules/packages/agtk-rules/compare/compare.test.ts:68-71",
+        "source/worker/package.json:16-22"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "A Worker's `request` returns stale or wrong answers, for example a cached collaborator permission from before an account lost write access. The package's `verify` returns a Verified body for an item that `agtk backlog verify` would refuse as author-lacks-write. Under the edited document that acceptance is enough to start unattended work, and the caller's answers are declared trusted. No caller exists in the tree yet.",
+        "fingerprint": "662e768f48df",
+        "issue": "The change adds a trusted party to the threat model: the caller of `agtk-rules`, with its `request` function and label store. It also widens the 'Issue bodies and labels' row, so an item may be acted on when the package's `verify` accepts it, not only when `agtk backlog verify` does. review-notes/threat-model.md says a newly trusted party is a finding for the owner to confirm. What is loosened: at the base, the only accepted decider read GitHub itself with a token. Now a verdict also counts when every GitHub answer behind it came from code outside this repository. The caller already controls its own program and gains no further access, so this is AMBER. The question for the owner is whether a verdict that rests on caller-supplied answers should count as equal to agtk's.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "c77cf703703f47401f40e4afc85690041f018b4e",
+        "roots": [
+          5098331275
+        ],
+        "severity": "AMBER",
+        "start_line": 51
+      },
+      "fingerprint": "662e768f48df",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 51,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "No shipped program calls verify and nothing documents a request that caches or replays answers; searched the tree for agtk-rules.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "Nothing that ships triggers the scenario: it needs a caller whose request returns cached answers, and nothing calls verify outside tests. Whether to accept the new trusted party is still the owner's to confirm.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/rules/packages/agtk-rules/src/state.ts:9-14",
+        "source/rules/packages/agtk-rules/test/backlog.test.ts:36-51",
+        "source/rules/packages/agtk-rules/compare/compare.test.ts:39-56",
+        "source/rules/packages/agtk-rules/src/github/client.ts:98-100",
+        "contracts/agtk-rules/README.md:78-81",
+        "source/rules/packages/agtk-rules/package.json:4"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The caller implements StateStore with `fetch(url, { signal })` and aborts with a custom reason, for example `controller.abort(null)` or `controller.abort(\"deadline\")`. fetch then rejects with that exact value. setState(store, 7, \"agtk:in-progress\") on an item carrying only agtk:queued removes agtk:queued, then addLabel rejects. With null, `const { message } = err as Error` throws a TypeError, so no StateError or StateResult reaches the caller and `no_state_label: true` is never reported. With \"deadline\", the failure is recorded as `error: undefined` and the message reads `add agtk:in-progress: undefined`. The package is private, and I found no caller in the tree other than its tests. The trigger is the public API's documented use, a caller-supplied store.",
+        "fingerprint": "5de145d20e52",
+        "issue": "setState assumes that whatever the caller's store rejects with is an Error. `StateStore` is implemented by the caller, and JavaScript promises can reject with any value. A string reason gives `error: undefined`, which JSON drops, so the failure cause is lost. A null or undefined reason makes the destructuring throw a TypeError inside the catch, so setState exits without the StateError and StateResult it documents. The caller then does not learn that agtk:queued was already removed, or that the item has no state label (which reads as ready to queue). client.ts:99 already handles the same case for `request`. state.ts does not, here or in the read at line 98.",
+        "origin": "introduced",
+        "path": "source/rules/packages/agtk-rules/src/state.ts",
+        "reviewed_head": "c77cf703703f47401f40e4afc85690041f018b4e",
+        "roots": [
+          5098331282
+        ],
+        "severity": "AMBER",
+        "start_line": 113
+      },
+      "fingerprint": "5de145d20e52",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 113,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Searched for setState, StateStore and abort use: only two test stores implement it, both rejecting with Errors.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/rules/packages/agtk-rules/src/state.ts",
+      "reachable_by": null,
+      "reason": "A non-Error rejection is mishandled, but no shipped or documented store produces one: the stores in the tree reject with Errors through call().",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "c77cf703703f47401f40e4afc85690041f018b4e",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-30T13:05:44Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "716f60b6f27773db91071a1bf4cad72239842403",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [],
+      "fingerprints": [
+        "5de145d20e52",
+        "662e768f48df"
+      ],
+      "head_after": "c77cf703703f47401f40e4afc85690041f018b4e",
+      "head_before": "c77cf703703f47401f40e4afc85690041f018b4e",
+      "pass": 1,
+      "recorded": "2026-12-30T13:06:42Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
