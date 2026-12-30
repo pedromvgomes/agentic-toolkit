@@ -48,7 +48,7 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
 | `githubapp` | GitHub as the App, or read-only with a token | `identity` |
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
-| `rulescontract` | tests only: answers the rules contract's cases with the `agtk` commands | `cli` |
+| `rulescontract` | tests only: answers the rules contract's cases with the `agtk` commands | `cli`, `backlog` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
 | `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp`; `monitor` also `provider` (the version of Claude Code) |
 | `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
