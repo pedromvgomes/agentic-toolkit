@@ -17,6 +17,11 @@ Everything in Go is under `source/toolkit/`; packages below are in its `internal
 server is `source/worker/`, a TypeScript Cloudflare Worker over a D1 database, with its own npm
 scripts, tests and migrations. It shares no code with the Go module.
 
+`source/rules/` is an npm workspace holding `agtk-rules`, a TypeScript port of the rules of
+`agtk backlog verify`, `labels`, `list` and `state` for Cloudflare Workers. It shares no code with the
+Go module either: the shared cases in `contracts/agtk-rules/` and a random comparison hold the two
+together. (ADR 0077)
+
 ```mermaid
 flowchart LR
   manifest[Entry manifest] --> resolver
@@ -43,14 +48,15 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
 | `githubapp` | GitHub as the App, or read-only with a token | `identity` |
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
+| `rulescontract` | tests only: answers the rules contract's cases with the `agtk` commands | `cli` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
 | `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp`; `monitor` also `provider` (the version of Claude Code) |
 | `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
 | `sessionreg` | the one client of the collector's loopback port: probe, registration and prompt report, and the wire bodies both ends name | nothing internal |
 
 Outside the Go module: `.agentic-toolkit/catalog/` is what this repository publishes,
-`.agentic-toolkit/definitions/` is what only it uses, and `contracts/usage-ingest/` is the contract with
-the ingest server.
+`.agentic-toolkit/definitions/` is what only it uses, `contracts/usage-ingest/` is the contract with
+the ingest server, and `contracts/agtk-rules/` is the contract between the Go rules and `agtk-rules`.
 
 ## Invariants
 
@@ -68,6 +74,10 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   writes labels only. (ADRs 0019 and 0034, `TestATokenClientReadsAndNothingElse`)
 - **Invariant:** nothing in the binary writes contents or refs to a GitHub repository, or merges,
   although the App may. (ADR 0009, `TestNothingInTheBinaryWritesToARepository`)
+- **Invariant:** Go decides the backlog rules, and `agtk-rules` follows: a rule changes in both in one
+  change. CI fails on a difference that a shared case or a generated one reaches. (ADR 0077)
+- **Invariant:** the source of `agtk-rules` imports nothing of Node, holds no token and reaches GitHub
+  only through what its caller supplies. (ADR 0077)
 - **Invariant:** no review path reaches approval. Approving is a separate command.
   (`TestNoReviewPathCanReachTheApproval`)
 - **Invariant:** `render`, `plan`, `fetch` and `status` use only the commits the lockfile pins. The one
@@ -86,7 +96,8 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
 `agtk` meets the outside at GitHub (`githubapp`, `relay`), git remotes (`sourcestore`), the model
 command-line tools (`curator`, `reviewrun`), the ingest server (`usageingest`) and one loopback port
 (`collector`, whose clients reach it through `sessionreg`). `monitor` and `provider` also run
-`claude --version`, which starts no model, and `monitor` edits Claude Code's user settings file. What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
+`claude --version`, which starts no model, and `monitor` edits Claude Code's user settings file. `agtk-rules` meets GitHub through its caller's
+`request` and label store. What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
 
 ## Cross-cutting concerns
 

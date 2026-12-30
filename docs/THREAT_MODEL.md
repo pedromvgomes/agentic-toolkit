@@ -12,6 +12,11 @@ Paths under `internal/` are in `source/toolkit/`.
 definitions into repositories, runs model reviews of pull requests and posts them to GitHub. This
 repository also publishes the definitions other repositories render, so what merges here runs there.
 
+The `agtk-rules` package (`source/rules`) is a second decider of whether unattended work may run: its
+`verify` answers by the rules of `agtk backlog verify` (ADRs 0028 and 0077), inside a caller's program,
+a Cloudflare Worker for one. Go is authoritative, so the package accepting what `agtk` refuses is a
+vulnerability. It holds no token: it reads GitHub through a `request` function its caller supplies.
+
 One command listens on a network, and only on loopback: the usage collector (`internal/collector`).
 
 `agtk monitor init` edits Claude Code's user settings file, on request only
@@ -42,6 +47,8 @@ the prompt hook reports the prompt's ids.
   repository's collaborators, to make the App post a review (ADR 0020). This does not extend to the
   content of a change under review: that is untrusted whoever wrote it, a collaborator or an agent
   session included.
+- **The caller of the `agtk-rules` package**, with the `request` function and the label store it
+  supplies: their answers are what the package judges.
 - **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
 - **The owner's own release tools**, `gt` and `toleo`.
 - **A dependency, once added.** Adding one means vetting it. After that it is trusted in every job, its
@@ -54,7 +61,7 @@ the prompt hook reports the prompt's ids.
 | A pull request's files, and its rules for its own review | `internal/reviewrun` | for a review that posts, the manifest, prompts and notes come from the merge base and the documents from the tip of the base branch; for a pull request above the lowest of a stack, from the merge base with the branch the stack lands on and from that branch's tip, and a landing branch that cannot be read fails the review (ADR 0069); the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007). A local review reads the checkout's manifest unless `--rules-base` names the ref to read the rules from |
 | Another pull request's unmerged work | `internal/backlog` | an unattended session builds on it only when its caller names the pull request and `agtk backlog stack` accepts it: open or merged, on a branch of this repository, with every predecessor of the item completed or holding its own pull request at or below it in that stack. An item's pull request is recognised by its branch, `feat/backlog-<number>-…` in this repository, which only people with write access can push, never by its title or body (ADR 0069) |
 | Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
-| Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
+| Issue bodies and labels | `internal/backlog`, `source/rules` | acted on only when `agtk backlog verify`, or the `verify` of `agtk-rules`, accepts who wrote, edited and queued them (ADRs 0028 and 0077) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
 | Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | definitions are read through the link guard, so no link leads outside the fetched tree or into its `.git` |
 | Links committed in the repository a definition is rendered into | `internal/adapters`, `internal/cli` | the paths the adapters read, write or remove are checked before any is touched: none may lead out of the project or into `.git`, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows directories the user links. The context file, local definitions and local stacks, `--with` ones included, are read through the link guard, and in a git repository only a file git tracks is read, so a branch cannot have the person's own untracked files rendered (ADR 0073; edits to a tracked file are an accepted risk, below). Every command that takes the manifest flags refuses an entry manifest or lockfile whose links lead out, before it reads or writes either, and a review reads the checkout's review manifest the same way. A path given with `--config` or `--with` has to stay in the working directory or, elsewhere, in the git repository it is written in; outside any repository it is the user's choice. The memory store is not covered: see "Gaps not accepted" |

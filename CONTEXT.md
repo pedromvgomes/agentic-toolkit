@@ -1046,6 +1046,17 @@ The GitHub App the **Factory** acts as. Distinct from the review **App registrat
 the **Relay**.
 _Avoid_: bot, factory token
 
+**Rules package**:
+`agtk-rules`, the TypeScript package that gives the answers of `agtk backlog verify`, `labels`, `list`
+and `state` where `agtk` cannot run. The Go code decides what they are. A version of it is tied to no
+`agtk` version: it holds the rules of the commit it was released from.
+_Avoid_: SDK, client library, the port (as a name)
+
+**Rules contract**:
+The shared cases, each with a command, the answers GitHub gives it and the expected result, that the
+Go code and the **Rules package** both answer.
+_Avoid_: fixtures, golden files
+
 **Question tool**:
 The tool a session's caller names for everything the session would ask a person: a question, a
 plan to approve, a **Mockup** to look at. Its answer is the maintainer's decision for the skill that

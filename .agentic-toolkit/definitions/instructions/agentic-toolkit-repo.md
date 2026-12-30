@@ -10,7 +10,8 @@ multi-model code-review flow. Two things in one repo: a catalog of definitions u
 `.agentic-toolkit/catalog/` plus shareable stacks in `.agentic-toolkit/catalog/stacks/` bundling them, and the `agtk` CLI that consumer repos run
 to render a chosen stack into their platform's native layout (`.claude/`, `CLAUDE.md`,
 `.agents/`, `AGENTS.md`, `.codex/`). Beside them, `source/worker/` holds the usage ingest server, a
-TypeScript Cloudflare Worker.
+TypeScript Cloudflare Worker, and `source/rules/` holds `agtk-rules`, a TypeScript port of the
+`agtk backlog` rules.
 
 Full documentation: [README.md](README.md), [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md).
 
@@ -42,6 +43,14 @@ the install fails:
 - **Install**: `npm --prefix source/worker ci`
 - **Test**: `npm --prefix source/worker test`
 - **Full check** (lint + typecheck + test + build): `npm --prefix source/worker run check`
+
+The rules workspace in `source/rules` has the same Node and npm requirements
+(`source/rules/.node-version` pins one), and its tests need Go, since they compare the package with
+the Go code:
+
+- **Install**: `npm --prefix source/rules ci`
+- **Test**: `npm --prefix source/rules test`
+- **Full check** (lint + typecheck + test + build): `npm --prefix source/rules run check`
 
 ## Project structure
 
@@ -94,6 +103,12 @@ the install fails:
 - `contracts/usage-ingest/` — the usage ingest contract between the Collector and the Worker:
   versioned JSON Schemas, the token format (`v1/token.md`) and valid/invalid example bodies that
   both sides test against; `usageingest/contract_test.go` is the Collector's test
+- `contracts/agtk-rules/` — the shared cases that the Go code and `agtk-rules` both answer
+  (`v1/backlog/`); its `README.md` documents the format and the random comparison.
+  `source/toolkit/internal/rulescontract` is the Go side, and `make test` runs it uncached
+- `source/rules/` — an npm workspace, outside the Go module: `packages/agtk-rules/` with `src/` (the
+  rules; no Node imports), `test/` (Vitest, run inside the Workers runtime) and `compare/` (the random
+  comparison, run in Node). The package is private
 - `.agentic-toolkit/catalog/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
   `instructions/`, `mcp/`, `review-notes/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid
   categories the schema defines and this repo currently ships none of; a workflow definition
@@ -158,6 +173,9 @@ stack lists is never opened and never reported: adding the file is not adding th
 ### Always do
 - Run `make check` before considering a change to Go code done
 - Run `npm --prefix source/worker run check` before considering a change to the Worker done
+- Run `npm --prefix source/rules run check` before considering a change to `agtk-rules` done
+- Change `agtk-rules` in the same pull request as a rule of `agtk backlog verify`, `labels`, `list` or
+  `state`, or of the reads in `internal/githubapp` they rely on: Go decides (ADR 0077)
 - Look up unfamiliar domain terms in [CONTEXT.md](CONTEXT.md) rather than guessing a synonym
 - Check `docs/adr/` before revisiting a decision that already has one
 - Keep a skill's `SKILL.md` under the size budget in `source/toolkit/internal/cli/tests/skill_size_budget_test.go`;

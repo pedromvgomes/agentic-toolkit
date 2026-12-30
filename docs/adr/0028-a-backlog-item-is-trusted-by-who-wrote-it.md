@@ -4,6 +4,8 @@ Supersedes `docs/adr/0014-a-handoff-is-trusted-structurally-not-by-prose.md`.
 Amended by `docs/adr/0064-the-factory-queues-and-a-hash-stands-in-for-the-edit-history.md`: the
 Factory App queues items no person read, and where GraphQL is refused a hash the caller passes
 stands in for the edit history.
+Amended by `docs/adr/0077-agtk-rules-are-written-twice.md`: the `agtk-rules` package decides by the
+same rules, with a credential its caller chooses.
 
 A **Backlog item** is a GitHub issue, a sub-issue of a **Feature**, and its body carries the work:
 the goal, the **Task**s and the verification command. The **Factory** — a separate repository,

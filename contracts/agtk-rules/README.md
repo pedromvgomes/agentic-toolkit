@@ -72,6 +72,9 @@ Values are compared as parsed JSON, and strings byte for byte.
 A failed `list` starts with `list the backlog of owner/repo with the token in GH_TOKEN: `, which the
 package leaves out, since it holds no token.
 
+`setState` of the package takes no repository, so it names an item in a refused number as `"#N"`,
+where Go says `"owner/repo#N"`.
+
 `state` writes through the caller's store, so the text of a failed write (`failed[].error`, repeated
 in `error`) is the store's own. Go's is `GitHub answered <status> to <METHOD> <path>: <message>`,
 where `message` is that of the answer's body, followed by `; ` and the detail of each of its
@@ -82,3 +85,27 @@ where `message` is that of the answer's body, followed by `; ` and the detail of
 The Go test fails when a `verify` reason has no refusing case, a canonical label is not both printed
 by `labels` and carried by an issue in some case, a retired label is not printed, a state label is
 reported by no `list`, or a `state --to` target is in no case.
+
+## Random comparison
+
+`source/rules/packages/agtk-rules/compare` generates 4000 cases, takes the package's answer to each,
+has Go answer the same ones and compares. It is part of the workspace's tests, and needs Go. It
+compares as the cases do, the differences of wording above allowed for.
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `AGTK_RULES_SEED` | the comparison | the seed of the generator. Unset, each run takes a new one. Every run prints its seed |
+| `AGTK_RULES_CASES` | `TestAnswerGeneratedCases` in `rulescontract` | a directory of cases to answer, into a file `answers` beside them. Unset, the test is skipped. The comparison sets it |
+
+To repeat a run, on the same code:
+
+```bash
+AGTK_RULES_SEED=<seed> npm --prefix source/rules test
+```
+
+A failing run prints the seed and the first case on which the two differ, as a step that holds Go's
+answer. A case whose requests are not the ones `agtk` makes gets no answer from Go. A person adds a
+differing case to `v1/backlog/`, which keeps it checked whatever the seed.
+
+A run also fails when no case of it reaches one of the `verify` reasons, a trusted answer or a trusted
+answer by hash.
