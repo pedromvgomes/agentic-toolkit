@@ -56,9 +56,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "A Worker-only change cannot cause or worsen a Go failure, any other path runs the suite, and the release build runs it regardless of attestation.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".github/actions/changes/affected.sh:20-30",
@@ -133,13 +134,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ea7db4b4736aa9a069b15c1d00a4fc12af60940c",
-    "pass": 2,
-    "review_base": null,
-    "started": "2026-12-30T11:33:29Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "24ab41cf6a8a8924376a08012f83546cf5d55acc",
   "phase": "pr",
   "steps": [
@@ -167,6 +162,19 @@
       "pass": 2,
       "recorded": "2026-12-30T11:33:21Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "783e6196fcc1"
+      ],
+      "head_after": "ea7db4b4736aa9a069b15c1d00a4fc12af60940c",
+      "head_before": "ea7db4b4736aa9a069b15c1d00a4fc12af60940c",
+      "pass": 2,
+      "recorded": "2026-12-30T11:34:00Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
