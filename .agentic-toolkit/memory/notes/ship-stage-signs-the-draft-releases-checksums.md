@@ -8,7 +8,7 @@ anchors:
   - path: .github/workflows/toleo.yml
     blob: 732dc04c39e9
   - path: source/toolkit/internal/cli/tests/release_signing_test.go
-    blob: f172ed814a0f
+    blob: 2153a95d0391
 confidence: verified
 ---
 
