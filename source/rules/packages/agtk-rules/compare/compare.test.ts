@@ -1,3 +1,4 @@
+// biome-ignore-all lint/correctness/noNodejsModules: this test runs in Node, where it spawns the Go toolkit and reads files
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

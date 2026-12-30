@@ -23,6 +23,7 @@ interface Moment {
 
 // Characters that JSON, UTF-8, %q or a URL treat apart from the others.
 const characters = [
+  // biome-ignore lint/security/noSecrets: an alphabet of special characters for generated input, not a secret
   ..."ab \"\\\n\r\t\0\x07\x7f\x85\xa0\xad`'/<>&%?+#:;,~é世😀\u0301\u200b\u2028\ufeff\ufffd\ue000",
   "\r\n",
   "\ud800",

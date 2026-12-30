@@ -44,6 +44,7 @@ describe("quote", () => {
       '"\\u0080\\u00a0\\u00ad\\u200b\\u2028\\ufeff"',
     ],
     ["\u{e0001}\ue000", '"\\U000e0001\\ue000"'],
+    // biome-ignore lint/security/noSecrets: non-ASCII quoting test data, not a secret
     ["é世😀\u0301\ufffd '", '"é世😀\u0301\ufffd \'"'],
   ])("quotes %j as Go does", (s, want) => expect(quote(s)).toBe(want));
 
@@ -80,9 +81,11 @@ describe("strings", () => {
   it("escapes paths and queries as net/url does", () => {
     const s = "a b!'()*$&+=:@/?#[],;~é";
     expect(pathEscape(s)).toBe(
+      // biome-ignore lint/security/noSecrets: the expected escaping of a test string, not a secret
       "a%20b%21%27%28%29%2A$&+=:@%2F%3F%23%5B%5D%2C%3B~%C3%A9",
     );
     expect(queryEscape(s)).toBe(
+      // biome-ignore lint/security/noSecrets: the expected escaping of a test string, not a secret
       "a+b%21%27%28%29%2A%24%26%2B%3D%3A%40%2F%3F%23%5B%5D%2C%3B~%C3%A9",
     );
   });
@@ -90,6 +93,7 @@ describe("strings", () => {
 
 describe("parseTime", () => {
   it("keeps nanoseconds and offsets, and drops finer digits", () => {
+    // biome-ignore lint/security/noSecrets: a timestamp in a test, not a secret
     expect(parseTime("1970-01-01T00:00:00.123456789987Z")).toBe(123456789n);
     expect(parseTime("1970-01-01T1:00:00,5+01:00")).toBe(500_000_000n);
     expect(parseTime("0001-01-01T00:00:00Z")).toBe(zeroTime);
@@ -160,6 +164,7 @@ describe("parse", () => {
     const text = String.raw`"\"\\\/\b\f\n\r\t\né世😀"`;
     expect(parse(encode(text))).toEqual({
       kind: "string",
+      // biome-ignore lint/security/noSecrets: expected decoded escapes, not a secret
       value: '"\\/\b\f\n\r\t\né世😀',
     });
   });
@@ -168,6 +173,7 @@ describe("parse", () => {
     const text = String.raw`"\u0123\u4567\u89AB\uCDEF\uabcd\uef09"`;
     expect(parse(encode(text))).toEqual({
       kind: "string",
+      // biome-ignore lint/security/noSecrets: expected decoded escapes, not a secret
       value: "\u0123\u4567\u89ab\ucdef\uabcd\uef09",
     });
   });
@@ -222,6 +228,7 @@ describe("decode", () => {
 
   it("matches names under Unicode folding, a later one over an earlier", () => {
     expect(read('{"number":4,"NUMBER":5}').number).toBe(5n);
+    // biome-ignore lint/security/noSecrets: a JSON test document, not a secret
     expect(read('{"label\u017f":[{"name":"a"}]}').labels).toEqual([
       { name: "a" },
     ]);
