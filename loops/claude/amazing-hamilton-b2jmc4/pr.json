@@ -114,9 +114,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "No caller serves stored or proxied answers; does not confirm the trusted party.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/github/client.ts:21-28",
@@ -284,9 +285,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance:quadratic-regex",
+      "check_reason": "Nothing supplies the long interior white-space run.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/github/gostring.ts:79-81",
@@ -336,9 +338,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model",
+      "check_reason": "No caller serves stored or proxied answers; does not confirm the trusted party.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/github/client.ts:21-29",
@@ -388,9 +391,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:threat-model-loosened",
+      "check_reason": "No caller serves stored answers; does not confirm the trusted party.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/github/client.ts:21-29",
@@ -440,9 +444,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance:quadratic-regex",
+      "check_reason": "Nothing supplies the long interior white-space run.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/src/github/client.ts:104-111",
@@ -491,9 +496,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:error-handling",
+      "check_reason": "No store rejects with a non-Error.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/rules/packages/agtk-rules/test/backlog.test.ts:29-52",
@@ -540,13 +546,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "7d9de1195908b0b77529f0a4c5d8cdb1b9ed362e",
-    "pass": 4,
-    "review_base": null,
-    "started": "2026-12-30T14:04:49Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "716f60b6f27773db91071a1bf4cad72239842403",
   "phase": "pr",
   "steps": [
@@ -623,6 +623,22 @@
       "pass": 4,
       "recorded": "2026-12-30T14:04:46Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "0d8ebebf01ef",
+        "32aec55e933c",
+        "662e768f48df",
+        "c352a32d2807"
+      ],
+      "head_after": "7d9de1195908b0b77529f0a4c5d8cdb1b9ed362e",
+      "head_before": "7d9de1195908b0b77529f0a4c5d8cdb1b9ed362e",
+      "pass": 4,
+      "recorded": "2026-12-30T14:06:08Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
