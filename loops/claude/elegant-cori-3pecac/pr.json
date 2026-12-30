@@ -1,0 +1,17 @@
+{
+  "branch": "claude/elegant-cori-3pecac",
+  "created": "2026-12-30T11:02:07Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "c7c0bc83b0447c1f0724b7a8352bf2c3b56d5608",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-30T11:02:07Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
