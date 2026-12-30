@@ -121,7 +121,7 @@ func TestFrozenProvider_Hydrate_FetchesAllPinsAndIsIdempotent(t *testing.T) {
 	if err := os.Rename(bare, moved); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	defer os.Rename(moved, bare)
+	defer func() { _ = os.Rename(moved, bare) }()
 	if err := provider.Hydrate(); err != nil {
 		t.Errorf("idempotent Hydrate failed after remote vanished: %v", err)
 	}

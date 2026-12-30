@@ -1314,9 +1314,7 @@ func (c *bumpChecker) reportJSON(results []pinResult, days int) bumpCheckJSON {
 			p.Waiting = &bumpVersionJSON{Ref: w.Ref, SHA: w.SHA, Date: jsonTime(w.Date), EligibleAt: jsonTime(w.EligibleAt)}
 		}
 		if r.cmp != nil {
-			for _, o := range r.cmp.Origins {
-				p.Origins = append(p.Origins, o)
-			}
+			p.Origins = append(p.Origins, r.cmp.Origins...)
 			for _, d := range r.cmp.Shadowed {
 				p.ShadowedDefinitions = append(p.ShadowedDefinitions, bumpDefJSON{Category: string(d.Category), Name: d.Name})
 			}

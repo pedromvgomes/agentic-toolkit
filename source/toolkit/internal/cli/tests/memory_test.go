@@ -1615,14 +1615,6 @@ func hitsProject(t *testing.T) string {
 	return work
 }
 
-// exitCode runs the App the way the binary does and returns its exit code and
-// stdout.
-func exitCode(t *testing.T, work string, args ...string) (int, string) {
-	t.Helper()
-	code, stdout, _ := exitCodeWithStderr(t, work, args...)
-	return code, stdout
-}
-
 // exitCodeWithStderr is exitCode that also returns what the run wrote to
 // stderr, for commands whose contract includes printing nothing there.
 func exitCodeWithStderr(t *testing.T, work string, args ...string) (int, string, string) {

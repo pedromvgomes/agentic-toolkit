@@ -708,8 +708,8 @@ func TestShutdownWaitsForAChildATimerIsSettling(t *testing.T) {
 	shut := make(chan error, 1)
 	go func() { shut <- r.s.Shutdown(context.Background()) }()
 	select {
-	case <-shut:
-		t.Error("Shutdown returned with a settling send in flight")
+	case err := <-shut:
+		t.Errorf("Shutdown returned with a settling send in flight: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	if n := len(r.wire.requests()); n != 1 {

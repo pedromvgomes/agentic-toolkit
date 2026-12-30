@@ -58,7 +58,7 @@ func TestFetch_Idempotent_OnSecondRun(t *testing.T) {
 	if err := os.Rename(bare, moved); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	defer os.Rename(moved, bare)
+	defer func() { _ = os.Rename(moved, bare) }()
 
 	if _, _, err := runCLI(t, work, "fetch", "--cache", cache); err != nil {
 		t.Errorf("idempotent fetch failed after remote vanished: %v", err)

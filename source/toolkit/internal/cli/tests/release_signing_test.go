@@ -215,7 +215,7 @@ func TestToleoShip_SignsInTheReleaseEnvironmentAndVerifiesBeforeUploading(t *tes
 		t.Errorf("the empty-key guard (step %d), key write (step %d) and sign (step %d) are not one step", guard, writeKey, sign)
 	}
 	run := steps[sign].Run
-	if g, w, s := strings.Index(run, `[[ -z "$MINISIGN_KEY" ]]`), strings.Index(run, `"$MINISIGN_KEY" > "$key"`), strings.Index(run, `"$MINISIGN" -S `); !(g < w && w < s) {
+	if g, w, s := strings.Index(run, `[[ -z "$MINISIGN_KEY" ]]`), strings.Index(run, `"$MINISIGN_KEY" > "$key"`), strings.Index(run, `"$MINISIGN" -S `); g >= w || w >= s {
 		t.Errorf("the sign step does not refuse an empty key before writing and using it: guard %d, write %d, sign %d", g, w, s)
 	}
 	if got := steps[sign].Env["MINISIGN_KEY"]; got != "${{ secrets.MINISIGN_KEY }}" {
@@ -229,7 +229,7 @@ func TestToleoShip_SignsInTheReleaseEnvironmentAndVerifiesBeforeUploading(t *tes
 			t.Errorf("step %d (%s) expands a secret into its script", i, s.Name)
 		}
 	}
-	if !(sign < verify && verify < upload) {
+	if sign >= verify || verify >= upload {
 		t.Errorf("steps are not sign < verify < upload: sign %d, verify %d, upload %d", sign, verify, upload)
 	}
 

@@ -623,11 +623,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		IsError: res.IsError,
 		Model:   res.Model,
 		CostUSD: res.Usage.CostUSD,
-		Report: Report{
-			CandidatesResolved: wire.CandidatesResolved,
-			NotesRetracted:     wire.NotesRetracted,
-			NotesTouched:       wire.NotesTouched,
-		},
+		Report:  Report(wire),
 	}
 	// A report is the run's account of itself, and a run that stopped part-way
 	// or skipped a step reports as confidently as one that finished. Only the

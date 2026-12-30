@@ -523,19 +523,6 @@ func resolveNoteIncludes(note *definitions.ReviewNote, listed map[defKey]definit
 	return nil
 }
 
-// hasBareEntry reports whether st lists any entry by bare name, the only kind
-// its root decides the location of.
-func hasBareEntry(st *stack.Stack) bool {
-	for _, cat := range definitions.AllCategories {
-		for _, e := range st.EntriesFor(cat) {
-			if e.Kind == stack.RefBare {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // merge makes w the overlay's winner for its (category, name), reporting
 // what it displaces. Every path that contributes a definition goes through
 // here, so "later wins" is one rule rather than one per contributor.

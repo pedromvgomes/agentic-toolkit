@@ -66,7 +66,7 @@ func parseWithArg(workDir, raw string) (withArg, error) {
 		return withArg{}, fmt.Errorf("resolve --with %q: %w", raw, err)
 	}
 	abs = filepath.Clean(abs)
-	if _, statErr := os.Lstat(abs); statErr == nil || !(isURLArg(raw) || isSchemelessURLArg(raw)) {
+	if _, statErr := os.Lstat(abs); statErr == nil || (!isURLArg(raw) && !isSchemelessURLArg(raw)) {
 		return withArg{raw: raw, path: abs}, nil
 	}
 	shown := oneLine(raw)

@@ -569,7 +569,7 @@ func TestFlushKeepsABatchWhoseAnswerRejectsOneRowTwice(t *testing.T) {
 		acked++
 		return nil
 	})
-	sendError(t, err, KindInvalidAnswer)
+	_ = sendError(t, err, KindInvalidAnswer)
 	if acked != 0 || fr.Acked != 0 {
 		t.Errorf("%d acks, flush result %+v: the batch was acknowledged", acked, fr)
 	}
@@ -642,7 +642,7 @@ func TestACancelledContextStopsTheRetries(t *testing.T) {
 	}}
 	s, sl := newTestSender(t, doer)
 	_, err := s.Send(ctx, testRows(1))
-	sendError(t, err, KindFailed)
+	_ = sendError(t, err, KindFailed)
 	if len(doer.requests) != 1 || len(sl.waits) != 0 {
 		t.Errorf("%d requests and waits %v after cancelling", len(doer.requests), sl.waits)
 	}
@@ -666,7 +666,7 @@ func TestEachRequestIsBoundedByTheRequestTimeout(t *testing.T) {
 	}
 	start := time.Now()
 	_, err = s.Send(context.Background(), testRows(1))
-	sendError(t, err, KindFailed)
+	_ = sendError(t, err, KindFailed)
 	if doer.calls != DefaultAttempts {
 		t.Errorf("%d calls, want %d", doer.calls, DefaultAttempts)
 	}
@@ -727,7 +727,7 @@ func TestFlushAcknowledgesABatchOnlyOnceEveryPartIsAnswered(t *testing.T) {
 		acked = append(acked, b.ID)
 		return nil
 	})
-	sendError(t, err, KindFailed)
+	_ = sendError(t, err, KindFailed)
 	if len(acked) != 0 || fr.Acked != 0 {
 		t.Errorf("acknowledged %v with a part unanswered", acked)
 	}

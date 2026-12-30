@@ -1198,7 +1198,7 @@ func pullRequestPostJSON(t *pullRequestTarget, r *reviewrun.Review, payload gith
 		out.Placement.Moved = append(out.Placement.Moved, findingRow(f))
 	}
 	for _, f := range failures {
-		out.Placement.Unthreaded = append(out.Placement.Unthreaded, unthreadedJSON{Path: f.Path, Reason: f.Reason})
+		out.Placement.Unthreaded = append(out.Placement.Unthreaded, unthreadedJSON(f))
 	}
 	if posted != nil {
 		out.Posted = true

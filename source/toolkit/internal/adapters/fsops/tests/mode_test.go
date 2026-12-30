@@ -160,18 +160,6 @@ func TestApplyWholeOp_RewritesOnAChangedRecordAndNeverOnTheModeOnDisk(t *testing
 	}
 }
 
-// assertOnly fails when dir holds anything but the named entry.
-func assertOnly(t *testing.T, dir, name string) {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != name {
-		t.Errorf("%s holds %v, want only %s", dir, entries, name)
-	}
-}
-
 func TestApplyWholeOp_AFailedReplaceLeavesNoTempFileAndKeepsTheRecord(t *testing.T) {
 	for _, recorded := range []bool{true, false} {
 		root := t.TempDir()

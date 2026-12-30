@@ -144,7 +144,7 @@ func TestDigest_FollowsLocalStacks(t *testing.T) {
 			if digest("skills: [a]\n") == digest("skills: [b]\n") {
 				t.Error("an edited local stack leaves the digest unchanged")
 			}
-			if digest("skills: [a]\n") != digest("skills: [a]\n") {
+			if first, second := digest("skills: [a]\n"), digest("skills: [a]\n"); first != second {
 				t.Error("the digest of the same files differs")
 			}
 		})

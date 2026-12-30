@@ -2,9 +2,9 @@ package lockfile
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -90,8 +90,8 @@ func extractYAMLPos(err error) (int, int) {
 	m := yamlPosRE.FindStringSubmatch(err.Error())
 	if len(m) == 3 {
 		var l, c int
-		fmt.Sscanf(m[1], "%d", &l) // #nosec G104 -- best-effort cleanup; the parse error already returned is what matters
-		fmt.Sscanf(m[2], "%d", &c) // #nosec G104 -- best-effort cleanup; the parse error already returned is what matters
+		l, _ = strconv.Atoi(m[1]) // best-effort cleanup; the parse error already returned is what matters
+		c, _ = strconv.Atoi(m[2]) // best-effort cleanup; the parse error already returned is what matters
 		return l, c
 	}
 	return 0, 0

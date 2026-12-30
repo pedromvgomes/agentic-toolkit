@@ -33,10 +33,10 @@ func (a OwnerAnswer) clears(thread githubapp.AnsweredThread) bool {
 // refusal is the refusal of a finding whose question did not clear it.
 func (a OwnerAnswer) refusal(number int, finding string) Refusal {
 	missing := finding + " waits for its owner's decision: no reply on it counts"
-	switch {
-	case a.Option == "":
+	switch a.Option {
+	case "":
 		missing += ", " + a.Why
-	case a.Option == a.Clears:
+	case a.Clears:
 		missing = fmt.Sprintf("%s: its owner answered %s, which clears it once its own thread and the question's are both resolved", finding, a.Option)
 	default:
 		missing = fmt.Sprintf("%s: its owner answered %s, which does not clear it", finding, a.Option)

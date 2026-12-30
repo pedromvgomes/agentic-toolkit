@@ -54,13 +54,6 @@ func (r *repo) write(path, body string) {
 	}
 }
 
-func (r *repo) mkdir(path string) {
-	r.t.Helper()
-	if err := os.MkdirAll(filepath.Join(r.dir, filepath.FromSlash(path)), 0o750); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
 func (r *repo) commit(msg string) string {
 	r.t.Helper()
 	r.git("add", "-A")

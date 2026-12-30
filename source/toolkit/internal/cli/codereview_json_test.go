@@ -460,3 +460,14 @@ func TestTheReviewJSONCarriesWhatIsStillReported(t *testing.T) {
 		}
 	}
 }
+
+// A comment GitHub refused to thread is listed with its path and the refusal,
+// so a caller can tell which finding has no thread.
+func TestThePostJSONListsTheCommentsThatCouldNotBeThreaded(t *testing.T) {
+	out := pullRequestPostJSON(&pullRequestTarget{}, &reviewrun.Review{}, githubapp.ReviewPayload{},
+		reviewpost.Placement{}, nil, []fileCommentFailure{{Path: "a.go", Reason: "refused"}})
+	want := unthreadedJSON{Path: "a.go", Reason: "refused"}
+	if got := out.Placement.Unthreaded; len(got) != 1 || got[0] != want {
+		t.Errorf("unthreaded = %+v, want [%+v]", got, want)
+	}
+}

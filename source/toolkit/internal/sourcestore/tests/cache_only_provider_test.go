@@ -67,7 +67,7 @@ func TestCacheOnlyProvider_ServesAWarmCacheWithTheRemoteGone(t *testing.T) {
 	if err := os.Rename(bare, moved); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	defer os.Rename(moved, bare)
+	defer func() { _ = os.Rename(moved, bare) }()
 
 	provider := sourcestore.NewCacheOnlyProvider(cache, lock)
 	fsys, rr, err := provider.Provide(sourceref.Source{URL: directURL})

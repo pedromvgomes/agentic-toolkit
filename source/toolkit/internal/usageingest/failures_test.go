@@ -67,7 +67,7 @@ func TestAProbeThatIsRefusedReportsTheEndpointMisconfigured(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: http.StatusBadRequest, body: `{}`}}}
 	s, _ := newTestSender(t, doer)
 	_, err := s.Probe(context.Background())
-	sendError(t, err, KindMisconfigured)
+	_ = sendError(t, err, KindMisconfigured)
 }
 
 func TestAFailureWhileBisectingARefusedRequestStopsTheSend(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAFailureWhileBisectingARefusedRequestStopsTheSend(t *testing.T) {
 	}}
 	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(2))
-	sendError(t, err, KindAuth)
+	_ = sendError(t, err, KindAuth)
 	if len(doer.requests) != 2 {
 		t.Errorf("%d requests, want the refused one and its first half", len(doer.requests))
 	}
@@ -102,7 +102,7 @@ func TestARequestThatCannotBeBuiltIsAFailure(t *testing.T) {
 	s, _ := newTestSender(t, &fakeDoer{})
 	s.url = "http://bad host/v1/ingest"
 	_, err := s.Send(context.Background(), testRows(1))
-	sendError(t, err, KindFailed)
+	_ = sendError(t, err, KindFailed)
 }
 
 func TestAnAnswerLargerThanTheBoundIsNotAnAnswer(t *testing.T) {
@@ -110,7 +110,7 @@ func TestAnAnswerLargerThanTheBoundIsNotAnAnswer(t *testing.T) {
 	doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: http.StatusOK, body: big} }}
 	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(1))
-	sendError(t, err, KindInvalidAnswer)
+	_ = sendError(t, err, KindInvalidAnswer)
 }
 
 func TestAReasonIsCutOnARuneBoundary(t *testing.T) {

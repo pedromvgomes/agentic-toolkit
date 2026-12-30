@@ -38,25 +38,25 @@ var (
 // HostManifests returns the Component Manifests the Host declares: the
 // agentic and script components and the webhook trigger, ordered by use.
 func HostManifests() ([]hatua.Manifest, error) {
-	hostOnce.Do(loadHost)
+	hostOnce.Do(func() { loadHost(hostManifestFiles) })
 	return hostManifests, hostErr
 }
 
-func loadHost() {
-	entries, err := fs.ReadDir(hostManifestFiles, "hostmanifests")
+func loadHost(files fs.ReadFileFS) {
+	entries, err := fs.ReadDir(files, "hostmanifests")
 	if err != nil {
 		hostErr = err
 		return
 	}
 	for _, e := range entries {
 		name := e.Name()
-		raw, err := hostManifestFiles.ReadFile("hostmanifests/" + name)
+		raw, err := files.ReadFile("hostmanifests/" + name)
 		if err != nil {
 			hostErr = err
 			return
 		}
 		if !strings.HasPrefix(name, "component.") {
-			hostErr = fmt.Errorf("host manifest %s: name must start with component.", name)
+			hostErr = fmt.Errorf("host manifest %s: name must start with \"component.\"", name)
 			return
 		}
 		ms, err := hatua.LoadManifests(raw)

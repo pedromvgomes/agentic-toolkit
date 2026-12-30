@@ -212,8 +212,8 @@ func TestForeignSkillKeysAreWrittenBackVerbatim(t *testing.T) {
 		t.Errorf("the hook command was altered:\n%s", got)
 	}
 	// Modelled keys come first, foreign keys follow in source order.
-	if !(strings.Index(got, "description:") < strings.Index(got, "version:") &&
-		strings.Index(got, "version:") < strings.Index(got, "hooks:")) {
+	if strings.Index(got, "description:") >= strings.Index(got, "version:") ||
+		strings.Index(got, "version:") >= strings.Index(got, "hooks:") {
 		t.Errorf("key order is wrong:\n%s", got)
 	}
 	if !strings.HasSuffix(got, "body text\n") {

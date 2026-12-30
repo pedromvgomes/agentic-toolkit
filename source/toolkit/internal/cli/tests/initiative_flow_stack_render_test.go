@@ -387,7 +387,7 @@ func TestPlanningCommandsSubmitTheReviewedPlanThroughPlanMode(t *testing.T) {
 		if review < 0 || enter < 0 {
 			t.Fatalf("%s does not both review the plan and enter plan mode:\n%s", name, body)
 		}
-		if !(settle < review && review < enter) {
+		if settle >= review || review >= enter {
 			t.Errorf("%s does not settle, then review, then enter plan mode, in that order", name)
 		}
 		if !strings.Contains(flat, "Never print the plan in the conversation and ask for approval instead.") {
@@ -700,10 +700,10 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 	if host < 0 || view < 0 || stop < 0 || settle < 0 || sync < 0 || edit < 0 {
 		t.Fatalf("plan-initiative does not check the URL's host, read the named issue and refuse one with another agtk label before planning and editing it:\n%s", flat)
 	}
-	if !(host < view && view < stop) {
+	if host >= view || view >= stop {
 		t.Error("plan-initiative reads the named issue before refusing a URL on another host, or refuses before reading it")
 	}
-	if !(stop < settle && stop < sync) {
+	if stop >= settle || stop >= sync {
 		t.Error("plan-initiative plans or syncs labels before reading the named issue and refusing one it cannot write")
 	}
 	confirm := strings.Index(flat, "show the request to the user in a fenced block")
@@ -711,10 +711,10 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 	if confirm < 0 || ask < 0 {
 		t.Fatalf("plan-initiative does not have the user confirm the named issue's request in a fenced block:\n%s", flat)
 	}
-	if !(view < confirm && confirm < settle && ask < settle && confirm < sync && ask < sync) {
+	if view >= confirm || confirm >= settle || ask >= settle || confirm >= sync || ask >= sync {
 		t.Error("plan-initiative plans or syncs labels before the user confirms the named issue's request")
 	}
-	if !(settle < edit && sync < edit) {
+	if settle >= edit || sync >= edit {
 		t.Error("plan-initiative edits the named issue before planning and syncing the labels")
 	}
 	for _, want := range []string{
@@ -736,10 +736,10 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 	if end < 0 || single < 0 || double < 0 || shown < 0 {
 		t.Fatalf("plan-initiative does not bound and unwrap the fences it wrote around an Initiative's `## Request` section:\n%s", flat)
 	}
-	if !(view < end && end < single && end < confirm && end < ask) {
+	if view >= end || end >= single || end >= confirm || end >= ask {
 		t.Error("plan-initiative reads the `## Request` section, or has the user confirm it, before saying where the section ends")
 	}
-	if !(view < single && single < confirm && double < confirm && single < ask && double < ask && shown < settle) {
+	if view >= single || single >= confirm || double >= confirm || single >= ask || double >= ask || shown >= settle {
 		t.Error("plan-initiative has the user confirm the request, or plans it, before unwrapping the `## Request` section's fences")
 	}
 	original := strings.Index(flat, "When section 0 read original text back, show it to the user too, before they are asked to confirm, in a fenced block of its own labelled as the issue's original text, its fence longer than any run of backticks inside it, and say that it is carried into the body unchanged and is not planned from.")
@@ -747,7 +747,7 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 	if original < 0 || unplanned < 0 {
 		t.Fatalf("plan-initiative does not show the user the original text it reads back from the `## Request` section:\n%s", flat)
 	}
-	if !(double < original && original < ask && original < settle && original < sync) {
+	if double >= original || original >= ask || original >= settle || original >= sync {
 		t.Error("plan-initiative asks the user to confirm the request, or plans it, before showing the original text it read back")
 	}
 }

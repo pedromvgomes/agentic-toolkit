@@ -73,13 +73,3 @@ func newErr(path string, kind ErrorKind, format string, args ...interface{}) *Pa
 		Message: fmt.Sprintf(format, args...),
 	}
 }
-
-func newErrAt(path string, line, col int, kind ErrorKind, format string, args ...interface{}) *ParseError {
-	return &ParseError{
-		Path:    path,
-		Line:    line,
-		Column:  col,
-		Kind:    kind,
-		Message: fmt.Sprintf(format, args...),
-	}
-}

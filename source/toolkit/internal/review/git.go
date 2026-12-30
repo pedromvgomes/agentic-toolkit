@@ -84,8 +84,8 @@ func gitIgnores(dir, rel string) (ignored, ok bool) {
 	cmd.Env = withoutLiteralPathspecs(os.Environ())
 	cmd.Stdout = nil
 	cmd.Stderr = nil
-	switch err := cmd.Run(); {
-	case err == nil:
+	switch err := cmd.Run(); err {
+	case nil:
 		return true, true
 	default:
 		var exitErr *exec.ExitError
