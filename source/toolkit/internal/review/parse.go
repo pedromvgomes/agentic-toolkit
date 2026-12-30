@@ -608,8 +608,8 @@ func extractYAMLPos(err error) (int, int) {
 	}
 	if m := yamlPosRE.FindStringSubmatch(err.Error()); len(m) == 3 {
 		var l, c int
-		l, _ = strconv.Atoi(m[1]) // #nosec G104 -- best-effort position; the parse error already returned is what matters
-		c, _ = strconv.Atoi(m[2]) // #nosec G104 -- best-effort position; the parse error already returned is what matters
+		l, _ = strconv.Atoi(m[1]) // best-effort position; the parse error already returned is what matters
+		c, _ = strconv.Atoi(m[2]) // best-effort position; the parse error already returned is what matters
 		return l, c
 	}
 	return 0, 0
