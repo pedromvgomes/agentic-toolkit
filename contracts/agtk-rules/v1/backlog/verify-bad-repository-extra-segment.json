@@ -1,0 +1,18 @@
+{
+  "description": "A name holding a slash is refused, and the text is quoted.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "wid\u017fgets/x\t",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [],
+      "expect": {
+        "error": "\"octo/wid\u017fgets/x\\t#7\" is not a backlog item: want owner/repo#N"
+      }
+    }
+  ]
+}

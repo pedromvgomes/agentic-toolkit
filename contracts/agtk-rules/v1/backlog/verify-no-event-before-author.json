@@ -1,0 +1,100 @@
+{
+  "description": "A missing queuing is reported before a deleted author.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:backlog-item"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/graphql",
+          "request": {
+            "variables": {
+              "owner": "octo",
+              "repo": "widgets",
+              "number": 7
+            }
+          },
+          "status": 200,
+          "body": {
+            "data": {
+              "repository": {
+                "issue": {
+                  "number": 7,
+                  "body": "Do the thing.",
+                  "lastEditedAt": null,
+                  "author": null,
+                  "userContentEdits": {
+                    "totalCount": 0,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": []
+                  },
+                  "timelineItems": {
+                    "totalCount": 1,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "LabeledEvent",
+                        "createdAt": "2026-01-01T12:00:00Z",
+                        "actor": {
+                          "__typename": "User",
+                          "login": "alice"
+                        },
+                        "label": {
+                          "name": "agtk:stub"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "not-trusted",
+          "reason": "no-queued-event",
+          "message": "octo/widgets#7 carries agtk:queued, but its timeline holds no agtk:queued labeled event that is still in force"
+        }
+      }
+    }
+  ]
+}

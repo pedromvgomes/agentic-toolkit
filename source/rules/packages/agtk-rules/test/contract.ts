@@ -10,7 +10,13 @@ export interface Case {
 
 export interface Step {
   command: string;
-  arguments: { owner?: string; repo?: string };
+  arguments: {
+    owner?: string;
+    repo?: string;
+    number?: number;
+    trusted_app?: string;
+    sha256?: string;
+  };
   github: Exchange[];
   expect: { result?: unknown; error?: string };
 }

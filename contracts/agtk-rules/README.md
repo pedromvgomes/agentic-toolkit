@@ -39,6 +39,10 @@ The steps run in order. Each carries its own exchanges.
 
 An optional string that is present is passed even when empty. One that is absent is not passed.
 
+Two values are outside what a case can hold both sides to. A `number` past 2^53 is refused by the
+package as out of range, since JavaScript may already have rounded it, and Go accepts up to 2^63. An
+`owner` that starts with `-` is refused by both, but Go reads it as a flag and words that refusal so.
+
 `clock` is the time the step runs at, in RFC 3339. No answer of these four commands depends on it.
 
 ### GitHub

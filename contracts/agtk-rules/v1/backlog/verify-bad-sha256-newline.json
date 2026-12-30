@@ -1,0 +1,19 @@
+{
+  "description": "A hash with a line after it is none.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "sha256": "5f398191f09fb70a2eee093ea10c4086b0858d3f2ad7c9ed03d8f8aa512a1fbd\n"
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [],
+      "expect": {
+        "error": "--sha256 \"5f398191f09fb70a2eee093ea10c4086b0858d3f2ad7c9ed03d8f8aa512a1fbd\\n\" is not a SHA-256: want 64 lower-case hex digits"
+      }
+    }
+  ]
+}

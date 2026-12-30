@@ -90,3 +90,15 @@ export function parseTime(value: string): bigint {
   date.setUTCHours(hour, minute, second - offset);
   return BigInt(date.getTime()) * 1_000_000n + BigInt(nanoseconds);
 }
+
+/** Writes `time` in UTC to the second, as Go's `2006-01-02T15:04:05Z`. */
+export function formatTime(time: bigint): string {
+  // BigInt division rounds towards zero, which is up for a time before 1970.
+  const ms = Number(time / 1_000_000n) - (time % 1_000_000n < 0n ? 1 : 0);
+  const date = new Date(ms);
+  // JavaScript writes a year outside 0 to 9999 with six digits and a sign.
+  const year = date.getUTCFullYear();
+  const digits = String(Math.abs(year)).padStart(4, "0");
+  const iso = date.toISOString();
+  return `${year < 0 ? "-" : ""}${digits}${iso.slice(iso.indexOf("-", 1), -5)}Z`;
+}

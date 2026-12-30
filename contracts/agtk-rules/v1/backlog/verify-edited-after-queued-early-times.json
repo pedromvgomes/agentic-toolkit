@@ -1,0 +1,113 @@
+{
+  "description": "Times before 1970 and before year 0 are printed as Go prints them, rounded down to the second.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:backlog-item"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/graphql",
+          "request": {
+            "variables": {
+              "owner": "octo",
+              "repo": "widgets",
+              "number": 7
+            }
+          },
+          "status": 200,
+          "body": {
+            "data": {
+              "repository": {
+                "issue": {
+                  "number": 7,
+                  "body": "Do the thing.",
+                  "lastEditedAt": "1969-12-31T23:59:59.5Z",
+                  "author": {
+                    "__typename": "User",
+                    "login": "alice"
+                  },
+                  "userContentEdits": {
+                    "totalCount": 1,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": [
+                      {
+                        "editedAt": "1969-12-31T23:59:59.5Z",
+                        "deletedAt": null,
+                        "editor": {
+                          "__typename": "User",
+                          "login": "alice"
+                        },
+                        "deletedBy": null
+                      }
+                    ]
+                  },
+                  "timelineItems": {
+                    "totalCount": 1,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "LabeledEvent",
+                        "createdAt": "0000-01-01T00:00:00+01:00",
+                        "actor": {
+                          "__typename": "User",
+                          "login": "alice"
+                        },
+                        "label": {
+                          "name": "agtk:queued"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "not-trusted",
+          "reason": "edited-after-queued",
+          "message": "the body of octo/widgets#7 was edited by \"alice\" at 1969-12-31T23:59:59Z, not before it was queued at -0001-12-31T23:00:00Z"
+        }
+      }
+    }
+  ]
+}

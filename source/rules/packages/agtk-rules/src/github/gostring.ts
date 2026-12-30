@@ -95,3 +95,23 @@ export function queryEscape(s: string): string {
 export function pathEscape(s: string): string {
   return escapeURI(s).replace(/%(?:24|26|2B|3A|3D|40)/g, decodeURIComponent);
 }
+
+/**
+ * `strings.ToLower`, which maps each character alone: `toLowerCase()` also
+ * turns a word's last Σ into ς, and U+0130 into an i and a combining dot.
+ */
+export function toLower(s: string): string {
+  return Array.from(s, (c) => {
+    const [lower] = c.toLowerCase();
+    return lower;
+  }).join("");
+}
+
+/**
+ * `strings.EqualFold`: a regular expression folds case as Go does, where
+ * lower-casing does not take U+017F for an s. `name` holds no character a
+ * regular expression reads as its own.
+ */
+export function equalFold(name: string, s: string): boolean {
+  return new RegExp(`^${name}$`, "iu").test(s);
+}

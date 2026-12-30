@@ -1,0 +1,122 @@
+{
+  "description": "A late edit is reported and no permission is read.",
+  "steps": [
+    {
+      "command": "verify",
+      "arguments": {
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7
+      },
+      "clock": "2026-01-02T00:00:00Z",
+      "github": [
+        {
+          "method": "GET",
+          "path": "/repos/octo/widgets/issues/7",
+          "status": 200,
+          "body": {
+            "number": 7,
+            "title": "Item 7",
+            "state": "open",
+            "body": "Do the thing.",
+            "labels": [
+              {
+                "name": "agtk:queued"
+              },
+              {
+                "name": "agtk:backlog-item"
+              }
+            ],
+            "user": {
+              "login": "alice",
+              "type": "User"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/graphql",
+          "request": {
+            "variables": {
+              "owner": "octo",
+              "repo": "widgets",
+              "number": 7
+            }
+          },
+          "status": 200,
+          "body": {
+            "data": {
+              "repository": {
+                "issue": {
+                  "number": 7,
+                  "body": "Do the thing.",
+                  "lastEditedAt": "2026-01-01T13:00:00Z",
+                  "author": {
+                    "__typename": "User",
+                    "login": "alice"
+                  },
+                  "userContentEdits": {
+                    "totalCount": 2,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": [
+                      {
+                        "editedAt": "2026-01-01T11:00:00Z",
+                        "deletedAt": null,
+                        "editor": {
+                          "__typename": "User",
+                          "login": "alice"
+                        },
+                        "deletedBy": null
+                      },
+                      {
+                        "editedAt": "2026-01-01T13:00:00Z",
+                        "deletedAt": null,
+                        "editor": {
+                          "__typename": "User",
+                          "login": "mallory"
+                        },
+                        "deletedBy": null
+                      }
+                    ]
+                  },
+                  "timelineItems": {
+                    "totalCount": 1,
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "LabeledEvent",
+                        "createdAt": "2026-01-01T12:00:00Z",
+                        "actor": {
+                          "__typename": "User",
+                          "login": "mallory"
+                        },
+                        "label": {
+                          "name": "agtk:queued"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "repo": "octo/widgets",
+          "number": 7,
+          "kind": "not-trusted",
+          "reason": "edited-after-queued",
+          "message": "the body of octo/widgets#7 was edited by \"mallory\" at 2026-01-01T13:00:00Z, not before it was queued at 2026-01-01T12:00:00Z"
+        }
+      }
+    }
+  ]
+}
