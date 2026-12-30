@@ -21,7 +21,8 @@ export interface GitHubResponse {
 /**
  * Makes one call to GitHub. The caller adds the authentication, follows
  * redirects as `fetch` does, bounds how long it waits, and throws when no
- * answer arrived.
+ * answer arrived. Every answer is GitHub's own, current for this call and never
+ * from a cache: the package judges what it is given and cannot tell.
  */
 export type RequestFunction = (
   request: GitHubRequest,

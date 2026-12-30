@@ -110,6 +110,9 @@ const messageOf = (err: unknown) => (err as Error).message;
  *    account with write access.
  * 4. No edit of the body is at or after that label.
  *
+ * The result is worth what `request` answers: a stored permission or history can
+ * make it accept an item agtk refuses (ADR 0077).
+ *
  * It throws on an argument agtk refuses, and gives every failed read as a
  * refusal.
  */
