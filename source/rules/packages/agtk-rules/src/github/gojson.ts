@@ -66,16 +66,28 @@ export function parse(bytes: Uint8Array): Node {
     return { kind: "number", text: decodeUtf8(bytes.subarray(start, pos)) };
   };
 
+  /** Whether `byte` is 0-9, A-F or a-f; a missing byte is none of them. */
+  const isHex = (byte: number) =>
+    (byte >= 0x30 && byte <= 0x39) ||
+    (byte >= 0x41 && byte <= 0x46) ||
+    (byte >= 0x61 && byte <= 0x66);
+
   const escapeSequence = () => {
-    // A valid escape is read from its bytes: decoding each one costs more CPU
-    // than a Worker has for a long body full of them.
+    // A valid escape is read from its bytes in place: making a view or a
+    // string of each one costs more CPU than a Worker has for a long body full
+    // of them.
     const letter = String.fromCharCode(bytes[pos + 1]);
     if (/["\\/bfnrt]/.test(letter)) {
       pos += 2;
       return;
     }
-    const hex = String.fromCharCode(...bytes.subarray(pos + 2, pos + 6));
-    if (letter === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) {
+    if (
+      bytes[pos + 1] === 0x75 &&
+      isHex(bytes[pos + 2]) &&
+      isHex(bytes[pos + 3]) &&
+      isHex(bytes[pos + 4]) &&
+      isHex(bytes[pos + 5])
+    ) {
       pos += 6;
       return;
     }

@@ -154,6 +154,23 @@ describe("parse", () => {
     });
   });
 
+  it("reads a \\u escape in digits and either case of hex", () => {
+    const text = String.raw`"\u0123\u4567\u89AB\uCDEF\uabcd\uef09"`;
+    expect(parse(encode(text))).toEqual({
+      kind: "string",
+      value: "\u0123\u4567\u89ab\ucdef\uabcd\uef09",
+    });
+  });
+
+  it.each(["g000", "0g00", "00g0", "000g"])(
+    "refuses a \\u escape of %s",
+    (digits) => {
+      expect(message(() => parse(encode(`"\\u${digits}"`)))).toBe(
+        `invalid escape sequence \`\\u${digits}\` in string`,
+      );
+    },
+  );
+
   it("replaces a lone surrogate, and never pairs one with an invalid byte", () => {
     const bytes = encode('"\\ud83d\\ude00 \\ud83d?\\ude00"');
     bytes[bytes.indexOf(0x3f)] = 0x80;
