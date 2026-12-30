@@ -8,10 +8,10 @@ description: Report which CI jobs the changes of a pull request can affect.
 outputs:
   go:
     description: '"false" when no Go job can be affected.'
-    value: "false"
+    value: ${{ steps.affected.outputs.go }}
   worker:
     description: '"false" when the Worker job cannot be affected.'
-    value: "false"
+    value: ${{ steps.affected.outputs.worker }}
 
 runs:
   using: composite
