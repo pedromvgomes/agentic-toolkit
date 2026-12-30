@@ -100,6 +100,16 @@ func TestAnIssueByADeletedAccountHasNoAuthor(t *testing.T) {
 	}
 }
 
+// The label events are read by number, so an answer about another issue would
+// have that issue's history judged.
+func TestAnAnswerAboutAnotherIssueIsRefused(t *testing.T) {
+	c, _ := readClient(t, get(issuePath, 200, `{"number":13,"state":"open"}`))
+	_, err := c.ReadIssue(context.Background(), 12)
+	if err == nil || !strings.Contains(err.Error(), "GitHub answered issue 12 on acme/widgets with issue 13") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // A missing issue and a refused one lead to different actions, and both
 // differ from a rate limit, which is an outage rather than a judgement.
 func TestNotFoundAndForbiddenAreToldApart(t *testing.T) {

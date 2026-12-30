@@ -291,6 +291,11 @@ export class Reader {
         `GitHub reported issue ${number} on ${this.slug} with no number`,
       );
     }
+    if (payload.number !== BigInt(number)) {
+      throw new Error(
+        `GitHub answered issue ${number} on ${this.slug} with issue ${payload.number}`,
+      );
+    }
     return issueOf(payload);
   }
 

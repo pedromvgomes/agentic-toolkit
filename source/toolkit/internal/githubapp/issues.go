@@ -132,6 +132,9 @@ func (c *Client) ReadIssue(ctx context.Context, number int) (Issue, error) {
 	if payload.Number == 0 {
 		return Issue{}, fmt.Errorf("GitHub reported issue %d on %s with no number", number, c.slug)
 	}
+	if payload.Number != number {
+		return Issue{}, fmt.Errorf("GitHub answered issue %d on %s with issue %d", number, c.slug, payload.Number)
+	}
 	return payload.issue(), nil
 }
 
