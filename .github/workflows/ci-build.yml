@@ -25,7 +25,7 @@ jobs:
       - id: changes
         uses: ./.github/actions/changes
 
-  # The condition is on the steps so lint and build always succeed: a skipped job can skip the stages that need it.
+  # The condition is on the steps so lint and build always run: a skipped job can skip the stages that need it.
   lint:
     name: lint
     needs: changes
