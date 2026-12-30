@@ -23,5 +23,5 @@ runs:
       # pipefail makes a failed diff fail the job, so its dependents never read an output.
       run: |
         set -euo pipefail
-        git diff -z --name-only --no-renames "origin/${DEFAULT_BRANCH}...HEAD" |
+        git diff -z --name-only --no-renames "refs/remotes/origin/${DEFAULT_BRANCH}...HEAD" |
           "$GITHUB_ACTION_PATH/affected.sh" "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
