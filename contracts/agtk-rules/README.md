@@ -69,6 +69,9 @@ Values are compared as parsed JSON, and strings byte for byte.
 - `error` is the message of a failed command, and is absent for a successful one. A `verify` refusal
   has only its `result`. An argument the command refuses has only an `error`, and no requests.
 
+A failed `list` starts with `list the backlog of owner/repo with the token in GH_TOKEN: `, which the
+package leaves out, since it holds no token.
+
 `state` writes through the caller's store, so the text of a failed write (`failed[].error`, repeated
 in `error`) is the store's own. Go's is `GitHub answered <status> to <METHOD> <path>: <message>`,
 where `message` is that of the answer's body, followed by `; ` and the detail of each of its

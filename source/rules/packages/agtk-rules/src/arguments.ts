@@ -25,20 +25,43 @@ function isRepository(slug: string): boolean {
   );
 }
 
+const notAnItem = (item: string, why: string) =>
+  new Error(`${quote(item)} is not a backlog item: ${why}`);
+
+/**
+ * Refuses a number that is no issue's, naming the item as `item`. `digits` is
+ * the text agtk reads the number from.
+ */
+export function checkNumber(
+  number: number,
+  item = `#${number}`,
+  digits = String(number),
+): void {
+  if (!numberPattern.test(digits)) {
+    throw notAnItem(item, "the issue number must be a positive integer");
+  }
+  // Past 2^53 a number may already stand for another one.
+  if (!Number.isSafeInteger(number)) {
+    throw notAnItem(item, "the issue number is out of range");
+  }
+}
+
 /** Refuses what does not name one issue of one repository. */
 export function checkItem(owner: string, repo: string, number: number): void {
   // Read as the one text agtk is given, so each refusal is the one agtk makes.
   const item = `${owner}/${repo}#${number}`;
-  const refuse = (why: string) =>
-    new Error(`${quote(item)} is not a backlog item: ${why}`);
   const [slug, digits = ""] = cut(item, "#");
-  if (!isRepository(slug)) throw refuse("want owner/repo#N");
-  if (!numberPattern.test(digits)) {
-    throw refuse("the issue number must be a positive integer");
-  }
-  // Past 2^53 a number may already stand for another one.
-  if (!Number.isSafeInteger(number)) {
-    throw refuse("the issue number is out of range");
+  if (!isRepository(slug)) throw notAnItem(item, "want owner/repo#N");
+  checkNumber(number, item, digits);
+}
+
+/** Refuses what does not name one repository. */
+export function checkRepository(owner: string, repo: string): void {
+  const slug = `${owner}/${repo}`;
+  if (!isRepository(slug)) {
+    throw new Error(
+      `--repo: ${quote(slug)} is not a repository: want owner/repo`,
+    );
   }
 }
 

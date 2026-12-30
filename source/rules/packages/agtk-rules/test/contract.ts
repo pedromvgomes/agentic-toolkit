@@ -16,6 +16,8 @@ export interface Step {
     number?: number;
     trusted_app?: string;
     sha256?: string;
+    to?: string;
+    retired?: boolean;
   };
   github: Exchange[];
   expect: { result?: unknown; error?: string };
