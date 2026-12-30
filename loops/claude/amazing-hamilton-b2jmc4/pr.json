@@ -221,16 +221,120 @@
       "severity": "AMBER",
       "test": "contracts/agtk-rules/v1/backlog/verify-hash-path-other-number.json; TestAnAnswerAboutAnotherIssueIsRefused",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:trust-boundary",
+      "commit": "685530a863d35f5cf6347d9af296ce4c20badff1",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:trust-boundary",
+        "failure_scenario": "A Worker embeds the package and passes `verify` a `request` that serves cached or proxied answers, for example a cached `/collaborators/<login>/permission` response. An account whose write access was removed still reads as `write`. `verify` (source/rules/packages/agtk-rules/src/verify.ts) returns `Verified` with the body, and the caller starts unattended work on it. `agtk`, which reads GitHub live, would refuse with `author-lacks-write`. Under the new line this is not a vulnerability, because the caller's answers are trusted by definition. No in-tree caller exists yet; the entry point is the package's public `verify` export in src/index.ts.",
+        "fingerprint": "980ffa3fb872",
+        "issue": "The change adds a newly trusted party to the threat model: the caller of `agtk-rules`, with the `request` function and label store it supplies. Per review-notes/threat-model.md, a newly trusted party needs the owner's confirmation. It loosens ADR 0028, under which `agtk` itself fetches GitHub's record from api.github.com \"with a token, and only with a token\". ADR 0077 concedes that the package cannot enforce this. A `trusted` answer from the package is therefore only as good as the injected function, and nothing in the answer says so. The caller already runs its own program and could skip `verify`, so it gains no access it did not hold, which is why this is AMBER. The question for the owner is whether to accept this party. The exported `verify` and `RequestFunction` docs do not state the condition where a caller would read it.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "edb8eb423544ad161437e7914721994aaf358d5d",
+        "roots": [
+          5098828679
+        ],
+        "severity": "AMBER",
+        "start_line": 51
+      },
+      "fingerprint": "980ffa3fb872",
+      "fix_files": [
+        "source/rules/packages/agtk-rules/src/github/client.ts",
+        "source/rules/packages/agtk-rules/src/verify.ts"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 51,
+      "loses": "A repository owner: unattended work starts on an item whose author or queuer no longer has write access.",
+      "needs": [
+        {
+          "condition": "The caller's request serves a stored answer",
+          "line": "source/rules/packages/agtk-rules/src/github/client.ts:26"
+        },
+        {
+          "condition": "An account lost write access after it was stored",
+          "line": "source/rules/packages/agtk-rules/src/github/reader.ts:307"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/rules/packages/agtk-rules/src/github/client.ts:22",
+      "reason": "The exported docs now say request must answer live; accepting the new trusted party is still the owner's to confirm.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: documentation only, the package cannot detect a stored answer",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance:quadratic-regex",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/rules/packages/agtk-rules/src/github/gostring.ts:79-81",
+        "source/rules/packages/agtk-rules/src/github/client.ts:137-150",
+        "source/rules/packages/agtk-rules/src/github/reader.ts:303",
+        "source/rules/packages/agtk-rules/src/github/reader.ts:320",
+        "source/rules/packages/agtk-rules/src/list.ts:68-71"
+      ],
+      "finding": {
+        "category": "performance:quadratic-regex",
+        "failure_scenario": "verify() calls Reader.readIssue, and call() (client.ts) receives a status >= 300. The body comes from GitHub, or from a proxy or gateway in front of it, and is not JSON with a `message`: for example `<html>`, then several hundred thousand spaces or newlines, then `</html>`. apiMessage falls through to `trimSpace(decodeUtf8(body).toWellFormed())`. The leading replace matches nothing, because the body starts with `<`. The trailing replace then tries every start in the run of n whitespace characters, about n^2/2 steps: roughly 5e9 at 100k characters and 5e11 near the 1 MiB cap. The Worker exceeds its CPU limit instead of returning `issue-unreadable`. The shared case verify-error-cut-in-a-character.json has a huge whitespace run, but it is leading, so the linear first replace removes it and the case does not show the cost.",
+        "fingerprint": "0d8ebebf01ef",
+        "issue": "trimSpace trims the end with an unanchored `\\p{White_Space}+$` replace. A backtracking regex engine retries from every position of an interior whitespace run and rescans to the end of that run each time, so the cost is quadratic in the run length. Go's strings.TrimSpace scans in from the ends only. apiMessage applies this to a whole error body of up to 1 MiB, inside a package that ADR 0077 says must fit in 10 ms of CPU per request. One odd error page then kills the Worker's request, and the refusal verify promises for a failed read is never returned. I read this from the code and did not time it.",
+        "origin": "introduced",
+        "path": "source/rules/packages/agtk-rules/src/github/gostring.ts",
+        "reviewed_head": "edb8eb423544ad161437e7914721994aaf358d5d",
+        "roots": [
+          5098828682
+        ],
+        "severity": "AMBER",
+        "start_line": 81
+      },
+      "fingerprint": "0d8ebebf01ef",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 81,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Only client.ts:149 can see a large text, GitHub's own non-JSON error answer; no caller, case or document shows one with a long interior white-space run, and it fails closed.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/rules/packages/agtk-rules/src/github/gostring.ts",
+      "reachable_by": null,
+      "reason": "The end trim is quadratic, but nothing supplies an error body with thousands of consecutive white-space characters.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "edb8eb423544ad161437e7914721994aaf358d5d",
-    "pass": 3,
-    "review_base": "46ae963398667b79134d87592f063a7113400204",
-    "started": "2026-12-30T13:55:01Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "716f60b6f27773db91071a1bf4cad72239842403",
   "phase": "pr",
   "steps": [
@@ -274,6 +378,22 @@
       "head_before": "46ae963398667b79134d87592f063a7113400204",
       "pass": 2,
       "recorded": "2026-12-30T13:54:46Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "685530a863d35f5cf6347d9af296ce4c20badff1"
+      ],
+      "fingerprints": [
+        "0d8ebebf01ef",
+        "980ffa3fb872"
+      ],
+      "head_after": "685530a863d35f5cf6347d9af296ce4c20badff1",
+      "head_before": "edb8eb423544ad161437e7914721994aaf358d5d",
+      "pass": 3,
+      "recorded": "2026-12-30T13:59:42Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
