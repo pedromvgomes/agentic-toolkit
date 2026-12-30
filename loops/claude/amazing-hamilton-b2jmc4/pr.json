@@ -109,16 +109,122 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/rules/packages/agtk-rules/src/github/client.ts:21-28",
+        "source/rules/packages/agtk-rules/package.json:4",
+        "source/worker/package.json:16-21",
+        "source/rules/packages/agtk-rules/compare/compare.test.ts:72",
+        "source/rules/packages/agtk-rules/test/verify.test.ts:15"
+      ],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "A Worker passes a `request` that serves cached answers, or one whose proxy can be influenced by someone else. verify() then reports an item as trusted from a stale permission or timeline, for example after an editor's write access was revoked. Under the new entry this is trusted behaviour, not a vulnerability. No caller exists in the tree yet.",
+        "fingerprint": "662e768f48df",
+        "issue": "The change adds a newly trusted party to the threat model. review-notes/threat-model.md says \"A newly trusted party, a loosened logging rule or a newly accepted risk is a finding that names what it loosens, so the owner confirms it.\" What is loosened is ADR 0028's rule that the trust decision is read from GitHub with a token, and only with a token. For agtk-rules, whatever the caller's `request` and label store return is taken as GitHub's record. The caller already controls the program that acts on the verdict and holds its GitHub credential, so it gains nothing itself. The owner should confirm the gap is acceptable where it starts, in the caller-supplied `request`.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "46ae963398667b79134d87592f063a7113400204",
+        "roots": [
+          5098718966
+        ],
+        "severity": "AMBER",
+        "start_line": 51
+      },
+      "fingerprint": "662e768f48df",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 51,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Searched the tree: the only callers of verify are its tests, and nothing shows or recommends a cached or proxied request.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "No shipped or documented caller passes a cached or proxied request. Accepting the new trusted party is still the owner's to confirm.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:authorization",
+      "commit": "11cb20e762ebe10cd38aba4b899e54a31096e965",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:authorization",
+        "failure_scenario": "octo/widgets#7 is verified and its hash is handed to a run on a network that refuses GraphQL. The item is then unqueued and transferred to octo/other, where it becomes #8. An account that can only triage octo/other puts agtk:queued back on it. GET /repos/octo/widgets/issues/7 answers 301, which the request function is told to follow \"as fetch does\" (client.ts) and Go's http.Client follows too, so the payload has number 8. byHash then reads /repos/octo/widgets/issues/8/events, an unrelated issue. If a trusted account queued that one, verify returns octo/widgets#7 as trusted on the other issue's queuing. The entry point is the public verify() with sha256 set. The step not confirmed here is GitHub's redirect for transferred issues, which I take from its REST documentation.",
+        "fingerprint": "6b81e678172a",
+        "issue": "On the hash path, the package reads the label events of the issue number GitHub answered with, and never checks that it is the number asked for. The queuing it judges can therefore belong to a different issue in the repository. The GraphQL path refuses this case in reader.ts with \"GitHub answered issue N ... with issue M\". The hash path has no such check, and the new case verify-hash-path-other-number.json pins the gap as expected behaviour. The Go verifyByHash has the same gap; this change copies it into a second decider. The harm is limited because the body must still match a hash that was already verified, and transferring an issue needs write access. What is bypassed is condition 3: who queued this item, and whether that queuing is still in force.",
+        "origin": "introduced",
+        "path": "source/rules/packages/agtk-rules/src/verify.ts",
+        "reviewed_head": "46ae963398667b79134d87592f063a7113400204",
+        "roots": [
+          5098718977
+        ],
+        "severity": "AMBER",
+        "start_line": 296
+      },
+      "fingerprint": "6b81e678172a",
+      "fix_files": [
+        "source/toolkit/internal/githubapp/issues.go",
+        "source/toolkit/internal/githubapp/tests/issues_test.go",
+        "source/rules/packages/agtk-rules/src/github/reader.ts",
+        "contracts/agtk-rules/v1/backlog/verify-hash-path-other-number.json"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 296,
+      "loses": "The repository owner loses ADR 0028's queuing condition: an item is judged on another issue's queuing.",
+      "needs": [
+        {
+          "condition": "The item was transferred after its hash was verified",
+          "line": "source/toolkit/internal/githubapp/issues.go:129"
+        },
+        {
+          "condition": "The issue with the answered number carries a trusted queuing",
+          "line": "source/toolkit/internal/backlog/verify.go:258"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/rules/packages/agtk-rules/src/verify.ts",
+      "reachable_by": ".agentic-toolkit/catalog/skills/implement-backlog-item/SKILL.md:192",
+      "reason": "The hash path judged the events of whatever issue number GitHub answered with.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "contracts/agtk-rules/v1/backlog/verify-hash-path-other-number.json; TestAnAnswerAboutAnotherIssueIsRefused",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "46ae963398667b79134d87592f063a7113400204",
-    "pass": 2,
-    "review_base": "c77cf703703f47401f40e4afc85690041f018b4e",
-    "started": "2026-12-30T13:42:17Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "716f60b6f27773db91071a1bf4cad72239842403",
   "phase": "pr",
   "steps": [
@@ -147,6 +253,22 @@
       "pass": 1,
       "recorded": "2026-12-30T13:07:31Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "11cb20e762ebe10cd38aba4b899e54a31096e965"
+      ],
+      "fingerprints": [
+        "662e768f48df",
+        "6b81e678172a"
+      ],
+      "head_after": "11cb20e762ebe10cd38aba4b899e54a31096e965",
+      "head_before": "46ae963398667b79134d87592f063a7113400204",
+      "pass": 2,
+      "recorded": "2026-12-30T13:54:46Z",
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
