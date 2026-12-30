@@ -6,15 +6,15 @@ anchors:
   - path: .agentic-toolkit/catalog/skills/issue-diagrams/SKILL.md
     blob: b89b3a07ea9e
   - path: source/toolkit/internal/cli/tests/default_stack_render_test.go
-    blob: fbf56835ef08
+    blob: eb7a66cdffd7
   - path: source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go
-    blob: aeaa90efdd58
+    blob: 789583fe29f8
 confidence: suspect
 ---
 
 The planning commands are granted `Read` only on the domain documents and `settle-decisions`
-(`domainDocumentPatterns`, `source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go:313`,
-asserted at `:345`). Invoking a skill gives them its `SKILL.md` and nothing else
+(`domainDocumentPatterns`, `source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go:314`,
+asserted at `:346`). Invoking a skill gives them its `SKILL.md` and nothing else
 (`source/toolkit/internal/cli/tests/default_stack_render_test.go:56-57`). So anything such a session
 must run has to be in the skill's body; moving it to `references/` to save size breaks it. How hard
 that limit is depends on [[allowed-tools-preapproves-and-does-not-restrict]].

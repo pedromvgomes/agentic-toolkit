@@ -4,9 +4,9 @@ kind: invariant
 description: The posted review body is rendered under shrinking cap tiers and then a reduced body, because GitHub refuses a body past 65,536 characters and a refused body loses the whole review, marker included.
 anchors:
   - path: source/toolkit/internal/reviewpost/body.go
-    blob: 9984ee20e3bb
+    blob: 09984f990390
   - path: source/toolkit/internal/reviewpost/tests/payload_test.go
-    blob: adf0c643ade7
+    blob: 6cb1b010ca85
 confidence: verified
 ---
 

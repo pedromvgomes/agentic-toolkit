@@ -4,7 +4,7 @@ kind: gotcha
 description: A rendered hook that calls an agtk subcommand must decide what an older binary without it does, because the installed agtk can be older than the catalog ref that rendered the hook.
 anchors:
   - path: .agentic-toolkit/catalog/hooks/no-authoring-footers-claude-pre-tool-use.yaml
-    blob: 6a99d197dcc5
+    blob: fb0e3220fc83
   - path: .agentic-toolkit/catalog/hooks/cloud-init-claude-session-start.yaml
     blob: 8238d186e142
   - path: source/toolkit/internal/cli/tests/cloud_init_hook_test.go
@@ -17,9 +17,9 @@ installed. `command -v agtk` covers only an absent binary. An older binary lacki
 fails with an unknown-command error, which on a `PreToolUse` hook for `Bash` would surface as a
 hook error on every Bash call.
 
-`.agentic-toolkit/catalog/hooks/no-authoring-footers-claude-pre-tool-use.yaml:15` therefore runs
-`agtk guard footers --help >/dev/null 2>&1 || exit 0` first (its comment at `:11-14` explains why),
-which also covers a missing binary (127), and only then runs the real call at `:16` so its exit
+`.agentic-toolkit/catalog/hooks/no-authoring-footers-claude-pre-tool-use.yaml:19` therefore runs
+`agtk guard footers --help >/dev/null 2>&1 || exit 0` first (its comment at `:15-18` explains why),
+which also covers a missing binary (127), and only then runs the real call at `:20` so its exit
 status propagates (exit 2 still blocks).
 
 `.agentic-toolkit/catalog/hooks/cloud-init-claude-session-start.yaml` makes the opposite choice on

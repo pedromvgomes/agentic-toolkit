@@ -6,9 +6,9 @@ anchors:
   - path: source/toolkit/internal/cloudinit/git.go
     blob: c0190bbb31f3
   - path: source/toolkit/internal/cloudinit/tests/options_test.go
-    blob: 6ca5784d774f
+    blob: 7240828ab7a5
   - path: source/toolkit/internal/cloudinit/tests/render_test.go
-    blob: b65fab5c4826
+    blob: c7afebaf5335
 confidence: verified
 ---
 
@@ -23,7 +23,7 @@ parent; a local green run there says nothing about this branch.
 The same platform split bites a test that compares a fake executable's working directory with
 git's `--show-toplevel`: on macOS the logical path is `/var/...` and git reports
 `/private/var/...`, so the stub logs `pwd -P`
-(`source/toolkit/internal/cloudinit/tests/render_test.go:390`).
+(`source/toolkit/internal/cloudinit/tests/render_test.go:391`).
 
 See [[failure-injection-as-root-needs-rlimit-or-a-seam]] for the other way a failure branch
 resists being provoked.

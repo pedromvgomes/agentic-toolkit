@@ -4,7 +4,7 @@ kind: gotcha
 description: A stack's review note may include only an instruction or rule that same stack lists; one listed by a stack it extends fails the resolve, so a note must sit beside what it includes.
 anchors:
   - path: source/toolkit/internal/resolver/resolver.go
-    blob: d9e6b778a2cb
+    blob: 98676a67b5c1
   - path: source/toolkit/internal/resolver/notes.go
     blob: f0ac2030f07e
   - path: .agentic-toolkit/catalog/stacks/lean.yaml

@@ -4,13 +4,13 @@ kind: invariant
 description: A scoped stamping grant lists each note name with no trailing wildcard, because kebab-case note names nest.
 anchors:
   - path: source/toolkit/internal/curator/curator.go
-    blob: 36f18e76803b
+    blob: daf522607029
   - path: source/toolkit/internal/memory/lint.go
     blob: 69162c090427
 confidence: verified
 ---
 
-`anchorGrants` (`source/toolkit/internal/curator/curator.go:402`) emits one grant per note as
+`anchorGrants` (`source/toolkit/internal/curator/curator.go:408`) emits one grant per note as
 `Bash(<agtk> memory anchor <name>)` with **no trailing wildcard**, so a scoped run stamps one
 note per call. An unscoped run gets the open `anchor*` form, since its scope is the store.
 
@@ -27,10 +27,10 @@ worse than a stale one, because no later audit flags it again — the failure AD
 to prevent, reintroduced through the grant meant to enforce it.
 
 `TestAScopedRunCanOnlyStampTheNotesItNames`
-(`source/toolkit/internal/curator/tests/run_test.go:396-409`) asserts the scoped run holds the exact grant
+(`source/toolkit/internal/curator/tests/run_test.go:399-412`) asserts the scoped run holds the exact grant
 and not the open `anchor*` one, and `TestAScopedStampingGrantDoesNotReachPrefixedNames`
-(`:411-421`) asserts no stamping grant in a scoped run ends in `*`. The reasoning is also
-written down beside the code, at `source/toolkit/internal/curator/curator.go:389-401`.
+(`:414-424`) asserts no stamping grant in a scoped run ends in `*`. The reasoning is also
+written down beside the code, at `source/toolkit/internal/curator/curator.go:395-407`.
 
 Related: [[curator-write-grant-is-spelled-edit-with-no-mode]], on what the rest of that grant
 does and does not bound.

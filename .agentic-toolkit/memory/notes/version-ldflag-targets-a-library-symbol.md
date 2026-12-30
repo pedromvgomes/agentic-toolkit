@@ -4,7 +4,7 @@ kind: gotcha
 description: The version is stamped with -X on go.vipengele.org/cli/core/buildinfo.version, a symbol in a library; a rename there silently yields a dev build.
 anchors:
   - path: Makefile
-    blob: df78659f00b1
+    blob: 07ee1ba7607a
   - path: source/toolkit/.goreleaser.yaml
     blob: a25ddd57bc54
   - path: source/toolkit/internal/selfupdate/selfupdate.go

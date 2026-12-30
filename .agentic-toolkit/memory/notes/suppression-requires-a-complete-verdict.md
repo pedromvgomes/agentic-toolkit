@@ -4,9 +4,9 @@ kind: invariant
 description: A posted review suppresses a re-review only when this installation authored it, its commit and marker head both name the head, and the marker reads verdict=complete; an unparseable marker deliberately counts as no verdict.
 anchors:
   - path: source/toolkit/internal/cli/codereview_pr.go
-    blob: bcbc8353a562
+    blob: c57a27d7d932
   - path: source/toolkit/internal/reviewapprove/gate.go
-    blob: 8220e692e488
+    blob: b0f2efb2bfa5
   - path: source/toolkit/internal/reviewrun/marker.go
     blob: 8cfe15777f24
   - path: source/toolkit/internal/githubapp/replies.go
@@ -14,7 +14,7 @@ anchors:
 confidence: verified
 ---
 
-`carriesAVerdictFor` (`source/toolkit/internal/cli/codereview_pr.go:743`) decides whether a
+`carriesAVerdictFor` (`source/toolkit/internal/cli/codereview_pr.go:791`) decides whether a
 pull request run skips the panel. It does not implement the search itself: it asks
 `reviewapprove.LastReview` (`source/toolkit/internal/reviewapprove/gate.go:123`) and returns
 `found && marker.Complete`. `LastReview` keeps the *newest* review satisfying all of:
@@ -27,9 +27,9 @@ Head SHA alone is not enough. A run where every reviewer failed still posts a re
 failure is visible, and that review is a record that **nothing looked at the change**. Counting it
 as "this head is reviewed" leaves the pull request displaying a review nobody performed, with the
 marker recording the failure being the very thing that blocks the re-run that would fix it
-(`codereview_pr.go:724-730`). Only `--force` gets past a complete verdict: the gate is
+(`codereview_pr.go:772-778`). Only `--force` gets past a complete verdict: the gate is
 `!flags.dryRun && !flags.force && reviewsErr == nil && carriesAVerdictFor(...)`
-(`codereview_pr.go:942`), and the message that tells a caller so is at `codereview_pr.go:756`.
+(`codereview_pr.go:992`), and the message that tells a caller so is at `codereview_pr.go:804`.
 
 The base is no part of the key: `ReviewMarker` records `Head`, `Since`, `Complete` and `Findings`
 (`source/toolkit/internal/reviewrun/marker.go:114-126`), so a pull request retargeted at the same
@@ -40,7 +40,7 @@ Two deliberate readings, both erring toward re-reviewing:
 
 - A review whose body carries **no parseable marker** counts as no verdict, which `LastReview`
   delivers by finding none. Being wrong costs one panel re-run; the other direction costs a
-  pull request that looks reviewed and is not (`codereview_pr.go:738-742`).
+  pull request that looks reviewed and is not (`codereview_pr.go:786-790`).
 - Only `ByViewer` reviews count. Anyone who can review a pull request can type the characters
   that open a marker, so a marker is believed from one account and read as prose from all
   others: see the `ByViewer` comment on `SubmittedReview`,

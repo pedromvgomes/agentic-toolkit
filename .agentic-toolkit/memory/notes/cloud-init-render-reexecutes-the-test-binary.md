@@ -6,9 +6,9 @@ anchors:
   - path: source/toolkit/internal/cloudinit/render.go
     blob: 8f7d9327b4f4
   - path: source/toolkit/internal/cloudinit/tests/main_test.go
-    blob: c1300b841ac9
+    blob: 2421c71d5cd3
   - path: source/toolkit/internal/cli/tests/binary_test.go
-    blob: edda27b46b65
+    blob: 97e0d6a5da6f
   - path: source/toolkit/internal/cli/tests/cloud_init_test.go
     blob: 8dfd5d49af1d
 confidence: verified
@@ -18,11 +18,11 @@ The render runs `<agtk> render` in each checkout, where `agtk` is `Options.Execu
 that is empty, `os.Executable()` (`source/toolkit/internal/cloudinit/render.go:61-66`, the exec
 at `:148`). Under `go test` that executable is the test binary.
 
-`source/toolkit/internal/cloudinit/tests/main_test.go:16` makes that useful: with
+`source/toolkit/internal/cloudinit/tests/main_test.go:17` makes that useful: with
 `AGTK_CLOUDINIT_TEST_ACT_AS_AGTK=1` in the child's environment, `TestMain` acts as agtk
 instead of running tests, so a test exercises the real `agtk render` without building agtk.
 
-The CLI tests package has its own `TestMain` (`source/toolkit/internal/cli/tests/binary_test.go:26`),
+The CLI tests package has its own `TestMain` (`source/toolkit/internal/cli/tests/binary_test.go:31`),
 but it acts as agtk only under `AGTK_CLI_TESTS_ACT_AS_AGTK=1` or for the arguments `monitor run`.
 `runCloud` runs the command in-process without that variable (`cloud_init_test.go:39-45`), so a
 `--render-root` holding a checkout the command accepts would run the test binary with the argument

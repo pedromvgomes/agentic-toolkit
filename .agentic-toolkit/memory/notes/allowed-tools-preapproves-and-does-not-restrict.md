@@ -4,13 +4,13 @@ kind: gotcha
 description: A command's rendered allowed-tools only pre-approves tools in Claude Code, per its docs; an unlisted tool stays callable under the session's permissions, and Codex gets no tool list at all.
 anchors:
   - path: .agentic-toolkit/catalog/commands/plan-initiative.md
-    blob: 224886916a9c
+    blob: cf5195887ec6
   - path: source/toolkit/internal/adapters/codex/command.go
-    blob: ce675e322186
+    blob: d0aff05bb974
   - path: source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go
-    blob: aeaa90efdd58
+    blob: 789583fe29f8
   - path: source/toolkit/internal/cli/tests/default_stack_render_test.go
-    blob: fbf56835ef08
+    blob: eb7a66cdffd7
 confidence: suspect
 ---
 
@@ -19,12 +19,12 @@ confidence: suspect
 skill"): "Claude can still call tools that aren't listed, under your permission settings."
 
 If so, the domain-document scoping in `plan-initiative`
-(`.agentic-toolkit/catalog/commands/plan-initiative.md:14-26`), asserted by
+(`.agentic-toolkit/catalog/commands/plan-initiative.md:15-26`), asserted by
 `assertFileGrantsReachOnlyDomainDocuments`
-(`source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go:345`), bounds what runs
+(`source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go:346`), bounds what runs
 without a prompt, not what can run. The comment at
-`source/toolkit/internal/cli/tests/default_stack_render_test.go:125-127` calls the list a
+`source/toolkit/internal/cli/tests/default_stack_render_test.go:126-128` calls the list a
 restriction; do not rely on that reading as a boundary.
 
-Checked in this repo: `renderCommandAsSkill` (`source/toolkit/internal/adapters/codex/command.go:25-43`)
+Checked in this repo: `renderCommandAsSkill` (`source/toolkit/internal/adapters/codex/command.go:24-43`)
 writes only name and description, so on Codex the list has no effect.

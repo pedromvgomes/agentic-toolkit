@@ -6,17 +6,17 @@ anchors:
   - path: source/toolkit/internal/bump/linkguard.go
     blob: 1bb82279b22e
   - path: source/toolkit/internal/bump/provider.go
-    blob: d4ecd49b65c0
+    blob: 66cf9b944e48
   - path: source/toolkit/internal/bump/compare.go
-    blob: d72afa7fcb31
+    blob: e41d537dcf3e
 confidence: suspect
 ---
 
-`Provider.Provide` (`bump/provider.go:235`) wraps every fetched tree in `guardLinks` (`bump/linkguard.go:20`), which Lstats each path component
+`Provider.Provide` (`bump/provider.go:223`, call at `:228`) wraps every fetched tree in `guardLinks` (`bump/linkguard.go:20`), which Lstats each path component
 from the repository root and refuses a symlink anywhere on the way, so a candidate tag that commits a directory above a
 definition (such as `definitions/skills`) as a link out of the checkout cannot make `hashTree` read the operator's
 files; `lstatPath` in `compare.go` only sees the sub-FS below that point. A link that is the last component is still
-answered by `Lstat`/`ReadLink` so `hashLink` records it. `originOf` (`provider.go:299`) returns the whole url for
+answered by `Lstat`/`ReadLink` so `hashLink` records it. `originOf` (`provider.go:288`) returns the whole url for
 `file://`, not a shared `file://` origin, so a test fixture that needs a newly reached source on a pinned origin must
 put it in the pinned repository under another ref (`gitfixture` cannot commit symlinks, which is why the guard is
 tested over `os.DirFS`). `Compare` hashes the locked side over both the moved row and any lock row at the candidate

@@ -8,7 +8,7 @@ anchors:
   - path: source/toolkit/internal/selfupdate/selfupdate.go
     blob: c29c52d18d48
   - path: source/toolkit/internal/cli/app.go
-    blob: 3ec3773901b9
+    blob: 85d3f53ea5c1
   - path: source/toolkit/internal/cli/update.go
     blob: 6e943fc66f0b
 confidence: verified

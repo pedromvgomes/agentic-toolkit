@@ -4,7 +4,7 @@ kind: gotcha
 description: "`agtk memory show` is the only thing that records a note hit unless --no-hit is passed, so a retrieval path that bypasses it blinds the hit rate; the curator's no-hit is prompt-only."
 anchors:
   - path: source/toolkit/internal/cli/memory.go
-    blob: 3f9810d193c3
+    blob: d00be14f3de8
   - path: source/toolkit/internal/memory/hits.go
     blob: 55841d9cd15f
   - path: source/toolkit/internal/memory/index.go
@@ -23,7 +23,7 @@ a reader of `notes/*.md` directly, or via search (records nothing), makes health
 Log lines carry only `{note, at}` (`hits.go:55-58`), so a hit does not say who read.
 
 - The curator reads with `--no-hit` (`prompt.md:21-22`). Prompt only: its grant is
-  `Bash(agtk memory show *)` (`curator.go:330`), which admits the flag but cannot require it.
+  `Bash(agtk memory show *)` (`curator.go:336`), which admits the flag but cannot require it.
   `curator/tests/no_hit_test.go:13` checks the prompt text, not behaviour.
 - The explorer's reads record hits on purpose: `AGENT.md` Step 3 (lines 108-129) opens notes through
   `show`, because the hit rate measures consultation.

@@ -4,7 +4,7 @@ kind: gotcha
 description: A repo-authored code-review manifest hard-errors when an escalate rule cannot be evaluated, where the embedded default skips it; this repo has no such manifest and its default names no history signals.
 anchors:
   - path: source/toolkit/internal/review/selection.go
-    blob: 2e669338b522
+    blob: 64293b1a09f9
   - path: source/toolkit/internal/review/manifest.go
     blob: 2f0b77375bc8
   - path: source/toolkit/internal/review/default.yaml

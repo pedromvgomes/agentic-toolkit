@@ -6,7 +6,7 @@ anchors:
   - path: docs/adr/0055-the-factory-finishes-a-pull-request-apart-from-the-session-that-wrote-it.md
     blob: 23cc337284b5
   - path: source/toolkit/internal/relay/relay.go
-    blob: adceaece2320
+    blob: 5df97f94f607
 confidence: suspect
 ---
 

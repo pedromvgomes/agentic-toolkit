@@ -8,9 +8,9 @@ anchors:
   - path: source/toolkit/internal/usagetoken/token.go
     blob: 0bf5e697dc43
   - path: source/toolkit/internal/cli/usage_login.go
-    blob: 62622f2126be
+    blob: 362ddcd2edc9
   - path: source/toolkit/internal/cli/tests/credential_surface_test.go
-    blob: a75921d8a23f
+    blob: 0f77ce490baf
 confidence: verified
 ---
 
@@ -25,6 +25,6 @@ characters (`printable`, `login.go:621`), because it vouches that the endpoint i
 `validEndpoint` does not, so a parsed token's endpoint carries no such promise.
 
 A related trap in the CLI: `warnIfEnvironmentWins` learns that `AGTK_USAGE_TOKEN` is set from
-`usagetoken.Resolve()`'s source (`source/toolkit/internal/cli/usage_login.go:261-263`).
-Reading the variable there directly fails `TestOnlyTheTokenPackageReadsTheIngestToken`
-(`source/toolkit/internal/cli/tests/credential_surface_test.go:777`).
+`usagetoken.Resolve()`'s source (`source/toolkit/internal/cli/usage_login.go:263`). Reading the
+variable there directly fails `TestOnlyTheTokenPackageReadsTheIngestToken`
+(`source/toolkit/internal/cli/tests/credential_surface_test.go:823`).

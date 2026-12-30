@@ -232,9 +232,9 @@
       "last": "2026-12-24T22:33:56.700184814Z"
     },
     "triage-ledger-is-writable-by-the-session": {
-      "count": 1,
+      "count": 2,
       "first": "2026-12-24T22:32:50.230109993Z",
-      "last": "2026-12-24T22:32:50.230109993Z"
+      "last": "2026-12-27T05:30:29.462427989Z"
     },
     "unlisted-definitions-are-invisible-to-render": {
       "count": 1,
