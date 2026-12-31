@@ -66,11 +66,13 @@ post the marker, and its rows would reach a session that edits code as findings 
 resolved thread is done. An unresolved one is answered when its latest comment was written by the
 account the token belongs to, and waiting otherwise, outdated or not; one whose latest author is a
 deleted account is waiting, since nobody can say it was answered. An unresolved thread whose
-opening comment and latest comment are both by the lydite App's bot account, the same
-`<slug>[bot]` the results comment is read from, is a surviving mutant and neither waits nor counts
-as answered: lydite fails its own check while the mutant survives and deletes the comment once it
-is killed, so that check carries the verdict, pending while lydite runs and action needed once it
-fails. A thread any other account opened or spoke last on is judged as any other. Answered threads
+opening comment and latest comment are both by the lydite App's bot account is a surviving mutant
+and neither waits nor counts as answered: lydite fails its own check while the mutant survives and
+deletes the comment once it is killed, so that check carries the verdict, pending while lydite runs
+and action needed once it fails. Each of the two authors is the App when its login is `<slug>[bot]`,
+or when it is the bare `<slug>`, as GraphQL names a bot, and GitHub types that account a bot; a user
+can hold the slug as their login. A thread any other account opened or spoke last on is judged as
+any other. Answered threads
 are counted beside the verdict and never hold the wait: only a person resolves a thread, so
 counting them would make every pull request with an answered conversation need action on every
 poll.

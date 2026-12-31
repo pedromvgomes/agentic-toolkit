@@ -37,7 +37,7 @@ func TestALyditeMutantThreadOnAGreenHeadIsClean(t *testing.T) {
 // GraphQL names a bot by its slug alone, on the root and on the latest comment.
 func TestALyditeMutantThreadNamedByItsBareSlugIsClean(t *testing.T) {
 	thread := mutantThread("lydite")
-	thread.RootBot = true
+	thread.RootBot, thread.LastBot = true, true
 	suffixedReply := thread
 	suffixedReply.LastAuthor = "lydite[bot]"
 	reader := &fakeReader{states: []state{{
@@ -48,6 +48,21 @@ func TestALyditeMutantThreadNamedByItsBareSlugIsClean(t *testing.T) {
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.Clean || len(res.WaitingThreads) != 0 || res.AnsweredUnresolved != 0 {
 		t.Errorf("verdict %q, waiting %+v, answered %d; want clean with both left out", res.Verdict, res.WaitingThreads, res.AnsweredUnresolved)
+	}
+}
+
+func TestABareSlugReplyNotTypedABotIsWaiting(t *testing.T) {
+	thread := mutantThread("lydite[bot]")
+	thread.RootBot = true
+	thread.LastAuthor = "lydite"
+	reader := &fakeReader{states: []state{{
+		pr:      open(headA),
+		runs:    []githubapp.CheckRun{run("build", "completed", "success")},
+		threads: []githubapp.ReviewThread{thread},
+	}}}
+	res := wait(t, reader, newClock())
+	if res.Verdict != prwait.ActionNeeded || len(res.WaitingThreads) != 1 {
+		t.Errorf("verdict %q, waiting %+v; want a user's reply under the slug waiting", res.Verdict, res.WaitingThreads)
 	}
 }
 

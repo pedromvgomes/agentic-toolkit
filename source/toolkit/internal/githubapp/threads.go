@@ -54,6 +54,9 @@ type ReviewThread struct {
 	// Set by ReadReviewThreads; AnsweredThread leaves it empty and carries
 	// its replies instead.
 	LastAuthor string
+	// LastBot reports that LastAuthor is an App's account rather than a user's.
+	// Set and left empty as LastAuthor is.
+	LastBot bool
 }
 
 // reviewThreadsQuery reads one page of a pull request's comment threads.
@@ -62,7 +65,7 @@ type ReviewThread struct {
 // only comment that carries a fingerprint marker agtk wrote. Asking for
 // replies would fetch text no decision is made from, and enlarge a response
 // that is read under a size cap. The root is also read for its author's login and type,
-// and the latest comment for its author's login alone, under the alias latest.
+// and the latest comment for its author's login and type alone, under the alias latest.
 var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String){
   repository(owner:$owner,name:$repo){
     pullRequest(number:$number){
@@ -73,7 +76,7 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
           isResolved
           isOutdated
           comments(first:1){nodes{fullDatabaseId body viewerDidAuthor author{login __typename}}}
-          latest:comments(last:1){nodes{author{login}}}
+          latest:comments(last:1){nodes{author{login __typename}}}
         }
       }
     }
@@ -141,6 +144,7 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 									// been deleted.
 									Author *struct {
 										Login string `json:"login"`
+										Type  string `json:"__typename"`
 									} `json:"author"`
 								} `json:"nodes"`
 							} `json:"latest"`
@@ -172,6 +176,7 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 			}
 			if len(node.Latest.Nodes) > 0 && node.Latest.Nodes[0].Author != nil {
 				thread.LastAuthor = node.Latest.Nodes[0].Author.Login
+				thread.LastBot = node.Latest.Nodes[0].Author.Type == accountBot
 			}
 			out = append(out, thread)
 		}
@@ -226,7 +231,7 @@ func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo stri
 				return nil, fmt.Errorf("the thread on %s names comment %d, which is not among %s#%d's comments",
 					node.Path, lastID, c.slug, number)
 			}
-			thread.LastAuthor = last.User.Login
+			thread.LastAuthor, thread.LastBot = last.User.Login, last.User.Type == accountBot
 		}
 		out = append(out, thread)
 	}

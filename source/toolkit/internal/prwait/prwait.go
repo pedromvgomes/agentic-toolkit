@@ -87,7 +87,7 @@
 //
 // A thread lydite opened on a surviving mutant, whose opening comment and
 // latest comment are both by `<Options.LyditeApp>[bot]` or the bare
-// `<Options.LyditeApp>` GraphQL names that bot by, is neither waiting
+// `<Options.LyditeApp>` GraphQL names that bot by, typed a bot, is neither waiting
 // nor answered: it is left out of the thread judgement. lydite fails its own
 // check while the mutant survives and deletes the comment once it is killed,
 // so the check decides: pending while lydite runs, action needed through the
@@ -252,7 +252,7 @@ type Options struct {
 	// LyditeApp is the slug of the GitHub App that writes lydite's results
 	// comment and its mutant threads; only a comment by `<LyditeApp>[bot]` is
 	// read, and only a thread wholly by that account, named `<LyditeApp>[bot]`
-	// or `<LyditeApp>`, is left out of the thread judgement. DefaultLyditeApp
+	// or `<LyditeApp>` on an account typed a bot, is left out of the thread judgement. DefaultLyditeApp
 	// when empty.
 	LyditeApp string
 	// Questions reads the Owner questions of the pull request's review loop, on

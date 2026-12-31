@@ -75,24 +75,19 @@ func byLydite(login, app string) bool {
 	return strings.EqualFold(login, app+"[bot]")
 }
 
-// namesBot reports whether login names app's bot account in either form:
-// `<app>[bot]`, as REST writes it, or `<app>`, as GraphQL does. Compared
-// without case.
-func namesBot(login, app string) bool {
-	return byLydite(login, app) || strings.EqualFold(login, app)
-}
-
 // lyditeThread reports whether a review thread is lydite's alone: its
 // opening comment and its latest are both by app's bot account, under either
-// form of its login. A bare `<app>` opens such a thread only when GitHub
-// types its author a bot; the latest author carries no type. lydite opens
-// such a thread on a line where a mutant survived and deletes it once the
-// mutant is killed, and a surviving mutant fails lydite's own check, so that
-// check carries the thread's verdict. A thread somebody else opened, or
-// somebody else spoke last on, is judged like any other.
+// form of its login. A bare `<app>` counts only when GitHub types that
+// comment's author a bot, since a user can hold the slug as their login.
+// lydite opens such a thread on a line where a mutant survived and deletes it
+// once the mutant is killed, and a surviving mutant fails lydite's own check,
+// so that check carries the thread's verdict. A thread somebody else opened,
+// or somebody else spoke last on, is judged like any other.
 func lyditeThread(thread githubapp.ReviewThread, app string) bool {
-	root := byLydite(thread.RootAuthor, app) || (thread.RootBot && namesBot(thread.RootAuthor, app))
-	return root && namesBot(thread.LastAuthor, app)
+	byApp := func(login string, bot bool) bool {
+		return byLydite(login, app) || (bot && strings.EqualFold(login, app))
+	}
+	return byApp(thread.RootAuthor, thread.RootBot) && byApp(thread.LastAuthor, thread.LastBot)
 }
 
 // lastWritten is when a comment was last written: lydite edits one comment
