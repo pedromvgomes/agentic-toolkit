@@ -1,0 +1,17 @@
+{
+  "branch": "claude/happy-gates-vwqd2b",
+  "created": "2026-12-31T12:31:41Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "b4ccabeb68d0d0393aa22c1a23e1dda57219325d",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-31T12:31:41Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
