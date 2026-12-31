@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // answerPrefix opens, before a colon, a reply that answers a question.
@@ -133,6 +134,60 @@ func ReadAnswer(ctx context.Context, options []string, replies []githubapp.Threa
 		return &Answer{Option: option, How: how, Reply: reply}, refused
 	}
 	return nil, refused
+}
+
+// Decision is what the thread of one question decides.
+type Decision struct {
+	// ID is the question's id in the ledger, and Subject what it is about.
+	ID, Subject string
+	// Asked is false when the question is on no thread, and then nothing below
+	// is set.
+	Asked bool
+	// Refused is what ReadAnswer refused on the thread, newest first.
+	Refused []RefusedReply
+	// Answer is the reply that counts, and nil while the question waits for one.
+	Answer *Answer
+	// Recorded reports that the ledger took Answer. It is false when that failed.
+	Recorded bool
+}
+
+// DecideAnswers reads what the thread of each question of asking decides, in their
+// order, and records each answer in ledger, which the caller saves or drops. It
+// reports whether a question still waits. A stop ends the loop, so the questions
+// after it are not read and none waits.
+//
+// A question's thread is the one the ledger names, never one that quotes it. An
+// answer the ledger does not take is an error, returned with every decision up to
+// that one.
+func DecideAnswers(ctx context.Context, ledger *reviewloop.Ledger, asking Asking, threads []githubapp.CommentThread, perms PermissionReader) (decisions []Decision, waiting bool, err error) {
+	perms = ReadPermissionsOnce(perms)
+	for _, q := range asking.Questions {
+		subject := q.Saved().Subject()
+		saved, _ := ledger.OpenQuestion(subject)
+		d := Decision{ID: saved.ID, Subject: subject}
+		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.ID == saved.Thread })
+		if n >= 0 {
+			d.Asked = true
+			d.Answer, d.Refused = ReadAnswer(ctx, q.Options, threads[n].Replies, saved.Bot, perms)
+		}
+		if d.Answer == nil {
+			decisions, waiting = append(decisions, d), true
+			continue
+		}
+		reply := d.Answer.Reply
+		err := ledger.ApplyAnswer(reviewloop.Answer{Question: saved.ID, Option: d.Answer.Option, Finding: q.Finding, Step: q.Step,
+			How: d.Answer.How, By: reply.Author, URL: reply.URL, At: reply.CreatedAt})
+		d.Recorded = err == nil
+		decisions = append(decisions, d)
+		if err != nil {
+			return decisions, waiting, err
+		}
+		if d.Answer.Option == OptionStop {
+			// Its owner ended it, so whatever else was asked waits for nothing.
+			return decisions, false, nil
+		}
+	}
+	return decisions, waiting, nil
 }
 
 // quotedAnswer bounds an answer's text where it is printed.

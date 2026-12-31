@@ -85,13 +85,14 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 	c, net := client(t, append(append(auth(far()), blockedByProxy()),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[` +
 			`{"resolved":false,"outdated":false,"path":"a.go","comment_ids":[1,3]},` +
-			`{"resolved":true,"outdated":false,"path":"b.go","comment_ids":[2]},` +
+			`{"resolved":true,"outdated":false,"path":"b.go","comment_ids":[2,4]},` +
 			`{"resolved":false,"outdated":true,"path":"c.go","comment_ids":[]}` +
 			`]`},
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: prComments(
 			prComment(1, "open by the app", "agtk-code-review[bot]", ""),
 			prComment(2, "resolved by a person", "someone", ""),
 			prComment(3, "answered by the author", "author", "OWNER"),
+			prComment(4, "answered by an app", "lydite[bot]", ""),
 		)},
 		appLogin(),
 	)...)
@@ -104,7 +105,7 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 
 	want := []githubapp.ReviewThread{
 		{ID: 1, Path: "a.go", Body: "open by the app", ByViewer: true, RootAuthor: "agtk-code-review[bot]", RootBot: true, LastAuthor: "author"},
-		{ID: 2, Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "someone"},
+		{ID: 2, Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "lydite[bot]", LastBot: true},
 		{Path: "c.go", Outdated: true},
 	}
 	if len(threads) != len(want) {

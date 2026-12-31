@@ -253,7 +253,7 @@ func readForBegin(git reviewgit.Repo, b BeginOptions, h home, branch string) (*L
 		if err := keepsStoredCap(b, stored); err != nil {
 			return nil, nil, err
 		}
-		return &Ledger{home: h, git: git, doc: stored}, obj{"ledger_state": "resumed"}, nil
+		return &Ledger{home: h, git: git, repo: git, doc: stored}, obj{"ledger_state": "resumed"}, nil
 	}
 	max, extra := b.Max, obj{"ledger_state": "created"}
 	if lost != "" {
@@ -284,7 +284,7 @@ func readForBegin(git reviewgit.Repo, b BeginOptions, h home, branch string) (*L
 		}
 		doc["questions"] = questionDocs(asked)
 	}
-	return &Ledger{home: h, git: git, doc: doc}, extra, nil
+	return &Ledger{home: h, git: git, repo: git, doc: doc}, extra, nil
 }
 
 // unbegun reports whether ledger is as CarryIn created it: no step of the phase was
@@ -316,13 +316,13 @@ func (lp *loop) resumeStep(b BeginOptions, ledger *Ledger, extra obj) error {
 	if step != b.Step {
 		return ledgerdoc.Refuse("a %s step is open and recorded nothing; begin that step, not a %s", step, b.Step)
 	}
-	head, err := lp.git.Head()
+	head, err := ledger.git.Head()
 	if err != nil {
 		return err
 	}
 	if start != head {
 		// state rejects every other step whose start is gone.
-		if !lp.git.IsAncestor(start, head) {
+		if !ledger.git.IsAncestor(start, head) {
 			return ledgerdoc.Refuse("a %s step is open, and the commit it %s: `agtk code-review loop run` restarts it at HEAD",
 				step, beganOutside(start))
 		}

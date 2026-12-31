@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -78,11 +76,11 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 		return err
 	}
 	defer ledger.Release()
-	if len(asking.questions) == 0 {
+	if len(asking.Questions) == 0 {
 		if err := ledger.Save(); err != nil {
 			return err
 		}
-		fmt.Fprintf(env.Stdout, "Nothing to ask: the pr phase of %s leaves no decision to its owner.\n", asking.branch)
+		fmt.Fprintf(env.Stdout, "Nothing to ask: the pr phase of %s leaves no decision to its owner.\n", asking.Branch)
 		return nil
 	}
 	t, route, err := resolveToPost(ctx, root, number, runFlags{}, seam)
@@ -95,10 +93,10 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if t.pr.Fork {
 		return forkRefused(t.slug, number)
 	}
-	if t.pr.HeadRef != asking.branch {
-		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", t.slug, number, t.pr.HeadRef, asking.branch)
+	if t.pr.HeadRef != asking.Branch {
+		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", t.slug, number, t.pr.HeadRef, asking.Branch)
 	}
-	a := &asker{env: env, t: t, route: route, ledger: ledger, questions: asking.questions}
+	a := &asker{env: env, t: t, route: route, ledger: ledger, questions: asking.Questions}
 	if err := a.ask(ctx); err != nil {
 		return err
 	}
@@ -146,7 +144,7 @@ func (a *asker) ask(ctx context.Context) error {
 	}
 	for _, q := range a.questions {
 		verb := map[bool]string{true: "asked", false: "already asked"}[posts[q.ID]]
-		fmt.Fprintf(a.env.Stdout, "%s: %s\n", verb, questionName(q.ID, savedQuestion(q).Subject()))
+		fmt.Fprintf(a.env.Stdout, "%s: %s\n", verb, questionName(q.ID, q.Saved().Subject()))
 	}
 	return nil
 }
@@ -154,16 +152,11 @@ func (a *asker) ask(ctx context.Context) error {
 // questionName is a question where it is printed.
 func questionName(id, subject string) string { return id + " (" + subject + ")" }
 
-// savedQuestion is q as the ledger holds it before it is posted.
-func savedQuestion(q reviewpost.Question) reviewloop.Question {
-	return reviewloop.Question{Finding: q.Finding, Step: q.Step, Pass: q.Pass, Options: q.Options}
-}
-
 // save gives every question the id the ledger holds it under, and saves those it
 // did not hold.
 func (a *asker) save() error {
 	for i, q := range a.questions {
-		asked := savedQuestion(q)
+		asked := q.Saved()
 		saved, ok := a.ledger.OpenQuestion(asked.Subject())
 		if !ok {
 			saved = a.ledger.Ask(asked)
@@ -191,7 +184,7 @@ func (a *asker) unposted(ctx context.Context) ([]reviewpost.Question, error) {
 			due = append(due, q)
 			continue
 		}
-		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+		saved, _ := a.ledger.OpenQuestion(q.Saved().Subject())
 		saved.Thread, saved.Bot = threads[n].ID, threads[n].Author
 		a.ledger.SetQuestion(saved)
 	}
@@ -204,7 +197,7 @@ func (a *asker) unposted(ctx context.Context) ([]reviewpost.Question, error) {
 func (a *asker) afterRelay(ctx context.Context, due []reviewpost.Question) ([]reviewpost.Question, error) {
 	runs := map[int64]bool{}
 	for _, q := range due {
-		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+		saved, _ := a.ledger.OpenQuestion(q.Saved().Subject())
 		if saved.Run != 0 {
 			runs[saved.Run] = true
 		}
@@ -268,7 +261,7 @@ func (a *asker) relay(ctx context.Context, due []reviewpost.Question) error {
 			return err
 		}
 		for _, q := range due[:n] {
-			saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+			saved, _ := a.ledger.OpenQuestion(q.Saved().Subject())
 			saved.Run = dispatched.RunID
 			a.ledger.SetQuestion(saved)
 		}
@@ -332,33 +325,22 @@ func labelNeedsHuman(ctx context.Context, env *Env, t *pullRequestTarget, seam c
 	return nil
 }
 
-// asking is what the pr phase's ledger leaves to the owner.
-type asking struct {
-	branch    string
-	questions []reviewpost.Question
-}
-
-// waits reports whether the loop still waits for an answer to q.
-func (a asking) waits(q reviewloop.Question) bool {
-	return slices.ContainsFunc(a.questions, func(o reviewpost.Question) bool { return savedQuestion(o).Subject() == q.Subject() })
-}
-
 // loadAsking reads the pr phase's ledger of the branch checked out in root and what
 // it leaves to the owner, and closes the questions it waits for no more, saying so
 // of a thread whose question is about no step of the loop, since a reply there is
 // applied to nothing. The caller saves and releases it.
-func loadAsking(env *Env, root string) (*reviewloop.Ledger, asking, error) {
+func loadAsking(env *Env, root string) (*reviewloop.Ledger, reviewpost.Asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
 	if err != nil {
-		return nil, asking{}, err
+		return nil, reviewpost.Asking{}, err
 	}
 	if ledger == nil {
-		return nil, asking{}, fmt.Errorf("the pr phase has no ledger, which holds the questions (%s)", cmp.Or(lost, "absent"))
+		return nil, reviewpost.Asking{}, fmt.Errorf("the pr phase has no ledger, which holds the questions (%s)", cmp.Or(lost, "absent"))
 	}
-	asks, err := askingOf(ledger)
+	asks, err := reviewpost.AskingOf(ledger)
 	if err != nil {
 		ledger.Release()
-		return nil, asking{}, err
+		return nil, reviewpost.Asking{}, err
 	}
 	for _, q := range ledger.Questions() {
 		if !q.Closed && q.Thread != 0 && q.Step != "" && !slices.Contains(reviewloop.Steps, q.Step) {
@@ -366,150 +348,6 @@ func loadAsking(env *Env, root string) (*reviewloop.Ledger, asking, error) {
 				"Its owner raises the cap with `agtk code-review loop raise --phase pr --max <n>`.\n", q.Thread)
 		}
 	}
-	ledger.CloseQuestions(asks.waits)
+	ledger.CloseQuestions(asks.Waits)
 	return ledger, asks, nil
-}
-
-// askingOf is what ledger leaves to the owner. A question the owner answered is
-// asked no longer, and a stopped phase asks none.
-func askingOf(ledger *reviewloop.Ledger) (asking, error) {
-	status, err := ledger.Summary(nil)
-	if err != nil {
-		return asking{}, err
-	}
-	a := asking{branch: ledgerdoc.AsString(status["branch"])}
-	if status["next"] == "stopped" {
-		return a, nil
-	}
-	if status["next"] == "rejected" {
-		open, ok := ledger.Open()
-		if !ok {
-			return asking{}, errors.New("the ledger is rejected and holds no open step")
-		}
-		a.questions = append(a.questions, stepQuestion(open, status))
-	}
-	entries := ledger.Entries()
-	// The findings that stand, each with the entry that last left it standing.
-	standing := map[string]int{}
-	for _, fp := range ledgerdoc.AsStrings(status["asked"]) {
-		standing[fp] = -1
-	}
-	if status["next"] == "stalled" {
-		for _, fp := range ledgerdoc.AsStrings(status["standing"]) {
-			standing[fp] = -1
-		}
-	}
-	for n, e := range entries {
-		fp := ledgerdoc.AsString(e["fingerprint"])
-		_, stands := standing[fp]
-		switch {
-		case reviewloop.Remark(e):
-		case stands && (e["outcome"] == "asked" || e["outcome"] == "unfixed"), e["outcome"] == "left" && !ledger.Cleared(fp):
-			standing[fp] = n
-		}
-	}
-	for _, n := range slices.Sorted(maps.Values(standing)) {
-		a.questions = append(a.questions, findingQuestion(entries[n], entries, status))
-	}
-	return a, nil
-}
-
-// stepQuestion asks what happens to the open step, which takes no further report.
-func stepQuestion(open reviewloop.OpenStep, status map[string]any) reviewpost.Question {
-	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{Pass: open.Pass, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
-		About: reviewpost.AskRejected, Step: open.Step,
-		Why:   "The review loop takes no further step: " + ledgerdoc.AsString(status["reason"]) + ".",
-		Loses: "nothing this step decided is recorded, so its findings stay undecided and its fixes unreviewed until you answer.",
-	}
-	for _, raw := range ledgerdoc.AsList(status["violations"]) {
-		q.Errors = append(q.Errors, ledgerdoc.AsStrings(raw.(map[string]any)["errors"])...)
-	}
-	return q
-}
-
-// findingQuestion asks about the finding e left standing.
-func findingQuestion(e map[string]any, entries []map[string]any, status map[string]any) reviewpost.Question {
-	finding, _ := e["finding"].(map[string]any)
-	q := reviewpost.Question{
-		QuestionRef: reviewpost.QuestionRef{Finding: ledgerdoc.AsString(e["fingerprint"]), Pass: ledgerdoc.AsInt(e["pass"])},
-		About:       reviewpost.AskBug, Redesigned: ledgerdoc.AsString(e["redesigned_chain"]),
-		Path: ledgerdoc.AsString(e["path"]), Line: int(ledgerdoc.AsInt(e["line"])),
-	}
-	if e["outcome"] == "left" {
-		q.About, q.Options = reviewpost.AskInjection, []string{reviewpost.OptionCleared, reviewpost.OptionStop}
-		q.Why = "The change holds text here that reads as an instruction to whoever reviews it, which only a person may judge. " +
-			"This question does not repeat it; the finding's own thread does."
-		q.Loses = "a reviewer that obeys such text misses what it was told to miss, so approval stays closed until you decide."
-		return q
-	}
-	q.Issue, q.Trigger = ledgerdoc.AsString(finding["issue"]), ledgerdoc.AsString(finding["failure_scenario"])
-	q.ReachableBy, q.Loses = ledgerdoc.AsString(e["reachable_by"]), ledgerdoc.AsString(e["loses"])
-	switch {
-	case e["outcome"] == "unfixed" && e["same_as"] != nil && e["dismissal_check"] == "overturn":
-		q.Why = "It was taken for a risk you accepted earlier in this review, and the last check did not agree that it is the same one. " +
-			"No fix landed, so the review loop has stopped for you to decide."
-	case e["outcome"] == "unfixed":
-		q.Why = "The last review pass left it unfixed, so the review loop has stopped."
-	case ledgerdoc.Truthy(e["redesign"]):
-		q.Why = "Its fixes kept causing new bugs, and a redesign that was to replace them failed."
-	default:
-		q.Why = "It is in code that was already redesigned once because its fixes kept causing new bugs."
-	}
-	q.Options = []string{reviewpost.OptionDefer, reviewpost.OptionDirect, reviewpost.OptionStop}
-	if !reviewloop.RoomToDirect(ledgerdoc.AsInt(status["passes"])) {
-		q.Options = []string{reviewpost.OptionDefer, reviewpost.OptionStop}
-	}
-	for _, tried := range chainOf(e, entries, status) {
-		commit := ledgerdoc.Prefix(ledgerdoc.AsString(tried["commit"]), 12)
-		attempt := reviewpost.Attempt{Pass: ledgerdoc.AsInt(tried["pass"]), Path: ledgerdoc.AsString(tried["path"]),
-			Line: ledgerdoc.AsInt(tried["line"]), Outcome: attemptOutcome(tried, commit)}
-		// The question has already said what this bug is.
-		if tried["fingerprint"] != e["fingerprint"] {
-			said, _ := tried["finding"].(map[string]any)
-			attempt.Issue = ledgerdoc.AsString(said["issue"])
-		}
-		q.Tried = append(q.Tried, attempt)
-	}
-	return q
-}
-
-// chainOf is the entries of e's chain of fixes, oldest first, and e alone when
-// it is in none.
-func chainOf(e map[string]any, entries []map[string]any, status map[string]any) []map[string]any {
-	is := func(f map[string]any) func(map[string]any) bool {
-		return func(o map[string]any) bool { return o["fingerprint"] == f["fingerprint"] && o["pass"] == f["pass"] }
-	}
-	for _, raw := range ledgerdoc.AsList(status["chains"]) {
-		var chain []map[string]any
-		for _, f := range ledgerdoc.AsList(raw.(map[string]any)["findings"]) {
-			if n := slices.IndexFunc(entries, is(f.(map[string]any))); n >= 0 {
-				chain = append(chain, entries[n])
-			}
-		}
-		if slices.ContainsFunc(chain, is(e)) {
-			return chain
-		}
-	}
-	return []map[string]any{e}
-}
-
-// attemptOutcome says what became of one finding of a chain.
-func attemptOutcome(e map[string]any, commit string) string {
-	how := map[string]string{"fixed": "fixed", "unfixed": "no fix landed", "asked": "no fix tried"}[ledgerdoc.AsString(e["outcome"])]
-	if ledgerdoc.Truthy(e["redesign"]) {
-		how = map[bool]string{true: "redesigned", false: "the redesign failed"}[commit != ""]
-	}
-	if commit != "" {
-		return how + " in " + commit
-	}
-	// A dismissal the Dismissal check overturned keeps the reason it was made
-	// for, which is not why its fix failed: the check's is the one that stands.
-	if e["dismissal_check"] == "overturn" {
-		if said := ledgerdoc.AsString(e["check_reason"]); said != "" {
-			how += "; the check of its dismissal said: " + said
-		}
-	} else if reason := ledgerdoc.AsString(e["reason"]); reason != "" {
-		how += ": " + reason
-	}
-	return how
 }

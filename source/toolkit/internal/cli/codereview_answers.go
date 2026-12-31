@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 
 	"go.vipengele.org/cli/spec"
 
@@ -105,12 +104,12 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 // applyAnswers says what the thread of each question decides, records it in ledger,
 // and reports whether a question still waits. The caller saves the ledger when the
 // answers are to be applied.
-func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking asking, apply bool, read unanchoredRead) (waiting bool, err error) {
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking reviewpost.Asking, apply bool, read unanchoredRead) (waiting bool, err error) {
 	before := ledger.Answers()
 	for _, a := range before {
 		fmt.Fprintf(env.Stdout, "already applied: %s %s, by %s: %s\n", questionName(a.Question, cmp.Or(a.Finding, a.Step)), a.Option, a.By, a.URL)
 	}
-	if len(asking.questions) == 0 {
+	if len(asking.Questions) == 0 {
 		if len(before) == 0 {
 			fmt.Fprintln(env.Stdout, "Nothing to apply: the loop waits for no answer on this pull request.")
 		}
@@ -121,43 +120,40 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		return waiting, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
 	}
 	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
-	perms := reviewpost.ReadPermissionsOnce(read.reader)
-	for _, q := range asking.questions {
-		subject := savedQuestion(q).Subject()
-		saved, _ := ledger.OpenQuestion(subject)
-		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.ID == saved.Thread })
-		if n < 0 {
-			fmt.Fprintf(env.Stdout, "not asked: %s is on no thread: run `agtk code-review ask --pr %d`\n", subject, read.pr.Number)
-			waiting = true
-			continue
-		}
-		name := questionName(saved.ID, subject)
-		answer, refused := reviewpost.ReadAnswer(ctx, q.Options, threads[n].Replies, saved.Bot, perms)
-		for _, r := range refused {
-			fmt.Fprintf(env.Stdout, "refused: %s: %s: %s\n", name, r.Reason, r.Reply.URL)
-		}
-		if answer == nil {
-			fmt.Fprintf(env.Stdout, "no answer yet: %s\n", name)
-			waiting = true
-			continue
-		}
-		reply := answer.Reply
-		if err := ledger.ApplyAnswer(reviewloop.Answer{Question: saved.ID, Option: answer.Option, Finding: q.Finding, Step: q.Step,
-			How: answer.How, By: reply.Author, URL: reply.URL, At: reply.CreatedAt}); err != nil {
-			return waiting, err
-		}
-		how := ""
-		if answer.How != "" {
-			how = " " + reviewpost.QuoteAnswer(answer.How)
-		}
-		fmt.Fprintf(env.Stdout, "%s: %s %s%s, by %s at %s: %s\n", verb, name, answer.Option, how, reply.Author, reply.CreatedAt, reply.URL)
-		if answer.Option == reviewpost.OptionStop {
-			fmt.Fprintf(env.Stdout, "The owner stops the loop. Its backlog item, if it has one, is to be labelled %s; the pull request stays open.\n", backlog.LabelFailed)
-			// Its owner ended it, so whatever else was asked waits for nothing.
-			return false, nil
-		}
+	// What was decided before an error is printed all the same.
+	decisions, waiting, err := reviewpost.DecideAnswers(ctx, ledger, asking, threads, read.reader)
+	for _, d := range decisions {
+		printDecision(env, d, verb, read.pr.Number)
 	}
-	return waiting, nil
+	return waiting, err
+}
+
+// printDecision says what the thread of one question decides.
+func printDecision(env *Env, d reviewpost.Decision, verb string, number int) {
+	if !d.Asked {
+		fmt.Fprintf(env.Stdout, "not asked: %s is on no thread: run `agtk code-review ask --pr %d`\n", d.Subject, number)
+		return
+	}
+	name := questionName(d.ID, d.Subject)
+	for _, r := range d.Refused {
+		fmt.Fprintf(env.Stdout, "refused: %s: %s: %s\n", name, r.Reason, r.Reply.URL)
+	}
+	if d.Answer == nil {
+		fmt.Fprintf(env.Stdout, "no answer yet: %s\n", name)
+		return
+	}
+	if !d.Recorded {
+		return
+	}
+	how := ""
+	if d.Answer.How != "" {
+		how = " " + reviewpost.QuoteAnswer(d.Answer.How)
+	}
+	reply := d.Answer.Reply
+	fmt.Fprintf(env.Stdout, "%s: %s %s%s, by %s at %s: %s\n", verb, name, d.Answer.Option, how, reply.Author, reply.CreatedAt, reply.URL)
+	if d.Answer.Option == reviewpost.OptionStop {
+		fmt.Fprintf(env.Stdout, "The owner stops the loop. Its backlog item, if it has one, is to be labelled %s; the pull request stays open.\n", backlog.LabelFailed)
+	}
 }
 
 // unlabelNeedsHuman takes agtk:needs-human off the pull request, with a token:

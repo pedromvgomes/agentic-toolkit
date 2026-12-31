@@ -80,12 +80,15 @@
 // A resolved thread is done. An unresolved thread is answered when its latest
 // comment was written by the account the token belongs to, and waiting
 // otherwise: somebody else spoke last, so the next word is the token owner's.
+// A bare `<slug>` login counts as the App's `<slug>[bot]` only when GitHub
+// types its author a bot, since a user can hold the slug as their login.
 // Outdated threads follow the same rule, since GitHub's own
 // conversation-resolution rule counts them too. A thread whose latest author
 // is a deleted account is waiting: nobody can say it was answered.
 //
 // A thread lydite opened on a surviving mutant, whose opening comment and
-// latest comment are both by `<Options.LyditeApp>[bot]`, is neither waiting
+// latest comment are both by `<Options.LyditeApp>[bot]` or the bare
+// `<Options.LyditeApp>` GraphQL names that bot by, typed a bot, is neither waiting
 // nor answered: it is left out of the thread judgement. lydite fails its own
 // check while the mutant survives and deletes the comment once it is killed,
 // so the check decides: pending while lydite runs, action needed through the
@@ -129,6 +132,7 @@
 package prwait
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -248,8 +252,9 @@ type Options struct {
 	Clock Clock
 	// LyditeApp is the slug of the GitHub App that writes lydite's results
 	// comment and its mutant threads; only a comment by `<LyditeApp>[bot]` is
-	// read, and only a thread wholly by that account is left out of the
-	// thread judgement. DefaultLyditeApp when empty.
+	// read, and only a thread wholly by that account, named `<LyditeApp>[bot]`
+	// or `<LyditeApp>` on an account typed a bot, is left out of the thread judgement. DefaultLyditeApp
+	// when empty.
 	LyditeApp string
 	// Questions reads the Owner questions of the pull request's review loop, on
 	// every poll. The loop asked none when it is nil.
@@ -364,102 +369,143 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 	if clock == nil {
 		clock = RealClock{}
 	}
-	lyditeApp := opts.LyditeApp
-	if lyditeApp == "" {
-		lyditeApp = DefaultLyditeApp
-	}
-	start := clock.Now()
-	res := Result{Failing: []Item{}, Pending: []Item{}, WaitingThreads: []Thread{}, Questions: []Thread{}}
-	finish := func(v Verdict) Result {
-		res.Verdict = v
-		res.Elapsed = clock.Now().Sub(start)
-		return res
-	}
-	var lyditeRunningAt time.Time
-	// capLydite is the lydite detail of the last good poll when it found a
-	// failure: what a cap reached on a later, failed read still reports.
-	var capLydite *LyditeDetail
-	failures, emptyPolls := 0, 0
+	s := newWaitState(clock.Now())
 	for {
-		res.Polls++
-		poll, err := read(ctx, reader, opts, res.HeadSHA, &res.Viewer)
-		if err == nil {
-			res.State = poll.pr.State
-			switch {
-			case poll.pr.State != "open":
-				report(opts, PollReport{Poll: res.Polls, Ended: Closed, State: poll.pr.State})
-				return finish(Closed)
-			case res.HeadSHA == "":
-				res.HeadSHA = poll.pr.HeadSHA
-			case poll.pr.HeadSHA != res.HeadSHA:
-				res.NewHeadSHA = poll.pr.HeadSHA
-				report(opts, PollReport{Poll: res.Polls, Ended: HeadMoved, NewHeadSHA: poll.pr.HeadSHA})
-				return finish(HeadMoved)
-			}
+		obs := observation{viewer: s.res.Viewer}
+		obs.poll, obs.err = read(ctx, reader, opts, s.res.HeadSHA, &obs.viewer)
+		obs.cancelled = ctx.Err() != nil
+		now := clock.Now()
+		var verdict Verdict
+		s, verdict = step(s, obs, now, opts)
+		if opts.Progress != nil {
+			opts.Progress(s.report)
 		}
-		if err != nil {
-			failures++
-			res.Err = err
-			report(opts, PollReport{Poll: res.Polls, ReadErr: err})
-			if failures >= MaxConsecutiveReadFailures || ctx.Err() != nil {
-				return finish(CouldNotRead)
+		if verdict == "" {
+			err := clock.Sleep(ctx, min(opts.Poll, opts.Cap-now.Sub(s.start)))
+			if err == nil {
+				continue
 			}
-		} else {
-			failures = 0
-			res.Err = nil
-			j := judge(poll, res.Viewer, lyditeApp, opts)
-			res.Failing, res.Pending, res.WaitingThreads, res.ReferralPending = j.failing, j.pending, j.waiting, j.referral
-			res.AnsweredUnresolved, res.Questions = j.answered, j.questions
-			now := clock.Now()
-			if j.lyditeRunning {
-				lyditeRunningAt = now
-			}
-			capLydite = nil
-			if len(j.failing) > 0 {
-				capLydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
-			}
-			if j.empty {
-				emptyPolls++
-			} else {
-				emptyPolls = 0
-			}
-			report(opts, PollReport{
-				Poll: res.Polls, Pending: len(j.pending), Failing: len(j.failing),
-				WaitingThreads: len(j.waiting), AnsweredThreads: j.answered, Questions: len(j.questions),
-			})
-			switch {
-			case (len(j.failing) > 0 || len(j.waiting) > 0) && (opts.FailFast || j.settled()):
-				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
-				return finish(ActionNeeded)
-			// A head just pushed has no checks yet, and one that fails is work
-			// that comes before the question.
-			case len(j.questions) > 0 && (opts.FailFast || j.settled()) && (!j.empty || emptyPolls >= MaxEmptyPolls):
-				return finish(QuestionOpen)
-			case emptyPolls >= MaxEmptyPolls:
-				return finish(NoChecks)
-			case len(j.pending) == 0:
-				if j.referral {
-					res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
-				}
-				return finish(Clean)
-			}
+			s.res.Err = err
+			verdict = CouldNotRead
 		}
-		elapsed := clock.Now().Sub(start)
-		if elapsed >= opts.Cap {
-			res.Lydite = capLydite
-			return finish(CapReached)
-		}
-		if err := clock.Sleep(ctx, min(opts.Poll, opts.Cap-elapsed)); err != nil {
-			res.Err = err
-			return finish(CouldNotRead)
-		}
+		s.res.Verdict = verdict
+		s.res.Elapsed = clock.Now().Sub(s.start)
+		return s.res
 	}
 }
 
-func report(opts Options, r PollReport) {
-	if opts.Progress != nil {
-		opts.Progress(r)
+// waitState is what a wait carries from one poll to the next.
+type waitState struct {
+	// res is the result so far; its Verdict and Elapsed are unset.
+	res   Result
+	start time.Time
+	// lyditeRunningAt is the last time a poll saw lydite still running on the
+	// head, zero when none did.
+	lyditeRunningAt time.Time
+	// capLydite is the lydite detail of the last good poll when it found a
+	// failure: what a cap reached on a later, failed read still reports.
+	capLydite            *LyditeDetail
+	failures, emptyPolls int
+	// report is the last poll's outcome.
+	report PollReport
+}
+
+func newWaitState(start time.Time) waitState {
+	return waitState{
+		start: start,
+		res:   Result{Failing: []Item{}, Pending: []Item{}, WaitingThreads: []Thread{}, Questions: []Thread{}},
 	}
+}
+
+// observation is what one poll saw.
+type observation struct {
+	poll polled
+	// viewer is the login of the account the token belongs to, empty until it
+	// has been read.
+	viewer string
+	// err is the poll's read failure; poll is empty when it is set.
+	err error
+	// cancelled reports that the wait's context has ended.
+	cancelled bool
+}
+
+// step folds one poll, seen at now, into the wait's state, and decides the
+// verdict; it is empty while the wait goes on. It reads nothing but its
+// arguments.
+func step(s waitState, obs observation, now time.Time, opts Options) (waitState, Verdict) {
+	s.res.Polls++
+	s.res.Viewer = obs.viewer
+	s.report = PollReport{Poll: s.res.Polls}
+	if obs.err != nil {
+		s.failures++
+		s.res.Err = obs.err
+		s.report.ReadErr = obs.err
+		if s.failures >= MaxConsecutiveReadFailures || obs.cancelled {
+			return s, CouldNotRead
+		}
+	} else if verdict := s.take(obs.poll, now, opts); verdict != "" {
+		return s, verdict
+	}
+	if now.Sub(s.start) >= opts.Cap {
+		s.res.Lydite = s.capLydite
+		return s, CapReached
+	}
+	return s, ""
+}
+
+// take judges a poll whose reads succeeded.
+func (s *waitState) take(poll polled, now time.Time, opts Options) Verdict {
+	s.res.State = poll.pr.State
+	switch {
+	case poll.pr.State != "open":
+		s.report.Ended, s.report.State = Closed, poll.pr.State
+		return Closed
+	case s.res.HeadSHA == "":
+		s.res.HeadSHA = poll.pr.HeadSHA
+	case poll.pr.HeadSHA != s.res.HeadSHA:
+		s.res.NewHeadSHA = poll.pr.HeadSHA
+		s.report.Ended, s.report.NewHeadSHA = HeadMoved, poll.pr.HeadSHA
+		return HeadMoved
+	}
+	s.failures = 0
+	s.res.Err = nil
+	lyditeApp := cmp.Or(opts.LyditeApp, DefaultLyditeApp)
+	j := judge(poll, s.res.Viewer, lyditeApp, opts)
+	s.res.Failing, s.res.Pending, s.res.WaitingThreads, s.res.ReferralPending = j.failing, j.pending, j.waiting, j.referral
+	s.res.AnsweredUnresolved, s.res.Questions = j.answered, j.questions
+	if j.lyditeRunning {
+		s.lyditeRunningAt = now
+	}
+	s.capLydite = nil
+	if len(j.failing) > 0 {
+		s.capLydite = lyditeDetail(poll.comments, lyditeApp, s.lyditeRunningAt)
+	}
+	if j.empty {
+		s.emptyPolls++
+	} else {
+		s.emptyPolls = 0
+	}
+	s.report = PollReport{
+		Poll: s.res.Polls, Pending: len(j.pending), Failing: len(j.failing),
+		WaitingThreads: len(j.waiting), AnsweredThreads: j.answered, Questions: len(j.questions),
+	}
+	switch {
+	case (len(j.failing) > 0 || len(j.waiting) > 0) && (opts.FailFast || j.settled()):
+		s.res.Lydite = lyditeDetail(poll.comments, lyditeApp, s.lyditeRunningAt)
+		return ActionNeeded
+	// A head just pushed has no checks yet, and one that fails is work
+	// that comes before the question.
+	case len(j.questions) > 0 && (opts.FailFast || j.settled()) && (!j.empty || s.emptyPolls >= MaxEmptyPolls):
+		return QuestionOpen
+	case s.emptyPolls >= MaxEmptyPolls:
+		return NoChecks
+	case len(j.pending) == 0:
+		if j.referral {
+			s.res.Lydite = lyditeDetail(poll.comments, lyditeApp, s.lyditeRunningAt)
+		}
+		return Clean
+	}
+	return ""
 }
 
 // polled is everything one poll read.
@@ -701,10 +747,16 @@ func newer(a, b githubapp.WorkflowRun) bool {
 }
 
 // answeredBy reports whether viewer wrote the thread's latest comment.
-// Logins compare without case, as GitHub matches them; an empty login, a
+// GraphQL names a bot by its bare `<slug>`, so an author GitHub types a bot is
+// compared as `<slug>[bot]`; a bare login typed otherwise never matches the
+// App's. Logins compare without case, as GitHub matches them; an empty login, a
 // deleted account's, never matches.
 func answeredBy(thread githubapp.ReviewThread, viewer string) bool {
-	return thread.LastAuthor != "" && viewer != "" && strings.EqualFold(thread.LastAuthor, viewer)
+	last := thread.LastAuthor
+	if last != "" && thread.LastBot && !strings.HasSuffix(strings.ToLower(last), "[bot]") {
+		last += "[bot]"
+	}
+	return last != "" && strings.EqualFold(last, viewer)
 }
 
 // isLydite reports whether a check run name or status context is lydite's.

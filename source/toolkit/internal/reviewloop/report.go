@@ -259,7 +259,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 	for i, sha := range ledgerdoc.AsStrings(st["unreviewed"]) {
 		var subject string
 		if subjects < 0 || i < subjects {
-			subject = l.git.GitQuiet("log", "-1", "--format=%s", sha)
+			subject = l.repo.GitQuiet("log", "-1", "--format=%s", sha)
 		}
 		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
 	}
