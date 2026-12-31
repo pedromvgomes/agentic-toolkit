@@ -1,7 +1,6 @@
 # What lydite builds, tests and scans in this repository.
 #
-# Three components: the Go module, the usage ingest Worker's npm project and
-# the rules npm workspace.
+# Two components: the Go module and the usage ingest Worker's npm project.
 #
 # The toolkit's go.mod declares
 # `github.com/pedromvgomes/agentic-toolkit` — the repo path, not
@@ -19,11 +18,6 @@ components:
   # here, and the Worker's tests run from its own npm scripts.
   - name: worker
     dir: source/worker
-    lang: typescript
-  # Scanned and licence-checked like the Worker; its tests run from its own npm
-  # scripts.
-  - name: rules
-    dir: source/rules
     lang: typescript
 
 # The installer that ships with every release. It is generated and compared
