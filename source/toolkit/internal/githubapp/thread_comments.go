@@ -76,6 +76,13 @@ func (c *Client) ReadThreadComments(ctx context.Context, number int) ([]ThreadCo
 	if err != nil {
 		return nil, classifyRead(err)
 	}
+	return joinThreadComments(nodes, comments)
+}
+
+// joinThreadComments is each thread node with its comments' authors and links,
+// in the nodes' order. The line is the root comment's. It fails when a comment
+// is on no node, see checkThreadNodesComplete.
+func joinThreadComments(nodes []ccrThreadNode, comments map[int64]prComment) ([]ThreadComments, error) {
 	if err := checkThreadNodesComplete(nodes, comments); err != nil {
 		return nil, err
 	}
