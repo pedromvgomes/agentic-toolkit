@@ -12,11 +12,6 @@ Paths under `internal/` are in `source/toolkit/`.
 definitions into repositories, runs model reviews of pull requests and posts them to GitHub. This
 repository also publishes the definitions other repositories render, so what merges here runs there.
 
-The `agtk-rules` package (`source/rules`) is a second decider of whether unattended work may run: its
-`verify` answers by the rules of `agtk backlog verify` (ADRs 0028 and 0077), inside a caller's program,
-a Cloudflare Worker for one. Go is authoritative, so the package accepting what `agtk` refuses is a
-vulnerability. It holds no token: it reads GitHub through a `request` function its caller supplies.
-
 One command listens on a network, and only on loopback: the usage collector (`internal/collector`).
 
 `agtk monitor init` edits Claude Code's user settings file, on request only
@@ -47,8 +42,6 @@ the prompt hook reports the prompt's ids.
   repository's collaborators, to make the App post a review (ADR 0020). This does not extend to the
   content of a change under review: that is untrusted whoever wrote it, a collaborator or an agent
   session included.
-- **The caller of the `agtk-rules` package**, with the `request` function and the label store it
-  supplies: their answers are what the package judges.
 - **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
 - **The owner's own release tools**, `gt` and `toleo`.
 - **A dependency, once added.** Adding one means vetting it. After that it is trusted in every job, its
@@ -61,7 +54,7 @@ the prompt hook reports the prompt's ids.
 | A pull request's files, and its rules for its own review | `internal/reviewrun` | for a review that posts, the manifest, prompts and notes come from the merge base and the documents from the tip of the base branch; for a pull request above the lowest of a stack, from the merge base with the branch the stack lands on and from that branch's tip, and a landing branch that cannot be read fails the review (ADR 0069); the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007). A local review reads the checkout's manifest unless `--rules-base` names the ref to read the rules from |
 | Another pull request's unmerged work | `internal/backlog` | an unattended session builds on it only when its caller names the pull request and `agtk backlog stack` accepts it: open or merged, on a branch of this repository, with every predecessor of the item completed or holding its own pull request at or below it in that stack. An item's pull request is recognised by its branch, `feat/backlog-<number>-…` in this repository, which only people with write access can push, never by its title or body (ADR 0069) |
 | Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
-| Issue bodies and labels | `internal/backlog`, `source/rules` | acted on only when `agtk backlog verify`, or the `verify` of `agtk-rules`, accepts who wrote, edited and queued them (ADRs 0028 and 0077) |
+| Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
 | Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | definitions are read through the link guard, so no link leads outside the fetched tree or into its `.git` |
 | Links committed in the repository a definition is rendered into | `internal/adapters`, `internal/cli` | the paths the adapters read, write or remove are checked before any is touched: none may lead out of the project or into `.git`, and a rendered file replaces a link at its name (`fsops.Preflight`); `--scope user` follows directories the user links. The context file, local definitions and local stacks, `--with` ones included, are read through the link guard, and in a git repository only a file git tracks is read, so a branch cannot have the person's own untracked files rendered (ADR 0073; edits to a tracked file are an accepted risk, below). Every command that takes the manifest flags refuses an entry manifest or lockfile whose links lead out, before it reads or writes either, and a review reads the checkout's review manifest the same way. A path given with `--config` or `--with` has to stay in the working directory or, elsewhere, in the git repository it is written in; outside any repository it is the user's choice. The memory store is not covered: see "Gaps not accepted" |
@@ -146,7 +139,7 @@ address, a name or another contact detail as an ID is the caller's error.
 | A model running in a CI job or a cloud container can read the ingest token that collects its usage, from the environment or from the collector's process, which runs as the same user | The collector needs the token there, and the token only writes usage rows and can be revoked | The token gains no other power |
 | A repository's project settings can send usage rows to another host, and through `HTTPS_PROXY` and `SSL_CERT_FILE` can also read the user's ingest token. One collector serves the machine, so a proxy it started with also carries other repositories' rows until it is stopped | whoever writes those settings can already run commands as the user, which includes reading the token file (ADR 0042) | the user opened and trusted the repository |
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |
-| The session that fixes findings can edit the review ledger, its acceptances and its pass cap | the ledger is a record, not a control (ADRs 0051, 0052 and 0076) | nothing treats the ledger as proof to a third party |
+| The session that fixes findings can edit the review ledger, its acceptances and its pass cap, and the Factory's server may merge or advance a pull request on the next step the library reads from that ledger, a clean one included, so a session that edits its ledger can get its pull request merged unreviewed | the maintainer decided the server acts on a ledger that is trust-based (ADRs 0051, 0052, 0067, 0076 and 0079) | nothing but the Factory's server acts on the ledger as proof |
 | A session started with `--stack-on` runs a pull request's unmerged work with its own credentials, whether or not a review has read it or flagged it | whoever starts the session names the pull request, so running its work, flagged or steered by injected text included, is their decision (ADR 0069) | `agtk backlog stack` refuses a fork's branch, and a flagged pull request stays unmerged with its finding open |
 | A branch can have the uncommitted edits of a tracked file rendered, by naming the file or linking to it | refusing them would mean staging every edit to a definition before rendering it (ADR 0073) | an untracked file, and one marked `skip-worktree` or `assume-unchanged`, stays refused |
 | `AGTK_ALLOW_UNSIGNED=1` installs on the checksum alone | the person installing chose it | it stays off by default |
