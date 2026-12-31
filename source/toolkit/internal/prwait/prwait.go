@@ -78,9 +78,10 @@
 // # Review threads
 //
 // A resolved thread is done. An unresolved thread is answered when its latest
-// comment was written by the account the token belongs to (a bot's under
-// `<slug>[bot]` or `<slug>`), and waiting
+// comment was written by the account the token belongs to, and waiting
 // otherwise: somebody else spoke last, so the next word is the token owner's.
+// A bare `<slug>` login counts as the App's `<slug>[bot]` only when GitHub
+// types its author a bot, since a user can hold the slug as their login.
 // Outdated threads follow the same rule, since GitHub's own
 // conversation-resolution rule counts them too. A thread whose latest author
 // is a deleted account is waiting: nobody can say it was answered.
@@ -746,12 +747,16 @@ func newer(a, b githubapp.WorkflowRun) bool {
 }
 
 // answeredBy reports whether viewer wrote the thread's latest comment.
-// A viewer named `<slug>[bot]` also matches the bare `<slug>`, which is how
-// GraphQL names a bot. Logins compare without case, as GitHub matches them; an
-// empty login, a deleted account's, never matches.
+// GraphQL names a bot by its bare `<slug>`, so an author GitHub types a bot is
+// compared as `<slug>[bot]`; a bare login typed otherwise never matches the
+// App's. Logins compare without case, as GitHub matches them; an empty login, a
+// deleted account's, never matches.
 func answeredBy(thread githubapp.ReviewThread, viewer string) bool {
 	last := thread.LastAuthor
-	return last != "" && (strings.EqualFold(last, viewer) || strings.EqualFold(last+"[bot]", viewer))
+	if last != "" && thread.LastBot && !strings.HasSuffix(strings.ToLower(last), "[bot]") {
+		last += "[bot]"
+	}
+	return last != "" && strings.EqualFold(last, viewer)
 }
 
 // isLydite reports whether a check run name or status context is lydite's.

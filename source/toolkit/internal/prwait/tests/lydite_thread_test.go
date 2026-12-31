@@ -69,21 +69,24 @@ func TestABareSlugReplyNotTypedABotIsWaiting(t *testing.T) {
 func TestABotViewersReplyAnswersAThreadUnderEitherLoginForm(t *testing.T) {
 	for _, tc := range []struct {
 		viewer, last string
+		bot          bool
 		answered     int
 	}{
-		{"helper[bot]", "Helper", 1},
-		{"helper[bot]", "helper[bot]", 1},
-		{"helper", "helper[bot]", 0},
-		{"helper[bot]", "", 0},
+		{"helper[bot]", "Helper", true, 1},
+		{"helper[bot]", "helper[bot]", true, 1},
+		{"helper", "helper[bot]", false, 0},
+		{"helper[bot]", "", false, 0},
+		{"helper[bot]", "helper", false, 0},
+		{"helper", "helper", true, 0},
 	} {
 		reader := &fakeReader{login: tc.viewer, states: []state{{
 			pr:      open(headA),
 			runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-			threads: []githubapp.ReviewThread{{Path: "calc.go", RootAuthor: "alice", LastAuthor: tc.last}},
+			threads: []githubapp.ReviewThread{{Path: "calc.go", RootAuthor: "alice", LastAuthor: tc.last, LastBot: tc.bot}},
 		}}}
 		res := wait(t, reader, newClock())
 		if res.AnsweredUnresolved != tc.answered || len(res.WaitingThreads) != 1-tc.answered {
-			t.Errorf("viewer %q, last %q: answered %d, waiting %+v", tc.viewer, tc.last, res.AnsweredUnresolved, res.WaitingThreads)
+			t.Errorf("viewer %q, last %q (bot %t): answered %d, waiting %+v", tc.viewer, tc.last, tc.bot, res.AnsweredUnresolved, res.WaitingThreads)
 		}
 	}
 }

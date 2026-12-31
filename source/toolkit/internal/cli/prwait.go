@@ -126,7 +126,8 @@ const (
 		"An unresolved review thread is answered when its latest comment was\n" +
 		"written by the account the token belongs to, and waiting otherwise,\n" +
 		"outdated or not; a thread whose latest author is a deleted account is\n" +
-		"waiting. A bot's account matches as <slug>[bot] or <slug>. A thread the\n" +
+		"waiting. A bare <slug> counts as the App's <slug>[bot] only when GitHub\n" +
+		"types its author a bot. A thread the\n" +
 		"--lydite-app App's bot both opened and spoke last on, under either of those\n" +
 		"logins, is left out: lydite's check decides for it.\n" +
 		"Answered threads are counted and never hold the wait. A thread on\n" +
