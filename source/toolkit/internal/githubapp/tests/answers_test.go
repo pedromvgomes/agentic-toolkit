@@ -29,7 +29,8 @@ func TestAReplyCarriesWhoWroteItWhenAndWhere(t *testing.T) {
 func TestOnlyWriteAccessIsWriteAccess(t *testing.T) {
 	for p, want := range map[githubapp.Permission]bool{
 		{Permission: "admin"}: true, {Permission: "write", RoleName: "maintain"}: true, {Permission: "write", RoleName: "triage"}: false,
-		{Permission: "read"}: false, {Permission: "none"}: false, {}: false,
+		{Permission: "write", RoleName: "none"}: false, {Permission: "read", RoleName: "admin"}: false,
+		{Permission: "admin", RoleName: "read"}: false, {Permission: "read"}: false, {Permission: "none"}: false, {}: false,
 	} {
 		if p.CanWrite() != want {
 			t.Errorf("%+v can write: %v", p, !want)

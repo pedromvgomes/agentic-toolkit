@@ -92,7 +92,11 @@ func TestLabelEventsOverRESTThatCannotBeReadWholeAreRefused(t *testing.T) {
 		"repeats a page": {[]exchange{endless[0], endless[0]}, "twice"},
 		"runs backwards": {[]exchange{get(issueEventsPath, 200, "["+restEvent(1, "labeled", "a", octocatActor, start.Add(time.Second))+
 			","+restEvent(2, "labeled", "b", octocatActor, start)+"]")}, "not in the order"},
-		"names no label":    {[]exchange{get(issueEventsPath, 200, "["+restEvent(1, "labeled", "", octocatActor, start)+"]")}, "naming no label"},
+		"names no label": {[]exchange{get(issueEventsPath, 200, "["+restEvent(1, "labeled", "", octocatActor, start)+"]")}, "naming no label"},
+		"no id":          {[]exchange{get(issueEventsPath, 200, "["+restEvent(0, "labeled", "a", octocatActor, start)+"]")}, "with no id"},
+		"zero time":      {[]exchange{get(issueEventsPath, 200, "["+restEvent(1, "labeled", "a", octocatActor, time.Time{})+"]")}, "not in the order"},
+		"runs backwards across pages": {[]exchange{endless[0],
+			get(issueEventsPath, 200, "["+restEvent(101, "labeled", "a", octocatActor, start)+"]")}, "not in the order"},
 		"second page fails": {[]exchange{endless[0], get(issueEventsPath, 502, `{"message":"Bad Gateway"}`)}, "502"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -117,6 +121,16 @@ func TestAnIssueCarriesItsBodyAndTheKindOfItsAuthor(t *testing.T) {
 	}
 	if issue.Body != "a\r\nb " || issue.AuthorType != "Bot" {
 		t.Errorf("read %+v", issue)
+	}
+}
+
+// An event id is a 64-bit integer, so neighbouring large ids are two events.
+func TestNeighbouringLargeEventIDsAreTwoEvents(t *testing.T) {
+	start := mustTime(t, "2026-01-01T00:00:00Z")
+	c, _ := readClient(t, get(issueEventsPath, 200, "["+restEvent(1<<53, "labeled", "a", octocatActor, start)+
+		","+restEvent(1<<53+1, "labeled", "b", octocatActor, start)+"]"))
+	if events, err := c.ReadLabelEvents(context.Background(), 12); err != nil || len(events) != 2 {
+		t.Errorf("events = %+v, err = %v", events, err)
 	}
 }
 
