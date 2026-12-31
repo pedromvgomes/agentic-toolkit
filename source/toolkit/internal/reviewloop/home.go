@@ -63,7 +63,7 @@ func homeHere(git reviewgit.Repo, phase string) (h home, branch string, err erro
 // fileHome is a ledger kept in a file of this repository, whose writers take
 // turns by its lock.
 type fileHome struct {
-	git  reviewgit.Repo
+	git  history
 	path string
 	// at is the commit the phase is read as of, and HEAD when it is empty.
 	at string

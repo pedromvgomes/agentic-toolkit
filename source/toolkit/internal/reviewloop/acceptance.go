@@ -209,8 +209,8 @@ func (l *Ledger) acceptedFindings() []any {
 		f = maps.Clone(f)
 		head := l.AcceptedHead(accepted[fp])
 		f["accepted_head"], f["stands"] = head, stands
-		files, err := l.git.ChangedSince(head)
-		changed, linesErr := l.git.ChangedLines(head, ledgerdoc.AsString(f["path"]))
+		files, err := l.repo.ChangedSince(head)
+		changed, linesErr := l.repo.ChangedLines(head, ledgerdoc.AsString(f["path"]))
 		if err == nil && linesErr == nil {
 			lines := []any{}
 			for _, h := range changed {

@@ -21,7 +21,10 @@ import (
 // lock, and dropped by Release.
 type Ledger struct {
 	home home
-	git  reviewgit.Repo
+	// git is all that deciding what the phase does next asks of git, and repo what
+	// describing a finding or a commit asks.
+	git  history
+	repo reviewgit.Repo
 	doc  obj
 }
 
@@ -185,7 +188,7 @@ func (l *Ledger) LandsOn(f FindingLines, head string) (Landing, bool) {
 	if len(fixed) == 0 || f.Path == "" || f.Start < 1 {
 		return Landing{}, false
 	}
-	wrote := l.git.LineCommits(head, f.Path, f.Start, max(f.Start, f.End))
+	wrote := l.repo.LineCommits(head, f.Path, f.Start, max(f.Start, f.End))
 	for _, step := range slices.Backward(ledgerdoc.AsList(l.doc["steps"])) {
 		for _, sha := range slices.Backward(ledgerdoc.AsStrings(step.(obj)["commits"])) {
 			if wrote[sha] && fixed[sha] != nil {
@@ -460,7 +463,7 @@ func (l *Ledger) RejectReport(errs []string, head string, locks Locks, findings 
 // The step has been triaged, so `loop run` must not restart it at HEAD past
 // the commits made since: it is owned by begin and triage, as a resumed step
 // is.
-func reopenUnreliable(git reviewgit.Repo, ledger obj, at func() (string, error)) error {
+func reopenUnreliable(git history, ledger obj, at func() (string, error)) error {
 	if !ledgerdoc.Truthy(ledger["unreliable"]) {
 		return nil
 	}
@@ -492,14 +495,14 @@ func load(git reviewgit.Repo, h home) (*Ledger, string, error) {
 	if doc == nil || lost != "" || err != nil {
 		return nil, lost, err
 	}
-	return &Ledger{home: h, git: git, doc: doc}, "", nil
+	return &Ledger{home: h, git: git, repo: git, doc: doc}, "", nil
 }
 
 // readStored is load's document. One that is lost because the branch was rewritten
 // is returned beside the reason, for what in it outlives that history. A ledger
 // its owner stopped is not lost that way while the branch is still the pull
 // request's the stop was given on (stopStands).
-func readStored(git reviewgit.Repo, h home) (obj, string, error) {
+func readStored(git history, h home) (obj, string, error) {
 	data, lost, err := h.read()
 	if data == nil {
 		return nil, lost, err
@@ -532,7 +535,7 @@ func readStored(git reviewgit.Repo, h home) (obj, string, error) {
 // and "" when it is not. With no step recorded, the open step stands for the history, unless it
 // holds a rejected report or what one locked, or is marked unreliable: such a step
 // is rejected, and only its owner drops it.
-func rewritten(git reviewgit.Repo, ledger obj, head string) string {
+func rewritten(git history, ledger obj, head string) string {
 	last := lastRecorded(ledger)
 	if last == "" {
 		open, _ := ledger["open"].(obj)
@@ -551,7 +554,7 @@ func rewritten(git reviewgit.Repo, ledger obj, head string) string {
 // head is head. The ledger is kept by branch name, and a branch made again under a
 // deleted one's name is another change: GitHub leaves the head of a closed pull
 // request where it was.
-func stopStands(git reviewgit.Repo, ledger obj, head string) (bool, error) {
+func stopStands(git history, ledger obj, head string) (bool, error) {
 	stop := stopped(ledger)
 	if stop == nil {
 		return false, nil
@@ -565,7 +568,7 @@ func stopStands(git reviewgit.Repo, ledger obj, head string) (bool, error) {
 // firstStartLost is why a ledger with no recorded step is not one of head's
 // history, and "" when it records a step, holds none open, or its open step
 // began in that history.
-func firstStartLost(git reviewgit.Repo, ledger obj, head string) string {
+func firstStartLost(git history, ledger obj, head string) string {
 	open := openStepOf(ledger)
 	if lastRecorded(ledger) != "" || open.Head == "" || git.IsAncestor(open.Head, head) {
 		return ""
