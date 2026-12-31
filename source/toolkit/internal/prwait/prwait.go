@@ -78,14 +78,16 @@
 // # Review threads
 //
 // A resolved thread is done. An unresolved thread is answered when its latest
-// comment was written by the account the token belongs to, and waiting
+// comment was written by the account the token belongs to (a bot's under
+// `<slug>[bot]` or `<slug>`), and waiting
 // otherwise: somebody else spoke last, so the next word is the token owner's.
 // Outdated threads follow the same rule, since GitHub's own
 // conversation-resolution rule counts them too. A thread whose latest author
 // is a deleted account is waiting: nobody can say it was answered.
 //
 // A thread lydite opened on a surviving mutant, whose opening comment and
-// latest comment are both by `<Options.LyditeApp>[bot]`, is neither waiting
+// latest comment are both by `<Options.LyditeApp>[bot]` or the bare
+// `<Options.LyditeApp>` GraphQL names that bot by, is neither waiting
 // nor answered: it is left out of the thread judgement. lydite fails its own
 // check while the mutant survives and deletes the comment once it is killed,
 // so the check decides: pending while lydite runs, action needed through the
@@ -248,8 +250,9 @@ type Options struct {
 	Clock Clock
 	// LyditeApp is the slug of the GitHub App that writes lydite's results
 	// comment and its mutant threads; only a comment by `<LyditeApp>[bot]` is
-	// read, and only a thread wholly by that account is left out of the
-	// thread judgement. DefaultLyditeApp when empty.
+	// read, and only a thread wholly by that account, named `<LyditeApp>[bot]`
+	// or `<LyditeApp>`, is left out of the thread judgement. DefaultLyditeApp
+	// when empty.
 	LyditeApp string
 	// Questions reads the Owner questions of the pull request's review loop, on
 	// every poll. The loop asked none when it is nil.
@@ -701,10 +704,12 @@ func newer(a, b githubapp.WorkflowRun) bool {
 }
 
 // answeredBy reports whether viewer wrote the thread's latest comment.
-// Logins compare without case, as GitHub matches them; an empty login, a
-// deleted account's, never matches.
+// A viewer named `<slug>[bot]` also matches the bare `<slug>`, which is how
+// GraphQL names a bot. Logins compare without case, as GitHub matches them; an
+// empty login, a deleted account's, never matches.
 func answeredBy(thread githubapp.ReviewThread, viewer string) bool {
-	return thread.LastAuthor != "" && viewer != "" && strings.EqualFold(thread.LastAuthor, viewer)
+	last := thread.LastAuthor
+	return last != "" && (strings.EqualFold(last, viewer) || strings.EqualFold(last+"[bot]", viewer))
 }
 
 // isLydite reports whether a check run name or status context is lydite's.

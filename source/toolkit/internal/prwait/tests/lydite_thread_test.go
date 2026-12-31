@@ -34,6 +34,45 @@ func TestALyditeMutantThreadOnAGreenHeadIsClean(t *testing.T) {
 	}
 }
 
+// GraphQL names a bot by its slug alone, on the root and on the latest comment.
+func TestALyditeMutantThreadNamedByItsBareSlugIsClean(t *testing.T) {
+	thread := mutantThread("lydite")
+	thread.RootBot = true
+	suffixedReply := thread
+	suffixedReply.LastAuthor = "lydite[bot]"
+	reader := &fakeReader{states: []state{{
+		pr:      open(headA),
+		runs:    []githubapp.CheckRun{run("build", "completed", "success")},
+		threads: []githubapp.ReviewThread{thread, suffixedReply},
+	}}}
+	res := wait(t, reader, newClock())
+	if res.Verdict != prwait.Clean || len(res.WaitingThreads) != 0 || res.AnsweredUnresolved != 0 {
+		t.Errorf("verdict %q, waiting %+v, answered %d; want clean with both left out", res.Verdict, res.WaitingThreads, res.AnsweredUnresolved)
+	}
+}
+
+func TestABotViewersReplyAnswersAThreadUnderEitherLoginForm(t *testing.T) {
+	for _, tc := range []struct {
+		viewer, last string
+		answered     int
+	}{
+		{"helper[bot]", "Helper", 1},
+		{"helper[bot]", "helper[bot]", 1},
+		{"helper", "helper[bot]", 0},
+		{"helper[bot]", "", 0},
+	} {
+		reader := &fakeReader{login: tc.viewer, states: []state{{
+			pr:      open(headA),
+			runs:    []githubapp.CheckRun{run("build", "completed", "success")},
+			threads: []githubapp.ReviewThread{{Path: "calc.go", RootAuthor: "alice", LastAuthor: tc.last}},
+		}}}
+		res := wait(t, reader, newClock())
+		if res.AnsweredUnresolved != tc.answered || len(res.WaitingThreads) != 1-tc.answered {
+			t.Errorf("viewer %q, last %q: answered %d, waiting %+v", tc.viewer, tc.last, res.AnsweredUnresolved, res.WaitingThreads)
+		}
+	}
+}
+
 func TestALyditeMutantThreadNeedsActionThroughLyditesFailingCheckAndNeverAsAWaitingThread(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:       open(headA),

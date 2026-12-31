@@ -126,7 +126,10 @@ const (
 		"An unresolved review thread is answered when its latest comment was\n" +
 		"written by the account the token belongs to, and waiting otherwise,\n" +
 		"outdated or not; a thread whose latest author is a deleted account is\n" +
-		"waiting. Answered threads are counted and never hold the wait. A thread on\n" +
+		"waiting. A bot's account matches as <slug>[bot] or <slug>. A thread the\n" +
+		"--lydite-app App's bot both opened and spoke last on, under either of those\n" +
+		"logins, is left out: lydite's check decides for it.\n" +
+		"Answered threads are counted and never hold the wait. A thread on\n" +
 		"which the review loop asked its owner a question is never waiting: it is an\n" +
 		"open question until `agtk code-review answers --apply` applies the answer,\n" +
 		"whatever was replied on it, and counts as answered after. Which threads those\n" +
@@ -186,7 +189,7 @@ const (
 	prWaitJSONUsage      = "emit the verdict as one JSON object on stdout"
 	prWaitFailFastUsage  = "end at the first poll that finds a failure, a waiting thread or an open question, even with checks still running"
 	prWaitReferralUsage  = "hold the wait while lydite/referral is pending, until a person clears it or the cap passes"
-	prWaitLyditeAppUsage = "the slug of the GitHub App that writes lydite's results comment; only a comment by <slug>[bot] is read"
+	prWaitLyditeAppUsage = "the slug of lydite's GitHub App; only a results comment by <slug>[bot] is read, and threads wholly by <slug>[bot] or <slug> are left out"
 	prWaitDefaultPoll    = 5 * time.Minute
 	prWaitDefaultCap     = 2 * time.Hour
 )

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -36,7 +37,8 @@ type fakeReader struct {
 	// shas are the commits the check reads were asked about.
 	shas []string
 	// viewerErrs fail the viewer reads in turn; once they run out the viewer
-	// read answers viewer.
+	// read answers login, or viewer when login is empty.
+	login       string
 	viewerErrs  []error
 	viewerCalls int
 }
@@ -81,7 +83,7 @@ func (f *fakeReader) ReadViewer(context.Context) (string, error) {
 	if f.viewerCalls <= len(f.viewerErrs) {
 		return "", f.viewerErrs[f.viewerCalls-1]
 	}
-	return viewer, nil
+	return cmp.Or(f.login, viewer), nil
 }
 
 // fakeClock advances only when slept on.
