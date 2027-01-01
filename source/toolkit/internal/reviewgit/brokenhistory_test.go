@@ -12,9 +12,9 @@ func TestAHistoryDamagedBetweenTwoHeldCommitsIsAFailedRead(t *testing.T) {
 	r := Repo{Dir: t.TempDir()}
 	gitIn(t, r.Dir, "init", "--quiet")
 	tree := gitIn(t, r.Dir, "write-tree")
-	one := gitIn(t, r.Dir, "commit-tree", tree, "-m", "one")
-	two := gitIn(t, r.Dir, "commit-tree", tree, "-m", "two", "-p", one)
-	three := gitIn(t, r.Dir, "commit-tree", tree, "-m", "three", "-p", two)
+	one := gitIn(t, r.Dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-m", "one")
+	two := gitIn(t, r.Dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-m", "two", "-p", one)
+	three := gitIn(t, r.Dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-m", "three", "-p", two)
 	if held, err := r.InHistory(one, three); !held || err != nil {
 		t.Fatalf("with every commit held, InHistory = %v, %v", held, err)
 	}
