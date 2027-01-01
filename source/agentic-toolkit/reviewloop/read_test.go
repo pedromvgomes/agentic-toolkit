@@ -123,6 +123,24 @@ func TestAPhaseIsCleanOnlyAtTheHeadItsLedgerReviewed(t *testing.T) {
 	}
 }
 
+// Only a capped phase names its unreviewed commits, so below the cap they are not
+// asked for: a history may be unable to list them.
+func TestAPhaseBelowItsCapReviewsAMovedHeadWithoutListingItsCommits(t *testing.T) {
+	one, two := commitAt(0), commitAt(1)
+	h := &asked{line: []string{one, two}}
+	l, _, err := Read(passedAt(t, one, nil), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := l.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["next"] != "review" || h.count["CommitsBetween"] != 0 {
+		t.Errorf("the phase is %v, and the commits were asked for %d times", out["next"], h.count["CommitsBetween"])
+	}
+}
+
 // A history that cannot answer is an error wherever it is asked. Taken for an
 // answer, each of these would have the phase lost, rejected or reviewed anew.
 func TestAQuestionTheHistoryCannotAnswerIsAnErrorAndNoState(t *testing.T) {
@@ -148,7 +166,7 @@ func TestAQuestionTheHistoryCannotAnswerIsAnErrorAndNoState(t *testing.T) {
 		{"a rejected report's head", "ResolveCommit", passedAt(t, one, openAt(one, false, rejected(one)))},
 		{"a rejected report's history", "IsAncestor", passedAt(t, one, openAt(one, false, rejected(one)))},
 		{"a commit that left", "ResolveCommit", passedAt(t, one, openAt(gone, false, rejected(gone)))},
-		{"the unreviewed commits", "CommitsBetween", passedAt(t, one, nil)},
+		{"the unreviewed commits", "CommitsBetween", passedAt(t, one, func(l obj) { l["max"] = 1 })},
 		{"the stopped pull request", "PullRequestHead", passedAt(t, gone, stop)},
 	} {
 		decide := func(h *asked) (obj, string, error) {

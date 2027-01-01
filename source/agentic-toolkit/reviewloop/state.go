@@ -293,14 +293,14 @@ func (l *Ledger) State() (ledgerdoc.Obj, error) {
 	}
 	cleanAt := ledgerdoc.AsString(pass["head_after"])
 	if current != cleanAt {
+		if passes(ledger) < max {
+			return obj{"next": "review", "base": cleanAt, "head": current, "reopened": true, "clean_at": cleanAt}, nil
+		}
 		unreviewed, err := l.history.CommitsBetween(cleanAt, current)
 		if err != nil {
 			return nil, err
 		}
-		if passes(ledger) >= max {
-			return obj{"next": "capped", "unreviewed": ledgerdoc.StrsToAny(unreviewed), "clean_at": cleanAt}, nil
-		}
-		return obj{"next": "review", "base": cleanAt, "head": current, "reopened": true, "clean_at": cleanAt}, nil
+		return obj{"next": "capped", "unreviewed": ledgerdoc.StrsToAny(unreviewed), "clean_at": cleanAt}, nil
 	}
 	left, settled := map[string]bool{}, cleared(ledger)
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {

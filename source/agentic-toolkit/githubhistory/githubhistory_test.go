@@ -94,7 +94,8 @@ func TestAPhaseIsCleanOnlyAtTheHeadItsLedgerReviewed(t *testing.T) {
 		{"no ledger and no access", pr, map[string]reply{ledgerAt: {404, ""}, headAt: {404, ""}}, "", "", ""},
 		{"a comparison that failed", pr, map[string]reply{ancestry(one, one): {500, ""}}, "", "", ""},
 		{"access lost after the head", pr, map[string]reply{ancestry(one, one): {404, ""}, "commits/" + one: {404, ""}}, "", "", ""},
-		{"commits that cannot be listed", pr, map[string]reply{headAt: ref(two), ancestry(one, two): compared("ahead"),
+		{"commits that cannot be listed", pr, map[string]reply{ledgerAt: {200, strings.Replace(passedAt(one).body, `"max":5`, `"max":1`, 1)},
+			headAt: ref(two), ancestry(one, two): compared("ahead"),
 			"compare/" + one + "..." + two + "?per_page=100&page=1": {200, `{"total_commits":2,"commits":[]}`}}, "", "", ""},
 	} {
 		if c.change == nil {
@@ -104,9 +105,6 @@ func TestAPhaseIsCleanOnlyAtTheHeadItsLedgerReviewed(t *testing.T) {
 			if _, ok := c.change[at]; !ok {
 				c.change[at] = r
 			}
-		}
-		if c.next == "review" && c.ledger == "" {
-			c.change["compare/"+one+"..."+two+"?per_page=100&page=1"] = reply{200, `{"total_commits":1,"commits":[{"sha":"` + two + `"}]}`}
 		}
 		a := &answers{replies: c.change}
 		state, head, err := Status(context.Background(), a.client(), c.pr)
