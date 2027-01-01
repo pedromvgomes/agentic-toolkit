@@ -24,3 +24,7 @@
 # Locally built agtk, used by .gt.yaml to sync this repo with its own build.
 /.gt/
 /.agentic-toolkit/lock.yaml
+
+# Go workspace files, written by toleo init
+/go.work
+/go.work.sum

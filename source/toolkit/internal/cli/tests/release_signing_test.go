@@ -2,6 +2,7 @@ package tests
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,12 +91,12 @@ func stepIndex(steps []workflowStep, want ...string) int {
 
 func TestToleo_ReleasesTheToolkitModuleAsAssetsUnderBareVersionTags(t *testing.T) {
 	cfg := loadToleoConfig(t)
-	if len(cfg.Modules) != 1 {
-		t.Fatalf(".toleo.yaml lists %d modules, want 1: %+v", len(cfg.Modules), cfg.Modules)
+	want := []toleoModule{
+		{Path: "source/toolkit", Language: "go", TagPrefix: "", Distribution: "assets"},
+		{Path: "source/agentic-toolkit", Language: "go", Distribution: "registry"},
 	}
-	want := toleoModule{Path: "source/toolkit", Language: "go", TagPrefix: "", Distribution: "assets"}
-	if got := cfg.Modules[0]; got != want {
-		t.Errorf("module = %+v, want %+v", got, want)
+	if !slices.Equal(cfg.Modules, want) {
+		t.Errorf("modules = %+v, want %+v", cfg.Modules, want)
 	}
 }
 
