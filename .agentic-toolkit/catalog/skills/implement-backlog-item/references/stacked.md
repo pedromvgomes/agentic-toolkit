@@ -184,7 +184,7 @@ step 9 goes back to "A pull request that is already open".
 
 ### The move
 
-It replaces "Bring the branch up to its source", in `SKILL.md` and `references/rebase.md`. With the item's
+It replaces "Bring the branch up to its source", in `SKILL.md` and `references/update.md`. With the item's
 pull request open, skip it.
 
 First take `$base_commit` and the list of commits from "The item's own commits". Then:
@@ -196,8 +196,8 @@ git fetch origin &&
   { [ -z "$pushed" ] || git merge-base --is-ancestor "$pushed" "$branch"; }
 ```
 
-A remote branch that is no ancestor of the local one holds commits this run lacks → the **stop** of
-`rebase.md`. `$now` equal to `$base_commit` → there is nothing to move: write `$base` into the `Base:` line and
+A remote branch that is no ancestor of the local one holds commits this run lacks → **stop**:
+somebody else's work is on it. `$now` equal to `$base_commit` → there is nothing to move: write `$base` into the `Base:` line and
 `$now` into `Last checked`, and go on to the suites.
 
 Otherwise save what an earlier review left open, for the report. It fails when this clone has no ledger,
@@ -217,14 +217,17 @@ git rebase --onto "origin/$base" "$base_commit" "$branch" &&
 `$base_commit` is the old end of the work below, so this holds whether the branch below grew, was rewritten, or
 was squashed into `$source`. Naming anything else there replays the work below a second time.
 
-Conflicts are handled as `rebase.md` says, its stop included. The new list must have the subjects of the old
+A rebase whose conflicts resolve without choosing between the two sides (both sides' changes kept) is
+completed. A conflict that needs a judgement about which side wins → `git rebase --abort` and **stop**. With
+`AGTK_ASK_TOOL` set, that stop is asked before the abort, as "An asked stop" in `references/stopping.md` says. The new list must have the subjects of the old
 one, in the same order; otherwise **stop** without a push. Then move the remote branch, where there is one:
 
 ```bash
 [ -z "$pushed" ] || git push --force-with-lease="$branch:$pushed" origin "$branch"
 ```
 
-The lease is pinned to the tip read before the rebase, for the reason `rebase.md` gives. A refused push →
+The lease is pinned to the tip read before the rebase: a bare `--force-with-lease` compares against the
+remote-tracking ref the fetch has just moved, and so always matches. A refused push →
 **stop**, with the progress comment as it was, so it still describes the branch the remote holds. Once the
 push is through, write the new ids into the table, `$base` at `$now` into the `Base:` line and `$now` into
 `Last checked`, as one write. When `$base` is `$source`, the `Source:` line gets `$now` too.

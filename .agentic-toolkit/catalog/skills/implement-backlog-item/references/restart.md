@@ -23,7 +23,7 @@ git check-ref-format --branch "$branch"
 git fetch origin
 ```
 
-A comment decides which remote branch this run commits to, rebases and force-pushes, so the name
+A comment decides which remote branch this run commits to and, in a stacked run, force-pushes, so the name
 must be one a fresh start of this item would have derived. A name outside that pattern, or the
 source itself, is **stop** (`agtk:needs-human`) however trusted its author: the branch of
 another item, or the repository's own, is never this item's.
@@ -42,8 +42,8 @@ another item, or the repository's own, is never this item's.
 - Commits on the branch past the source that the table does not list (a run that committed and
   stopped before updating the comment) are matched to a task by subject, by the files
   `git show --stat <commit>` names against each task's boundary, and by the body's **State**
-  section. `git log --reverse --first-parent --format='%h %s' "origin/$source..HEAD"` lists them;
-  `--first-parent` keeps a merged-in commit off the list. Where the match is not clear — a commit
+  section. `git log --reverse --first-parent --no-merges --format='%h %s' "origin/$source..HEAD"` lists
+  them; the two flags keep a merge commit and what it brought in off the list. Where the match is not clear — a commit
   spanning two tasks, a task half-done, commits the body does not account for — **stop**: the
   resumption point is a person's call. Interactive, show the match and wait for a yes.
 
@@ -165,8 +165,8 @@ agtk code-review loop status --phase local   # or --phase pr
   step recorded and no report refused, holding open a step that began at such a commit — is replaced by
   `begin`. A phase its owner stopped is not lost to a rewrite of the pull request's branch. A `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
   report, and unattended the closing or stop comment, says the ledger was lost and the phase
-  restarted. A rebase at step 7 rewrites every head the `local` ledger recorded, so a restart
-  whose source moved always restarts that phase. The `pr` ledger is not lost that way: once the
-  pull request is open, the branch is brought current by a merge, never a rebase, unless GitHub rewrites
-  a stacked branch (`references/stacked.md`). A `pr` ledger lost another way restarts the pass count,
+  restarted. A merge of the source keeps every head a ledger recorded. A stacked run's move
+  rewrites every head the `local` ledger recorded, so that phase restarts. The `pr` ledger is not lost
+  that way: once the pull request is open, the branch is brought current by a merge, never a rebase, unless
+  GitHub rewrites a stacked branch (`references/stacked.md`). A `pr` ledger lost another way restarts the pass count,
   never the range: the engine chooses what each pull request review reads ("On a pull request" in `triage.md`).

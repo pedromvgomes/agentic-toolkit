@@ -161,9 +161,9 @@ re-queues the item once the stop is dealt with.
 | 6 | an implementer reports `blocked` for want of something the body should have said: a file, a fact or a decision | `agtk:needs-info` | the task, and what the implementer said it would need | stop |
 | 6 | an implementer reports `blocked` for any other reason | `agtk:needs-human` | the task, and what the implementer said it would need | ask |
 | 6 | a task sent back twice without converging | `agtk:failed` | the task, and what was wrong each time | stop |
-| 7 | the rebase onto the source needs a judgement about which side wins | `agtk:needs-human` | the branch, the source's new head, and the files in conflict | ask |
-| 7 | after the rebase, the remote refuses its `--force-with-lease` push | `agtk:needs-human` | the branch, the source's new head, and the commits the remote holds | stop |
-| 7 | the remote holds a commit the local branch lacks, or the commit count does not match after the rebase | `agtk:needs-human` | the branch, and the commits that do not match | stop |
+| 7 | bringing the branch up to its source, or the stacked move, needs a judgement about which side wins | `agtk:needs-human` | the branch, the source's new head, and the files in conflict | ask |
+| 7 | the remote refuses the push of the updated branch, the stacked move's `--force-with-lease` push included | `agtk:needs-human` | the branch, the source's new head, and the commits the remote holds | stop |
+| 7 | the remote holds a commit the local branch lacks, or the commit subjects do not match after the stacked move | `agtk:needs-human` | the branch, and the commits that do not match | stop |
 | 7 | `--build-only`: the review ends left for a person | `agtk:needs-human` | each such finding's file and line, never its text | stop |
 | 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked | ask |
 | 8 | stacked: another pull request is above the named one, which is still open, before this one is opened | `agtk:needs-human` | the named pull request and each one above it | stop |

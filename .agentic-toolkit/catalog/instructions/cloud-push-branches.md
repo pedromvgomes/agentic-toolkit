@@ -10,8 +10,8 @@ The branch a cloud session is assigned is the default for work that names no bra
 maintainer gives explicit permission to push to these branches too, without asking:
 
 - a backlog item's branch, `feat/backlog-<number>-*`, as the skill names it or the item's
-  progress comment records it. After a rebase, a skill's `--force-with-lease` push to it is
-  included.
+  progress comment records it. In a stacked run (`--stack-on`), which rebases that branch, a
+  skill's `--force-with-lease` push to it is included.
 - `agtk-state`, where the review loop keeps its ledger.
 - `mockups`, where a Feature's mockups are published.
 

@@ -249,7 +249,7 @@ func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
 		steps[len(steps)-1].(map[string]any)["head_before"] = unknown
 	})
 	res := r.run(func(o Options) (int, error) { return reviewloop.Status(o, "local") })
-	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-list --reverse --end-of-options "+unknown+".."+fix+": ") || res.stdout != "" {
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-list --reverse --first-parent --end-of-options "+unknown+".."+fix+": ") || res.stdout != "" {
 		t.Errorf("status of a capped phase whose last pass began at an unknown commit exited %d:\n%s%s", res.code, res.stdout, res.stderr)
 	}
 }
