@@ -35,13 +35,11 @@ before writing about any of those concepts. Terms there are precise and words li
 - **Full check** (fmt + vet + test + gofmt cleanliness): `make check`
 
 Requires Go 1.26+. There are two Go modules, `source/toolkit` (`agtk`) and `source/agentic-toolkit`
-(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`. The
-Makefile needs `toleo` to write `go.work`: when the file is missing, every target that depends on it
-runs `toleo init`. Without the workspace, `agtk` builds against the released library its `go.mod`
-requires, not the one in the tree. `make install` does not depend on `go.work`: it uses it when it is
-there, and otherwise builds from `go.mod` alone, which works only when that library version holds
-all the library code `agtk` uses. Between releases it may not, and then `toleo init` has to run first.
-`go.work` is never committed.
+(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`.
+`go.work` joins them, so `agtk` builds against the library in the tree. This repository commits it,
+which is an exception to toleo's default of never committing it; `go.work.sum` stays ignored. A new
+Go module, or a newer `go` version in either `go.mod`, is added to `go.work` by hand, since
+`toleo init` leaves a tracked one alone. A release pull request adds versioned `replace` lines to it.
 
 lydite (`.lydite/components.yml`) has three components: the two Go modules and the Worker.
 

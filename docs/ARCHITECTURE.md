@@ -20,7 +20,7 @@ There are two Go modules. `source/toolkit/` is `agtk`; packages below are in its
 The library's `github` package is the access to GitHub (a transport, a client that
 reads and one that writes labels), and its `backlog` package lists, verifies and moves backlog items.
 `agtk` may depend on the library, never the reverse. The two are versioned and released apart, and build
-together through the `go.work` that `toleo init` generates. (ADR 0078)
+together through the committed `go.work`. (ADR 0078)
 
 The usage ingest server is `source/worker/`, a TypeScript Cloudflare Worker over a D1 database, with its
 own npm scripts, tests and migrations. It shares no code with the Go modules.

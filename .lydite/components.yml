@@ -14,28 +14,10 @@ components:
     dir: source/toolkit
     runner: go-test
     args: ["./..."]
-    # Writes go.work, which is never committed, with `toleo init` from the repository root. A
-    # lydite job has no toleo, so there it is built from a pinned commit of its source.
-    setup: &workspace
-      - |
-        cd ../.. &&
-        if command -v toleo >/dev/null 2>&1; then
-          toleo init
-        else
-          src=$(mktemp -d) &&
-          git -C "$src" init -q &&
-          git -C "$src" fetch -q --depth 1 https://github.com/pedromvgomes/toleo 542958908c5c645d715df81fe1200b6cbb2d2b45 &&
-          git -C "$src" checkout -q FETCH_HEAD &&
-          GOWORK=off go -C "$src/source/toleo" build -o "$src/toleo" ./cmd/toleo &&
-          "$src/toleo" init
-        fi
-    setup_before_scan: true
   - name: agentic-toolkit
     dir: source/agentic-toolkit
     runner: go-test
     args: ["./..."]
-    setup: *workspace
-    setup_before_scan: true
   # lydite scans and licence-checks the Worker; with no runner it runs no suite
   # here, and the Worker's tests run from its own npm scripts.
   - name: worker
