@@ -8,14 +8,20 @@ Terms in bold are defined in [CONTEXT.md](../CONTEXT.md), and the reasons are in
 `agtk` turns shared agent definitions into the files a coding agent reads. A repository commits an
 **Entry manifest** naming **Stack**s; `agtk` resolves them to pinned commits, merges their
 **Definition**s, and an **Adapter** per **Platform** writes the result. The same binary keeps a memory
-store in the repository and drives a multi-model code review. This repository holds both the binary and
-the catalog of definitions it is most often used with.
+store in the repository and drives a multi-model code review. This repository holds the binary, a Go
+library of the rules it shares with the Factory's server, and the catalog of definitions the binary is
+most often used with.
 
 ## Code map
 
-Everything in Go is under `source/toolkit/`; packages below are in its `internal/`. The usage ingest
-server is `source/worker/`, a TypeScript Cloudflare Worker over a D1 database, with its own npm
-scripts, tests and migrations. It shares no code with the Go module.
+There are two Go modules. `source/toolkit/` is `agtk`; packages below are in its `internal/`.
+`source/agentic-toolkit/` is the library, `go.vipengele.org/agentic-toolkit`: the Factory's rules that
+`agtk` and the Factory's server share, public because no other module can import an `internal/` package.
+`agtk` may depend on the library, never the reverse. The two are versioned and released apart, and build
+together through the `go.work` that `toleo init` generates. (ADR 0078)
+
+The usage ingest server is `source/worker/`, a TypeScript Cloudflare Worker over a D1 database, with its
+own npm scripts, tests and migrations. It shares no code with the Go modules.
 
 ```mermaid
 flowchart LR
@@ -48,7 +54,7 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
 | `sessionreg` | the one client of the collector's loopback port: probe, registration and prompt report, and the wire bodies both ends name | nothing internal |
 
-Outside the Go module: `.agentic-toolkit/catalog/` is what this repository publishes,
+Outside the Go modules: `.agentic-toolkit/catalog/` is what this repository publishes,
 `.agentic-toolkit/definitions/` is what only it uses, and `contracts/usage-ingest/` is the contract with
 the ingest server.
 
@@ -56,6 +62,10 @@ the ingest server.
 
 Tests named here are in `source/toolkit/internal/cli/tests/`.
 
+- **Invariant:** the library imports nothing of `agtk`'s module, reads no environment variable or file,
+  starts no program and prints nothing; its caller gives it its access to GitHub. (ADR 0078,
+  `TestTheLibraryReadsStartsAndPrintsNothing`, which judges the library's own files, not its
+  dependencies)
 - **Invariant:** only `curator` and `reviewrun` start a model. Every other command works with no model
   provider installed. (ADR 0002, `TestADriverIsConstructedOnlyWhereAModelIsInvoked`)
 - **Invariant:** a package that starts a model cannot import `githubapp`. A model proposes and `agtk`
@@ -103,6 +113,7 @@ What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
 ## What this is not
 
 - Not a service: nothing here is deployed. The ingest server is a Worker whose place is `source/worker/`,
-  outside the Go module.
-- Not an importable Go library: every package is `internal/`.
+  outside the Go modules.
+- `agtk` is not an importable Go library: every package of its module is `internal/`. What another
+  program imports is in the library module.
 - Not a runner of workflow definitions: it validates and prints them. (ADR 0031)
