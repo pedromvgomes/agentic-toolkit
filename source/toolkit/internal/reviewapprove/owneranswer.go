@@ -53,9 +53,8 @@ func (a OwnerAnswer) refusal(number int, finding string) Refusal {
 // to, by fingerprint.
 //
 // It is read from the threads and from nothing else: a relay that approves reads no
-// loop's state, and anybody who can push can write that. An answer older than a
-// reply whose author's access cannot be read, and one on a thread that was not read
-// whole, is no answer: approval refuses on what it did not see.
+// loop's state, and anybody who can push can write that. An answer on a thread that
+// was not read whole is no answer: approval refuses on what it did not see.
 func readOwnerAnswers(ctx context.Context, threads []github.AnsweredThread, perms reviewanswers.PermissionReader) map[string]OwnerAnswer {
 	perms = reviewanswers.ReadPermissionsOnce(perms)
 	out := map[string]OwnerAnswer{}
@@ -74,11 +73,10 @@ func readOwnerAnswers(ctx context.Context, threads []github.AnsweredThread, perm
 			a.Clears = reviewanswers.OptionCleared
 		}
 		answer, refused := reviewanswers.ReadAnswer(ctx, ref.Options, thread.Replies, "", perms)
-		unread := slices.ContainsFunc(refused, func(r reviewanswers.RefusedReply) bool { return r.Unreadable != nil })
 		switch {
 		case thread.Truncated:
 			a.Why = fmt.Sprintf("since its thread holds more than the %d comments that are read, so delete some of them first", github.CommentsPerThread)
-		case answer != nil && !unread:
+		case answer != nil:
 			a.Option = answer.Option
 		case len(refused) > 0:
 			a.Why = "since " + refused[0].Reason

@@ -13,6 +13,8 @@ import (
 
 	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -545,26 +547,36 @@ func TestAnswersSaysWhatFailed(t *testing.T) {
 	}
 }
 
-// A reply whose author's access GitHub does not give is listed. It is no answer and
-// hides no older one, and the command fails only while its question waits.
-func TestAReplyThatCannotBeConfirmedIsListedAndHidesNothing(t *testing.T) {
+// A reply whose author's access GitHub does not give is listed, and may be the
+// owner's newest decision. Its question waits and the command fails until that access
+// is read or a newer reply decides.
+func TestAReplyThatCannotBeConfirmedKeepsItsQuestionWaiting(t *testing.T) {
 	t.Parallel()
 	a := askedBug(t)
 	a.unreadable = map[string]bool{"agent": true}
-	a.reply("agent", "agtk: stop", 1)
+	a.reply("owner", "agtk: defer", 1)
+	a.reply("agent", "agtk: stop", 2)
 	const listed = "whether agent can push to the repository could not be read: https://github.test/c/agent-"
 	for _, apply := range []bool{false, true} {
 		out, err := a.answersWith(apply, a.seam())
-		if err == nil || !strings.Contains(err.Error(), a.id) || !strings.Contains(out, listed+"1") || !strings.Contains(out, "no answer yet: "+a.id) {
+		if err == nil || !strings.Contains(err.Error(), a.id) || !strings.Contains(out, listed+"2") || !strings.Contains(out, "no answer yet: "+a.id) {
 			t.Errorf("apply %v: answers says %v:\n%s", apply, err, out)
 		}
 	}
 	a.wantUntouched("an unconfirmed reply", "")
-	a.reply("owner", "agtk: defer", 2)
-	a.reply("agent", "agtk: stop", 3)
+	a.unreadable = nil
 	out := a.apply()
-	if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "defer" || !strings.Contains(out, listed+"3") {
-		t.Errorf("applied %+v:\n%s", answers, out)
+	if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "stop" || answers[0].By != "agent" {
+		t.Errorf("once the access is read, applied %+v:\n%s", answers, out)
+	}
+
+	b := askedBug(t)
+	b.unreadable = map[string]bool{"agent": true}
+	b.reply("agent", "agtk: stop", 1)
+	b.reply("owner", "agtk: defer", 2)
+	out = b.apply()
+	if _, answers := b.phase(); len(answers) != 1 || answers[0].Option != "defer" {
+		t.Errorf("a newer answer applied %+v:\n%s", answers, out)
 	}
 }
 
@@ -585,6 +597,38 @@ func TestAnAnswerIsAppliedBesideAReplyThatCannotBeConfirmed(t *testing.T) {
 	if _, answers := a.phase(); len(answers) != 1 || answers[0].Question != a.id || len(a.posts) != 0 {
 		t.Errorf("applied %+v and wrote %v:\n%s", answers, a.posts, out)
 	}
+}
+
+// A ledger that is not saved does not hide the access that could not be read, which
+// fails the next run as well.
+func TestALedgerThatIsNotSavedStillReportsTheUnreadAccess(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.unreadable = map[string]bool{"agent": true}
+	a.threads[1].replies = []askReply{{who: "owner", body: "agtk: defer", minute: 1}}
+	a.threads[2].replies = []askReply{{who: "agent", body: "agtk: defer", minute: 2}}
+	store := loopstate.Open(reviewgit.Repo{Dir: a.p.otherMachine()})
+	a.after = func(call string) {
+		if call != "GET /pulls/7/comments" {
+			return
+		}
+		a.after = nil
+		data, _, err := store.Read("feature/x")
+		if err == nil {
+			err = store.Write("feature/x", append(data, '\n'))
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	out, err := a.answersWith(true, a.seam())
+	if err == nil || !strings.Contains(err.Error(), "no answer was applied: ") || !strings.Contains(err.Error(), "whether agent can push") {
+		t.Errorf("answers gave %v:\n%s", err, out)
+	}
+	a.wantUntouched("a ledger that is not saved", out)
 }
 
 // Anybody can talk on a public pull request, so an answer may be far down its

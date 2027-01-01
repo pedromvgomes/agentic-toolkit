@@ -45,9 +45,9 @@ const (
 		"kept for.\n" +
 		"\n" +
 		"Exit status: 0 every answer was read, 1 something could not be read or\n" +
-		"written, or there is no ledger, 2 a usage error. A reply whose author's\n" +
-		"access could not be read is such a failure while its question waits; the\n" +
-		"answers that could be read are applied all the same."
+		"written, or there is no ledger, 2 a usage error. A question waits while the\n" +
+		"access of a reply's author, newer than any answer, could not be read. That\n" +
+		"exits 1 with the answers to the other questions applied: run it again."
 	codeReviewAnswersPRUsage    = "pull request whose owner was asked"
 	codeReviewAnswersApplyUsage = "write each answer's effect to the ledger; without it, only say what would be written"
 )
@@ -93,17 +93,13 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	}
 	defer ledger.Release()
 	waiting, unread, err := applyAnswers(ctx, env, ledger, asking, apply, read)
-	if err != nil {
-		return err
+	if err == nil && apply {
+		if err = ledger.Save(); err != nil {
+			err = fmt.Errorf("no answer was applied: %w", err)
+		}
 	}
-	if !apply {
-		return unread
-	}
-	if err := ledger.Save(); err != nil {
-		return fmt.Errorf("no answer was applied: %w", err)
-	}
-	if waiting || len(ledger.Questions()) == 0 {
-		return unread
+	if err != nil || !apply || waiting || len(ledger.Questions()) == 0 {
+		return errors.Join(err, unread)
 	}
 	return unlabelNeedsHuman(ctx, env, read, seam)
 }
@@ -132,7 +128,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 	decisions, waiting, err := reviewpost.DecideAnswers(ctx, ledger.Ledger, asking, threads, read.reader)
 	for _, d := range decisions {
 		printDecision(env, d, verb, read.pr.Number)
-		if !waiting || d.Answer != nil {
+		if !waiting {
 			continue
 		}
 		for _, r := range d.Refused {

@@ -42,11 +42,10 @@ type PermissionReader interface {
 }
 
 // ReadPermissionsOnce is perms asked once for each account, so that the number of
-// replies an account writes does not set the number of requests. It keeps whatever
-// the read gave, a failure included: a read that fails for an account's newer reply
-// and succeeds for its older one would count an answer the account has replaced. It
-// keeps them for as long as it is used, so one command or approval takes its own,
-// and the next reads afresh. It is not safe for concurrent use.
+// replies an account writes does not set the number of requests. It keeps a
+// permission and ErrNotFound; any other error is no answer, and the account is asked
+// about again. It keeps them for as long as it is used, so one command or approval
+// takes its own. It is not safe for concurrent use.
 func ReadPermissionsOnce(perms PermissionReader) PermissionReader {
 	return &permissionMemo{perms: perms, seen: map[string]permissionAnswer{}}
 }
@@ -56,8 +55,7 @@ type permissionMemo struct {
 	seen  map[string]permissionAnswer
 }
 
-// permissionAnswer is what one read of a permission gave: the permission, or the
-// error in place of it.
+// permissionAnswer is a permission, or the ErrNotFound given for one.
 type permissionAnswer struct {
 	perm github.Permission
 	err  error
@@ -69,7 +67,9 @@ func (m *permissionMemo) ReadPermission(ctx context.Context, login string) (gith
 		return a.perm, a.err
 	}
 	perm, err := m.perms.ReadPermission(ctx, login)
-	m.seen[key] = permissionAnswer{perm, err}
+	if err == nil || errors.Is(err, github.ErrNotFound) {
+		m.seen[key] = permissionAnswer{perm, err}
+	}
 	return perm, err
 }
 
@@ -87,19 +87,20 @@ type RefusedReply struct {
 	Reply  github.ThreadReply
 	Reason string
 	// Unreadable is the failed read of the author's permission, when that is
-	// why.
+	// why. The reply may be the owner's decision, so its question has no answer.
 	Unreadable error
 }
 
 // ReadAnswer is the newest answer among replies, a question's own oldest first,
-// from an account that can push to the repository, and every newer reply that was
-// refused. The answer is nil when no reply counts. options is what the question
-// offers. app is the review App's login, and empty when ByViewer tells it.
+// from an account that can push to the repository, and every reply that was refused
+// on the way to it. The answer is nil when no reply counts. options is what the
+// question offers. app is the review App's login, and empty when ByViewer tells it.
 //
-// A reply from the App, from an account that cannot push, or from one whose
-// permission cannot be read is passed over: an older answer stands whatever such an
-// account writes after it. One from an account that can push replaces every answer
-// before it even when it names no option the question offers.
+// A reply from the App or from an account that cannot push is passed over: an older
+// answer stands whatever such an account writes after it. One from an account that
+// can push replaces every answer before it even when it names no option the question
+// offers. One whose author's permission cannot be read may do the same, so nothing
+// older is read and the question has no answer until that permission is read.
 func ReadAnswer(ctx context.Context, options []string, replies []github.ThreadReply, app string, perms PermissionReader) (*Answer, []RefusedReply) {
 	var refused []RefusedReply
 	for _, reply := range slices.Backward(replies) {
@@ -129,7 +130,7 @@ func ReadAnswer(ctx context.Context, options []string, replies []github.ThreadRe
 		case err != nil:
 			refuse("whether %s can push to the repository could not be read", reply.Author)
 			refused[len(refused)-1].Unreadable = err
-			continue
+			return nil, refused
 		case !slices.Contains(options, option):
 			refuse("the question offers %s, not %s", strings.Join(options, ", "), QuoteAnswer(option))
 			return nil, refused
@@ -163,9 +164,8 @@ type Decision struct {
 // A question's thread is the one the ledger names, never one that quotes it.
 //
 // The error joins every failed read of an account's permission. The decisions come
-// with it, for a caller that reports each refused reply: an Answer among them can be
-// older than a reply nobody could judge, so a caller that reports nothing takes none
-// of them.
+// with it, and each Answer among them stands: a question whose thread holds a reply
+// nobody could judge, newer than any answer, has none.
 func Decide(ctx context.Context, ledger *reviewloop.Ledger, asking Asking, threads []github.CommentThread, perms PermissionReader) (decisions []Decision, waiting bool, err error) {
 	perms = ReadPermissionsOnce(perms)
 	for _, q := range asking.Questions {

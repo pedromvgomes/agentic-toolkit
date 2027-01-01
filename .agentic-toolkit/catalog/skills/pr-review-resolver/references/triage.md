@@ -1197,6 +1197,11 @@ says. It reports, and does not apply, a reply from anybody else, one whose autho
 read, and an option the question does not offer; report each by its link. A question it calls `not asked`
 is on no thread: run `ask`. Applying twice changes nothing.
 
+Exit 1 with an error that says whether an account can push could not be read: that reply may be the
+newest decision, so its question still waits and no older answer to it is applied. The answers printed
+as `applied` are saved, unless the error also says none was. Run the command again. When it fails the
+same way, report the reply's link and the error, and go on with what `status` answers.
+
 | Answer | What it does | What the next pass does |
 |---|---|---|
 | `agtk: defer` | gives the phase the one pass it takes, never past ten | records it `deferred`, with its issue, and reverts nothing, as "Deferral" says |

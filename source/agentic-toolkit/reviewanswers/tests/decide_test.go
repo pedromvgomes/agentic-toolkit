@@ -50,16 +50,17 @@ func TestDecidingLeavesTheLedgerAsItIs(t *testing.T) {
 	}
 }
 
-// A reply nobody could judge may be the owner's, so an answer older than it comes
-// with an error.
+// A reply nobody could judge may be the owner's, so its question waits with an error
+// whatever was answered before it, and the answer to another question stands.
 func TestAnAccessThatCannotBeReadIsAnError(t *testing.T) {
-	ledger, asking := asked("a")
-	threads := []github.CommentThread{thread(1, github.ThreadReply{Author: "owner", Body: "agtk: defer"}, github.ThreadReply{Author: "ghost", Body: "agtk: stop"})}
-	decisions, _, err := reviewanswers.Decide(context.Background(), ledger, asking, threads, access{"owner": "write"})
+	ledger, asking := asked("a", "b")
+	threads := []github.CommentThread{thread(1, github.ThreadReply{Author: "owner", Body: "agtk: defer"}, github.ThreadReply{Author: "ghost", Body: "agtk: stop"}),
+		thread(2, github.ThreadReply{Author: "owner", Body: "agtk: defer"})}
+	decisions, waiting, err := reviewanswers.Decide(context.Background(), ledger, asking, threads, access{"owner": "write"})
 	if err == nil || !strings.Contains(err.Error(), "whether ghost can push") || !strings.Contains(err.Error(), "GitHub is down") {
 		t.Errorf("the failed read is reported as %v", err)
 	}
-	if len(decisions) != 1 || decisions[0].Answer == nil || len(decisions[0].Refused) != 1 {
-		t.Errorf("decided %+v", decisions)
+	if !waiting || len(decisions) != 2 || decisions[0].Answer != nil || len(decisions[0].Refused) != 1 || decisions[1].Answer == nil {
+		t.Errorf("decided %+v, waiting %v", decisions, waiting)
 	}
 }
