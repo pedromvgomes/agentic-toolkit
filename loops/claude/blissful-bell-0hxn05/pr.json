@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "2132b44081c4",
+      "head": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+      "pass": 1,
+      "step": "pass",
+      "time": "2027-01-01T07:52:14Z"
+    }
+  ],
   "branch": "claude/blissful-bell-0hxn05",
   "carried_in": [
     {
