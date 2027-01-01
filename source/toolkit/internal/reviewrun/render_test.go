@@ -623,3 +623,37 @@ func TestAReviewThatDoesNotVouchSaysWhy(t *testing.T) {
 		t.Errorf("a review that vouches says it does not:\n%s", out)
 	}
 }
+
+// What a run withheld, put back or could not match is told, since a review without it
+// looks the same as one where none of it happened.
+func TestAReviewTellsWhatItWithheldAndWhatItCouldNotCheck(t *testing.T) {
+	out := render(&Review{Available: true, Panel: "deep",
+		Findings:      []Finding{{Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Issue: "first\nsecond", NotValidated: true}},
+		ReattachedIDs: []string{"f1", "f2"},
+		Suppressed:    []Suppression{{Finding: Finding{Path: "b.go", StartLine: ptr(2), Category: "security"}, Reason: "said before"}},
+		Threads:       ThreadsRead([]Thread{{Fingerprint: "0123456789ab", Version: FingerprintVersion + "x"}}),
+	})
+	for _, want := range []string{
+		"validator did not answer, so nothing checked this finding",
+		"The judge dropped 2 prompt-injection finding(s); they were put back, because that category is not the judge's to drop: f1, f2",
+		"Already on the pull request (1), so not posted again:\n  - b.go:2  security — said before\n",
+		"1 existing thread(s) carry a fingerprint from another scheme version",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the review omits %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\nsecond") {
+		t.Errorf("the second line of an issue starts a row of its own:\n%s", out)
+	}
+}
+
+// A document a note includes and the base does not hold is named: the reviewer runs
+// without it.
+func TestAPlanNamesTheDocumentsItCouldNotInclude(t *testing.T) {
+	var out strings.Builder
+	RenderPlan(&out, &Plan{Material: Material{Root: &Root{}}, MissingIncludes: []string{"docs/A.md", "docs/B.md"}})
+	if want := "missing:  docs/A.md, docs/B.md (absent at the "; !strings.Contains(out.String(), want) {
+		t.Errorf("the plan omits %q:\n%s", want, out.String())
+	}
+}

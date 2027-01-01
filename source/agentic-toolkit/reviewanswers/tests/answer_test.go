@@ -190,3 +190,18 @@ func TestAQuestionIsNotAskedAfterItself(t *testing.T) {
 		}
 	}
 }
+
+// A direction with no word on how to fix the bug directs nothing, and it replaced
+// whatever was answered before it.
+func TestADirectionThatSaysNothingIsNoAnswer(t *testing.T) {
+	replies := []github.ThreadReply{{Author: "owner", Body: "agtk: stop"}, {Author: "owner", Body: "agtk: direct"}}
+	options := []string{reviewanswers.OptionDirect, reviewanswers.OptionStop}
+	answer, refused := reviewanswers.ReadAnswer(context.Background(), options, replies, "review-app", access{"owner": "write"})
+	if answer != nil || len(refused) != 1 || !strings.Contains(refused[0].Reason, "says how to fix the bug") {
+		t.Errorf("answered %+v, refused %+v", answer, refused)
+	}
+	replies[1].Body = "agtk: direct\nhold the lock"
+	if answer, _ := reviewanswers.ReadAnswer(context.Background(), options, replies, "review-app", access{"owner": "write"}); answer == nil || answer.How != "hold the lock" {
+		t.Errorf("a direction that says how gave %+v", answer)
+	}
+}

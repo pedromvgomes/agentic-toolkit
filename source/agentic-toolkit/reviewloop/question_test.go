@@ -178,3 +178,32 @@ func TestAFindingThePRPhaseAsksAboutHasAFingerprintAReviewWrites(t *testing.T) {
 		}
 	}
 }
+
+// A branch's state is read for the questions it asked. One about a step the loop does
+// not have waits for no answer, and state that is no ledger is refused by its branch.
+func TestTheQuestionsOfAStateAreReadWithNoneOfAnUnknownStepWaiting(t *testing.T) {
+	l := validLedger()
+	ask := func(id, step string, closed bool) obj {
+		return obj{"id": id, "pass": 1, "options": []any{"stop"}, "closed": closed, "step": step}
+	}
+	l["questions"] = []any{ask("aaaabbbb2222", "pass", false), ask("aaaabbbb3333", "fix", false), ask("aaaabbbb4444", "check", true),
+		obj{"id": "aaaabbbb5555", "pass": 1, "options": []any{"stop"}, "closed": false, "finding": "0123456789ab"}}
+	data, err := Encode(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	questions, err := ParseQuestions(data, "feat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var closed []bool
+	for _, q := range questions {
+		closed = append(closed, q.Closed)
+	}
+	if want := []bool{false, true, true, false}; !reflect.DeepEqual(closed, want) {
+		t.Errorf("the questions are closed %v, want %v", closed, want)
+	}
+	if got, err := ParseQuestions([]byte("{}"), "feat"); got != nil || err == nil || !strings.Contains(err.Error(), "state of feat is unreadable") {
+		t.Errorf("state that is no ledger gave %v, %v", got, err)
+	}
+}

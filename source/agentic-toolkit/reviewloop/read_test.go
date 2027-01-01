@@ -165,6 +165,8 @@ func TestAQuestionTheHistoryCannotAnswerIsAnErrorAndNoState(t *testing.T) {
 		})},
 		{"a rejected report's head", "ResolveCommit", passedAt(t, one, openAt(one, false, rejected(one)))},
 		{"a rejected report's history", "IsAncestor", passedAt(t, one, openAt(one, false, rejected(one)))},
+		{"an open step's head", "Head", passedAt(t, one, openAt(one, false, nil))},
+		{"a rejected step's head", "Head", passedAt(t, one, openAt(one, false, rejected(one)))},
 		{"a commit that left", "ResolveCommit", passedAt(t, one, openAt(gone, false, rejected(gone)))},
 		{"the unreviewed commits", "CommitsBetween", passedAt(t, one, func(l obj) { l["max"] = 1 })},
 		{"the stopped pull request", "PullRequestHead", passedAt(t, gone, stop)},
@@ -446,5 +448,30 @@ func TestStatusNamesCarriedAndAcceptedFindingsOnlyWhenItHoldsSome(t *testing.T) 
 	carried := status(func(l obj) { l["carried_in"] = []any{obj{"fingerprint": "fp"}} })
 	if got := ledgerdoc.AsList(carried["carried_in"]); len(got) != 1 {
 		t.Errorf("the carried findings are %v, want the one carried in", carried["carried_in"])
+	}
+}
+
+// The commits that left are listed from the history, and one that cannot list them
+// rejects no step for it.
+func TestCommitsThatLeftAndCannotBeListedAreAnError(t *testing.T) {
+	one, two, three := commitAt(0), commitAt(1), commitAt(2)
+	h := reset{&asked{line: []string{one, two, three}, fails: "CommitsBetween"}, two}
+	open := obj{"step": "pass", "pass": int64(1), "head": one, "violations": []any{obj{"head": three, "errors": []any{"wrong"}}}}
+	if st, err := New(obj{"max": int64(5), "open": open}, h).State(); !errors.Is(err, errUnreachable) || st != nil {
+		t.Errorf("the phase is %v, %v; want an error", st, err)
+	}
+}
+
+// A phase not begun says so, since its cap is still to be set.
+func TestStatusSaysThatAPhaseIsUnbegun(t *testing.T) {
+	for begun, want := range map[bool]any{false: "unbegun", true: nil} {
+		doc := obj{"max": int64(5), "carried_in": []any{obj{"fingerprint": "fp"}}}
+		if begun {
+			doc["steps"] = []any{step("pass", 1, "h", "h")}
+		}
+		out, err := New(doc, &asked{line: []string{"h"}}).Status()
+		if err != nil || out["ledger_state"] != want {
+			t.Errorf("a phase begun %v is %v, %v; want %v", begun, out["ledger_state"], err, want)
+		}
 	}
 }

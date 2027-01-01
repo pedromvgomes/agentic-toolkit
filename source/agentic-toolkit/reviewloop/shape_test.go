@@ -381,3 +381,26 @@ func TestAReviewsFingerprintsMustBeAListOfStrings(t *testing.T) {
 		}
 	}
 }
+
+// Each field the commands read without asking its type is held to one where the ledger
+// is read.
+func TestALedgerMissingAFieldOfANestedRecordIsUnreadable(t *testing.T) {
+	review := func() obj {
+		return obj{"head": someCommit, "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+	}
+	for want, mutate := range map[string]func(l obj){
+		"the ledger 'handed_over' is list":               func(l obj) { l["handed_over"] = []any{} },
+		"refused acceptance 0 has no 'time'":             func(l obj) { l["refused_acceptances"] = []any{obj{"fingerprint": "fp"}} },
+		"violation 0 has no 'at'":                        func(l obj) { l["open"].(obj)["violations"] = []any{obj{"head": someCommit}} },
+		"the open step 'findings' is list":               func(l obj) { l["open"].(obj)["findings"] = []any{} },
+		"step 0 'pass' is str":                           func(l obj) { l["steps"].([]any)[0].(obj)["pass"] = "1" },
+		"the open step review 'available' is str":        func(l obj) { r := review(); r["available"] = "yes"; l["open"].(obj)["reviewed"] = r },
+		"the open step review has no 'already_reviewed'": func(l obj) { r := review(); delete(r, "already_reviewed"); l["open"].(obj)["reviewed"] = r },
+	} {
+		l := validLedger()
+		mutate(l)
+		if err := checkShape(l); err == nil || err.Error() != want {
+			t.Errorf("checkShape = %v, want %q", err, want)
+		}
+	}
+}
