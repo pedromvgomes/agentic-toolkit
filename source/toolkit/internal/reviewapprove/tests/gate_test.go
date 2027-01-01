@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -23,9 +24,9 @@ const (
 
 // reviewOf builds a review this installation posted against head, carrying a
 // marker for the findings named.
-func reviewOf(complete bool, findings ...reviewrun.MarkedFinding) githubapp.SubmittedReview {
+func reviewOf(complete bool, findings ...reviewrun.MarkedFinding) github.SubmittedReview {
 	marker := reviewrun.ReviewMarker{Head: head, Complete: complete, Findings: findings}
-	return githubapp.SubmittedReview{
+	return github.SubmittedReview{
 		CommitSHA: head,
 		Body:      "## Review by `agtk`\n\n" + marker.Render() + "\n",
 		ByViewer:  true,
@@ -38,9 +39,9 @@ func answerable(fingerprint string, severity review.Severity) reviewrun.MarkedFi
 }
 
 // threadFor builds a resolved thread this installation opened for one finding.
-func threadFor(fingerprint string, replies ...githubapp.ThreadReply) githubapp.AnsweredThread {
-	return githubapp.AnsweredThread{
-		ReviewThread: githubapp.ReviewThread{
+func threadFor(fingerprint string, replies ...github.ThreadReply) github.AnsweredThread {
+	return github.AnsweredThread{
+		ReviewThread: github.ReviewThread{
 			Path:     "a.go",
 			Resolved: true,
 			Body:     "**RED — correctness**\n\noff by one\n\n" + reviewrun.FingerprintMarker(fingerprint) + "\n",
@@ -51,15 +52,15 @@ func threadFor(fingerprint string, replies ...githubapp.ThreadReply) githubapp.A
 }
 
 // marking is a reply that clears a finding, from an account that can push.
-func marking(reason string) githubapp.ThreadReply {
-	return githubapp.ThreadReply{
+func marking(reason string) github.ThreadReply {
+	return github.ThreadReply{
 		Body:              reviewapprove.Marking + ": " + reason,
-		AuthorAssociation: githubapp.AssociationOwner,
+		AuthorAssociation: github.AssociationOwner,
 	}
 }
 
 // gate runs the check over one pull request at the default floor.
-func gate(reviews []githubapp.SubmittedReview, threads []githubapp.AnsweredThread) []reviewapprove.Refusal {
+func gate(reviews []github.SubmittedReview, threads []github.AnsweredThread) []reviewapprove.Refusal {
 	return reviewapprove.Check(reviewapprove.Inputs{
 		Number: 7, Head: head, Floor: review.DefaultApprovalFloor,
 		Reviews: reviews, Threads: threads,
@@ -79,11 +80,11 @@ func missing(refusals []reviewapprove.Refusal) string {
 // is one of them failing.
 func TestAReviewedHeadWithEveryFindingAnsweredIsApproved(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true,
+		[]github.SubmittedReview{reviewOf(true,
 			answerable(red, review.SeverityRed),
 			answerable(green, review.SeverityGreen),
 		)},
-		[]githubapp.AnsweredThread{
+		[]github.AnsweredThread{
 			threadFor(red, marking("the caller guarantees the bound")),
 			threadFor(green),
 		},
@@ -97,7 +98,7 @@ func TestAReviewedHeadWithEveryFindingAnsweredIsApproved(t *testing.T) {
 // nothing else is knowable — and listing the threads it happens to carry
 // alongside that would suggest they were the obstacle.
 func TestAnUnreviewedHeadIsRefusedWithTheCommandThatWouldReviewIt(t *testing.T) {
-	refusals := gate(nil, []githubapp.AnsweredThread{threadFor(red)})
+	refusals := gate(nil, []github.AnsweredThread{threadFor(red)})
 	if len(refusals) != 1 {
 		t.Fatalf("an unreviewed head produced %d refusals:\n%s", len(refusals), missing(refusals))
 	}
@@ -115,7 +116,7 @@ func TestAnUnreviewedHeadIsRefusedWithTheCommandThatWouldReviewIt(t *testing.T) 
 func TestAMarkerInSomebodyElsesReviewIsNotBelieved(t *testing.T) {
 	forged := reviewOf(true)
 	forged.ByViewer = false
-	if refusals := gate([]githubapp.SubmittedReview{forged}, nil); len(refusals) != 1 {
+	if refusals := gate([]github.SubmittedReview{forged}, nil); len(refusals) != 1 {
 		t.Errorf("a marker written by another account was read as this installation's:\n%s", missing(refusals))
 	}
 }
@@ -125,7 +126,7 @@ func TestAMarkerInSomebodyElsesReviewIsNotBelieved(t *testing.T) {
 func TestAReviewOfAnEarlierHeadDoesNotCoverThisOne(t *testing.T) {
 	stale := reviewOf(true)
 	stale.CommitSHA = strings.Repeat("9", 40)
-	if refusals := gate([]githubapp.SubmittedReview{stale}, nil); len(refusals) != 1 {
+	if refusals := gate([]github.SubmittedReview{stale}, nil); len(refusals) != 1 {
 		t.Errorf("a review of another commit was accepted for this head:\n%s", missing(refusals))
 	}
 }
@@ -135,7 +136,7 @@ func TestAReviewOfAnEarlierHeadDoesNotCoverThisOne(t *testing.T) {
 func TestAMarkerNamingAnotherCommitIsNotAReviewOfThisHead(t *testing.T) {
 	edited := reviewOf(true)
 	edited.Body = strings.Replace(edited.Body, "head="+head, "head="+strings.Repeat("9", 40), 1)
-	if refusals := gate([]githubapp.SubmittedReview{edited}, nil); len(refusals) != 1 {
+	if refusals := gate([]github.SubmittedReview{edited}, nil); len(refusals) != 1 {
 		t.Errorf("a marker naming another commit was accepted:\n%s", missing(refusals))
 	}
 }
@@ -143,7 +144,7 @@ func TestAMarkerNamingAnotherCommitIsNotAReviewOfThisHead(t *testing.T) {
 // A run that could not reach a verdict found less than it would have. Reading
 // that as a clean review is the one thing approval must never do.
 func TestAReviewThatReachedNoVerdictDoesNotUnblockApproval(t *testing.T) {
-	refusals := gate([]githubapp.SubmittedReview{reviewOf(false)}, nil)
+	refusals := gate([]github.SubmittedReview{reviewOf(false)}, nil)
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, "did not reach a verdict") {
 		t.Errorf("a review with no verdict was accepted:\n%s", missing(refusals))
 	}
@@ -154,8 +155,8 @@ func TestAReviewThatReachedNoVerdictDoesNotUnblockApproval(t *testing.T) {
 // which is a different claim.
 func TestResolvingAThreadDoesNotClearTheFindingOnIt(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-		[]githubapp.AnsweredThread{threadFor(red)},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.AnsweredThread{threadFor(red)},
 	)
 	if len(refusals) != 1 {
 		t.Fatalf("a resolved thread with no marking produced %d refusals:\n%s", len(refusals), missing(refusals))
@@ -175,8 +176,8 @@ func TestAMarkingFromAnAccountWithoutWriteAccessClearsNothing(t *testing.T) {
 		reply := marking("I disagree")
 		reply.AuthorAssociation = association
 		refusals := gate(
-			[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-			[]githubapp.AnsweredThread{threadFor(red, reply)},
+			[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+			[]github.AnsweredThread{threadFor(red, reply)},
 		)
 		if len(refusals) != 1 {
 			t.Errorf("%s cleared a finding:\n%s", association, missing(refusals))
@@ -188,13 +189,13 @@ func TestAMarkingFromAnAccountWithoutWriteAccessClearsNothing(t *testing.T) {
 // one is somebody GitHub lets push.
 func TestAMarkingFromAnAccountThatCanPushClearsTheFinding(t *testing.T) {
 	for _, association := range []string{
-		githubapp.AssociationOwner, githubapp.AssociationMember, githubapp.AssociationCollaborator,
+		github.AssociationOwner, github.AssociationMember, github.AssociationCollaborator,
 	} {
 		reply := marking("the bound is guaranteed upstream")
 		reply.AuthorAssociation = association
 		refusals := gate(
-			[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-			[]githubapp.AnsweredThread{threadFor(red, reply)},
+			[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+			[]github.AnsweredThread{threadFor(red, reply)},
 		)
 		if len(refusals) != 0 {
 			t.Errorf("%s could not clear a finding:\n%s", association, missing(refusals))
@@ -204,10 +205,10 @@ func TestAMarkingFromAnAccountThatCanPushClearsTheFinding(t *testing.T) {
 
 // A marking with no reason is the click this asks for a sentence instead of.
 func TestAMarkingWithNoReasonClearsNothing(t *testing.T) {
-	bare := githubapp.ThreadReply{Body: reviewapprove.Marking, AuthorAssociation: githubapp.AssociationOwner}
+	bare := github.ThreadReply{Body: reviewapprove.Marking, AuthorAssociation: github.AssociationOwner}
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-		[]githubapp.AnsweredThread{threadFor(red, bare)},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.AnsweredThread{threadFor(red, bare)},
 	)
 	if len(refusals) != 1 {
 		t.Errorf("a marking carrying no reason cleared a finding:\n%s", missing(refusals))
@@ -217,13 +218,13 @@ func TestAMarkingWithNoReasonClearsNothing(t *testing.T) {
 // The marking opens a line, so a reply quoting the syntax while arguing
 // against it does not clear anything.
 func TestAReplyThatMerelyMentionsTheMarkingClearsNothing(t *testing.T) {
-	quoting := githubapp.ThreadReply{
+	quoting := github.ThreadReply{
 		Body:              "I do not think `" + reviewapprove.Marking + ": whatever` applies here, this is real.",
-		AuthorAssociation: githubapp.AssociationOwner,
+		AuthorAssociation: github.AssociationOwner,
 	}
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-		[]githubapp.AnsweredThread{threadFor(red, quoting)},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.AnsweredThread{threadFor(red, quoting)},
 	)
 	if len(refusals) != 1 {
 		t.Errorf("a reply that only mentions the marking cleared a finding:\n%s", missing(refusals))
@@ -233,12 +234,12 @@ func TestAReplyThatMerelyMentionsTheMarkingClearsNothing(t *testing.T) {
 // AMBER is the default floor, so RED and AMBER both oblige an answer and GREEN
 // obliges only that its thread be resolved.
 func TestTheFloorDecidesWhichFindingsObligeAnAnswer(t *testing.T) {
-	reviews := []githubapp.SubmittedReview{reviewOf(true,
+	reviews := []github.SubmittedReview{reviewOf(true,
 		answerable(red, review.SeverityRed),
 		answerable(amber, review.SeverityAmber),
 		answerable(green, review.SeverityGreen),
 	)}
-	threads := []githubapp.AnsweredThread{threadFor(red), threadFor(amber), threadFor(green)}
+	threads := []github.AnsweredThread{threadFor(red), threadFor(amber), threadFor(green)}
 
 	atAmber := gate(reviews, threads)
 	if len(atAmber) != 2 {
@@ -256,7 +257,7 @@ func TestTheFloorDecidesWhichFindingsObligeAnAnswer(t *testing.T) {
 // about code the change does not touch is not a finding about the change.
 func TestAFindingWithNoThreadToAnswerOnBlocksNothing(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true,
+		[]github.SubmittedReview{reviewOf(true,
 			reviewrun.MarkedFinding{Fingerprint: red, Severity: review.SeverityRed},
 		)},
 		nil,
@@ -271,7 +272,7 @@ func TestAFindingWithNoThreadToAnswerOnBlocksNothing(t *testing.T) {
 // remedy is to change the code.
 func TestAnUnattachedInjectionFindingRefusesWithNoRemedy(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true,
+		[]github.SubmittedReview{reviewOf(true,
 			reviewrun.MarkedFinding{Fingerprint: red, Severity: review.SeverityRed, Injected: true},
 		)},
 		nil,
@@ -289,7 +290,7 @@ func TestAnUnattachedInjectionFindingRefusesWithNoRemedy(t *testing.T) {
 // can answer a thread that is not there.
 func TestAnAnswerableFindingWithNoThreadOnThePullRequestIsRefused(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
 		nil,
 	)
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, "carries no thread") {
@@ -305,7 +306,7 @@ func TestAnAnswerableFindingWithNoThreadOnThePullRequestIsRefused(t *testing.T) 
 // for an override nothing is stopping them without, to get past a review that
 // examined nothing.
 func TestTheRemedyForANoVerdictReviewDoesNotReachForForce(t *testing.T) {
-	refusals := gate([]githubapp.SubmittedReview{reviewOf(false)}, nil)
+	refusals := gate([]github.SubmittedReview{reviewOf(false)}, nil)
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, "did not reach a verdict") {
 		t.Fatalf("a review with no verdict was not refused:\n%s", missing(refusals))
 	}
@@ -323,7 +324,7 @@ func TestTheRemedyForANoVerdictReviewDoesNotReachForForce(t *testing.T) {
 // pass.
 func TestAFindingWithNoThreadOnACompleteReviewStillNeedsForce(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
 		nil,
 	)
 	if len(refusals) != 1 {
@@ -340,8 +341,8 @@ func TestAThreadSomebodyElseOpenedCannotCarryAFindingsIdentity(t *testing.T) {
 	forged := threadFor(red, marking("not a defect"))
 	forged.ByViewer = false
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-		[]githubapp.AnsweredThread{forged},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.AnsweredThread{forged},
 	)
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, "carries no thread") {
 		t.Errorf("a thread opened by another account cleared a finding:\n%s", missing(refusals))
@@ -351,10 +352,10 @@ func TestAThreadSomebodyElseOpenedCannotCarryAFindingsIdentity(t *testing.T) {
 // An open conversation about this change is an open conversation whoever
 // started it, so every thread counts and not only the ones agtk opened.
 func TestAnUnresolvedThreadRefusesWhoeverOpenedIt(t *testing.T) {
-	human := githubapp.AnsweredThread{
-		ReviewThread: githubapp.ReviewThread{Path: "b.go", Resolved: false},
+	human := github.AnsweredThread{
+		ReviewThread: github.ReviewThread{Path: "b.go", Resolved: false},
 	}
-	refusals := gate([]githubapp.SubmittedReview{reviewOf(true)}, []githubapp.AnsweredThread{human})
+	refusals := gate([]github.SubmittedReview{reviewOf(true)}, []github.AnsweredThread{human})
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, "b.go") {
 		t.Errorf("an unresolved thread nobody from agtk opened was ignored:\n%s", missing(refusals))
 	}
@@ -366,8 +367,8 @@ func TestAThreadWithMoreRepliesThanWereReadIsRefusedAndSaysSo(t *testing.T) {
 	truncated := threadFor(red)
 	truncated.Truncated = true
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-		[]githubapp.AnsweredThread{truncated},
+		[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+		[]github.AnsweredThread{truncated},
 	)
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, "too many to read whole") {
 		t.Errorf("a thread read only in part was not reported as such:\n%s", missing(refusals))
@@ -378,13 +379,13 @@ func TestAThreadWithMoreRepliesThanWereReadIsRefusedAndSaysSo(t *testing.T) {
 // learns the gate is an obstacle; somebody told all five once can answer them.
 func TestEveryUnmetConditionIsReportedAtOnce(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{reviewOf(false,
+		[]github.SubmittedReview{reviewOf(false,
 			answerable(red, review.SeverityRed),
 			answerable(amber, review.SeverityAmber),
 		)},
-		[]githubapp.AnsweredThread{
+		[]github.AnsweredThread{
 			threadFor(red),
-			{ReviewThread: githubapp.ReviewThread{Path: "b.go"}},
+			{ReviewThread: github.ReviewThread{Path: "b.go"}},
 		},
 	)
 	// No verdict, RED unanswered, AMBER with no thread, and an open thread.
@@ -397,7 +398,7 @@ func TestEveryUnmetConditionIsReportedAtOnce(t *testing.T) {
 // what the pull request now says.
 func TestTheNewestReviewOfTheHeadIsWhatIsRead(t *testing.T) {
 	refusals := gate(
-		[]githubapp.SubmittedReview{
+		[]github.SubmittedReview{
 			reviewOf(true, answerable(red, review.SeverityRed)),
 			reviewOf(true),
 		},
@@ -416,10 +417,10 @@ func TestAReplyThatOnlyDiscussesTheMarkingClearsNothing(t *testing.T) {
 		"agtk: false positives need a reason",
 		"I disagree, do not write:\n```\nagtk: false positive: x\n```",
 	} {
-		reply := githubapp.ThreadReply{Body: body, AuthorAssociation: githubapp.AssociationOwner}
+		reply := github.ThreadReply{Body: body, AuthorAssociation: github.AssociationOwner}
 		refusals := gate(
-			[]githubapp.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
-			[]githubapp.AnsweredThread{threadFor(red, reply)},
+			[]github.SubmittedReview{reviewOf(true, answerable(red, review.SeverityRed))},
+			[]github.AnsweredThread{threadFor(red, reply)},
 		)
 		if len(refusals) != 1 {
 			t.Errorf("%q cleared a finding:\n%s", body, missing(refusals))

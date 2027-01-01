@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 func TestAThreadExcerptKeepsAHundredAndTwentyRunesWholeAndCutsOneMoreWithAnEllipsis(t *testing.T) {
@@ -20,8 +20,8 @@ func TestAThreadExcerptKeepsAHundredAndTwentyRunesWholeAndCutsOneMoreWithAnEllip
 	for _, tc := range cases {
 		reader := &fakeReader{states: []state{{
 			pr:      open(headA),
-			runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-			threads: []githubapp.ReviewThread{{Path: "a.go", Body: tc.body}},
+			runs:    []github.CheckRun{run("build", "completed", "success")},
+			threads: []github.ReviewThread{{Path: "a.go", Body: tc.body}},
 		}}}
 		res := wait(t, reader, newClock())
 		if len(res.WaitingThreads) != 1 || res.WaitingThreads[0].Excerpt != tc.want {

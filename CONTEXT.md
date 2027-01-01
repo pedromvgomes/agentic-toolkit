@@ -1329,7 +1329,7 @@ has no name because per-stack partitioning is not built.
 **"Review"** — the activity and the artifact. **Review** is the artifact posted to the PR; say
 "review run" for the activity, and **Approval** is never part of either. A **Comment thread**
 is never a "review thread" for the same reason, even though that is GitHub's own field name —
-the wire type in `source/toolkit/internal/githubapp` keeps GitHub's spelling because it is what GitHub
+the wire type in `source/agentic-toolkit/github` keeps GitHub's spelling because it is what GitHub
 answers with, and nothing else does.
 
 **"Gate"** — **Approval** and **Predecessor** list it as a word to avoid, and the **Merge gate**

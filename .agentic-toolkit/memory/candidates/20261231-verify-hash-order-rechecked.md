@@ -1,7 +1,7 @@
 ---
 about: "the two verify paths still order the hash and permission checks differently"
 saw:
-  - source/toolkit/internal/backlog/verify.go
+  - source/agentic-toolkit/backlog/verify.go
 targets: verify-hash-path-orders-checks-differently
 verdict: still-true
 ---

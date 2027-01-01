@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -110,7 +111,7 @@ func TestARunThatPostsNothingWritesNoSharedLedger(t *testing.T) {
 
 // lockingDoer has the remote refuse the ledger once the review is posted.
 type lockingDoer struct {
-	next githubapp.Doer
+	next github.Doer
 	lock func()
 }
 

@@ -67,6 +67,10 @@ issue permissions on the repository at all, in which case reading as it fails wh
 succeeds. The Factory App is a different App, whose key has one holder (ADR 0020's reasoning,
 applied to the factory), and `agtk` on an operator's machine is not that holder.
 
+The check is `backlog.Verify` in the library (ADR 0078), which reads through whatever its caller
+gives it, so which credential it reads with is the library caller's choice. The token-only rule
+above is `agtk`'s choice.
+
 ADR 0019's other rule stands unchanged: a bare token only reads. `verify` is built on the read
 client, and no command in this decision posts, labels or edits anything.
 

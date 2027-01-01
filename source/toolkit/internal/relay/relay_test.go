@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 func TestFitsCountsTheInputsWithTheirEscapes(t *testing.T) {
@@ -115,8 +115,8 @@ func decodeDispatch(t *testing.T, raw string) dispatchBody {
 // The relay is read against the schema the rest of the binary reads GitHub
 // with. A pin that drifted would let one field mean two things in one process.
 func TestTheRelayPinsTheAPIVersionTheBinaryUses(t *testing.T) {
-	if apiVersion != githubapp.APIVersion {
-		t.Errorf("the relay pins API version %s and githubapp pins %s", apiVersion, githubapp.APIVersion)
+	if apiVersion != github.APIVersion {
+		t.Errorf("the relay pins API version %s and the GitHub client pins %s", apiVersion, github.APIVersion)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestADispatchStartsTheRelayWorkflowOnMain(t *testing.T) {
 	for header, want := range map[string]string{
 		"Authorization":        "Bearer ghp_caller",
 		"Accept":               "application/vnd.github+json",
-		"X-GitHub-Api-Version": githubapp.APIVersion,
+		"X-GitHub-Api-Version": github.APIVersion,
 		"User-Agent":           userAgent,
 		"Content-Type":         "application/json",
 	} {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const (
@@ -17,12 +17,12 @@ const (
 
 // state is what GitHub answers on one poll.
 type state struct {
-	pr        githubapp.PullRequest
-	workflows []githubapp.WorkflowRun
-	runs      []githubapp.CheckRun
-	statuses  []githubapp.CommitStatus
-	comments  []githubapp.IssueComment
-	threads   []githubapp.ReviewThread
+	pr        github.PullRequest
+	workflows []github.WorkflowRun
+	runs      []github.CheckRun
+	statuses  []github.CommitStatus
+	comments  []github.IssueComment
+	threads   []github.ReviewThread
 	// err fails the poll's check run read.
 	err error
 	// workflowsErr fails the poll's GitHub Actions workflow run read.
@@ -50,31 +50,31 @@ func (f *fakeReader) current() state {
 	return f.states[min(f.polls, len(f.states))-1]
 }
 
-func (f *fakeReader) ReadPullRequest(context.Context, int) (githubapp.PullRequest, error) {
+func (f *fakeReader) ReadPullRequest(context.Context, int) (github.PullRequest, error) {
 	f.polls++
 	return f.current().pr, nil
 }
 
-func (f *fakeReader) ReadWorkflowRuns(context.Context, string) ([]githubapp.WorkflowRun, error) {
+func (f *fakeReader) ReadWorkflowRuns(context.Context, string) ([]github.WorkflowRun, error) {
 	s := f.current()
 	return s.workflows, s.workflowsErr
 }
 
-func (f *fakeReader) ReadCheckRuns(_ context.Context, sha string) ([]githubapp.CheckRun, error) {
+func (f *fakeReader) ReadCheckRuns(_ context.Context, sha string) ([]github.CheckRun, error) {
 	f.shas = append(f.shas, sha)
 	s := f.current()
 	return s.runs, s.err
 }
 
-func (f *fakeReader) ReadCommitStatuses(context.Context, string) (githubapp.CombinedStatus, error) {
-	return githubapp.CombinedStatus{State: "success", Statuses: f.current().statuses}, nil
+func (f *fakeReader) ReadCommitStatuses(context.Context, string) (github.CombinedStatus, error) {
+	return github.CombinedStatus{State: "success", Statuses: f.current().statuses}, nil
 }
 
-func (f *fakeReader) ReadIssueComments(context.Context, int) ([]githubapp.IssueComment, error) {
+func (f *fakeReader) ReadIssueComments(context.Context, int) ([]github.IssueComment, error) {
 	return f.current().comments, nil
 }
 
-func (f *fakeReader) ReadReviewThreads(context.Context, int) ([]githubapp.ReviewThread, error) {
+func (f *fakeReader) ReadReviewThreads(context.Context, int) ([]github.ReviewThread, error) {
 	return f.current().threads, nil
 }
 
@@ -104,16 +104,16 @@ func (c *fakeClock) Sleep(_ context.Context, d time.Duration) error {
 	return nil
 }
 
-func open(head string) githubapp.PullRequest {
-	return githubapp.PullRequest{Number: 7, State: "open", HeadSHA: head, BaseSHA: strings.Repeat("c", 40)}
+func open(head string) github.PullRequest {
+	return github.PullRequest{Number: 7, State: "open", HeadSHA: head, BaseSHA: strings.Repeat("c", 40)}
 }
 
-func run(name, status, conclusion string) githubapp.CheckRun {
-	return githubapp.CheckRun{Name: name, Status: status, Conclusion: conclusion, HTMLURL: "https://github.com/o/r/runs/" + name}
+func run(name, status, conclusion string) github.CheckRun {
+	return github.CheckRun{Name: name, Status: status, Conclusion: conclusion, HTMLURL: "https://github.com/o/r/runs/" + name}
 }
 
-func status(name, st string) githubapp.CommitStatus {
-	return githubapp.CommitStatus{Context: name, State: st, TargetURL: "https://ci.example/" + name}
+func status(name, st string) github.CommitStatus {
+	return github.CommitStatus{Context: name, State: st, TargetURL: "https://ci.example/" + name}
 }
 
 var errTransient = errors.New("GitHub answered 502")

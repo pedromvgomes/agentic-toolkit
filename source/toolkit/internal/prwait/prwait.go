@@ -4,7 +4,7 @@
 // cap running out, or GitHub not answering.
 //
 // It reads and decides, and nothing else. Every read goes through Reader,
-// which a token's githubapp.ReadClient satisfies; nothing here writes to
+// which a token's github.ReadClient satisfies; nothing here writes to
 // GitHub, and time passes only through Clock, so a test runs the whole wait
 // without sleeping.
 //
@@ -139,18 +139,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
-// Reader is every read a poll makes. A token's githubapp.ReadClient
+// Reader is every read a poll makes. A token's github.ReadClient
 // satisfies it, and nothing in it writes.
 type Reader interface {
-	ReadPullRequest(ctx context.Context, number int) (githubapp.PullRequest, error)
-	ReadWorkflowRuns(ctx context.Context, sha string) ([]githubapp.WorkflowRun, error)
-	ReadCheckRuns(ctx context.Context, sha string) ([]githubapp.CheckRun, error)
-	ReadCommitStatuses(ctx context.Context, sha string) (githubapp.CombinedStatus, error)
-	ReadIssueComments(ctx context.Context, number int) ([]githubapp.IssueComment, error)
-	ReadReviewThreads(ctx context.Context, number int) ([]githubapp.ReviewThread, error)
+	ReadPullRequest(ctx context.Context, number int) (github.PullRequest, error)
+	ReadWorkflowRuns(ctx context.Context, sha string) ([]github.WorkflowRun, error)
+	ReadCheckRuns(ctx context.Context, sha string) ([]github.CheckRun, error)
+	ReadCommitStatuses(ctx context.Context, sha string) (github.CombinedStatus, error)
+	ReadIssueComments(ctx context.Context, number int) ([]github.IssueComment, error)
+	ReadReviewThreads(ctx context.Context, number int) ([]github.ReviewThread, error)
 	// ReadViewer is the login of the account the token belongs to.
 	ReadViewer(ctx context.Context) (string, error)
 }
@@ -258,7 +258,7 @@ type Options struct {
 	LyditeApp string
 	// Questions reads the Owner questions of the pull request's review loop, on
 	// every poll. The loop asked none when it is nil.
-	Questions func(githubapp.PullRequest) ([]Question, error)
+	Questions func(github.PullRequest) ([]Question, error)
 	// FailFast ends the wait on the first poll that finds a failure, a
 	// waiting thread or an open question, with checks still running. Left
 	// unset, each is judged only once nothing is pending: a check still
@@ -510,12 +510,12 @@ func (s *waitState) take(poll polled, now time.Time, opts Options) Verdict {
 
 // polled is everything one poll read.
 type polled struct {
-	pr        githubapp.PullRequest
-	workflows []githubapp.WorkflowRun
-	runs      []githubapp.CheckRun
-	statuses  githubapp.CombinedStatus
-	comments  []githubapp.IssueComment
-	threads   []githubapp.ReviewThread
+	pr        github.PullRequest
+	workflows []github.WorkflowRun
+	runs      []github.CheckRun
+	statuses  github.CombinedStatus
+	comments  []github.IssueComment
+	threads   []github.ReviewThread
 	questions []Question
 }
 
@@ -545,7 +545,7 @@ func read(ctx context.Context, reader Reader, opts Options, watched string, view
 		*viewer = login
 	}
 	switch p.workflows, err = reader.ReadWorkflowRuns(ctx, p.pr.HeadSHA); {
-	case errors.Is(err, githubapp.ErrForbidden):
+	case errors.Is(err, github.ErrForbidden):
 		p.workflows = nil
 	case err != nil:
 		return polled{}, fmt.Errorf("read the GitHub Actions workflow runs on %s: %w", p.pr.HeadSHA, err)
@@ -701,8 +701,8 @@ type workflowKey struct {
 // order GitHub listed them. bare is the newest runs whose suite holds no
 // check run on the head, in the order GitHub listed them; each is judged in
 // place of the check runs it has not created.
-func current(runs []githubapp.CheckRun, workflows []githubapp.WorkflowRun) (kept []githubapp.CheckRun, bare []githubapp.WorkflowRun) {
-	newest := map[workflowKey]githubapp.WorkflowRun{}
+func current(runs []github.CheckRun, workflows []github.WorkflowRun) (kept []github.CheckRun, bare []github.WorkflowRun) {
+	newest := map[workflowKey]github.WorkflowRun{}
 	for _, w := range workflows {
 		key := workflowKey{w.WorkflowID, w.Event}
 		if held, ok := newest[key]; !ok || newer(w, held) {
@@ -719,7 +719,7 @@ func current(runs []githubapp.CheckRun, workflows []githubapp.WorkflowRun) (kept
 			superseded[w.CheckSuiteID] = true
 		}
 	}
-	kept = []githubapp.CheckRun{}
+	kept = []github.CheckRun{}
 	holding := map[int64]bool{}
 	for _, run := range runs {
 		if run.CheckSuiteID != 0 && superseded[run.CheckSuiteID] {
@@ -728,7 +728,7 @@ func current(runs []githubapp.CheckRun, workflows []githubapp.WorkflowRun) (kept
 		kept = append(kept, run)
 		holding[run.CheckSuiteID] = true
 	}
-	bare = []githubapp.WorkflowRun{}
+	bare = []github.WorkflowRun{}
 	for _, w := range workflows {
 		if newest[workflowKey{w.WorkflowID, w.Event}].ID == w.ID && !holding[w.CheckSuiteID] {
 			bare = append(bare, w)
@@ -739,7 +739,7 @@ func current(runs []githubapp.CheckRun, workflows []githubapp.WorkflowRun) (kept
 
 // newer reports whether a was created after b: the later CreatedAt, or the
 // higher run ID between two created at the same time.
-func newer(a, b githubapp.WorkflowRun) bool {
+func newer(a, b github.WorkflowRun) bool {
 	if !a.CreatedAt.Equal(b.CreatedAt) {
 		return a.CreatedAt.After(b.CreatedAt)
 	}
@@ -751,7 +751,7 @@ func newer(a, b githubapp.WorkflowRun) bool {
 // compared as `<slug>[bot]`; a bare login typed otherwise never matches the
 // App's. Logins compare without case, as GitHub matches them; an empty login, a
 // deleted account's, never matches.
-func answeredBy(thread githubapp.ReviewThread, viewer string) bool {
+func answeredBy(thread github.ReviewThread, viewer string) bool {
 	last := thread.LastAuthor
 	if last != "" && thread.LastBot && !strings.HasSuffix(strings.ToLower(last), "[bot]") {
 		last += "[bot]"

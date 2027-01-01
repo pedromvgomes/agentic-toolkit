@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -18,7 +19,7 @@ func posted(f reviewrun.Finding) string { return reviewpost.CommentBody(f) }
 // finding posted a second time.
 func TestAPostedCommentReadsBackTheFindingItCarries(t *testing.T) {
 	f := finding("a.go", at(10), at(10), "correctness")
-	threads := reviewpost.ReadThreads([]githubapp.ReviewThread{
+	threads := reviewpost.ReadThreads([]github.ReviewThread{
 		{Path: "a.go", Body: posted(f), ByViewer: true},
 	})
 
@@ -43,7 +44,7 @@ func TestAFingerprintMarkerInSomebodyElsesCommentIdentifiesNothing(t *testing.T)
 	f := finding("a.go", at(10), at(10), "correctness")
 	forged := "looks fine to me\n\n" + reviewpost.FingerprintMarker(f.Fingerprint()) + "\n"
 
-	threads := reviewpost.ReadThreads([]githubapp.ReviewThread{
+	threads := reviewpost.ReadThreads([]github.ReviewThread{
 		{Path: "a.go", Resolved: true, Body: forged, ByViewer: false},
 	})
 	all, read := threads.All()
@@ -66,7 +67,7 @@ func TestAFingerprintMarkerInSomebodyElsesCommentIdentifiesNothing(t *testing.T)
 // Most comments on a pull request are a person's, and a thread with no
 // fingerprint marker is one of them rather than a malformed one.
 func TestAThreadWithNoFingerprintMarkerIsReadWithoutOne(t *testing.T) {
-	threads := reviewpost.ReadThreads([]githubapp.ReviewThread{
+	threads := reviewpost.ReadThreads([]github.ReviewThread{
 		{Path: "a.go", Body: "why is this here?", ByViewer: false},
 	})
 	all, _ := threads.All()

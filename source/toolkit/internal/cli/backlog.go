@@ -11,10 +11,11 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -55,47 +56,8 @@ func requiredFlag[T spec.FlagValue](inv *spec.Invocation, f *spec.FlagOf[T], val
 	return &flagUsageError{msg: fmt.Sprintf("--%s %s is required", f.Name(), value)}
 }
 
-// backlogOwnerRE and backlogRepoRE are the characters GitHub allows in an
-// owner and a repository name. Both end up in a request path, so anything
-// else is refused rather than escaped.
-var (
-	backlogOwnerRE  = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
-	backlogRepoRE   = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	backlogNumRE    = regexp.MustCompile(`^[1-9][0-9]*$`)
-	backlogAppRE    = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
-	backlogSHA256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
-)
-
-// parseBacklogRepo reads "owner/repo", and refuses anything with a missing
-// part, an extra segment or a character GitHub does not allow.
-func parseBacklogRepo(s string) (string, error) {
-	owner, repo, ok := strings.Cut(s, "/")
-	if !ok || !backlogOwnerRE.MatchString(owner) || !backlogRepoRE.MatchString(repo) || repo == "." || repo == ".." {
-		return "", fmt.Errorf("%q is not a repository: want owner/repo", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
-	}
-	return owner + "/" + repo, nil
-}
-
-// parseBacklogItem reads "owner/repo#N", where N is a positive issue number
-// written in plain decimal.
-func parseBacklogItem(s string) (string, int, error) {
-	slug, num, ok := strings.Cut(s, "#")
-	if !ok {
-		return "", 0, fmt.Errorf("%q is not a backlog item: want owner/repo#N", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
-	}
-	repo, err := parseBacklogRepo(slug)
-	if err != nil {
-		return "", 0, fmt.Errorf("%q is not a backlog item: want owner/repo#N", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
-	}
-	if !backlogNumRE.MatchString(num) {
-		return "", 0, fmt.Errorf("%q is not a backlog item: the issue number must be a positive integer", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
-	}
-	number, err := strconv.Atoi(num)
-	if err != nil {
-		return "", 0, fmt.Errorf("%q is not a backlog item: the issue number is out of range", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
-	}
-	return repo, number, nil
-}
+// backlogNumRE is an issue or pull request number written in plain decimal.
+var backlogNumRE = regexp.MustCompile(`^[1-9][0-9]*$`)
 
 // backlogToken resolves the token every backlog command reads, and labels
 // sync writes, with: the one in GH_TOKEN, GITHUB_TOKEN or gh's login for
@@ -115,15 +77,12 @@ func backlogToken(seam clientSeam, repo, what, can string) (token, source string
 
 // backlogReader builds the client every backlog read goes through, from the
 // token backlogToken resolves.
-func backlogReader(seam clientSeam, repo string) (*githubapp.ReadClient, string, error) {
+func backlogReader(seam clientSeam, repo string) (*github.ReadClient, string, error) {
 	token, source, err := backlogToken(seam, repo, "read", "read its issues")
 	if err != nil {
 		return nil, "", err
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return nil, "", err
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
 	return reader, source, nil
 }
 
@@ -160,7 +119,7 @@ func newBacklogListSpec(seam clientSeam) *spec.Command {
 }
 
 func runBacklogList(ctx context.Context, env *Env, seam clientSeam, repoFlag string, jsonOut bool) error {
-	repo, err := parseBacklogRepo(repoFlag)
+	repo, err := backlog.ParseRepo(repoFlag)
 	if err != nil {
 		return fmt.Errorf("--repo: %w", err)
 	}
@@ -234,13 +193,14 @@ type backlogVerifiedJSON struct {
 	Body   string `json:"body"`
 }
 
-// backlogRefusedJSON is verify's answer for a refused item.
+// backlogRefusedJSON is verify's answer for an item it does not hand over: one
+// that is not trusted, or one it could not read.
 type backlogRefusedJSON struct {
-	Repo    string         `json:"repo"`
-	Number  int            `json:"number"`
-	Kind    backlog.Kind   `json:"kind"`
-	Reason  backlog.Reason `json:"reason"`
-	Message string         `json:"message"`
+	Repo    string           `json:"repo"`
+	Number  int              `json:"number"`
+	Kind    agtkbacklog.Kind `json:"kind"`
+	Reason  string           `json:"reason"`
+	Message string           `json:"message"`
 }
 
 const (
@@ -292,8 +252,10 @@ func newBacklogVerifySpec(seam clientSeam) *spec.Command {
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			// An empty value is an unset variable in the caller's shell, and
 			// must not read as a run that was given no hash.
-			if sha256Hex.IsSet(inv) && !backlogSHA256RE.MatchString(sha256Hex.Get(inv)) {
-				return fmt.Errorf("--sha256 %q is not a SHA-256: want 64 lower-case hex digits", sha256Hex.Get(inv))
+			if sha256Hex.IsSet(inv) {
+				if err := backlog.CheckSHA256(sha256Hex.Get(inv)); err != nil {
+					return fmt.Errorf("--sha256 %w", err)
+				}
 			}
 			return runBacklogVerify(ctx, invocationEnv(inv), seam, inv.Args[0], trustedApp.Get(inv), sha256Hex.Get(inv), jsonOut.Get(inv))
 		},
@@ -301,20 +263,33 @@ func newBacklogVerifySpec(seam clientSeam) *spec.Command {
 }
 
 func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trustedApp, verifiedSHA256 string, jsonOut bool) error {
-	repo, number, err := parseBacklogItem(ref)
+	repo, number, err := backlog.ParseItem(ref)
 	if err != nil {
 		return err
 	}
-	if trustedApp != "" && !backlogAppRE.MatchString(trustedApp) {
-		return fmt.Errorf("--trusted-app %q is not an App slug: name the App as it appears in its URL, without \"[bot]\"", trustedApp)
+	if trustedApp != "" {
+		if err := backlog.CheckAppSlug(trustedApp); err != nil {
+			return fmt.Errorf("--trusted-app %w", err)
+		}
 	}
 	reader, _, err := backlogReader(seam, repo)
 	if err != nil {
 		return err
 	}
-	verified, refusal := backlog.Verify(ctx, reader, repo, number, trustedApp, verifiedSHA256)
+	verified, refusal, err := backlog.Verify(ctx, reader, repo, number, trustedApp, verifiedSHA256)
+	var unread *backlog.ReadError
+	if errors.As(err, &unread) {
+		return refuseBacklogItem(env, backlogRefusedJSON{
+			Repo: repo, Number: number, Kind: agtkbacklog.Undetermined, Reason: string(unread.Reason), Message: unread.Message,
+		}, jsonOut)
+	}
+	if err != nil {
+		return err
+	}
 	if refusal != nil {
-		return refuseBacklogItem(env, repo, number, refusal, jsonOut)
+		return refuseBacklogItem(env, backlogRefusedJSON{
+			Repo: repo, Number: number, Kind: agtkbacklog.Untrusted, Reason: string(refusal.Reason), Message: refusal.Message,
+		}, jsonOut)
 	}
 	if jsonOut {
 		return writeJSON(env, backlogVerifiedJSON{Repo: repo, Number: number, SHA256: verified.SHA256, Body: verified.Body})
@@ -332,19 +307,17 @@ func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trust
 // command exit non-zero. The message quotes logins and labels GitHub
 // supplied, and is printed with %q as a whole so nothing in it can start a
 // line of its own.
-func refuseBacklogItem(env *Env, repo string, number int, refusal *backlog.Refusal, jsonOut bool) error {
+func refuseBacklogItem(env *Env, refused backlogRefusedJSON, jsonOut bool) error {
 	if jsonOut {
-		if err := writeJSON(env, backlogRefusedJSON{
-			Repo: repo, Number: number, Kind: refusal.Kind, Reason: refusal.Reason, Message: refusal.Message,
-		}); err != nil {
+		if err := writeJSON(env, refused); err != nil {
 			return err
 		}
 	}
 	verdict := "could not determine whether it is trusted"
-	if refusal.Kind == backlog.Untrusted {
+	if refused.Kind == agtkbacklog.Untrusted {
 		verdict = "not trusted"
 	}
-	return fmt.Errorf("%s#%d: %s (%s): %q", repo, number, verdict, refusal.Reason, refusal.Message)
+	return fmt.Errorf("%s#%d: %s (%s): %q", refused.Repo, refused.Number, verdict, refused.Reason, refused.Message)
 }
 
 const (
@@ -411,7 +384,7 @@ func newBacklogLabelsSpec(seam clientSeam) *spec.Command {
 
 func runBacklogLabels(env *Env, jsonOut, retired bool) error {
 	if retired {
-		list := backlog.Retired()
+		list := agtkbacklog.Retired()
 		if jsonOut {
 			return writeJSON(env, list)
 		}
@@ -468,18 +441,12 @@ func runBacklogLabelsSync(ctx context.Context, env *Env, seam clientSeam, repoFl
 	if err != nil {
 		return err
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
-	writer, err := githubapp.NewLabelClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
+	writer := github.NewLabelClient(repo, github.StaticToken(token), seam.options()...)
 	if full {
 		return syncLabelsFull(ctx, env, repo, source, reader, writer)
 	}
-	res, err := backlog.Sync(ctx, labelStore{reader: reader, writer: writer})
+	res, err := agtkbacklog.Sync(ctx, labelStore{reader: reader, writer: writer})
 	return reportLabelsSync(env, repo, source, res, err, "")
 }
 
@@ -487,7 +454,7 @@ func runBacklogLabelsSync(ctx context.Context, env *Env, seam clientSeam, repoFl
 // the command exit non-zero when it failed. What was written is printed before
 // any failure is reported, so a partly failed sync still says which labels it
 // changed. after, when set, is appended to the error a failed write ends with.
-func reportLabelsSync(env *Env, repo, source string, res backlog.SyncResult, err error, after string) error {
+func reportLabelsSync(env *Env, repo, source string, res agtkbacklog.SyncResult, err error, after string) error {
 	for _, name := range res.Created {
 		fmt.Fprintf(env.Stdout, "created %s\n", name)
 	}
@@ -516,14 +483,14 @@ func reportLabelsSync(env *Env, repo, source string, res backlog.SyncResult, err
 // The plan is read once, up front, for the person to judge; Sync and Retire
 // each read again when they write, so an item labelled between the plan and
 // the answer is carried over too rather than stripped by the delete.
-func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *githubapp.ReadClient, writer *githubapp.LabelClient) error {
+func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *github.ReadClient, writer *github.LabelClient) error {
 	store := retireStore{reader: reader, writer: writer}
 	existing, err := store.ReadLabels(ctx)
 	if err != nil {
 		return fmt.Errorf("read the labels of %s with the token in %s: %w", repo, source, err)
 	}
-	changes := backlog.Diff(existing)
-	plan, err := backlog.Plan(ctx, plannedLabels{labels: existing, store: store}, backlog.Retired())
+	changes := agtkbacklog.Diff(existing)
+	plan, err := agtkbacklog.Plan(ctx, plannedLabels{labels: existing, store: store}, agtkbacklog.Retired())
 	if err != nil {
 		return fmt.Errorf("plan the retired labels of %s with the token in %s: %w", repo, source, err)
 	}
@@ -544,7 +511,7 @@ func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *
 		return &exitCodeError{code: 1, err: fmt.Errorf("not confirmed: nothing was changed on %s", repo)}
 	}
 
-	res, err := backlog.Sync(ctx, labelStore{reader: reader, writer: writer})
+	res, err := agtkbacklog.Sync(ctx, labelStore{reader: reader, writer: writer})
 	if err != nil {
 		return reportLabelsSync(env, repo, source, res, err, "; no retired label was carried over or deleted")
 	}
@@ -552,7 +519,7 @@ func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *
 		return err
 	}
 
-	retired, err := backlog.Retire(ctx, store, backlog.Retired())
+	retired, err := agtkbacklog.Retire(ctx, store, agtkbacklog.Retired())
 	// What was carried over and deleted is printed before any failure is
 	// reported, so a partly failed run still says what it changed.
 	for _, carried := range retired.CarriedOver {
@@ -584,7 +551,7 @@ func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *
 // printLabelsPlan writes every change a --full sync makes, in the order it
 // makes them. A title is printed with %q: anybody who can open an issue
 // writes one, and a newline in it would otherwise print a line of its own.
-func printLabelsPlan(env *Env, repo string, changes []backlog.LabelChange, plan []backlog.Retirement) {
+func printLabelsPlan(env *Env, repo string, changes []agtkbacklog.LabelChange, plan []agtkbacklog.Retirement) {
 	fmt.Fprintf(env.Stdout, "agtk backlog labels sync --full will change %s:\n", repo)
 	for _, change := range changes {
 		switch {
@@ -599,12 +566,12 @@ func printLabelsPlan(env *Env, repo string, changes []backlog.LabelChange, plan 
 	for _, r := range plan {
 		if r.ReplacedBy == nil {
 			fmt.Fprintf(env.Stdout, "  delete %s, which is retired and replaced by nothing:\n", r.Name)
-			printLabelledItems(env, r.Items, func(kind string, item backlog.LabelledItem) {
+			printLabelledItems(env, r.Items, func(kind string, item agtkbacklog.LabelledItem) {
 				fmt.Fprintf(env.Stdout, "    %s #%d %q loses %s with nothing in its place\n", kind, item.Number, item.Title, r.Name)
 			})
 		} else {
 			fmt.Fprintf(env.Stdout, "  retire %s, replaced by %s:\n", r.Name, *r.ReplacedBy)
-			printLabelledItems(env, r.Items, func(kind string, item backlog.LabelledItem) {
+			printLabelledItems(env, r.Items, func(kind string, item agtkbacklog.LabelledItem) {
 				fmt.Fprintf(env.Stdout, "    add %s to %s #%d %q\n", *r.ReplacedBy, kind, item.Number, item.Title)
 			})
 			fmt.Fprintf(env.Stdout, "    then delete %s\n", r.Name)
@@ -616,7 +583,7 @@ func printLabelsPlan(env *Env, repo string, changes []backlog.LabelChange, plan 
 
 // printLabelledItems calls line with the kind, issue or pull request, of each
 // open item, and says so when there is none.
-func printLabelledItems(env *Env, items []backlog.LabelledItem, line func(kind string, item backlog.LabelledItem)) {
+func printLabelledItems(env *Env, items []agtkbacklog.LabelledItem, line func(kind string, item agtkbacklog.LabelledItem)) {
 	if len(items) == 0 {
 		fmt.Fprintln(env.Stdout, "    no open issue or pull request carries it")
 	}
@@ -665,7 +632,7 @@ func issueNumbers(numbers []int) string {
 // checkout's origin remote names.
 func backlogSyncRepo(env *Env, repoFlag string) (string, error) {
 	if repoFlag != "" {
-		repo, err := parseBacklogRepo(repoFlag)
+		repo, err := backlog.ParseRepo(repoFlag)
 		if err != nil {
 			return "", fmt.Errorf("--repo: %w", err)
 		}
@@ -679,19 +646,19 @@ func backlogSyncRepo(env *Env, repoFlag string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("no --repo, and the checkout names no repository: %w", err)
 	}
-	repo, err := parseBacklogRepo(slug.String())
+	repo, err := backlog.ParseRepo(slug.String())
 	if err != nil {
 		return "", fmt.Errorf("the checkout's %s remote: %w", gitremote.DefaultRemote, err)
 	}
 	return repo, nil
 }
 
-// labelStore is the backlog.LabelStore one repository's labels are synced
+// labelStore is the agtkbacklog.LabelStore one repository's labels are synced
 // through: read with a token's ReadClient and written with the same token's
 // LabelClient, so the read client stays unable to write.
 type labelStore struct {
-	reader *githubapp.ReadClient
-	writer *githubapp.LabelClient
+	reader *github.ReadClient
+	writer *github.LabelClient
 }
 
 func (s labelStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
@@ -700,7 +667,7 @@ func (s labelStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
 
 // readRepoLabels reads every label the repository defines, as backlog spells
 // a label.
-func readRepoLabels(ctx context.Context, reader *githubapp.ReadClient) ([]backlog.Label, error) {
+func readRepoLabels(ctx context.Context, reader *github.ReadClient) ([]backlog.Label, error) {
 	read, err := reader.ReadLabels(ctx)
 	if err != nil {
 		return nil, err
@@ -713,42 +680,42 @@ func readRepoLabels(ctx context.Context, reader *githubapp.ReadClient) ([]backlo
 }
 
 // CreateLabel creates label, and wraps GitHub's already_exists refusal in
-// backlog.ErrLabelExists so Sync retries it as an update. Every other 422 is
+// agtkbacklog.ErrLabelExists so Sync retries it as an update. Every other 422 is
 // a failure of its own and passes through as one.
 func (s labelStore) CreateLabel(ctx context.Context, label backlog.Label) error {
-	err := s.writer.CreateLabel(ctx, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
-	var ghErr *githubapp.Error
+	err := s.writer.CreateLabel(ctx, github.Label{Name: label.Name, Color: label.Color, Description: label.Description})
+	var ghErr *github.Error
 	if errors.As(err, &ghErr) && ghErr.StatusCode == http.StatusUnprocessableEntity && strings.Contains(ghErr.Message, "already_exists") {
-		return fmt.Errorf("%w: %w", backlog.ErrLabelExists, err)
+		return fmt.Errorf("%w: %w", agtkbacklog.ErrLabelExists, err)
 	}
 	return err
 }
 
 func (s labelStore) UpdateLabel(ctx context.Context, current string, label backlog.Label) error {
-	return s.writer.UpdateLabel(ctx, current, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
+	return s.writer.UpdateLabel(ctx, current, github.Label{Name: label.Name, Color: label.Color, Description: label.Description})
 }
 
-// retireStore is the backlog.RetireStore a --full sync retires labels
+// retireStore is the agtkbacklog.RetireStore a --full sync retires labels
 // through: read with a token's ReadClient and written with the same token's
 // LabelClient. It is a type of its own so labelStore, which plain sync writes
 // through, has no path to a delete.
 type retireStore struct {
-	reader *githubapp.ReadClient
-	writer *githubapp.LabelClient
+	reader *github.ReadClient
+	writer *github.LabelClient
 }
 
 func (s retireStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
 	return readRepoLabels(ctx, s.reader)
 }
 
-func (s retireStore) ReadLabelledItems(ctx context.Context, label string) ([]backlog.LabelledItem, error) {
+func (s retireStore) ReadLabelledItems(ctx context.Context, label string) ([]agtkbacklog.LabelledItem, error) {
 	issues, err := s.reader.ReadLabelledIssues(ctx, label)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]backlog.LabelledItem, len(issues))
+	items := make([]agtkbacklog.LabelledItem, len(issues))
 	for i, issue := range issues {
-		items[i] = backlog.LabelledItem{Number: issue.Number, Title: issue.Title, PullRequest: issue.PullRequest}
+		items[i] = agtkbacklog.LabelledItem{Number: issue.Number, Title: issue.Title, PullRequest: issue.PullRequest}
 	}
 	return items, nil
 }
@@ -758,17 +725,17 @@ func (s retireStore) AddLabel(ctx context.Context, number int, label string) err
 }
 
 // DeleteLabel deletes the label named name, and wraps GitHub's 404 in
-// backlog.ErrLabelNotFound so Retire counts a label already gone as deleted.
+// agtkbacklog.ErrLabelNotFound so Retire counts a label already gone as deleted.
 func (s retireStore) DeleteLabel(ctx context.Context, name string) error {
 	err := s.writer.DeleteLabel(ctx, name)
-	var ghErr *githubapp.Error
+	var ghErr *github.Error
 	if errors.As(err, &ghErr) && ghErr.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%w: %w", backlog.ErrLabelNotFound, err)
+		return fmt.Errorf("%w: %w", agtkbacklog.ErrLabelNotFound, err)
 	}
 	return err
 }
 
-// plannedLabels is the backlog.RetireReader a --full sync plans with: the
+// plannedLabels is the agtkbacklog.RetireReader a --full sync plans with: the
 // labels already read for the canonical diff, so the plan and the diff the
 // person confirms describe the same read, and the store's item reads.
 type plannedLabels struct {
@@ -780,6 +747,6 @@ func (p plannedLabels) ReadLabels(context.Context) ([]backlog.Label, error) {
 	return p.labels, nil
 }
 
-func (p plannedLabels) ReadLabelledItems(ctx context.Context, label string) ([]backlog.LabelledItem, error) {
+func (p plannedLabels) ReadLabelledItems(ctx context.Context, label string) ([]agtkbacklog.LabelledItem, error) {
 	return p.store.ReadLabelledItems(ctx, label)
 }

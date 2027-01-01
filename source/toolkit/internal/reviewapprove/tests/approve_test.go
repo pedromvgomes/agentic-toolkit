@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
@@ -14,8 +16,8 @@ import (
 // fakeGitHub answers the calls approval makes, and records the one it
 // writes.
 type fakeGitHub struct {
-	reviews    []githubapp.SubmittedReview
-	threads    []githubapp.AnsweredThread
+	reviews    []github.SubmittedReview
+	threads    []github.AnsweredThread
 	threadsErr error
 	// sent is the payload CreateReview was called with, and is nil when it
 	// was not called at all.
@@ -24,11 +26,11 @@ type fakeGitHub struct {
 	permissionReads int
 }
 
-func (f *fakeGitHub) ReadSubmittedReviews(context.Context, int) ([]githubapp.SubmittedReview, error) {
+func (f *fakeGitHub) ReadSubmittedReviews(context.Context, int) ([]github.SubmittedReview, error) {
 	return f.reviews, nil
 }
 
-func (f *fakeGitHub) ReadAnsweredThreads(context.Context, int) ([]githubapp.AnsweredThread, error) {
+func (f *fakeGitHub) ReadAnsweredThreads(context.Context, int) ([]github.AnsweredThread, error) {
 	return f.threads, f.threadsErr
 }
 
@@ -48,8 +50,8 @@ func approve(gh *fakeGitHub) (reviewapprove.Outcome, error) {
 // it would approve a commit nobody looked at.
 func TestAnApprovalIsBoundToTheHeadItWasCheckedAgainst(t *testing.T) {
 	gh := &fakeGitHub{
-		reviews: []githubapp.SubmittedReview{reviewOf(true, answerable(green, review.SeverityGreen))},
-		threads: []githubapp.AnsweredThread{threadFor(green)},
+		reviews: []github.SubmittedReview{reviewOf(true, answerable(green, review.SeverityGreen))},
+		threads: []github.AnsweredThread{threadFor(green)},
 	}
 	outcome, err := approve(gh)
 	if err != nil {
@@ -76,7 +78,7 @@ func TestAnApprovalIsBoundToTheHeadItWasCheckedAgainst(t *testing.T) {
 // to tell what it means.
 func TestAnApprovalSaysWhatItRestsOn(t *testing.T) {
 	gh := &fakeGitHub{
-		reviews: []githubapp.SubmittedReview{reviewOf(true)},
+		reviews: []github.SubmittedReview{reviewOf(true)},
 	}
 	if _, err := approve(gh); err != nil {
 		t.Fatal(err)
@@ -110,7 +112,7 @@ func TestARefusedApprovalPostsNothing(t *testing.T) {
 // nobody closed.
 func TestApprovalRefusesToDecideWithoutTheThreads(t *testing.T) {
 	gh := &fakeGitHub{
-		reviews:    []githubapp.SubmittedReview{reviewOf(true)},
+		reviews:    []github.SubmittedReview{reviewOf(true)},
 		threadsErr: errors.New("GraphQL is down"),
 	}
 	if _, err := approve(gh); err == nil {

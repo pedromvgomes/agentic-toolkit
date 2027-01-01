@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -495,15 +497,15 @@ func TestAQuestionHoldsApprovalAndNeverCountsAsAReview(t *testing.T) {
 	n := newAskNet(p)
 	_, body := n.asks()
 	in := reviewapprove.Inputs{Number: 7, Head: p.headSHA, Floor: review.SeverityAmber,
-		Reviews: []githubapp.SubmittedReview{{ByViewer: true, CommitSHA: p.headSHA, Body: n.reviews[0].Body}},
-		Threads: []githubapp.AnsweredThread{{ReviewThread: githubapp.ReviewThread{Path: "a.go", ByViewer: true, Body: body}}}}
+		Reviews: []github.SubmittedReview{{ByViewer: true, CommitSHA: p.headSHA, Body: n.reviews[0].Body}},
+		Threads: []github.AnsweredThread{{ReviewThread: github.ReviewThread{Path: "a.go", ByViewer: true, Body: body}}}}
 	if got := reviewapprove.Check(in); len(got) != 1 || !strings.Contains(got[0].Missing, "carries no review") {
 		t.Errorf("with a question alone the head is refused with %+v, want that it carries no review", got)
 	}
 	reviewed := reviewFor(true)
 	reviewed.Threads = reviewrun.ThreadsRead(nil)
-	clean := reviewpost.Body(reviewed, githubapp.PullRequest{HeadSHA: p.headSHA}, reviewpost.Placement{})
-	in.Reviews = append([]githubapp.SubmittedReview{{ByViewer: true, CommitSHA: p.headSHA, Body: clean}}, in.Reviews...)
+	clean := reviewpost.Body(reviewed, github.PullRequest{HeadSHA: p.headSHA}, reviewpost.Placement{})
+	in.Reviews = append([]github.SubmittedReview{{ByViewer: true, CommitSHA: p.headSHA, Body: clean}}, in.Reviews...)
 	if got := reviewapprove.Check(in); len(got) != 1 || !strings.Contains(got[0].Missing, "unresolved: a.go") {
 		t.Errorf("a clean review with an open question is refused with %+v, want the open thread alone", got)
 	}

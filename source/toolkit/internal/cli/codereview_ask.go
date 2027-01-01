@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -179,7 +179,7 @@ func (a *asker) unposted(ctx context.Context) ([]reviewpost.Question, error) {
 	}
 	var due []reviewpost.Question
 	for _, q := range a.questions {
-		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.Bot && reviewpost.Asks(t.Body, q.ID) })
+		n := slices.IndexFunc(threads, func(t github.CommentThread) bool { return t.Bot && reviewpost.Asks(t.Body, q.ID) })
 		if n < 0 {
 			due = append(due, q)
 			continue
@@ -303,21 +303,15 @@ func labelNeedsHuman(ctx context.Context, env *Env, t *pullRequestTarget, seam c
 	if token == "" {
 		return failed(fmt.Errorf("there is no token to label it with: set GH_TOKEN or GITHUB_TOKEN, or run `gh auth login`%s", ghLookupNote(lookupErr)))
 	}
-	reader, err := githubapp.NewReadClient(token, slug, seam.options()...)
-	if err != nil {
-		return failed(err)
-	}
+	reader := github.NewReadClient(slug, github.StaticToken(token), seam.options()...)
 	labels, err := reader.ReadLabels(ctx)
 	if err != nil {
 		return failed(err)
 	}
-	if !slices.ContainsFunc(labels, func(l githubapp.Label) bool { return strings.EqualFold(l.Name, backlog.LabelNeedsHuman) }) {
+	if !slices.ContainsFunc(labels, func(l github.Label) bool { return strings.EqualFold(l.Name, backlog.LabelNeedsHuman) }) {
 		return failed(fmt.Errorf("the repository has no such label. Create it with `agtk backlog labels sync --repo %s`, then run `agtk code-review ask --pr %d` again", slug, t.pr.Number))
 	}
-	writer, err := githubapp.NewLabelClient(token, slug, seam.options()...)
-	if err != nil {
-		return failed(err)
-	}
+	writer := github.NewLabelClient(slug, github.StaticToken(token), seam.options()...)
 	if err := writer.AddLabelToIssue(ctx, t.pr.Number, backlog.LabelNeedsHuman); err != nil {
 		return failed(err)
 	}

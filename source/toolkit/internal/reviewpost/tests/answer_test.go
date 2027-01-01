@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
 
@@ -40,7 +41,7 @@ func TestAQuotedAnswerIsOneInertLine(t *testing.T) {
 }
 
 func TestADeletedAccountsReplyDecidesNothing(t *testing.T) {
-	answer, refused := reviewpost.ReadAnswer(context.Background(), []string{reviewpost.OptionStop}, []githubapp.ThreadReply{{Body: "agtk: stop"}}, "review-app", nil)
+	answer, refused := reviewpost.ReadAnswer(context.Background(), []string{reviewpost.OptionStop}, []github.ThreadReply{{Body: "agtk: stop"}}, "review-app", nil)
 	if answer != nil || len(refused) != 1 || refused[0].Reason != "its author's account is deleted" {
 		t.Errorf("a deleted account answered %+v, refused %+v", answer, refused)
 	}
@@ -49,36 +50,36 @@ func TestADeletedAccountsReplyDecidesNothing(t *testing.T) {
 // access is who may push; asking about anybody it does not name fails.
 type access map[string]string
 
-func (a access) ReadPermission(_ context.Context, login string) (githubapp.Permission, error) {
+func (a access) ReadPermission(_ context.Context, login string) (github.Permission, error) {
 	if p, ok := a[login]; ok {
-		return githubapp.Permission{Permission: p}, nil
+		return github.Permission{Permission: p}, nil
 	}
-	return githubapp.Permission{}, errors.New("GitHub is down")
+	return github.Permission{}, errors.New("GitHub is down")
 }
 
 // Every reply newer than the answer is accounted for, and only one from an account
 // that can push replaces what was answered before it.
 func TestTheNewestAnswerOfAnAccountThatCanPushCounts(t *testing.T) {
 	who := access{"owner": "admin", "agent": "write", "reader": "read"}
-	says := func(author, option string) githubapp.ThreadReply {
-		return githubapp.ThreadReply{Author: author, Body: "agtk: " + option}
+	says := func(author, option string) github.ThreadReply {
+		return github.ThreadReply{Author: author, Body: "agtk: " + option}
 	}
 	bot := says("review-app[bot]", "stop")
 	bot.Bot = true
 	other := says("helper[bot]", "stop")
 	other.Bot = true
 	for name, c := range map[string]struct {
-		replies []githubapp.ThreadReply
+		replies []github.ThreadReply
 		by      string
 		refused []string
 	}{
-		"the newer of two":        {[]githubapp.ThreadReply{says("owner", "stop"), says("agent", "defer")}, "agent", nil},
-		"past a reader":           {[]githubapp.ThreadReply{says("owner", "stop"), says("reader", "defer")}, "owner", []string{"reader cannot push"}},
-		"past one unconfirmed":    {[]githubapp.ThreadReply{says("owner", "stop"), says("ghost", "defer")}, "owner", []string{"whether ghost can push"}},
-		"one unconfirmed":         {[]githubapp.ThreadReply{says("ghost", "stop")}, "", []string{"whether ghost can push"}},
-		"past the App":            {[]githubapp.ThreadReply{says("owner", "stop"), bot}, "owner", []string{"may not answer it"}},
-		"past another App":        {[]githubapp.ThreadReply{says("owner", "stop"), other}, "owner", []string{"helper[bot] is an App's account"}},
-		"not past a writer's own": {[]githubapp.ThreadReply{says("owner", "stop"), says("owner", "more")}, "", []string{"not \"more\""}},
+		"the newer of two":        {[]github.ThreadReply{says("owner", "stop"), says("agent", "defer")}, "agent", nil},
+		"past a reader":           {[]github.ThreadReply{says("owner", "stop"), says("reader", "defer")}, "owner", []string{"reader cannot push"}},
+		"past one unconfirmed":    {[]github.ThreadReply{says("owner", "stop"), says("ghost", "defer")}, "owner", []string{"whether ghost can push"}},
+		"one unconfirmed":         {[]github.ThreadReply{says("ghost", "stop")}, "", []string{"whether ghost can push"}},
+		"past the App":            {[]github.ThreadReply{says("owner", "stop"), bot}, "owner", []string{"may not answer it"}},
+		"past another App":        {[]github.ThreadReply{says("owner", "stop"), other}, "owner", []string{"helper[bot] is an App's account"}},
+		"not past a writer's own": {[]github.ThreadReply{says("owner", "stop"), says("owner", "more")}, "", []string{"not \"more\""}},
 	} {
 		answer, refused := reviewpost.ReadAnswer(context.Background(), []string{"defer", "stop"}, c.replies, "review-app[bot]", who)
 		by := ""
@@ -104,14 +105,14 @@ type flaky struct {
 	reads map[string]int
 }
 
-func (f flaky) ReadPermission(ctx context.Context, login string) (githubapp.Permission, error) {
+func (f flaky) ReadPermission(ctx context.Context, login string) (github.Permission, error) {
 	login = strings.ToLower(login)
 	f.reads[login]++
 	if f.reads[login] == 1 {
-		return githubapp.Permission{}, errors.New("GitHub is down")
+		return github.Permission{}, errors.New("GitHub is down")
 	}
 	if _, ok := f.access[login]; !ok {
-		return githubapp.Permission{}, fmt.Errorf("%w: %s", githubapp.ErrNotFound, login)
+		return github.Permission{}, fmt.Errorf("%w: %s", github.ErrNotFound, login)
 	}
 	return f.access.ReadPermission(ctx, login)
 }
@@ -121,11 +122,11 @@ func TestAnAccountsPermissionIsReadUntilItIsAnswered(t *testing.T) {
 	who := flaky{access{"reader": "read"}, map[string]int{}}
 	perms := reviewpost.ReadPermissionsOnce(who)
 	for _, login := range []string{"reader", "stranger"} {
-		var replies []githubapp.ThreadReply
+		var replies []github.ThreadReply
 		for range 50 {
-			replies = append(replies, githubapp.ThreadReply{Author: login, Body: "agtk: stop"}, githubapp.ThreadReply{Author: strings.ToUpper(login), Body: "agtk: stop"})
+			replies = append(replies, github.ThreadReply{Author: login, Body: "agtk: stop"}, github.ThreadReply{Author: strings.ToUpper(login), Body: "agtk: stop"})
 		}
-		replies = append(replies, githubapp.ThreadReply{Author: login, Body: "agtk: stop"})
+		replies = append(replies, github.ThreadReply{Author: login, Body: "agtk: stop"})
 		_, refused := reviewpost.ReadAnswer(context.Background(), []string{reviewpost.OptionStop}, replies, "review-app", perms)
 		if who.reads[login] != 2 {
 			t.Errorf("%s: %d reads, want the failed one and the one that was answered", login, who.reads[login])
@@ -165,10 +166,10 @@ func TestAQuestionListsTheFirstErrorsAndCountsTheRest(t *testing.T) {
 
 func TestAQuestionIsNotAskedAfterItself(t *testing.T) {
 	first, second := reviewpost.QuestionRef{Pass: 1}, reviewpost.QuestionRef{Pass: 2}
-	early, late := githubapp.AnsweredThread{CreatedAt: "2026-01-01T00:00:00Z"}, githubapp.AnsweredThread{CreatedAt: "2026-01-02T00:00:00Z"}
+	early, late := github.AnsweredThread{CreatedAt: "2026-01-01T00:00:00Z"}, github.AnsweredThread{CreatedAt: "2026-01-02T00:00:00Z"}
 	for name, c := range map[string]struct {
 		a, b     reviewpost.QuestionRef
-		on, than githubapp.AnsweredThread
+		on, than github.AnsweredThread
 		want     bool
 	}{
 		"itself":                        {first, first, early, early, false},

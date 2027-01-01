@@ -5,7 +5,8 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
@@ -44,10 +45,10 @@ func TestAnAnswerTheLedgerDoesNotTakeIsReturnedUnrecorded(t *testing.T) {
 		saved.Thread = int64(i + 1)
 		ledger.SetQuestion(saved)
 	}
-	threads := []githubapp.CommentThread{
-		{ID: 2, Replies: []githubapp.ThreadReply{{Author: "reader", Body: "agtk: stop"}}},
-		{ID: 3, Replies: []githubapp.ThreadReply{{Author: "owner", Body: "agtk: more"}}},
-		{ID: 4, Replies: []githubapp.ThreadReply{{Author: "owner", Body: "agtk: stop"}}},
+	threads := []github.CommentThread{
+		{ID: 2, Replies: []github.ThreadReply{{Author: "reader", Body: "agtk: stop"}}},
+		{ID: 3, Replies: []github.ThreadReply{{Author: "owner", Body: "agtk: more"}}},
+		{ID: 4, Replies: []github.ThreadReply{{Author: "owner", Body: "agtk: stop"}}},
 	}
 	// More asks git for HEAD, which then names no commit.
 	git("update-ref", "-d", "refs/heads/feat")

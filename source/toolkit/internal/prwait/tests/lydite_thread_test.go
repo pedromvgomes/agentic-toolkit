@@ -5,14 +5,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 )
 
 // mutantThread is a thread lydite opened on a line where a mutant survived,
 // with nobody else having spoken on it.
-func mutantThread(author string) githubapp.ReviewThread {
-	return githubapp.ReviewThread{
+func mutantThread(author string) github.ReviewThread {
+	return github.ReviewThread{
 		Path: "calc.go", Body: "🧬 **Surviving mutant**: `a + b` → `a - b`",
 		RootAuthor: author, LastAuthor: author,
 	}
@@ -21,9 +22,9 @@ func mutantThread(author string) githubapp.ReviewThread {
 func TestALyditeMutantThreadOnAGreenHeadIsClean(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:       open(headA),
-		runs:     []githubapp.CheckRun{run("build", "completed", "success"), run("lydite", "completed", "success")},
-		statuses: []githubapp.CommitStatus{status("lydite/test", "success")},
-		threads:  []githubapp.ReviewThread{mutantThread("lydite[bot]"), mutantThread("Lydite[Bot]")},
+		runs:     []github.CheckRun{run("build", "completed", "success"), run("lydite", "completed", "success")},
+		statuses: []github.CommitStatus{status("lydite/test", "success")},
+		threads:  []github.ReviewThread{mutantThread("lydite[bot]"), mutantThread("Lydite[Bot]")},
 	}}}
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.Clean || res.Verdict.ExitCode() != prwait.ExitClean || res.Polls != 1 {
@@ -42,8 +43,8 @@ func TestALyditeMutantThreadNamedByItsBareSlugIsClean(t *testing.T) {
 	suffixedReply.LastAuthor = "lydite[bot]"
 	reader := &fakeReader{states: []state{{
 		pr:      open(headA),
-		runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-		threads: []githubapp.ReviewThread{thread, suffixedReply},
+		runs:    []github.CheckRun{run("build", "completed", "success")},
+		threads: []github.ReviewThread{thread, suffixedReply},
 	}}}
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.Clean || len(res.WaitingThreads) != 0 || res.AnsweredUnresolved != 0 {
@@ -57,8 +58,8 @@ func TestABareSlugReplyNotTypedABotIsWaiting(t *testing.T) {
 	thread.LastAuthor = "lydite"
 	reader := &fakeReader{states: []state{{
 		pr:      open(headA),
-		runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-		threads: []githubapp.ReviewThread{thread},
+		runs:    []github.CheckRun{run("build", "completed", "success")},
+		threads: []github.ReviewThread{thread},
 	}}}
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.ActionNeeded || len(res.WaitingThreads) != 1 {
@@ -81,8 +82,8 @@ func TestABotViewersReplyAnswersAThreadUnderEitherLoginForm(t *testing.T) {
 	} {
 		reader := &fakeReader{login: tc.viewer, states: []state{{
 			pr:      open(headA),
-			runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-			threads: []githubapp.ReviewThread{{Path: "calc.go", RootAuthor: "alice", LastAuthor: tc.last, LastBot: tc.bot}},
+			runs:    []github.CheckRun{run("build", "completed", "success")},
+			threads: []github.ReviewThread{{Path: "calc.go", RootAuthor: "alice", LastAuthor: tc.last, LastBot: tc.bot}},
 		}}}
 		res := wait(t, reader, newClock())
 		if res.AnsweredUnresolved != tc.answered || len(res.WaitingThreads) != 1-tc.answered {
@@ -94,9 +95,9 @@ func TestABotViewersReplyAnswersAThreadUnderEitherLoginForm(t *testing.T) {
 func TestALyditeMutantThreadNeedsActionThroughLyditesFailingCheckAndNeverAsAWaitingThread(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:       open(headA),
-		runs:     []githubapp.CheckRun{run("build", "completed", "success"), run("lydite", "completed", "failure")},
-		threads:  []githubapp.ReviewThread{mutantThread("lydite[bot]")},
-		comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+		runs:     []github.CheckRun{run("build", "completed", "success"), run("lydite", "completed", "failure")},
+		threads:  []github.ReviewThread{mutantThread("lydite[bot]")},
+		comments: []github.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
 	}}}
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.ActionNeeded || res.Verdict.ExitCode() != prwait.ExitActionNeeded {
@@ -114,12 +115,12 @@ func TestALyditeMutantThreadDoesNotEndTheWaitWhileLyditeIsRunning(t *testing.T) 
 	reader := &fakeReader{states: []state{
 		{
 			pr:      open(headA),
-			runs:    []githubapp.CheckRun{run("build", "completed", "success"), run("lydite", "in_progress", "")},
-			threads: []githubapp.ReviewThread{mutantThread("lydite[bot]")},
+			runs:    []github.CheckRun{run("build", "completed", "success"), run("lydite", "in_progress", "")},
+			threads: []github.ReviewThread{mutantThread("lydite[bot]")},
 		},
 		{
 			pr:   open(headA),
-			runs: []githubapp.CheckRun{run("build", "completed", "success"), run("lydite", "completed", "success")},
+			runs: []github.CheckRun{run("build", "completed", "success"), run("lydite", "completed", "success")},
 		},
 	}}
 	var reports []prwait.PollReport
@@ -139,8 +140,8 @@ func TestAThreadCopyingLyditesTextFromAnotherAccountIsWaiting(t *testing.T) {
 	for _, author := range []string{"alice", "github-actions[bot]", "lydite", "xlydite[bot]"} {
 		reader := &fakeReader{states: []state{{
 			pr:      open(headA),
-			runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-			threads: []githubapp.ReviewThread{mutantThread(author)},
+			runs:    []github.CheckRun{run("build", "completed", "success")},
+			threads: []github.ReviewThread{mutantThread(author)},
 		}}}
 		res := wait(t, reader, newClock())
 		if res.Verdict != prwait.ActionNeeded || len(res.WaitingThreads) != 1 {
@@ -154,8 +155,8 @@ func TestALyditeThreadSomebodyElseRepliedToIsWaiting(t *testing.T) {
 	thread.LastAuthor = "alice"
 	reader := &fakeReader{states: []state{{
 		pr:      open(headA),
-		runs:    []githubapp.CheckRun{run("build", "completed", "success")},
-		threads: []githubapp.ReviewThread{thread},
+		runs:    []github.CheckRun{run("build", "completed", "success")},
+		threads: []github.ReviewThread{thread},
 	}}}
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.ActionNeeded || len(res.WaitingThreads) != 1 || res.WaitingThreads[0].Path != "calc.go" {
@@ -164,10 +165,10 @@ func TestALyditeThreadSomebodyElseRepliedToIsWaiting(t *testing.T) {
 }
 
 func TestOnlyTheConfiguredLyditeAppsMutantThreadsAreLeftOut(t *testing.T) {
-	green := func(threads ...githubapp.ReviewThread) *fakeReader {
+	green := func(threads ...github.ReviewThread) *fakeReader {
 		return &fakeReader{states: []state{{
 			pr:      open(headA),
-			runs:    []githubapp.CheckRun{run("build", "completed", "success")},
+			runs:    []github.CheckRun{run("build", "completed", "success")},
 			threads: threads,
 		}}}
 	}

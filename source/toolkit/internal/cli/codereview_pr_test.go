@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
@@ -212,7 +214,7 @@ func TestTheEnvelopeNamesItsCommentsAsPendingRatherThanEmpty(t *testing.T) {
 	var b bytes.Buffer
 	renderEnvelope(&b, &pullRequestTarget{
 		slug:  mustSlug("acme", "widgets"),
-		pr:    githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+		pr:    github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 		added: reviewpost.AddedLines{"a.go": {4: true}},
 	}, reviewrun.ThreadsRead(nil))
 	out := b.String()
@@ -228,7 +230,7 @@ func TestTheEnvelopeNamesItsCommentsAsPendingRatherThanEmpty(t *testing.T) {
 func TestThePayloadPreviewPrintsEveryCommentAndPostsNothing(t *testing.T) {
 	target := &pullRequestTarget{
 		slug: mustSlug("acme", "widgets"),
-		pr:   githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+		pr:   github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 	}
 	payload := githubapp.ReviewPayload{
 		CommitID: target.pr.HeadSHA, Event: githubapp.EventComment, Body: "the summary",
@@ -306,7 +308,7 @@ func TestOnlyAReviewWithNoVerdictFailsTheCommand(t *testing.T) {
 // flag might carry.
 func TestAPullRequestReviewReadsItsRulesFromTheBaseRef(t *testing.T) {
 	target := &pullRequestTarget{
-		pr:        githubapp.PullRequest{Number: 7, BaseRef: "main", HeadSHA: strings.Repeat("2", 40)},
+		pr:        github.PullRequest{Number: 7, BaseRef: "main", HeadSHA: strings.Repeat("2", 40)},
 		mergeBase: strings.Repeat("1", 40),
 	}
 	opts := target.options("/repo", reviewTarget{pr: 7, panel: "deep"}, runFlags{}, reviewrun.Threads{})
@@ -440,7 +442,7 @@ func TestAReviewWithNoVerdictFailsTheCommandUnderJSONToo(t *testing.T) {
 		env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: t.TempDir()}
 		t2 := &pullRequestTarget{
 			slug: mustSlug("acme", "widgets"),
-			pr:   githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+			pr:   github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 		}
 		result := reviewFor(false)
 		payload, place := reviewpost.Build(result, t2.pr, nil)
@@ -459,7 +461,7 @@ func TestAReviewWithNoVerdictFailsTheCommandUnderJSONToo(t *testing.T) {
 func TestThePostedJSONCarriesWhetherTheReviewReachedAVerdict(t *testing.T) {
 	target := &pullRequestTarget{
 		slug: mustSlug("acme", "widgets"),
-		pr:   githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+		pr:   github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 	}
 	result := reviewFor(false)
 	payload, place := reviewpost.Build(result, target.pr, nil)
@@ -494,7 +496,7 @@ func TestThePostedJSONCarriesWhetherTheReviewReachedAVerdict(t *testing.T) {
 func TestAPostedJSONCarriesWhetherTheReviewWasBlocked(t *testing.T) {
 	target := &pullRequestTarget{
 		slug: mustSlug("acme", "widgets"),
-		pr:   githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+		pr:   github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 	}
 	result := reviewFor(false)
 	result.Blocked = true
@@ -530,7 +532,7 @@ func TestAPostedJSONCarriesWhetherTheReviewWasBlocked(t *testing.T) {
 func TestAFailedPostStillReportsAsJSONUnderJSON(t *testing.T) {
 	target := &pullRequestTarget{
 		slug: mustSlug("acme", "widgets"),
-		pr:   githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+		pr:   github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 	}
 	result := reviewFor(true, reviewrun.Finding{
 		Path: "a.go", StartLine: line(4), EndLine: line(4),
@@ -555,7 +557,7 @@ func TestAFailedPostStillReportsAsJSONUnderJSON(t *testing.T) {
 func TestPlacementNamesTheLineThatWasActuallyRefused(t *testing.T) {
 	f := reviewrun.Finding{Path: "z.go", StartLine: line(10), EndLine: line(20), Category: "correctness"}
 	added := reviewpost.AddedLines{"a.go": {10: true}}
-	_, place := reviewpost.Build(reviewFor(true, f), githubapp.PullRequest{HeadSHA: "x"}, added)
+	_, place := reviewpost.Build(reviewFor(true, f), github.PullRequest{HeadSHA: "x"}, added)
 	if len(place.Unattachable) != 1 {
 		t.Fatalf("placed as %+v", place)
 	}
@@ -688,7 +690,7 @@ func TestOneRefusedFileCommentNeitherStopsTheRestNorGoesUnreported(t *testing.T)
 // bearerDoer answers as the doer it wraps and records which path each request
 // asked for and which token it carried.
 type bearerDoer struct {
-	next  githubapp.Doer
+	next  github.Doer
 	calls []string
 }
 
@@ -1053,8 +1055,9 @@ func TestATokenThatCannotSeeTheRepositoryIsNotReportedAsAMissingRegistration(t *
 
 // A zero-value clientSeam is what production code builds: getenv reads the
 // real environment, which falls back to gh's login when it holds no token,
-// and options carries no transport override, so each falls through to what a
-// live process actually has.
+// and every client gets Go's default transport, which goes through the proxy
+// the environment names. The library's own default goes through none, so a seam
+// with no option would fail wherever GitHub is reached through one.
 func TestAZeroValueClientSeamReadsTheRealEnvironmentAndTransport(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "ghp_from_the_real_environment")
@@ -1063,16 +1066,16 @@ func TestAZeroValueClientSeamReadsTheRealEnvironmentAndTransport(t *testing.T) {
 		t.Errorf("a zero-value seam read %q from %q, want ghp_from_the_real_environment from GITHUB_TOKEN", token, variable)
 	}
 
-	if opts := (clientSeam{}).options(); opts != nil {
-		t.Errorf("a zero-value seam's options is %v, want nil", opts)
+	if opts := (clientSeam{}).options(); len(opts) != 1 {
+		t.Errorf("a zero-value seam's options is %v, want the HTTP client alone", opts)
 	}
 
 	t.Setenv("AGTK_CODE_REVIEW_RELAY", "acme/relay")
 	if repo, _ := (clientSeam{}).relay(); repo != "acme/relay" {
 		t.Errorf("a zero-value seam read the relay %q, want acme/relay", repo)
 	}
-	if _, ok := (clientSeam{}).relayDoer().(*http.Client); !ok {
-		t.Errorf("a zero-value seam reaches the relay through %T, want a real HTTP client", (clientSeam{}).relayDoer())
+	if c, ok := (clientSeam{}).httpDoer().(*http.Client); !ok || c.Transport != nil {
+		t.Errorf("a zero-value seam reaches GitHub and the relay through %#v, want an HTTP client on the default transport", (clientSeam{}).httpDoer())
 	}
 }
 
@@ -1102,7 +1105,7 @@ const relayRunURL = "https://github.com/acme/relay/actions/runs/555"
 type relayNet struct {
 	// next answers what is not the relay's, and is nil when nothing else
 	// should be asked for; such a request is then answered 404.
-	next githubapp.Doer
+	next github.Doer
 	// refuse is the status the dispatch is answered with, and zero accepts it.
 	refuse int
 	// conclusion is how the run ends.
@@ -1273,17 +1276,17 @@ func TestTheRelayComesFromAgtkCodeReviewRelay(t *testing.T) {
 	}
 }
 
-// With no transport named for a relay, its own client fails one request
+// With no transport named, the seam's own client fails one request
 // rather than hanging the wait, which a timeout of zero — or one computed
 // wrong — would defeat either by firing immediately or never.
-func TestRelayDoerTimesOutAtThirtySeconds(t *testing.T) {
-	doer := clientSeam{}.relayDoer()
+func TestHTTPDoerTimesOutAtThirtySeconds(t *testing.T) {
+	doer := clientSeam{}.httpDoer()
 	client, ok := doer.(*http.Client)
 	if !ok {
-		t.Fatalf("the relay's own transport is a %T, want *http.Client", doer)
+		t.Fatalf("the seam's own transport is a %T, want *http.Client", doer)
 	}
 	if client.Timeout != 30*time.Second {
-		t.Errorf("the relay's own transport times out at %s, want 30s", client.Timeout)
+		t.Errorf("the seam's own transport times out at %s, want 30s", client.Timeout)
 	}
 }
 
@@ -1303,7 +1306,7 @@ func relayTo(net *relayNet) *relayRoute {
 func relayedTarget() *pullRequestTarget {
 	return &pullRequestTarget{
 		slug:  mustSlug("acme", "widgets"),
-		pr:    githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
+		pr:    github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", 40)},
 		added: reviewpost.AddedLines{"a.go": {4: true}},
 		scope: reviewScope{reason: "no earlier review by this installation reached a verdict"},
 	}

@@ -1,7 +1,8 @@
 package reviewpost
 
 import (
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -12,7 +13,7 @@ import (
 // the reason the pipeline holds no credential at all: internal/reviewrun never
 // learns that GitHub exists, and a review of a local working tree reads no
 // threads because there are none to read.
-func ReadThreads(threads []githubapp.ReviewThread) reviewrun.Threads {
+func ReadThreads(threads []github.ReviewThread) reviewrun.Threads {
 	out := make([]reviewrun.Thread, 0, len(threads))
 	for _, t := range threads {
 		thread := reviewrun.Thread{

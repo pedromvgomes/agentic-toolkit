@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"go.pedromvgomes.dev/agentic-driver/agentictest"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -127,7 +127,7 @@ defaults: {worktree: solo, pr: solo}
 		t.Fatalf("available %v, findings %+v: %s", out.Available, out.Findings, out.Reason)
 	}
 
-	pull := githubapp.PullRequest{Number: 1, BaseSHA: base, HeadSHA: head}
+	pull := github.PullRequest{Number: 1, BaseSHA: base, HeadSHA: head}
 	payload, place := reviewpost.Build(out, pull, reviewpost.AddedLines{"a.go": {3: true}})
 	if len(place.Inline) != 1 {
 		t.Errorf("the finding was not posted inline: %+v", place)

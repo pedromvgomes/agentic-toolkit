@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 )
 
@@ -16,8 +17,8 @@ func waitWith(reader *fakeReader, clock *fakeClock, opts prwait.Options) prwait.
 
 func TestAFailureWaitsForTheChecksStillRunningBeforeItNeedsAction(t *testing.T) {
 	reader := &fakeReader{states: []state{
-		{pr: open(headA), runs: []githubapp.CheckRun{run("lint", "completed", "failure"), run("test", "in_progress", "")}},
-		{pr: open(headA), runs: []githubapp.CheckRun{run("lint", "completed", "failure"), run("test", "completed", "success")}},
+		{pr: open(headA), runs: []github.CheckRun{run("lint", "completed", "failure"), run("test", "in_progress", "")}},
+		{pr: open(headA), runs: []github.CheckRun{run("lint", "completed", "failure"), run("test", "completed", "success")}},
 	}}
 	res := waitWith(reader, newClock(), prwait.Options{})
 	if res.Verdict != prwait.ActionNeeded || res.Polls != 2 {
@@ -30,8 +31,8 @@ func TestAFailureWaitsForTheChecksStillRunningBeforeItNeedsAction(t *testing.T) 
 
 func TestAFailureThatClearsWhileOtherChecksRunDoesNotNeedAction(t *testing.T) {
 	reader := &fakeReader{states: []state{
-		{pr: open(headA), runs: []githubapp.CheckRun{run("test", "completed", "failure"), run("slow", "in_progress", "")}},
-		{pr: open(headA), runs: []githubapp.CheckRun{run("test", "completed", "success"), run("slow", "completed", "success")}},
+		{pr: open(headA), runs: []github.CheckRun{run("test", "completed", "failure"), run("slow", "in_progress", "")}},
+		{pr: open(headA), runs: []github.CheckRun{run("test", "completed", "success"), run("slow", "completed", "success")}},
 	}}
 	res := waitWith(reader, newClock(), prwait.Options{})
 	if res.Verdict != prwait.Clean || res.Polls != 2 {
@@ -40,10 +41,10 @@ func TestAFailureThatClearsWhileOtherChecksRunDoesNotNeedAction(t *testing.T) {
 }
 
 func TestAWaitingThreadWaitsForTheChecksStillRunning(t *testing.T) {
-	thread := []githubapp.ReviewThread{{Path: "a.go", Body: "**Finding**: x", LastAuthor: "alice"}}
+	thread := []github.ReviewThread{{Path: "a.go", Body: "**Finding**: x", LastAuthor: "alice"}}
 	reader := &fakeReader{states: []state{
-		{pr: open(headA), runs: []githubapp.CheckRun{run("test", "in_progress", "")}, threads: thread},
-		{pr: open(headA), runs: []githubapp.CheckRun{run("test", "completed", "success")}, threads: thread},
+		{pr: open(headA), runs: []github.CheckRun{run("test", "in_progress", "")}, threads: thread},
+		{pr: open(headA), runs: []github.CheckRun{run("test", "completed", "success")}, threads: thread},
 	}}
 	res := waitWith(reader, newClock(), prwait.Options{})
 	if res.Verdict != prwait.ActionNeeded || res.Polls != 2 || len(res.WaitingThreads) != 1 {
@@ -52,7 +53,7 @@ func TestAWaitingThreadWaitsForTheChecksStillRunning(t *testing.T) {
 }
 
 func TestACapReachedWithAFailureStillPendingNamesBoth(t *testing.T) {
-	reader := &fakeReader{states: []state{{pr: open(headA), runs: []githubapp.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")}}}}
+	reader := &fakeReader{states: []state{{pr: open(headA), runs: []github.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")}}}}
 	res := waitWith(reader, newClock(), prwait.Options{})
 	if res.Verdict != prwait.CapReached {
 		t.Fatalf("verdict %q, want cap-reached", res.Verdict)
@@ -64,7 +65,7 @@ func TestACapReachedWithAFailureStillPendingNamesBoth(t *testing.T) {
 
 func TestFailFastEndsOnTheFirstFailureWhileChecksStillRun(t *testing.T) {
 	reader := &fakeReader{states: []state{
-		{pr: open(headA), runs: []githubapp.CheckRun{run("lint", "completed", "failure"), run("test", "in_progress", "")}},
+		{pr: open(headA), runs: []github.CheckRun{run("lint", "completed", "failure"), run("test", "in_progress", "")}},
 	}}
 	res := waitWith(reader, newClock(), prwait.Options{FailFast: true})
 	if res.Verdict != prwait.ActionNeeded || res.Polls != 1 || len(res.Pending) != 1 {
@@ -73,9 +74,9 @@ func TestFailFastEndsOnTheFirstFailureWhileChecksStillRun(t *testing.T) {
 }
 
 func TestAPendingReferralHoldsTheWaitOnlyWhenAskedTo(t *testing.T) {
-	cleared := []githubapp.CommitStatus{status("lydite/referral", "success")}
-	held := []githubapp.CommitStatus{status("lydite/referral", "pending")}
-	build := []githubapp.CheckRun{run("build", "completed", "success")}
+	cleared := []github.CommitStatus{status("lydite/referral", "success")}
+	held := []github.CommitStatus{status("lydite/referral", "pending")}
+	build := []github.CheckRun{run("build", "completed", "success")}
 	reader := func() *fakeReader {
 		return &fakeReader{states: []state{
 			{pr: open(headA), runs: build, statuses: held},
@@ -94,8 +95,8 @@ func TestAPendingReferralHoldsTheWaitOnlyWhenAskedTo(t *testing.T) {
 func TestAReferralNeverClearedEndsAtTheCapNamingIt(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:       open(headA),
-		runs:     []githubapp.CheckRun{run("build", "completed", "success")},
-		statuses: []githubapp.CommitStatus{status("lydite/referral", "pending")},
+		runs:     []github.CheckRun{run("build", "completed", "success")},
+		statuses: []github.CommitStatus{status("lydite/referral", "pending")},
 	}}}
 	res := waitWith(reader, newClock(), prwait.Options{WaitForReferral: true})
 	if res.Verdict != prwait.CapReached || len(res.Pending) != 1 || res.Pending[0].Name != "lydite/referral" || !res.ReferralPending {
@@ -106,8 +107,8 @@ func TestAReferralNeverClearedEndsAtTheCapNamingIt(t *testing.T) {
 func TestAFailureIsNotHeldBehindAReferralWaitingForAPerson(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:       open(headA),
-		runs:     []githubapp.CheckRun{run("test", "completed", "failure")},
-		statuses: []githubapp.CommitStatus{status("lydite/referral", "pending")},
+		runs:     []github.CheckRun{run("test", "completed", "failure")},
+		statuses: []github.CommitStatus{status("lydite/referral", "pending")},
 	}}}
 	res := waitWith(reader, newClock(), prwait.Options{WaitForReferral: true})
 	if res.Verdict != prwait.ActionNeeded || res.Polls != 1 {
@@ -119,8 +120,8 @@ func TestACapReachedOnAFailedReadStillReportsTheLyditeDetailOfTheLastGoodPoll(t 
 	reader := &fakeReader{states: []state{
 		{
 			pr:       open(headA),
-			runs:     []githubapp.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")},
-			comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+			runs:     []github.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")},
+			comments: []github.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
 		},
 		{pr: open(headA), err: errTransient},
 	}}
@@ -139,8 +140,8 @@ func TestAClosedPullRequestCarriesNoLyditeDetailFromAnEarlierPoll(t *testing.T) 
 	reader := &fakeReader{states: []state{
 		{
 			pr:       open(headA),
-			runs:     []githubapp.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")},
-			comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+			runs:     []github.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")},
+			comments: []github.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
 		},
 		{pr: closed},
 	}}
@@ -153,8 +154,8 @@ func TestAClosedPullRequestCarriesNoLyditeDetailFromAnEarlierPoll(t *testing.T) 
 func TestACapReachedWithNoFailureCarriesNoLyditeDetail(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:       open(headA),
-		runs:     []githubapp.CheckRun{run("slow", "in_progress", "")},
-		comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+		runs:     []github.CheckRun{run("slow", "in_progress", "")},
+		comments: []github.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
 	}}}
 	res := waitWith(reader, newClock(), prwait.Options{})
 	if res.Verdict != prwait.CapReached || res.Lydite != nil {

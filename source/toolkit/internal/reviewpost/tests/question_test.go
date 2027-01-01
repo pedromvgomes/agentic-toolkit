@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -116,7 +118,7 @@ func TestAQuestionIsNeitherAFindingNorAReview(t *testing.T) {
 	offLine, offFile := bugQuestion(), bugQuestion()
 	offLine.Line, offFile.Path = 9, "z.go"
 	payload, files := reviewpost.BuildQuestions([]reviewpost.Question{bugQuestion(), offLine, offFile},
-		githubapp.PullRequest{HeadSHA: "head"}, added)
+		github.PullRequest{HeadSHA: "head"}, added)
 	if payload.Event != githubapp.EventComment || payload.CommitID != "head" || len(payload.Comments) != 1 || len(files) != 2 {
 		t.Fatalf("the questions were laid out as %+v and %+v", payload, files)
 	}
@@ -129,7 +131,7 @@ func TestAQuestionIsNeitherAFindingNorAReview(t *testing.T) {
 	if _, ok := reviewpost.ParseQuestionMarker(payload.Body); ok {
 		t.Errorf("the post itself reads as a question:\n%s", payload.Body)
 	}
-	threads := reviewpost.ReadThreads([]githubapp.ReviewThread{{Path: "a.go", ByViewer: true, Body: payload.Comments[0].Body}})
+	threads := reviewpost.ReadThreads([]github.ReviewThread{{Path: "a.go", ByViewer: true, Body: payload.Comments[0].Body}})
 	if len(threads.Identified()) != 0 || len(threads.Foldable()) != 0 {
 		t.Error("a question's thread is read as a finding's")
 	}
@@ -191,7 +193,7 @@ func TestEachPartOfAQuestionIsItsOwnParagraph(t *testing.T) {
 }
 
 func TestAQuestionOnAChangeThatAddsNoFileKeepsItsOwn(t *testing.T) {
-	_, files := reviewpost.BuildQuestions([]reviewpost.Question{bugQuestion()}, githubapp.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{})
+	_, files := reviewpost.BuildQuestions([]reviewpost.Question{bugQuestion()}, github.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{})
 	if len(files) != 1 || files[0].Path != "a.go" {
 		t.Errorf("the question is laid out as %+v", files)
 	}

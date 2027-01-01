@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -701,7 +701,7 @@ func TestLoopRunRecordsTheHeadTheReviewResolvedWhenAPushLandsWhileThePanelRuns(t
 // capturingDoer records the body of each review posted to pull request 7 and
 // delegates every request to next.
 type capturingDoer struct {
-	next   githubapp.Doer
+	next   github.Doer
 	bodies []string
 }
 

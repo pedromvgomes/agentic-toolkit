@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -67,9 +68,9 @@ func buildScopeRepo(t *testing.T) scopeRepo {
 
 // completeReviewOf is a review this installation posted that reached a verdict
 // on head.
-func completeReviewOf(head string) githubapp.SubmittedReview {
+func completeReviewOf(head string) github.SubmittedReview {
 	marker := reviewrun.ReviewMarker{Head: head, Complete: true}
-	return githubapp.SubmittedReview{CommitSHA: head, Body: marker.Render(), ByViewer: true}
+	return github.SubmittedReview{CommitSHA: head, Body: marker.Render(), ByViewer: true}
 }
 
 // A re-review reads on from the last complete review only when every condition
@@ -79,7 +80,7 @@ func TestAPullRequestReReviewNarrowsOnlyWhenItIsSafe(t *testing.T) {
 	r := buildScopeRepo(t)
 	target := func(head, baseSHA string) *pullRequestTarget {
 		return &pullRequestTarget{
-			pr:        githubapp.PullRequest{Number: 7, HeadSHA: head, BaseSHA: baseSHA},
+			pr:        github.PullRequest{Number: 7, HeadSHA: head, BaseSHA: baseSHA},
 			mergeBase: r.base,
 		}
 	}
@@ -91,7 +92,7 @@ func TestAPullRequestReReviewNarrowsOnlyWhenItIsSafe(t *testing.T) {
 	cases := []struct {
 		name      string
 		target    *pullRequestTarget
-		reviews   []githubapp.SubmittedReview
+		reviews   []github.SubmittedReview
 		full      bool
 		wantSince string
 		wantWhy   string
@@ -99,13 +100,13 @@ func TestAPullRequestReReviewNarrowsOnlyWhenItIsSafe(t *testing.T) {
 		{
 			name:      "a push on top of a reviewed head reads what changed since it",
 			target:    target(r.later, r.base),
-			reviews:   []githubapp.SubmittedReview{completeReviewOf(r.reviewed)},
+			reviews:   []github.SubmittedReview{completeReviewOf(r.reviewed)},
 			wantSince: r.reviewed,
 		},
 		{
 			name:    "--full reads the whole change",
 			target:  target(r.later, r.base),
-			reviews: []githubapp.SubmittedReview{completeReviewOf(r.reviewed)},
+			reviews: []github.SubmittedReview{completeReviewOf(r.reviewed)},
 			full:    true,
 			wantWhy: "--full",
 		},
@@ -117,31 +118,31 @@ func TestAPullRequestReReviewNarrowsOnlyWhenItIsSafe(t *testing.T) {
 		{
 			name:    "a review that reached no verdict is not read on from",
 			target:  target(r.later, r.base),
-			reviews: []githubapp.SubmittedReview{incomplete},
+			reviews: []github.SubmittedReview{incomplete},
 			wantWhy: "no earlier review",
 		},
 		{
 			name:    "a review somebody else posted is not read on from",
 			target:  target(r.later, r.base),
-			reviews: []githubapp.SubmittedReview{foreign},
+			reviews: []github.SubmittedReview{foreign},
 			wantWhy: "no earlier review",
 		},
 		{
 			name:    "a rewritten branch reads the whole change",
 			target:  target(r.rewritten, r.base),
-			reviews: []githubapp.SubmittedReview{completeReviewOf(r.reviewed)},
+			reviews: []github.SubmittedReview{completeReviewOf(r.reviewed)},
 			wantWhy: "rewritten",
 		},
 		{
 			name:    "a branch that merged the base in reads the whole change",
-			target:  &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadSHA: r.merged, BaseSHA: r.newerBase}, mergeBase: r.newerBase},
-			reviews: []githubapp.SubmittedReview{completeReviewOf(r.reviewed)},
+			target:  &pullRequestTarget{pr: github.PullRequest{Number: 7, HeadSHA: r.merged, BaseSHA: r.newerBase}, mergeBase: r.newerBase},
+			reviews: []github.SubmittedReview{completeReviewOf(r.reviewed)},
 			wantWhy: "merged in",
 		},
 		{
 			name:    "a forced re-review of the reviewed head reads the whole change",
 			target:  target(r.reviewed, r.base),
-			reviews: []githubapp.SubmittedReview{completeReviewOf(r.reviewed)},
+			reviews: []github.SubmittedReview{completeReviewOf(r.reviewed)},
 			wantWhy: "of this head",
 		},
 	}
@@ -165,11 +166,11 @@ func TestAPullRequestReReviewNarrowsOnlyWhenItIsSafe(t *testing.T) {
 func TestAPullRequestReReviewReadsOnFromTheNewestCompleteReview(t *testing.T) {
 	r := buildScopeRepo(t)
 	target := &pullRequestTarget{
-		pr:        githubapp.PullRequest{Number: 7, HeadSHA: r.later, BaseSHA: r.base},
+		pr:        github.PullRequest{Number: 7, HeadSHA: r.later, BaseSHA: r.base},
 		mergeBase: r.base,
 	}
 	older := completeReviewOf(r.base)
-	got := chooseScope(r.dir, target, []githubapp.SubmittedReview{older, completeReviewOf(r.reviewed)}, nil, false)
+	got := chooseScope(r.dir, target, []github.SubmittedReview{older, completeReviewOf(r.reviewed)}, nil, false)
 	if got.since != r.reviewed {
 		t.Fatalf("read on from %q, want the newest complete review %q", got.since, r.reviewed)
 	}

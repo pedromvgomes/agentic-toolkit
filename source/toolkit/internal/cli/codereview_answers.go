@@ -5,10 +5,10 @@ import (
 	"context"
 	"fmt"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -168,10 +168,7 @@ func unlabelNeedsHuman(ctx context.Context, env *Env, read unanchoredRead, seam 
 	if token == "" {
 		return failed(fmt.Errorf("there is no token to remove it with: set GH_TOKEN or GITHUB_TOKEN, or run `gh auth login`%s", ghLookupNote(lookupErr)))
 	}
-	writer, err := githubapp.NewLabelClient(token, slug, seam.options()...)
-	if err != nil {
-		return failed(err)
-	}
+	writer := github.NewLabelClient(slug, github.StaticToken(token), seam.options()...)
 	if err := writer.RemoveLabelFromIssue(ctx, number, backlog.LabelNeedsHuman); err != nil {
 		return failed(err)
 	}

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // Marking is what a reply says to clear a finding.
@@ -72,7 +72,7 @@ func markFalsePositive(body string) (FalsePositive, bool) {
 // dismiss is one an injected instruction can dismiss too, which is the
 // conversion ADR 0007 exists to prevent reached at the last step instead of
 // the first.
-func clearedBy(thread githubapp.AnsweredThread) (FalsePositive, bool) {
+func clearedBy(thread github.AnsweredThread) (FalsePositive, bool) {
 	for _, reply := range thread.Replies {
 		if !reply.CanWrite() {
 			continue

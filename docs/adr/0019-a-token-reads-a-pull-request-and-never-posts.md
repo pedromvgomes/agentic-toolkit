@@ -44,8 +44,8 @@ rather than being read around. Reading under another identity would hide the bre
 first command that posts. `githubapp.Unregistered` is what tells the two apart, and it answers
 false for an incomplete registration although that also matches `ErrNotInitialized`.
 
-**The token client cannot post, by its type.** `githubapp.NewReadClient` returns a `ReadClient`
-that has no method that writes and does not expose the `Client` inside it. `reviewapprove.GitHub`
+**The token client cannot post, by its type.** `github.NewReadClient` returns a `ReadClient`
+that has no method that writes and does not expose the `Transport` inside it. `reviewapprove.GitHub`
 and a run's `CreateReview`/`CreateFileComment` call sites fail to compile against it, so a token
 reaching a post is a compile error rather than a runtime refusal somebody has to remember to
 make. `TestATokenClientReadsAndNothingElse` fails if a write method is added to it.

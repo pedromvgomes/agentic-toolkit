@@ -4,9 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 const (
@@ -68,10 +67,7 @@ func runPRThreads(ctx context.Context, env *Env, seam clientSeam, ref string, js
 	if err != nil {
 		return err
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
 	threads, err := reader.ReadThreadComments(ctx, number)
 	if err != nil {
 		return fmt.Errorf("read the threads of %s#%d with the token in %s: %w", repo, number, source, err)

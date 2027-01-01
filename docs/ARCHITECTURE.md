@@ -17,8 +17,10 @@ most often used with.
 There are two Go modules. `source/toolkit/` is `agtk`; packages below are in its `internal/`.
 `source/agentic-toolkit/` is the library, `go.pedromvgomes.dev/agentic-toolkit`: the Factory's rules that
 `agtk` and the Factory's server share, public because no other module can import an `internal/` package.
+The library's `github` package is the access to GitHub (a transport, a client that
+reads and one that writes labels), and its `backlog` package lists, verifies and moves backlog items.
 `agtk` may depend on the library, never the reverse. The two are versioned and released apart, and build
-together through the `go.work` that `toleo init` generates. (ADR 0078)
+together through the committed `go.work`. (ADR 0078)
 
 The usage ingest server is `source/worker/`, a TypeScript Cloudflare Worker over a D1 database, with its
 own npm scripts, tests and migrations. It shares no code with the Go modules.
@@ -44,11 +46,12 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
-| `reviewpost`, `reviewapprove` | post a review and approve as the App; `reviewpost` also decides what the review loop asks its owner and reads the answers | `githubapp`, `reviewrun`; `reviewpost` also `reviewloop`, `ledgerdoc`; `reviewapprove` also `review` |
+| `reviewpost`, `reviewapprove` | post a review and approve as the App; `reviewpost` also decides what the review loop asks its owner and reads the answers | `githubapp`, library `github`, `reviewrun`; `reviewpost` also `reviewloop`, `ledgerdoc`; `reviewapprove` also `review`, `reviewpost` |
 | `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
-| `githubapp` | GitHub as the App, or read-only with a token | `identity` |
-| `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
+| `githubapp` | GitHub as the App | `identity`, library `github` |
+| `backlog` | label sync, `Closes` lines and stacking of backlog items | library `backlog`, result types of library `github` |
+| `prwait` | judges a pull request from what GitHub says | result types of library `github` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
 | `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp`; `monitor` also `provider` (the version of Claude Code) |
 | `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
@@ -68,14 +71,16 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   dependencies)
 - **Invariant:** only `curator` and `reviewrun` start a model. Every other command works with no model
   provider installed. (ADR 0002, `TestADriverIsConstructedOnlyWhereAModelIsInvoked`)
-- **Invariant:** a package that starts a model cannot import `githubapp`. A model proposes and `agtk`
-  posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)
-- **Invariant:** `relay` and the usage packages cannot import `githubapp`.
+- **Invariant:** a package that starts a model cannot import `githubapp` or the library's `github`. A
+  model proposes and `agtk` posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)
+- **Invariant:** `relay` and the usage packages cannot import `githubapp` or the library's `github`.
   (`TestTheRelayCannotReachTheCredential`, `TestTheIngestTokenPackagesCannotReachTheCredential`)
-- **Invariant:** `sessionreg` cannot depend on `githubapp`, `usagetoken`, `usageingest`, `monitor` or `collector`.
+- **Invariant:** `sessionreg` cannot depend on `githubapp`, the library's `github`, `usagetoken`, `usageingest`, `monitor` or `collector`.
   (`TestTheSessionRegistrationClientCannotReachACredentialHolder`)
 - **Invariant:** a client holding the user's token has no method that posts, and the one that writes,
-  writes labels only. (ADRs 0019 and 0034, `TestATokenClientReadsAndNothingElse`)
+  writes labels only. Only `githubapp` names the library's transport, which posts. (ADRs 0019 and 0034,
+  `TestATokenClientReadsAndNothingElse`, `TestALabelClientWritesLabelsAndNothingElse`,
+  `TestOnlyTheAppsPackageNamesTheTransport`)
 - **Invariant:** nothing in the binary writes contents or refs to a GitHub repository, or merges,
   although the App may. (ADR 0009, `TestNothingInTheBinaryWritesToARepository`)
 - **Invariant:** no review path reaches approval. Approving is a separate command.
@@ -93,7 +98,7 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
 
 ## Boundaries
 
-`agtk` meets the outside at GitHub (`githubapp`, `relay`), git remotes (`sourcestore`), the model
+`agtk` meets the outside at GitHub (the library's `github`, which `githubapp` uses as the App, and `relay`), git remotes (`sourcestore`), the model
 command-line tools (`curator`, `reviewrun`), the ingest server (`usageingest`) and one loopback port
 (`collector`, whose clients reach it through `sessionreg`). `monitor` and `provider` also run
 `claude --version`, which starts no model, and `monitor` edits Claude Code's user settings file.

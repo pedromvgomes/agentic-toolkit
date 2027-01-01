@@ -35,11 +35,11 @@ before writing about any of those concepts. Terms there are precise and words li
 - **Full check** (fmt + vet + test + gofmt cleanliness): `make check`
 
 Requires Go 1.26+. There are two Go modules, `source/toolkit` (`agtk`) and `source/agentic-toolkit`
-(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`. The
-Makefile needs `toleo` to write `go.work`: when the file is missing, every target that depends on it
-runs `toleo init`. `make install` does not depend on it and needs only Go and make. Without the
-workspace, `agtk` builds against the released library its `go.mod` requires, not the one in the tree.
-`go.work` is never committed.
+(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`.
+`go.work` joins them, so `agtk` builds against the library in the tree. This repository commits it,
+which is an exception to toleo's default of never committing it; `go.work.sum` stays ignored. A new
+Go module, or a newer `go` version in either `go.mod`, is added to `go.work` by hand, since
+`toleo init` leaves a tracked one alone. A release pull request adds versioned `replace` lines to it.
 
 lydite (`.lydite/components.yml`) has three components: the two Go modules and the Worker.
 
@@ -59,7 +59,9 @@ the install fails:
   cannot fetch this module — `go install` is not an install path, and release tags stay plain
   semver rather than carrying a `source/toolkit/` prefix.
 - `source/agentic-toolkit/` — the library module, `go.pedromvgomes.dev/agentic-toolkit`: the Factory's
-  rules, public so that another module can import them. It imports nothing of `agtk`'s module, reads
+  rules, public so that another module can import them: `github` (the transport, the `ReadClient` and the `LabelClient`, which
+  writes labels only and refuses `agtk:queued`; only `internal/githubapp` names the transport) and `backlog` (listing,
+  ADR-0028 trust, state labels and the canonical label set, read and written through what the caller passes in). It imports nothing of `agtk`'s module, reads
   no environment variable or file, starts no program and prints nothing (ADR 0078)
 - `source/toolkit/cmd/agtk/` — CLI entrypoint
 - `source/toolkit/internal/cli/` — every command is a `go.vipengele.org/cli` library command, not cobra.
@@ -70,10 +72,10 @@ the install fails:
   `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `gitenv` (the variables that name a repository to git; `sourcestore` runs git without them, and every test package that runs git unsets them in `TestMain`), `review`/`reviewrun`/`reviewpost`/
   `reviewapprove` (code-review flow; a review reads the review notes of the stacks the base manifest
   names, remote stack content from the source cache through a provider that never fetches and
-  refuses symlinks, ADR 0050; a pull request's Markdown documents, at the tip of the branch it lands on, are written beside the copy under review, ADR 0066; a stacked change's rules are read where it left the branch its stack lands on, ADR 0069), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
+  refuses symlinks, ADR 0050; a pull request's Markdown documents, at the tip of the branch it lands on, are written beside the copy under review, ADR 0066; a stacked change's rules are read where it left the branch its stack lands on, ADR 0069), `curator`, `memory`, `githubapp` (the App's credential, and what it reads and posts as the App), `backlog` (`agtk backlog
   list|verify|labels|state|closes|stack`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
   `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
-  `agtk:*` state label; `closes` prints an item's `Closes` lines; `stack` decides whether an item may build on another item's pull request, and on which branch (ADR 0069); decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
+  `agtk:*` state label; `closes` prints an item's `Closes` lines; `stack` decides whether an item may build on another item's pull request, and on which branch (ADR 0069); decides under ADR-0028 whether an issue may be acted on, with a token only; `list`, `verify`, `state` and the label set are the library's `backlog`, and this package holds `labels sync`, `closes` and `stack`), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
   threads until one verdict, with an exit code per verdict; judges a failure or waiting thread
   only once no check is still running unless `--fail-fast`; reads the API with a token only, the
   review loop's open questions on `agtk-state` included, so it needs no checkout; writes

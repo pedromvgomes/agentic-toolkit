@@ -9,9 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -80,7 +81,7 @@ func parsePullRequestRef(s string) (string, int, error) {
 	if !ok {
 		return "", 0, fmt.Errorf("%q is not a pull request: want owner/repo#N", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
 	}
-	repo, err := parseBacklogRepo(slug)
+	repo, err := backlog.ParseRepo(slug)
 	if err != nil {
 		return "", 0, fmt.Errorf("%q is not a pull request: want owner/repo#N", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
 	}
@@ -254,14 +255,11 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 		}
 		return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
-		Questions: func(pr githubapp.PullRequest) ([]prwait.Question, error) { return loopQuestions(ctx, reader, pr) },
+		Questions: func(pr github.PullRequest) ([]prwait.Question, error) { return loopQuestions(ctx, reader, pr) },
 		Progress:  func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})
 	if opts.jsonOut {
@@ -280,14 +278,14 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 // loopQuestions is the questions pr's review loop asked, as its state on the branch
 // loopstate.Branch holds them. The loop never runs on a fork, whose branch can be
 // named as one of this repository's that has a loop.
-func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githubapp.PullRequest) ([]prwait.Question, error) {
+func loopQuestions(ctx context.Context, reader *github.ReadClient, pr github.PullRequest) ([]prwait.Question, error) {
 	if pr.Fork {
 		return nil, nil
 	}
 	data, err := reader.ReadFile(ctx, loopstate.Branch, loopstate.Path(pr.HeadRef))
 	// The file or its branch is absent: no loop asked. The token is one that may read
 	// the repository's contents, as the command requires.
-	if errors.Is(err, githubapp.ErrNotFound) {
+	if errors.Is(err, github.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
