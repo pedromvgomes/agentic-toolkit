@@ -5,26 +5,29 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 )
 
 // linear is a history of commits in one line, oldest first, and off beside it. It
 // can list no commit of off, as git cannot of one it no longer holds.
 type linear struct {
-	history
+	History
+	head      string
 	line, off []string
 }
 
-func (h linear) IsAncestor(a, b string) bool {
+func (h linear) Head() (string, error) { return h.head, nil }
+
+func (h linear) IsAncestor(a, b string) (bool, error) {
 	from, to := slices.Index(h.line, a), slices.Index(h.line, b)
-	return a == b || from >= 0 && from <= to || slices.Contains(h.off, b) && from >= 0
+	return a == b || from >= 0 && from <= to || slices.Contains(h.off, b) && from >= 0, nil
 }
 
-func (h linear) ResolveCommit(ref string) string {
+func (h linear) ResolveCommit(ref string) (string, error) {
 	if slices.Contains(h.line, ref) {
-		return ref
+		return ref, nil
 	}
-	return ""
+	return "", nil
 }
 
 func (h linear) CommitsBetween(string, string) ([]string, error) {
@@ -47,9 +50,9 @@ func TestAPhaseIsDecidedWithoutARepository(t *testing.T) {
 		"a report whose commit left the history": {rejectedAt("gone"), "rejected", []string{"gone"}},
 		"a start that left the history":          {obj{"step": "pass", "pass": int64(1), "head": "gone"}, "rejected", []string{"gone"}},
 	} {
-		h := linear{line: []string{"one", "two", "three"}, off: []string{"gone"}}
-		l := &Ledger{home: &fileHome{git: h, at: "three"}, git: h, doc: obj{"max": int64(5), "open": c.open}}
-		st, err := l.state()
+		h := linear{head: "three", line: []string{"one", "two", "three"}, off: []string{"gone"}}
+		l := New(obj{"max": int64(5), "open": c.open}, h)
+		st, err := l.State()
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

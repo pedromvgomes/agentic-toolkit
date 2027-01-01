@@ -3,7 +3,8 @@ package reviewloop
 import (
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
 )
 
 // Pass is the pass a review runs in, as `loop run` reads it from the ledger.
@@ -107,7 +108,7 @@ func (lp *loop) openReview(phase string, ready func(branch string) error) (Pass,
 	if err != nil {
 		return Pass{}, err
 	}
-	current, err := ledger.state()
+	current, err := ledger.State()
 	if err != nil {
 		return Pass{}, err
 	}
@@ -138,8 +139,8 @@ func (lp *loop) openReview(phase string, ready func(branch string) error) (Pass,
 				return Pass{}, err
 			}
 		}
-		ledger.openStep("pass", passes(ledger.doc)+1, head, untracked, current["base"])
-		ledger.doc["open"].(obj)[openedByKey] = openedByRun
+		ledger.openStep("pass", ledger.Passes()+1, head, untracked, current["base"])
+		ledger.doc["open"].(obj)[reviewloop.OpenedByKey] = reviewloop.OpenedByRun
 		if err := ledger.Save(); err != nil {
 			return Pass{}, err
 		}
@@ -148,13 +149,6 @@ func (lp *loop) openReview(phase string, ready func(branch string) error) (Pass,
 		return Pass{}, refuseReview(phase, ledger.doc, current)
 	}
 }
-
-// openedByKey marks an open step with the command that opened it. Only a pass
-// `loop run` opened carries it, and its value is openedByRun.
-const (
-	openedByKey = "opened_by"
-	openedByRun = "run"
-)
 
 // continuable refuses an open step a review cannot run in: the Dismissal
 // check, a pass that holds a rejected report, a pass that already holds its
@@ -187,7 +181,7 @@ func continuable(phase string, open obj, head string) (bool, error) {
 	if start == head {
 		return false, nil
 	}
-	if open[openedByKey] != openedByRun {
+	if open[reviewloop.OpenedByKey] != reviewloop.OpenedByRun {
 		return false, ledgerdoc.Refuse("the open pass began at %s, was opened by `begin`, and HEAD has moved since: "+
 			"its start is kept so the commits since count as its fixes. Continue it with "+
 			"`agtk code-review loop begin --phase %s --step pass --resume` and record it with "+
@@ -290,7 +284,7 @@ func (l *Ledger) setReviewed(p Pass, r Reviewed) error {
 	if open["reviewed"] != nil {
 		return ledgerdoc.Refuse("this pass already holds its review; triage it and record it with `agtk code-review triage record`")
 	}
-	reviewed := obj{"head": r.Head, "at": now(), "available": r.Available,
+	reviewed := obj{"head": r.Head, "at": reviewloop.Now(), "available": r.Available,
 		"already_reviewed": r.AlreadyReviewed, "cost_usd": r.CostUSD, "scope": r.Scope}
 	if r.DocsBase != "" {
 		reviewed["docs_base"] = r.DocsBase

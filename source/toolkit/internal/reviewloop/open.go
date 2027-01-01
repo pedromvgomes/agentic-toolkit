@@ -4,7 +4,9 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
 
@@ -81,7 +83,7 @@ func HandOver(dir, branch, head string, pr int, fingerprints []string) error {
 	if l == nil {
 		return ledgerdoc.Refuse("the local ledger of %s is gone: %s", branch, lost)
 	}
-	l.doc["handed_over"] = obj{"pull_request": int64(pr), "at": now(),
+	l.doc["handed_over"] = obj{"pull_request": int64(pr), "at": reviewloop.Now(),
 		"fingerprints": ledgerdoc.StrsToAny(append(l.handedOver(pr), fingerprints...))}
 	return save(path, l.doc)
 }
@@ -102,14 +104,15 @@ func readLocal(dir, branch, head string) (*Ledger, string, error) {
 	// rejected step included. With one, the branch is the ledger's, and what the
 	// open step's review reported stands though the commit it began at was
 	// reworded since.
-	if why := firstStartLost(git, l.doc, head); why != "" {
-		return nil, why, nil
+	why, err := l.FirstStartLost(head)
+	if err != nil || why != "" {
+		return nil, why, err
 	}
 	return l, "", nil
 }
 
 // openFindings is every finding that stands, in the order each was first left
-// open. As handedOn says, only a later fix or the owner's acceptance settles
+// open. Only a later fix or the owner's acceptance settles
 // one that was left open.
 func (l *Ledger) openFindings() []OpenFinding {
 	var out []OpenFinding
@@ -123,7 +126,7 @@ func (l *Ledger) openFindings() []OpenFinding {
 		fp, outcome := ledgerdoc.AsString(e["fingerprint"]), ledgerdoc.AsString(e["outcome"])
 		switch {
 		case Remark(e):
-		case awaits(e):
+		case reviewloop.Awaits(e):
 			add(l.openFinding(OpenUndecided, e))
 		case slices.Contains([]string{OpenCarried, OpenUnfixed, OpenLeft}, outcome):
 			add(l.openFinding(outcome, e))
@@ -131,7 +134,7 @@ func (l *Ledger) openFindings() []OpenFinding {
 			out = slices.DeleteFunc(out, func(o OpenFinding) bool { return o.Fingerprint == fp })
 		}
 	}
-	open := openStepOf(l.doc)
+	open, _ := l.Open()
 	held, _ := l.doc["open"].(obj)
 	reported, _ := held["findings"].(obj)
 	for _, fp := range sortedNames(reported) {
@@ -174,7 +177,7 @@ func (l *Ledger) openFinding(outcome string, e obj, more ...obj) OpenFinding {
 	f := OpenFinding{Fingerprint: ledgerdoc.AsString(e["fingerprint"]), Outcome: outcome}
 	if finding, ok := e["finding"].(obj); ok {
 		f.Finding = maps.Clone(finding)
-		f.Finding["reviewed_head"] = l.passHead(ledgerdoc.AsInt(e["pass"]))
+		f.Finding["reviewed_head"] = l.PassHead(ledgerdoc.AsInt(e["pass"]))
 	}
 	if outcome == OpenCarried || outcome == OpenUnfixed {
 		f.Reason = ledgerdoc.AsString(e["reason"])
@@ -184,13 +187,13 @@ func (l *Ledger) openFinding(outcome string, e obj, more ...obj) OpenFinding {
 		}
 	}
 	same := func(o obj) bool { return o["fingerprint"] == e["fingerprint"] && o["pass"] == e["pass"] }
-	for _, chain := range chains(l.doc, more...) {
+	for _, chain := range l.Chains(more...) {
 		if !slices.ContainsFunc(chain, same) {
 			continue
 		}
-		if nextFix(chain) == NoFix {
-			first := slices.IndexFunc(chain, func(o obj) bool { return fixCommit(o) != "" })
-			f.Redesigned = ledgerdoc.Prefix(fixCommit(chain[first]), 12)
+		if reviewloop.ChainFix(chain) == NoFix {
+			first := slices.IndexFunc(chain, func(o obj) bool { return reviewloop.FixCommit(o) != "" })
+			f.Redesigned = ledgerdoc.Prefix(reviewloop.FixCommit(chain[first]), 12)
 		}
 		for _, o := range chain {
 			if !same(o) {

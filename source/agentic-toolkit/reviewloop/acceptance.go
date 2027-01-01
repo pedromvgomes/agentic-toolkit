@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 )
 
 // Acceptance is an owner's acceptance of a finding as the ledger holds it,
@@ -68,39 +68,6 @@ func ownerAcceptances(ledger obj) map[string]Acceptance {
 	return out
 }
 
-// AddAcceptance records the owner's acceptance of fingerprint at head, now,
-// in the step open, and returns it.
-func (l *Ledger) AddAcceptance(fingerprint, head string, open OpenStep) Acceptance {
-	a := Acceptance{Fingerprint: fingerprint, Head: head, Time: now(), Step: open.Step, Pass: open.Pass, InStep: open.Step != ""}
-	l.doc["acceptances"] = append(ledgerdoc.AsList(l.doc["acceptances"]), a.Doc())
-	return a
-}
-
-// NoteRefusedAcceptances adds to refused_acceptances each of fingerprints, a
-// pass's claim of an acceptance the owner never recorded, at head in pass,
-// and reports whether it added any. A fingerprint already noted at that head
-// is not noted again, so a retried step does not grow the list. The note
-// leaves the open step as it is.
-func (l *Ledger) NoteRefusedAcceptances(fingerprints []string, head string, pass int64) bool {
-	noted := map[[2]string]bool{}
-	for _, raw := range ledgerdoc.AsList(l.doc["refused_acceptances"]) {
-		r := raw.(obj)
-		noted[[2]string{ledgerdoc.AsString(r["fingerprint"]), ledgerdoc.AsString(r["head"])}] = true
-	}
-	added := false
-	for _, fp := range fingerprints {
-		key := [2]string{fp, head}
-		if noted[key] {
-			continue
-		}
-		noted[key] = true
-		l.doc["refused_acceptances"] = append(ledgerdoc.AsList(l.doc["refused_acceptances"]),
-			obj{"fingerprint": fp, "head": head, "time": now(), "pass": pass})
-		added = true
-	}
-	return added
-}
-
 // standingAcceptances is the entry each finding that stands accepted was accepted
 // in, in the order each fingerprint was first recorded. A fingerprint a later pass
 // fixed, or decided otherwise, is not accepted. A remark decides nothing, so it
@@ -129,6 +96,10 @@ func standingAcceptances(ledger obj) []obj {
 	return out
 }
 
+// StandingAcceptances is the entry each finding that stands accepted was accepted
+// in, in the order each fingerprint was first recorded.
+func (l *Ledger) StandingAcceptances() []ledgerdoc.Obj { return standingAcceptances(l.doc) }
+
 // StandingAcceptance is the entry fingerprint stands accepted in, and false when it
 // does not.
 func (l *Ledger) StandingAcceptance(fingerprint string) (obj, bool) {
@@ -149,7 +120,7 @@ func (l *Ledger) StandingAcceptance(fingerprint string) (obj, bool) {
 // is of the code the fix left. It is "" when the ledger does not say.
 func (l *Ledger) AcceptedHead(accepted obj) string {
 	if l.doc["phase"] != "pr" {
-		return l.passHead(ledgerdoc.AsInt(accepted["pass"]))
+		return l.PassHead(ledgerdoc.AsInt(accepted["pass"]))
 	}
 	finding, _ := accepted["finding"].(obj)
 	fixed := slices.ContainsFunc(l.Entries(), func(e obj) bool {
@@ -163,9 +134,9 @@ func (l *Ledger) AcceptedHead(accepted obj) string {
 	return ledgerdoc.AsString(finding["reviewed_head"])
 }
 
-// passHead is the commit pass began at, the open one included, and "" when the
+// PassHead is the commit pass began at, the open one included, and "" when the
 // ledger holds no such pass.
-func (l *Ledger) passHead(pass int64) string {
+func (l *Ledger) PassHead(pass int64) string {
 	for _, raw := range ledgerdoc.AsList(l.doc["steps"]) {
 		if s := raw.(obj); s["step"] == "pass" && ledgerdoc.AsInt(s["pass"]) == pass {
 			return ledgerdoc.AsString(s["head_before"])
@@ -179,9 +150,8 @@ func (l *Ledger) passHead(pass int64) string {
 
 // acceptedFindings is what the triager and the Dismissal check are handed to tell a
 // finding of an accepted risk by: each finding the owner accepted in the review's own
-// words, none of the triage's, with what changed since the code it describes: the files,
-// and which lines of its own, never their text, since status prints to a terminal and a
-// log. One git cannot compare has neither. An acceptance a later pass decided
+// words, none of the triage's, with the commit whose code it describes. What changed
+// since that commit is the caller's to add. An acceptance a later pass decided
 // otherwise is listed, with stands false, while a dismissal resting on it awaits the
 // check, which judges it against what the owner accepted.
 func (l *Ledger) acceptedFindings() []any {
@@ -195,7 +165,7 @@ func (l *Ledger) acceptedFindings() []any {
 			}
 			accepted[fp] = e
 		}
-		if awaits(e) {
+		if Awaits(e) {
 			named[ledgerdoc.AsString(e["same_as"])] = true
 		}
 	}
@@ -207,17 +177,7 @@ func (l *Ledger) acceptedFindings() []any {
 			continue
 		}
 		f = maps.Clone(f)
-		head := l.AcceptedHead(accepted[fp])
-		f["accepted_head"], f["stands"] = head, stands
-		files, err := l.repo.ChangedSince(head)
-		changed, linesErr := l.repo.ChangedLines(head, ledgerdoc.AsString(f["path"]))
-		if err == nil && linesErr == nil {
-			lines := []any{}
-			for _, h := range changed {
-				lines = append(lines, obj{"line": h.First, "added": h.Added, "removed": h.Removed})
-			}
-			f["changed_files"], f["changed_lines"] = ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(files)), lines
-		}
+		f["accepted_head"], f["stands"] = l.AcceptedHead(accepted[fp]), stands
 		out = append(out, f)
 	}
 	return out

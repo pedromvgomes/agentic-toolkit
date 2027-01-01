@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 )
 
 // What an owner's answer to a question of the loop may be.
@@ -161,7 +161,7 @@ func (l *Ledger) ApplyAnswer(a Answer) error {
 		}
 	}
 	doc := a.doc()
-	doc["applied"] = now()
+	doc["applied"] = Now()
 	l.doc["answers"] = append(ledgerdoc.AsList(l.doc["answers"]), doc)
 	l.CloseQuestions(func(q Question) bool { return a.Option != AnswerStop && q.ID != a.Question })
 	return nil
@@ -173,7 +173,7 @@ func (l *Ledger) givePasses(n int64, a Answer) {
 	from, to := ledgerdoc.AsInt(l.doc["max"]), min(a.Passes+n, RaiseCeiling)
 	if to > from {
 		l.doc["max"] = to
-		l.doc["raised"] = append(ledgerdoc.AsList(l.doc["raised"]), obj{"from": from, "to": to, "at": now(), "answer": a.Question})
+		l.doc["raised"] = append(ledgerdoc.AsList(l.doc["raised"]), obj{"from": from, "to": to, "at": Now(), "answer": a.Question})
 	}
 }
 
@@ -182,13 +182,17 @@ func (l *Ledger) givePasses(n int64, a Answer) {
 // A step that began at a commit no longer in the history cannot be accounted
 // for, so it is dropped and the phase opens another in its place.
 func (l *Ledger) retryStep() error {
-	head, err := l.home.head()
+	head, err := l.history.Head()
+	if err != nil {
+		return err
+	}
+	open := l.doc["open"].(obj)
+	held, err := l.history.IsAncestor(ledgerdoc.AsString(open["head"]), head)
 	if err != nil {
 		return err
 	}
 	l.doc["unreliable"] = nil
-	open := l.doc["open"].(obj)
-	if !l.git.IsAncestor(ledgerdoc.AsString(open["head"]), head) {
+	if !held {
 		l.ClearOpen()
 		return nil
 	}

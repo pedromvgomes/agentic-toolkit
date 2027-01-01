@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
 )
 
 // finding is a triaged ledger entry of pass at a.go's line, as the triage
@@ -581,7 +583,7 @@ func TestOpenReviewRefusesAPassHoldingARejectedReport(t *testing.T) {
 		"a pass holding its review": func(open map[string]any) {
 			open["reviewed"] = obj{"head": someCommit, "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
 		},
-		"a pass that `begin` opened": func(open map[string]any) { delete(open, openedByKey) },
+		"a pass that `begin` opened": func(open map[string]any) { delete(open, reviewloop.OpenedByKey) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepo(t)

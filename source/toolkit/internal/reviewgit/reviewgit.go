@@ -23,12 +23,25 @@ type Repo struct {
 }
 
 // Error is a git call that failed, naming the call and git's own complaint.
-type Error struct{ msg string }
+type Error struct {
+	msg string
+	// status is what git exited with, and 0 when it did not run.
+	status int
+}
 
 func (e *Error) Error() string { return e.msg }
 
 // Refuses marks Error as a refusal of the command whose git call failed.
 func (*Error) Refuses() {}
+
+// exitStatus is what git exited with when err is its failure, and 0 otherwise.
+func exitStatus(err error) int {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.status
+	}
+	return 0
+}
 
 func failed(format string, args ...any) error {
 	return &Error{msg: fmt.Sprintf(format, args...)}
@@ -54,7 +67,8 @@ func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
 		if !errors.As(err, &exit) {
 			return nil, failed("git %s: %v", strings.Join(args, " "), err)
 		}
-		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))
+		return nil, &Error{status: exit.ExitCode(),
+			msg: fmt.Sprintf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))}
 	}
 	return stdout.Bytes(), nil
 }
@@ -183,11 +197,30 @@ func (r Repo) Worktree() ([]string, []string, error) {
 	return changed, untracked, nil
 }
 
-// IsAncestor reports whether commit a is in the history of commit b.
+// IsAncestor is InHistory for a caller that takes a question git could not answer
+// for no.
 func (r Repo) IsAncestor(a, b string) bool {
-	cmd := exec.Command("git", "merge-base", "--is-ancestor", "--end-of-options", a, b) // #nosec G204 -- a and b follow --end-of-options, so neither is read as an option
-	cmd.Dir = r.Dir
-	return cmd.Run() == nil
+	held, err := r.InHistory(a, b)
+	return err == nil && held
+}
+
+// InHistory reports whether commit a is in the history of commit b, which is no when
+// the repository does not hold one of them, and an error when git could not say.
+func (r Repo) InHistory(a, b string) (bool, error) {
+	_, err := r.Git("merge-base", "--is-ancestor", "--end-of-options", a, b)
+	if err == nil {
+		return true, nil
+	}
+	if exitStatus(err) == 1 {
+		return false, nil
+	}
+	// git fails alike on a commit it does not have and on a repository it cannot read.
+	for _, commit := range []string{a, b} {
+		if sha, readErr := r.CommitOf(commit); readErr != nil || sha == "" {
+			return false, readErr
+		}
+	}
+	return false, err
 }
 
 // CommitsBetween is the commits after before up to after, oldest first.
@@ -308,10 +341,21 @@ func (r Repo) Unchanged(base, path string, start, end int64) bool {
 	return true
 }
 
-// ResolveCommit is the full sha of the commit ref names, or "" when it names
-// none.
+// ResolveCommit is CommitOf for a caller that takes a commit git could not look for
+// for none.
 func (r Repo) ResolveCommit(ref string) string {
-	return r.GitQuiet("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	sha, _ := r.CommitOf(ref)
+	return sha
+}
+
+// CommitOf is the full sha of the commit ref names, "" when it names none, and an
+// error when git could not look.
+func (r Repo) CommitOf(ref string) (string, error) {
+	sha, err := r.Git("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if exitStatus(err) == 1 {
+		return "", nil
+	}
+	return sha, err
 }
 
 // FileAt is what path holds at commit, and false when commit has no such file.

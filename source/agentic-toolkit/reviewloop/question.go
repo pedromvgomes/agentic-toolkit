@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 )
 
 // Question is a question the phase asks its owner, as the ledger holds it under
@@ -124,14 +124,11 @@ func (l *Ledger) CloseQuestions(waits func(Question) bool) {
 // ParseQuestions is every question the pr phase of branch asked, as data, the state
 // loopstate keeps for it, holds them. State that is no ledger is an error.
 func ParseQuestions(data []byte, branch string) ([]Question, error) {
-	doc, err := ledgerdoc.ParseJSON(data)
-	if err == nil {
-		err = checkShape(doc)
-	}
+	doc, err := Parse(data)
 	if err != nil {
 		return nil, ledgerdoc.Refuse("the review loop's state of %s is unreadable: %v", branch, err)
 	}
-	asked := questionsOf(doc.(obj))
+	asked := questionsOf(doc)
 	for i, q := range asked {
 		// The loop waits for no answer about a step that is not one of Steps.
 		asked[i].Closed = q.Closed || q.Step != "" && !slices.Contains(Steps, q.Step)

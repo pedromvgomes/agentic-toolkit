@@ -20,7 +20,7 @@ func Refuse(format string, args ...any) error {
 }
 
 // refuser is an error that refuses the command. A package that does not import
-// this one, such as reviewgit, makes its own error one by declaring Refuses.
+// this one makes its own error one by declaring Refuses.
 type refuser interface {
 	error
 	Refuses()

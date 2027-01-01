@@ -7,7 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
@@ -217,7 +219,7 @@ func (lp *loop) report(r ReportOptions) error {
 // report reads the phase's ledger. It looks up the subject of the first
 // subjects unreviewed commits, or of all of them when subjects is negative.
 func (l *Ledger) report(phase string, subjects int) (report, error) {
-	st, err := l.state()
+	st, err := l.State()
 	if err != nil {
 		return report{}, err
 	}
@@ -228,17 +230,17 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		Then:         ledgerdoc.AsString(st["then"]),
 		Reason:       ledgerdoc.AsString(st["reason"]),
 		Max:          ledgerdoc.AsInt(l.doc["max"]),
-		Taken:        passes(l.doc),
+		Taken:        l.Passes(),
 		Passes:       reportPasses(l.doc, entries),
 		Unreviewed:   []reportCommit{},
 		OtherCommits: reportOthers(l.doc),
 		WorthFixing:  []reportWorthFixing{},
 		Dismissals:   []reportDismissal{},
 		Deferrals:    []reportDeferral{},
-		Accepted:     reportAcceptances(l.doc),
+		Accepted:     reportAcceptances(l),
 		Redesigns:    []reportRedesign{},
-		Carried:      reportHandedOn(l.doc, entries, "carried"),
-		Asked:        reportHandedOn(l.doc, entries, "asked"),
+		Carried:      reportHandedOn(l, entries, "carried"),
+		Asked:        reportHandedOn(l, entries, "asked"),
 		Answers:      []reportAnswer{},
 		Standing:     slices.DeleteFunc(reportEnded(entries, "left"), func(f reportFinding) bool { return l.Cleared(f.Fingerprint) }),
 		Unfixed:      []string{},
@@ -251,7 +253,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		rep.Step = ledgerdoc.AsString(st["step"])
 	}
 	if rep.Outcome == "rejected" {
-		rep.Violations = violationErrors(ledgerdoc.AsList(st["violations"]))
+		rep.Violations = (&Rejection{Violations: ledgerdoc.AsList(st["violations"])}).Errors()
 	}
 	if rep.Outcome == "stalled" || rep.Then == "stalled" {
 		rep.Unfixed = append(rep.Unfixed, ledgerdoc.AsStrings(st["standing"])...)
@@ -259,7 +261,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 	for i, sha := range ledgerdoc.AsStrings(st["unreviewed"]) {
 		var subject string
 		if subjects < 0 || i < subjects {
-			subject = l.repo.GitQuiet("log", "-1", "--format=%s", sha)
+			subject = l.git.GitQuiet("log", "-1", "--format=%s", sha)
 		}
 		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
 	}
@@ -270,7 +272,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		}
 		if ledgerdoc.Truthy(e["redesign"]) {
 			rep.Redesigns = append(rep.Redesigns, reportRedesign{reportFinding: findingOf(e),
-				Outcome: ledgerdoc.AsString(e["outcome"]), Commit: fixCommit(e), Replaces: EntryLanding(e).Commit})
+				Outcome: ledgerdoc.AsString(e["outcome"]), Commit: reviewloop.FixCommit(e), Replaces: EntryLanding(e).Commit})
 		}
 		check := ledgerdoc.AsString(e["dismissal_check"])
 		if check == "" {
@@ -372,9 +374,9 @@ func outcomeKey(e obj) string {
 
 // reportAcceptances is every finding that stands accepted, with the risk and
 // tracked issue of the entry that accepted it last.
-func reportAcceptances(ledger obj) []reportAcceptance {
+func reportAcceptances(l *Ledger) []reportAcceptance {
 	out := []reportAcceptance{}
-	for _, e := range standingAcceptances(ledger) {
+	for _, e := range l.StandingAcceptances() {
 		out = append(out, reportAcceptance{Fingerprint: ledgerdoc.AsString(e["fingerprint"]), Risk: ledgerdoc.AsString(e["risk"]), Tracked: issueText(e["tracked"])})
 	}
 	return out
@@ -397,8 +399,8 @@ func reportEnded(entries []obj, outcome string) []reportFinding {
 
 // reportHandedOn is every finding that ended outcome, carried or asked, and
 // still stands.
-func reportHandedOn(ledger obj, entries []obj, outcome string) []reportFinding {
-	standing := handedOn(ledger)
+func reportHandedOn(l *Ledger, entries []obj, outcome string) []reportFinding {
+	standing := l.StandingHandedOn()
 	return slices.DeleteFunc(reportEnded(entries, outcome), func(f reportFinding) bool {
 		return !slices.Contains(standing, f.Fingerprint)
 	})

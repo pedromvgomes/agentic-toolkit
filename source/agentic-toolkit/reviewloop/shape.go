@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 )
 
 // commitID is a commit's full object id as git prints it, SHA-1 or SHA-256.
