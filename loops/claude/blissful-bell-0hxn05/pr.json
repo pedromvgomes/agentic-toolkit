@@ -248,16 +248,111 @@
       "severity": "AMBER",
       "test": null,
       "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/go.mod:18",
+        "Makefile:34-35"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Merge to main, then clone on a machine with Go and make but no toleo, and run `make install` (Makefile:34-35, which has no go.work prerequisite). Go resolves the library at d19f4992cbf8 and fails with \"module ... found, but does not contain package go.pedromvgomes.dev/agentic-toolkit/github\", so no binary is installed. One recorded caller is the relay repository's workflow. `.agentic-toolkit/memory/notes/relay-workflow-builds-agtk-from-main.md:15-16` saw it set `AGTK_REF: main` and run `make install`. That note is marked suspect and the workflow lives in another repository, so it is unconfirmed here. If it still holds, every `code-review run --pr` and `approve` dispatched to the relay fails from this merge until the library is released and this pin is moved.",
+        "fingerprint": "5bf7cfb2d8c8",
+        "issue": "`agtk` now imports `go.pedromvgomes.dev/agentic-toolkit/github` and `.../backlog`. Its go.mod requires the library at commit d19f4992cbf8, the base of this change, where neither package exists: both are created or moved into the library by this diff. Without a `go.work`, which is never committed, the module cannot compile, so `make install` on a plain clone breaks. At the base it worked with only Go and make. ADR 0078 (docs/adr/0078-the-factorys-rules-are-a-go-module-of-their-own.md:35) says \"A module imported for the first time has to be released before the pull request that imports it\", and the pin is an unreleased pseudo-version. The README and Makefile edits document the break but do not remove it. The people affected are anyone installing from a clone. If the relay still builds from main, machines without an App registration also lose review posting and approval. The failure is loud.",
+        "origin": "introduced",
+        "path": "source/toolkit/go.mod",
+        "reviewed_head": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+        "roots": [
+          5115545066
+        ],
+        "severity": "AMBER",
+        "start_line": 18
+      },
+      "fingerprint": "5bf7cfb2d8c8",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 18,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/go.mod",
+      "reachable_by": null,
+      "reason": "The owner's accepted finding again: same pin at source/toolkit/go.mod:18, same cause and same harm, relay included, with nothing it rests on changed since",
+      "risk": null,
+      "same_as": "5bf7cfb2d8c8",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:request-path-injection",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/backlog/refs.go:22-32",
+        "source/toolkit/internal/cli/backlog.go:122",
+        "source/toolkit/internal/gitremote/gitremote.go:45",
+        "README.md:47-49"
+      ],
+      "finding": {
+        "category": "security:request-path-injection",
+        "failure_scenario": "The entry point is the public library API that README.md documents under 'Importing the library'. A program such as the Factory's server calls github.NewLabelClient(slug, token) with a slug read from a webhook or request field. With slug `acme/widgets?x=`, DeleteLabel(ctx, \"bug\") builds `/repos/acme/widgets?x=/labels/bug`, which sends `DELETE /repos/acme/widgets`, the delete-repository endpoint. With slug `acme/widgets/pulls/7/reviews?x=`, CreateLabel sends `POST /repos/acme/widgets/pulls/7/reviews`, which creates a review under the token's identity. I found no in-tree caller that passes such a slug: agtk's callers go through backlog.ParseRepo (source/toolkit/internal/cli/backlog.go:122, :266, :635) or gitremote's strict regexp (source/toolkit/internal/gitremote/gitremote.go:45). Only external importers of the new public module are exposed. The unconfirmed step is whether such an importer passes an unparsed slug.",
+        "fingerprint": "8b89c912e24a",
+        "issue": "The change makes the GitHub clients a public library API. Their constructors accept any string as the repository slug, and the slug is then interpolated raw into every request path. A slug containing `/`, `?` or `..` re-points the request. A LabelClient, documented as doing nothing but labels, can therefore be made to POST to a review endpoint or DELETE another resource with the caller's token. That defeats the 'cannot post, by its type' guarantee of ADR 0019 and .agentic-toolkit/definitions/rules/token-backed-github-client-cannot-post.md. The constructor says only that slug is \"owner/repo\" and returns no error. The sole warning that it is unchecked is on backlog.ParseRepo, in a different package. backlog.Verify, List and SetState validate their own `repo` argument, but that argument is only used for messages and is never compared with the slug the client is bound to, so their check does not protect the client. If a library caller passes a slug taken from a request or event, whoever wrote it gains the use of the server's token on endpoints they could not otherwise reach.",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/github/labels.go",
+        "reviewed_head": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+        "roots": [
+          5115545107
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "8b89c912e24a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched every Go file under source/ for NewLabelClient, NewReadClient and NewTransport and the repository's Markdown and YAML for their use. Every in-tree client takes a slug parsed by backlog.ParseRepo/ParseItem or gitremote, the README shows no constructor call with unparsed text, and ParseRepo's doc tells a caller to parse first. The scenario needs an importer nobody ships.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/agentic-toolkit/github/labels.go",
+      "reachable_by": null,
+      "reason": "Nothing shipped or documented hands the constructors an unparsed slug",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
-    "pass": 3,
-    "review_base": "9957dd1152c6038f888538c76ad6adb35027e1c5",
-    "started": "2027-01-01T08:15:46Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "d19f4992cbf844f09aa0f91be56c7f261bea05f5",
   "phase": "pr",
   "steps": [
@@ -295,6 +390,20 @@
       ],
       "pass": 2,
       "recorded": "2027-01-01T08:15:36Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "5bf7cfb2d8c8",
+        "8b89c912e24a"
+      ],
+      "head_after": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+      "head_before": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+      "pass": 3,
+      "recorded": "2027-01-01T08:19:20Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
