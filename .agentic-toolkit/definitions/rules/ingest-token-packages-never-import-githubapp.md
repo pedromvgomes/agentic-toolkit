@@ -7,7 +7,8 @@ description: internal/usagetoken, internal/usageingest, internal/collector, inte
 The ingest token goes to a host that is not GitHub's. A package that holds it and can also reach
 the App's key could send that key, or an installation token minted from it, to the same host.
 Keeping `internal/githubapp` out of reach makes that a matter of adding an import rather than
-forgetting to remove one.
+forgetting to remove one. The library's `github` package is kept out of reach the same way: it sends
+whatever token it is given.
 
 ## Applies to
 

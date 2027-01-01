@@ -12,7 +12,8 @@ remove one (see ADR 0020).
 
 ## Applies to
 
-`source/toolkit/internal/relay`, and any future file added to that package.
+`source/toolkit/internal/relay`, and any future file added to that package. It imports neither
+`internal/githubapp` nor the library's `github` package, which spends any token it is given.
 
 ## Example
 

@@ -38,6 +38,16 @@ binary rather than a library, so nothing is given up: every package of its modul
 its release tags stay plain semver instead of needing a `source/toolkit/` prefix. The Go code other
 programs import is a second module, `go.pedromvgomes.dev/agentic-toolkit`, in `source/agentic-toolkit/`.
 
+### Importing the library
+
+```sh
+go get go.pedromvgomes.dev/agentic-toolkit
+```
+
+Its `github` package reads pull requests and issues and writes labels with a token you supply, and its
+`backlog` package lists, verifies and moves backlog items. It reads no environment variable or file of
+its own.
+
 ## What you get
 
 - **Definition catalog** under `.agentic-toolkit/catalog/` covering nine typed categories: `skill`, `agent`, `command`, `rule`, `instruction`, `hook`, `mcp`, `setting`, `workflow`. See [`docs/SCHEMA.md`](docs/SCHEMA.md) for shapes.
