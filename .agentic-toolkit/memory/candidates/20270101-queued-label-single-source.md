@@ -4,7 +4,7 @@ saw:
   - source/agentic-toolkit/github/labels.go
   - source/agentic-toolkit/backlog/labels.go
 targets: queued-label-name-is-duplicated-in-githubapp
-verdict: false
+verdict: now-false
 ---
 
 `github/labels.go:80` declares `LabelQueued`, which `LabelClient.AddLabelToIssue` refuses, and
