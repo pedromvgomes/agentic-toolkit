@@ -58,7 +58,7 @@ the install fails:
   `…/agentic-toolkit/internal/…` and do not repeat the directory. The toolchain therefore
   cannot fetch this module — `go install` is not an install path, and release tags stay plain
   semver rather than carrying a `source/toolkit/` prefix.
-- `source/agentic-toolkit/` — the library module, `go.vipengele.org/agentic-toolkit`: the Factory's
+- `source/agentic-toolkit/` — the library module, `go.pedromvgomes.dev/agentic-toolkit`: the Factory's
   rules, public so that another module can import them. It imports nothing of `agtk`'s module, reads
   no environment variable or file, starts no program and prints nothing (ADR 0078)
 - `source/toolkit/cmd/agtk/` — CLI entrypoint

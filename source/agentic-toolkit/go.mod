@@ -1,3 +1,3 @@
-module go.vipengele.org/agentic-toolkit
+module go.pedromvgomes.dev/agentic-toolkit
 
 go 1.27.5
