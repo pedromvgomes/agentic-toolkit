@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -57,22 +57,22 @@ var threadStatesQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number:
 // refuses GraphQL, and the authors from REST in both cases, because GraphQL
 // names a bot without its "[bot]" suffix. The whole list or an error: a
 // comment on no thread that was read is refused, see checkThreadNodesComplete.
-func (c *Client) ReadThreadComments(ctx context.Context, number int) ([]ThreadComments, error) {
+func (r *ReadClient) ReadThreadComments(ctx context.Context, number int) ([]ThreadComments, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not a pull request number", number)
 	}
-	owner, repo, err := c.ownerRepo()
+	owner, repo, err := r.t.ownerRepo()
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := c.readThreadStatesGraphQL(ctx, owner, repo, number)
+	nodes, err := r.readThreadStatesGraphQL(ctx, owner, repo, number)
 	if graphQLBlockedByProxy(err) {
-		nodes, err = c.readThreadNodesViaProxy(ctx, owner, repo, number)
+		nodes, err = r.t.readThreadNodesViaProxy(ctx, owner, repo, number)
 	}
 	if err != nil {
 		return nil, classifyRead(err)
 	}
-	comments, err := c.readAllPRComments(ctx, owner, repo, number)
+	comments, err := r.t.readAllPRComments(ctx, owner, repo, number)
 	if err != nil {
 		return nil, classifyRead(err)
 	}
@@ -101,13 +101,13 @@ func joinThreadComments(nodes []ccrThreadNode, comments map[int64]prComment) ([]
 	return out, nil
 }
 
-func (c *Client) readThreadStatesGraphQL(ctx context.Context, owner, repo string, number int) ([]ccrThreadNode, error) {
+func (r *ReadClient) readThreadStatesGraphQL(ctx context.Context, owner, repo string, number int) ([]ccrThreadNode, error) {
 	var out []ccrThreadNode
 	cursor := ""
 	for page := 0; ; page++ {
 		if page >= maxPages {
 			return nil, fmt.Errorf("the comment threads on %s#%d did not end after %d pages of %d",
-				c.slug, number, maxPages, pageSize)
+				r.t.slug, number, maxPages, pageSize)
 		}
 		var answer struct {
 			Repository *struct {
@@ -132,11 +132,11 @@ func (c *Client) readThreadStatesGraphQL(ctx context.Context, owner, repo string
 		if cursor != "" {
 			vars["cursor"] = cursor
 		}
-		if err := c.graphql(ctx, "thread states", threadStatesQuery, vars, &answer); err != nil {
+		if err := r.t.graphql(ctx, "thread states", threadStatesQuery, vars, &answer); err != nil {
 			return nil, err
 		}
 		if answer.Repository == nil || answer.Repository.PullRequest == nil {
-			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, c.slug)
+			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, r.t.slug)
 		}
 		threads := answer.Repository.PullRequest.ReviewThreads
 		for _, node := range threads.Nodes {
@@ -151,10 +151,4 @@ func (c *Client) readThreadStatesGraphQL(ctx context.Context, owner, repo string
 		}
 		cursor = threads.PageInfo.EndCursor
 	}
-}
-
-// ReadThreadComments reads every comment thread's state, and who wrote each
-// comment on it.
-func (r *ReadClient) ReadThreadComments(ctx context.Context, number int) ([]ThreadComments, error) {
-	return r.c.ReadThreadComments(ctx, number)
 }

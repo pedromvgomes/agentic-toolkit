@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
@@ -243,7 +245,7 @@ func QuestionBody(q Question) string {
 // file-level comments that follow it, one thread per question. A question whose
 // line the diff does not add hangs off its file, and one whose file the change
 // does not touch, or that names none, off the first file it does.
-func BuildQuestions(questions []Question, pr githubapp.PullRequest, added AddedLines) (githubapp.ReviewPayload, []githubapp.FileComment) {
+func BuildQuestions(questions []Question, pr github.PullRequest, added AddedLines) (githubapp.ReviewPayload, []githubapp.FileComment) {
 	comments, files := []githubapp.ReviewComment{}, []githubapp.FileComment{}
 	for _, q := range questions {
 		if added.holds(q.Path, q.Line) {

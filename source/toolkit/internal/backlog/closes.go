@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // CloseReader is what Closes reads through.
 type CloseReader interface {
-	ReadParent(ctx context.Context, number int) (githubapp.Issue, bool, error)
-	ReadSubIssues(ctx context.Context, number int) ([]githubapp.Issue, error)
+	ReadParent(ctx context.Context, number int) (github.Issue, bool, error)
+	ReadSubIssues(ctx context.Context, number int) ([]github.Issue, error)
 }
 
 // StackCloseReader is what ClosesOnStack reads through.

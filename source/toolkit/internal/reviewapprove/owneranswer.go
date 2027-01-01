@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
 
@@ -21,12 +22,12 @@ type OwnerAnswer struct {
 	Resolved bool
 
 	ref    reviewpost.QuestionRef
-	thread githubapp.AnsweredThread
+	thread github.AnsweredThread
 }
 
 // clears reports whether the owner's answer clears the finding thread carries:
 // both threads have to be resolved.
-func (a OwnerAnswer) clears(thread githubapp.AnsweredThread) bool {
+func (a OwnerAnswer) clears(thread github.AnsweredThread) bool {
 	return a.Option != "" && a.Option == a.Clears && a.Resolved && thread.Resolved
 }
 
@@ -56,7 +57,7 @@ func (a OwnerAnswer) refusal(number int, finding string) Refusal {
 // loop's state, and anybody who can push can write that. An answer older than a
 // reply whose author's access cannot be read, and one on a thread that was not read
 // whole, is no answer: approval refuses on what it did not see.
-func readOwnerAnswers(ctx context.Context, threads []githubapp.AnsweredThread, perms reviewpost.PermissionReader) map[string]OwnerAnswer {
+func readOwnerAnswers(ctx context.Context, threads []github.AnsweredThread, perms reviewpost.PermissionReader) map[string]OwnerAnswer {
 	perms = reviewpost.ReadPermissionsOnce(perms)
 	out := map[string]OwnerAnswer{}
 	for _, thread := range threads {
@@ -77,7 +78,7 @@ func readOwnerAnswers(ctx context.Context, threads []githubapp.AnsweredThread, p
 		unread := slices.ContainsFunc(refused, func(r reviewpost.RefusedReply) bool { return r.Unreadable != nil })
 		switch {
 		case thread.Truncated:
-			a.Why = fmt.Sprintf("since its thread holds more than the %d comments that are read, so delete some of them first", githubapp.CommentsPerThread)
+			a.Why = fmt.Sprintf("since its thread holds more than the %d comments that are read, so delete some of them first", github.CommentsPerThread)
 		case answer != nil && !unread:
 			a.Option = answer.Option
 		case len(refused) > 0:

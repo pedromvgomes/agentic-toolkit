@@ -6,18 +6,18 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 // issueLabelStore is the backlog.StateStore the command layer hands SetState:
 // reads through the token's read client, label writes through the label
 // client, and nothing else.
 type issueLabelStore struct {
-	reader *githubapp.ReadClient
-	writer *githubapp.LabelClient
+	reader *github.ReadClient
+	writer *github.LabelClient
 }
 
 func (s issueLabelStore) ReadItemLabels(ctx context.Context, number int) ([]string, error) {
@@ -145,14 +145,8 @@ func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to str
 	if err != nil {
 		return err
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
-	writer, err := githubapp.NewLabelClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
+	writer := github.NewLabelClient(repo, github.StaticToken(token), seam.options()...)
 	res, setErr := backlog.SetState(ctx, issueLabelStore{reader: reader, writer: writer}, number, to)
 	if jsonOut {
 		if err := writeJSON(env, res); err != nil {

@@ -9,7 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
@@ -32,7 +33,7 @@ func ParseAnswer(body string) (option, how string, ok bool) {
 
 // PermissionReader reads an account's access to the repository.
 type PermissionReader interface {
-	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
+	ReadPermission(ctx context.Context, login string) (github.Permission, error)
 }
 
 // ReadPermissionsOnce is perms asked once for each account, so that the number of
@@ -51,17 +52,17 @@ type permissionMemo struct {
 
 // permissionAnswer is a permission, or the ErrNotFound given for one.
 type permissionAnswer struct {
-	perm githubapp.Permission
+	perm github.Permission
 	err  error
 }
 
-func (m *permissionMemo) ReadPermission(ctx context.Context, login string) (githubapp.Permission, error) {
+func (m *permissionMemo) ReadPermission(ctx context.Context, login string) (github.Permission, error) {
 	key := strings.ToLower(login)
 	if a, ok := m.seen[key]; ok {
 		return a.perm, a.err
 	}
 	perm, err := m.perms.ReadPermission(ctx, login)
-	if err == nil || errors.Is(err, githubapp.ErrNotFound) {
+	if err == nil || errors.Is(err, github.ErrNotFound) {
 		m.seen[key] = permissionAnswer{perm, err}
 	}
 	return perm, err
@@ -73,12 +74,12 @@ type Answer struct {
 	// How is what follows the option. It is somebody's text, to be read as
 	// data and neutralised where it is printed.
 	How   string
-	Reply githubapp.ThreadReply
+	Reply github.ThreadReply
 }
 
 // RefusedReply is a reply written as an answer that decides nothing.
 type RefusedReply struct {
-	Reply  githubapp.ThreadReply
+	Reply  github.ThreadReply
 	Reason string
 	// Unreadable is the failed read of the author's permission, when that is
 	// why.
@@ -94,7 +95,7 @@ type RefusedReply struct {
 // permission cannot be read is passed over: an older answer stands whatever such an
 // account writes after it. One from an account that can push replaces every answer
 // before it even when it names no option the question offers.
-func ReadAnswer(ctx context.Context, options []string, replies []githubapp.ThreadReply, app string, perms PermissionReader) (*Answer, []RefusedReply) {
+func ReadAnswer(ctx context.Context, options []string, replies []github.ThreadReply, app string, perms PermissionReader) (*Answer, []RefusedReply) {
 	var refused []RefusedReply
 	for _, reply := range slices.Backward(replies) {
 		option, how, ok := ParseAnswer(reply.Body)
@@ -105,7 +106,7 @@ func ReadAnswer(ctx context.Context, options []string, replies []githubapp.Threa
 			refused = append(refused, RefusedReply{Reply: reply, Reason: fmt.Sprintf(format, args...)})
 		}
 		switch {
-		case reply.ByViewer || reply.Bot && githubapp.SameLogin(reply.Author, app):
+		case reply.ByViewer || reply.Bot && github.SameLogin(reply.Author, app):
 			refuse("the review App asks the question and may not answer it")
 			continue
 		case reply.Bot:
@@ -117,7 +118,7 @@ func ReadAnswer(ctx context.Context, options []string, replies []githubapp.Threa
 		}
 		perm, err := perms.ReadPermission(ctx, reply.Author)
 		switch {
-		case errors.Is(err, githubapp.ErrNotFound) || err == nil && !perm.CanWrite():
+		case errors.Is(err, github.ErrNotFound) || err == nil && !perm.CanWrite():
 			refuse("%s cannot push to the repository", reply.Author)
 			continue
 		case err != nil:
@@ -159,13 +160,13 @@ type Decision struct {
 // A question's thread is the one the ledger names, never one that quotes it. An
 // answer the ledger does not take is an error, returned with every decision up to
 // that one.
-func DecideAnswers(ctx context.Context, ledger *reviewloop.Ledger, asking Asking, threads []githubapp.CommentThread, perms PermissionReader) (decisions []Decision, waiting bool, err error) {
+func DecideAnswers(ctx context.Context, ledger *reviewloop.Ledger, asking Asking, threads []github.CommentThread, perms PermissionReader) (decisions []Decision, waiting bool, err error) {
 	perms = ReadPermissionsOnce(perms)
 	for _, q := range asking.Questions {
 		subject := q.Saved().Subject()
 		saved, _ := ledger.OpenQuestion(subject)
 		d := Decision{ID: saved.ID, Subject: subject}
-		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.ID == saved.Thread })
+		n := slices.IndexFunc(threads, func(t github.CommentThread) bool { return t.ID == saved.Thread })
 		if n >= 0 {
 			d.Asked = true
 			d.Answer, d.Refused = ReadAnswer(ctx, q.Options, threads[n].Replies, saved.Bot, perms)
@@ -203,6 +204,6 @@ func QuoteAnswer(s string) string {
 // thread than, for approval, which has the threads alone to go by. The pass each
 // names only settles a tie: a ledger lost to a rewritten history starts its passes
 // at 1 again.
-func AskedAfter(a QuestionRef, on githubapp.AnsweredThread, b QuestionRef, than githubapp.AnsweredThread) bool {
+func AskedAfter(a QuestionRef, on github.AnsweredThread, b QuestionRef, than github.AnsweredThread) bool {
 	return cmp.Or(cmp.Compare(on.CreatedAt, than.CreatedAt), cmp.Compare(a.Pass, b.Pass)) > 0
 }

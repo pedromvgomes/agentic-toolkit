@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -202,65 +202,65 @@ type trustIssue struct {
 // network that blocks GraphQL is ErrGraphQLUnavailable; an issue GitHub
 // reports as missing is ErrNotFound; any other refusal, in-band or not, is
 // returned as it is.
-func (c *Client) ReadIssueTrust(ctx context.Context, number int) (IssueTrust, error) {
+func (r *ReadClient) ReadIssueTrust(ctx context.Context, number int) (IssueTrust, error) {
 	if number < 1 {
 		return IssueTrust{}, fmt.Errorf("%d is not an issue number", number)
 	}
-	owner, repo, err := c.ownerRepo()
+	owner, repo, err := r.t.ownerRepo()
 	if err != nil {
 		return IssueTrust{}, err
 	}
 	vars := map[string]any{"owner": owner, "repo": repo, "number": number}
 
-	first, err := c.readIssueTrustPage(ctx, number, issueTrustFirstQuery, vars)
+	first, err := r.readIssueTrustPage(ctx, number, issueTrustFirstQuery, vars)
 	if err != nil {
 		return IssueTrust{}, err
 	}
 	out := IssueTrust{Number: first.Number, Body: first.Body, Author: first.Author.actor()}
 	if out.Number != number {
-		return IssueTrust{}, fmt.Errorf("GitHub answered issue %d on %s with issue %d", number, c.slug, out.Number)
+		return IssueTrust{}, fmt.Errorf("GitHub answered issue %d on %s with issue %d", number, r.t.slug, out.Number)
 	}
 
 	edits := first.UserContentEdits.Nodes
 	for page, info := 1, first.UserContentEdits.PageInfo; info.HasNextPage; page++ {
 		if page >= maxPages || info.EndCursor == "" {
 			return IssueTrust{}, fmt.Errorf("the edit history of %s#%d did not end after %d pages of %d",
-				c.slug, number, page, trustPageSize)
+				r.t.slug, number, page, trustPageSize)
 		}
-		next, err := c.readIssueTrustPage(ctx, number, issueTrustEditsQuery, withVar(vars, "editsCursor", info.EndCursor))
+		next, err := r.readIssueTrustPage(ctx, number, issueTrustEditsQuery, withVar(vars, "editsCursor", info.EndCursor))
 		if err != nil {
 			return IssueTrust{}, err
 		}
 		if err := sameIssueState(first, next); err != nil {
-			return IssueTrust{}, fmt.Errorf("%s#%d: %w", c.slug, number, err)
+			return IssueTrust{}, fmt.Errorf("%s#%d: %w", r.t.slug, number, err)
 		}
 		edits = append(edits, next.UserContentEdits.Nodes...)
 		info = next.UserContentEdits.PageInfo
 	}
 	if len(edits) != first.UserContentEdits.TotalCount {
 		return IssueTrust{}, fmt.Errorf("GitHub reports %d edits to the body of %s#%d and its pages held %d",
-			first.UserContentEdits.TotalCount, c.slug, number, len(edits))
+			first.UserContentEdits.TotalCount, r.t.slug, number, len(edits))
 	}
 
 	events := first.TimelineItems.Nodes
 	for page, info := 1, first.TimelineItems.PageInfo; info.HasNextPage; page++ {
 		if page >= maxPages || info.EndCursor == "" {
 			return IssueTrust{}, fmt.Errorf("the label events of %s#%d did not end after %d pages of %d",
-				c.slug, number, page, trustPageSize)
+				r.t.slug, number, page, trustPageSize)
 		}
-		next, err := c.readIssueTrustPage(ctx, number, issueTrustTimelineQuery, withVar(vars, "timelineCursor", info.EndCursor))
+		next, err := r.readIssueTrustPage(ctx, number, issueTrustTimelineQuery, withVar(vars, "timelineCursor", info.EndCursor))
 		if err != nil {
 			return IssueTrust{}, err
 		}
 		if err := sameIssueState(first, next); err != nil {
-			return IssueTrust{}, fmt.Errorf("%s#%d: %w", c.slug, number, err)
+			return IssueTrust{}, fmt.Errorf("%s#%d: %w", r.t.slug, number, err)
 		}
 		events = append(events, next.TimelineItems.Nodes...)
 		info = next.TimelineItems.PageInfo
 	}
 	if len(events) != first.TimelineItems.TotalCount {
 		return IssueTrust{}, fmt.Errorf("GitHub reports %d label events on %s#%d and its pages held %d",
-			first.TimelineItems.TotalCount, c.slug, number, len(events))
+			first.TimelineItems.TotalCount, r.t.slug, number, len(events))
 	}
 
 	for _, node := range edits {
@@ -279,10 +279,10 @@ func (c *Client) ReadIssueTrust(ctx context.Context, number int) (IssueTrust, er
 			event.Added = true
 		case "UnlabeledEvent":
 		default:
-			return IssueTrust{}, fmt.Errorf("GitHub reported a %q among the label events of %s#%d", node.Typename, c.slug, number)
+			return IssueTrust{}, fmt.Errorf("GitHub reported a %q among the label events of %s#%d", node.Typename, r.t.slug, number)
 		}
 		if node.Label == nil || node.Label.Name == "" {
-			return IssueTrust{}, fmt.Errorf("GitHub reported a label event on %s#%d naming no label", c.slug, number)
+			return IssueTrust{}, fmt.Errorf("GitHub reported a label event on %s#%d naming no label", r.t.slug, number)
 		}
 		event.Label = node.Label.Name
 		out.LabelEvents = append(out.LabelEvents, event)
@@ -291,17 +291,17 @@ func (c *Client) ReadIssueTrust(ctx context.Context, number int) (IssueTrust, er
 }
 
 // readIssueTrustPage runs one of the issue trust queries.
-func (c *Client) readIssueTrustPage(ctx context.Context, number int, query string, vars map[string]any) (trustIssue, error) {
+func (r *ReadClient) readIssueTrustPage(ctx context.Context, number int, query string, vars map[string]any) (trustIssue, error) {
 	var answer struct {
 		Repository *struct {
 			Issue *trustIssue `json:"issue"`
 		} `json:"repository"`
 	}
-	if err := c.graphql(ctx, "issue trust", query, vars, &answer); err != nil {
+	if err := r.t.graphql(ctx, "issue trust", query, vars, &answer); err != nil {
 		return trustIssue{}, classifyGraphQLRead(err)
 	}
 	if answer.Repository == nil || answer.Repository.Issue == nil {
-		return trustIssue{}, fmt.Errorf("%w: GitHub reported no issue %d on %s", ErrNotFound, number, c.slug)
+		return trustIssue{}, fmt.Errorf("%w: GitHub reported no issue %d on %s", ErrNotFound, number, r.t.slug)
 	}
 	return *answer.Repository.Issue, nil
 }
@@ -355,10 +355,4 @@ func classifyGraphQLRead(err error) error {
 		return err
 	}
 	return classifyRead(err)
-}
-
-// ReadIssueTrust reads an issue's body, its author, the body's edit history
-// and the issue's label events, from one query and its continuation pages.
-func (r *ReadClient) ReadIssueTrust(ctx context.Context, number int) (IssueTrust, error) {
-	return r.c.ReadIssueTrust(ctx, number)
 }

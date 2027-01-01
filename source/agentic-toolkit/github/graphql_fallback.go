@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -43,10 +43,10 @@ type ccrThreadNode struct {
 // and comment ids through the substitute route a blocked GraphQL refusal
 // names, in one request: unlike the GraphQL connection it stands in for, it
 // is observed to answer the whole list rather than a page of it.
-func (c *Client) readThreadNodesViaProxy(ctx context.Context, owner, repo string, number int) ([]ccrThreadNode, error) {
+func (t *Transport) readThreadNodesViaProxy(ctx context.Context, owner, repo string, number int) ([]ccrThreadNode, error) {
 	var nodes []ccrThreadNode
 	path := fmt.Sprintf("/repos/%s/%s/pulls/%d/ccr/review_threads", owner, repo, number)
-	if err := c.call(ctx, http.MethodGet, path, nil, &nodes); err != nil {
+	if err := t.Call(ctx, http.MethodGet, path, nil, &nodes); err != nil {
 		return nil, err
 	}
 	return nodes, nil
@@ -82,7 +82,7 @@ const commentsPerPage = 25
 // author have always had a plain REST answer, and paginated, since GraphQL's
 // own connection is. Both proxy readers fill a thread's root and replies from
 // it, and ReadCommentThreads builds whole threads of it.
-func (c *Client) readAllPRComments(ctx context.Context, owner, repo string, number int) (map[int64]prComment, error) {
+func (t *Transport) readAllPRComments(ctx context.Context, owner, repo string, number int) (map[int64]prComment, error) {
 	index := make(map[int64]prComment)
 	for page := 1; ; page++ {
 		if page > maxPages {
@@ -91,7 +91,7 @@ func (c *Client) readAllPRComments(ctx context.Context, owner, repo string, numb
 		}
 		var batch []prComment
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/comments?per_page=%d&page=%d", owner, repo, number, commentsPerPage, page)
-		if err := c.call(ctx, http.MethodGet, path, nil, &batch); err != nil {
+		if err := t.Call(ctx, http.MethodGet, path, nil, &batch); err != nil {
 			return nil, err
 		}
 		for _, comment := range batch {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // Item is one backlog item as List reads it. It says what the item's labels
@@ -50,7 +50,7 @@ type Feature struct {
 // item left out reads the same as an item that does not exist. repo names
 // the repository in errors; reader is already bound to it.
 func List(ctx context.Context, reader Reader, repo string) ([]Item, error) {
-	found := map[int]githubapp.Issue{}
+	found := map[int]github.Issue{}
 	for _, label := range labels {
 		if marksNoItem(label.Name) {
 			continue
@@ -87,7 +87,7 @@ func List(ctx context.Context, reader Reader, repo string) ([]Item, error) {
 }
 
 // readItem completes one item with its predecessors and its Feature.
-func readItem(ctx context.Context, reader Reader, repo string, issue githubapp.Issue) (Item, error) {
+func readItem(ctx context.Context, reader Reader, repo string, issue github.Issue) (Item, error) {
 	item := Item{
 		Number:           issue.Number,
 		Title:            issue.Title,
@@ -129,6 +129,6 @@ func readItem(ctx context.Context, reader Reader, repo string, issue githubapp.I
 
 // done reports whether a predecessor is done: closed as completed. An issue
 // closed as not planned did not deliver what its dependents wait on.
-func done(issue githubapp.Issue) bool {
+func done(issue github.Issue) bool {
 	return issue.State == "closed" && issue.StateReason == "completed"
 }

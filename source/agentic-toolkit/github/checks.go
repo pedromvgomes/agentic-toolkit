@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -134,12 +134,12 @@ func validSHA(sha string) bool {
 // read that collects a different number — a run created or removed between
 // pages, or pages that ended early — is refused rather than returned: a list
 // missing its one failing run reads as a green commit.
-func (c *Client) ReadCheckRuns(ctx context.Context, sha string) ([]CheckRun, error) {
+func (r *ReadClient) ReadCheckRuns(ctx context.Context, sha string) ([]CheckRun, error) {
 	if !validSHA(sha) {
 		return nil, fmt.Errorf("%q is not a full commit SHA", sha)
 	}
-	what := fmt.Sprintf("the check runs on %s@%s", c.slug, sha)
-	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs", c.slug, sha)
+	what := fmt.Sprintf("the check runs on %s@%s", r.t.slug, sha)
+	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs", r.t.slug, sha)
 	query := url.Values{"filter": {"latest"}, "per_page": {fmt.Sprint(checksPerPage)}}
 	out := []CheckRun{}
 	total := -1
@@ -164,7 +164,7 @@ func (c *Client) ReadCheckRuns(ctx context.Context, sha string) ([]CheckRun, err
 				} `json:"check_suite"`
 			} `json:"check_runs"`
 		}
-		if err := c.call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &payload); err != nil {
+		if err := r.t.Call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &payload); err != nil {
 			return nil, classifyRead(err)
 		}
 		if payload.TotalCount == nil {
@@ -210,12 +210,12 @@ func (c *Client) ReadCheckRuns(ctx context.Context, sha string) ([]CheckRun, err
 // run that moves between pages does, is refused too. A run missing its id,
 // workflow, check suite, status or creation time is refused rather than
 // returned: it could not be told apart from the runs it may supersede.
-func (c *Client) ReadWorkflowRuns(ctx context.Context, sha string) ([]WorkflowRun, error) {
+func (r *ReadClient) ReadWorkflowRuns(ctx context.Context, sha string) ([]WorkflowRun, error) {
 	if !validSHA(sha) {
 		return nil, fmt.Errorf("%q is not a full commit SHA", sha)
 	}
-	what := fmt.Sprintf("the GitHub Actions workflow runs on %s@%s", c.slug, sha)
-	path := fmt.Sprintf("/repos/%s/actions/runs", c.slug)
+	what := fmt.Sprintf("the GitHub Actions workflow runs on %s@%s", r.t.slug, sha)
+	path := fmt.Sprintf("/repos/%s/actions/runs", r.t.slug)
 	query := url.Values{"head_sha": {sha}, "per_page": {fmt.Sprint(workflowRunsPerPage)}}
 	out := []WorkflowRun{}
 	seen := map[int64]bool{}
@@ -241,7 +241,7 @@ func (c *Client) ReadWorkflowRuns(ctx context.Context, sha string) ([]WorkflowRu
 				CreatedAt    time.Time `json:"created_at"`
 			} `json:"workflow_runs"`
 		}
-		if err := c.call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &payload); err != nil {
+		if err := r.t.Call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &payload); err != nil {
 			return nil, classifyRead(err)
 		}
 		if payload.TotalCount == nil {
@@ -287,12 +287,12 @@ func (c *Client) ReadWorkflowRuns(ctx context.Context, sha string) ([]WorkflowRu
 //
 // The whole list or an error, by the count GitHub reports, for the reason
 // ReadCheckRuns refuses a short list.
-func (c *Client) ReadCommitStatuses(ctx context.Context, sha string) (CombinedStatus, error) {
+func (r *ReadClient) ReadCommitStatuses(ctx context.Context, sha string) (CombinedStatus, error) {
 	if !validSHA(sha) {
 		return CombinedStatus{}, fmt.Errorf("%q is not a full commit SHA", sha)
 	}
-	what := fmt.Sprintf("the commit statuses on %s@%s", c.slug, sha)
-	path := fmt.Sprintf("/repos/%s/commits/%s/status", c.slug, sha)
+	what := fmt.Sprintf("the commit statuses on %s@%s", r.t.slug, sha)
+	path := fmt.Sprintf("/repos/%s/commits/%s/status", r.t.slug, sha)
 	query := url.Values{"per_page": {fmt.Sprint(statusesPerPage)}}
 	out := CombinedStatus{Statuses: []CommitStatus{}}
 	total := -1
@@ -311,7 +311,7 @@ func (c *Client) ReadCommitStatuses(ctx context.Context, sha string) (CombinedSt
 				TargetURL   string `json:"target_url"`
 			} `json:"statuses"`
 		}
-		if err := c.call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &payload); err != nil {
+		if err := r.t.Call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &payload); err != nil {
 			return CombinedStatus{}, classifyRead(err)
 		}
 		if payload.State == "" || payload.TotalCount == nil {
@@ -360,12 +360,12 @@ func countSettled(what string, collected, total, onPage int) error {
 // The whole list or an error. A page shorter than commentsPerIssuePage is the
 // last; a list still going after maxPages, or one that returns a comment
 // twice, is refused rather than returned.
-func (c *Client) ReadIssueComments(ctx context.Context, number int) ([]IssueComment, error) {
+func (r *ReadClient) ReadIssueComments(ctx context.Context, number int) ([]IssueComment, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not an issue number", number)
 	}
-	what := fmt.Sprintf("the comments on %s#%d", c.slug, number)
-	path := fmt.Sprintf("/repos/%s/issues/%d/comments", c.slug, number)
+	what := fmt.Sprintf("the comments on %s#%d", r.t.slug, number)
+	path := fmt.Sprintf("/repos/%s/issues/%d/comments", r.t.slug, number)
 	query := url.Values{"per_page": {fmt.Sprint(commentsPerIssuePage)}}
 	out := []IssueComment{}
 	seen := map[int64]bool{}
@@ -383,7 +383,7 @@ func (c *Client) ReadIssueComments(ctx context.Context, number int) ([]IssueComm
 			CreatedAt time.Time `json:"created_at"`
 			UpdatedAt time.Time `json:"updated_at"`
 		}
-		if err := c.call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &batch); err != nil {
+		if err := r.t.Call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &batch); err != nil {
 			return nil, classifyRead(err)
 		}
 		for _, comment := range batch {
@@ -409,25 +409,4 @@ func (c *Client) ReadIssueComments(ctx context.Context, number int) ([]IssueComm
 			return out, nil
 		}
 	}
-}
-
-// ReadCheckRuns reads every check run on the commit sha.
-func (r *ReadClient) ReadCheckRuns(ctx context.Context, sha string) ([]CheckRun, error) {
-	return r.c.ReadCheckRuns(ctx, sha)
-}
-
-// ReadWorkflowRuns reads every GitHub Actions workflow run on the commit sha.
-func (r *ReadClient) ReadWorkflowRuns(ctx context.Context, sha string) ([]WorkflowRun, error) {
-	return r.c.ReadWorkflowRuns(ctx, sha)
-}
-
-// ReadCommitStatuses reads the combined status of the commit sha.
-func (r *ReadClient) ReadCommitStatuses(ctx context.Context, sha string) (CombinedStatus, error) {
-	return r.c.ReadCommitStatuses(ctx, sha)
-}
-
-// ReadIssueComments reads every comment on the numbered issue or pull
-// request's conversation.
-func (r *ReadClient) ReadIssueComments(ctx context.Context, number int) ([]IssueComment, error) {
-	return r.c.ReadIssueComments(ctx, number)
 }

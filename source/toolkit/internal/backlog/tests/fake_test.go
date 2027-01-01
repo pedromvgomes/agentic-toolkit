@@ -8,47 +8,48 @@ import (
 	"strings"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 // The token client is what the command layer hands this package, so it has
 // to satisfy Reader.
-var _ backlog.Reader = (*githubapp.ReadClient)(nil)
+var _ backlog.Reader = (*github.ReadClient)(nil)
 
 // The same client is what stack and closes read through.
 var (
-	_ backlog.StackReader      = (*githubapp.ReadClient)(nil)
-	_ backlog.StackCloseReader = (*githubapp.ReadClient)(nil)
+	_ backlog.StackReader      = (*github.ReadClient)(nil)
+	_ backlog.StackCloseReader = (*github.ReadClient)(nil)
 )
 
 // fakeReader answers every read from fields, and records what was read.
 type fakeReader struct {
-	issue    githubapp.Issue
+	issue    github.Issue
 	issueErr error
 
-	trust    githubapp.IssueTrust
+	trust    github.IssueTrust
 	trustErr error
 
 	// labelEvents is what REST answers, apart from trust.LabelEvents, which
 	// is what GraphQL does.
-	labelEvents    []githubapp.LabelEvent
+	labelEvents    []github.LabelEvent
 	labelEventsErr error
 
-	perms   map[string]githubapp.Permission
+	perms   map[string]github.Permission
 	permErr map[string]error
 
-	labelled    map[string][]githubapp.Issue
+	labelled    map[string][]github.Issue
 	labelledErr error
 
-	predecessors    map[int][]githubapp.Issue
+	predecessors    map[int][]github.Issue
 	predecessorsErr error
-	parents         map[int]githubapp.Issue
+	parents         map[int]github.Issue
 	parentErr       error
 
-	pulls    map[int]githubapp.PullRequest
+	pulls    map[int]github.PullRequest
 	pullErr  error
-	stacks   map[int]githubapp.Stack
+	stacks   map[int]github.Stack
 	stackErr error
 
 	permReads     []string
@@ -59,43 +60,43 @@ type fakeReader struct {
 	parentReads   []int
 }
 
-func (f *fakeReader) ReadIssue(_ context.Context, number int) (githubapp.Issue, error) {
+func (f *fakeReader) ReadIssue(_ context.Context, number int) (github.Issue, error) {
 	f.issueReads = append(f.issueReads, number)
 	if f.issueErr != nil {
-		return githubapp.Issue{}, f.issueErr
+		return github.Issue{}, f.issueErr
 	}
 	out := f.issue
 	out.Number = number
 	return out, nil
 }
 
-func (f *fakeReader) ReadPermission(_ context.Context, login string) (githubapp.Permission, error) {
+func (f *fakeReader) ReadPermission(_ context.Context, login string) (github.Permission, error) {
 	f.permReads = append(f.permReads, login)
 	if err := f.permErr[login]; err != nil {
-		return githubapp.Permission{}, err
+		return github.Permission{}, err
 	}
 	if perm, ok := f.perms[login]; ok {
 		return perm, nil
 	}
-	return githubapp.Permission{Permission: "none", RoleName: "none"}, nil
+	return github.Permission{Permission: "none", RoleName: "none"}, nil
 }
 
-func (f *fakeReader) ReadIssueTrust(_ context.Context, number int) (githubapp.IssueTrust, error) {
+func (f *fakeReader) ReadIssueTrust(_ context.Context, number int) (github.IssueTrust, error) {
 	f.trustReads++
 	if f.trustErr != nil {
-		return githubapp.IssueTrust{}, f.trustErr
+		return github.IssueTrust{}, f.trustErr
 	}
 	out := f.trust
 	out.Number = number
 	return out, nil
 }
 
-func (f *fakeReader) ReadLabelEvents(context.Context, int) ([]githubapp.LabelEvent, error) {
+func (f *fakeReader) ReadLabelEvents(context.Context, int) ([]github.LabelEvent, error) {
 	f.eventReads++
 	return f.labelEvents, f.labelEventsErr
 }
 
-func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]githubapp.Issue, error) {
+func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]github.Issue, error) {
 	f.labelledReads = append(f.labelledReads, label)
 	if f.labelledErr != nil {
 		return nil, f.labelledErr
@@ -103,22 +104,22 @@ func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]gith
 	return f.labelled[label], nil
 }
 
-func (f *fakeReader) ReadPredecessors(_ context.Context, number int) ([]githubapp.Issue, error) {
+func (f *fakeReader) ReadPredecessors(_ context.Context, number int) ([]github.Issue, error) {
 	return f.predecessors[number], f.predecessorsErr
 }
 
-func (f *fakeReader) ReadPullRequest(_ context.Context, number int) (githubapp.PullRequest, error) {
+func (f *fakeReader) ReadPullRequest(_ context.Context, number int) (github.PullRequest, error) {
 	return f.pulls[number], f.pullErr
 }
 
-func (f *fakeReader) ReadStack(_ context.Context, number int) (githubapp.Stack, error) {
+func (f *fakeReader) ReadStack(_ context.Context, number int) (github.Stack, error) {
 	return f.stacks[number], f.stackErr
 }
 
-func (f *fakeReader) ReadParentOfVisibleIssue(_ context.Context, number int) (githubapp.Issue, bool, error) {
+func (f *fakeReader) ReadParentOfVisibleIssue(_ context.Context, number int) (github.Issue, bool, error) {
 	f.parentReads = append(f.parentReads, number)
 	if f.parentErr != nil {
-		return githubapp.Issue{}, false, f.parentErr
+		return github.Issue{}, false, f.parentErr
 	}
 	parent, ok := f.parents[number]
 	return parent, ok, nil
@@ -133,15 +134,15 @@ var (
 	queued  = created.Add(2 * time.Hour)
 )
 
-func user(login string) *githubapp.Actor { return &githubapp.Actor{Login: login, Type: "User"} }
+func user(login string) *github.Actor { return &github.Actor{Login: login, Type: "User"} }
 
-func bot(slug string) *githubapp.Actor { return &githubapp.Actor{Login: slug, Type: "Bot"} }
+func bot(slug string) *github.Actor { return &github.Actor{Login: slug, Type: "Bot"} }
 
 var (
-	writePerm    = githubapp.Permission{Permission: "write", RoleName: "write"}
-	maintainPerm = githubapp.Permission{Permission: "write", RoleName: "maintain"}
-	adminPerm    = githubapp.Permission{Permission: "admin", RoleName: "admin"}
-	triagePerm   = githubapp.Permission{Permission: "read", RoleName: "triage"}
+	writePerm    = github.Permission{Permission: "write", RoleName: "write"}
+	maintainPerm = github.Permission{Permission: "write", RoleName: "maintain"}
+	adminPerm    = github.Permission{Permission: "admin", RoleName: "admin"}
+	triagePerm   = github.Permission{Permission: "read", RoleName: "triage"}
 )
 
 // trustedBody carries the bytes a hash is most easily wrong about: a CRLF,
@@ -152,21 +153,21 @@ const trustedBody = "## Goal\r\nShip it — carefully.  \n"
 // alice queued it, with both holding write access.
 func trustedItem() *fakeReader {
 	return &fakeReader{
-		issue: githubapp.Issue{Title: "Do the work", State: "open", Author: "alice",
+		issue: github.Issue{Title: "Do the work", State: "open", Author: "alice",
 			Labels: []string{"enhancement", backlog.LabelQueued}},
-		trust: githubapp.IssueTrust{
+		trust: github.IssueTrust{
 			Body:   trustedBody,
 			Author: user("alice"),
-			Edits: []githubapp.BodyEdit{
+			Edits: []github.BodyEdit{
 				{Editor: user("alice"), EditedAt: created},
 				{Editor: user("bob"), EditedAt: edited},
 			},
-			LabelEvents: []githubapp.LabelEvent{
+			LabelEvents: []github.LabelEvent{
 				{Label: "enhancement", Added: true, Actor: user("carol"), CreatedAt: created},
 				{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued},
 			},
 		},
-		perms: map[string]githubapp.Permission{"alice": adminPerm, "bob": maintainPerm},
+		perms: map[string]github.Permission{"alice": adminPerm, "bob": maintainPerm},
 	}
 }
 

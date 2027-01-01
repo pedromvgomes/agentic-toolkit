@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // threadStates renders one GraphQL page of thread states.
@@ -21,10 +21,10 @@ var threadCommentsPage = exchange{method: http.MethodGet, path: prCommentsPath, 
 	`{"id":2,"body":"secret two","line":null,"html_url":"https://x/2","user":null},` +
 	`{"id":3,"body":"secret three","line":14,"html_url":"https://x/3","user":{"login":"alice"}}]`}
 
-var wantThreadComments = []githubapp.ThreadComments{
-	{Path: "a.go", Line: 12, Comments: []githubapp.ThreadComment{
+var wantThreadComments = []github.ThreadComments{
+	{Path: "a.go", Line: 12, Comments: []github.ThreadComment{
 		{ID: 1, Author: "agtk-review[bot]", URL: "https://x/1"}, {ID: 3, Author: "alice", URL: "https://x/3"}}},
-	{Path: "b.go", Resolved: true, Outdated: true, Comments: []githubapp.ThreadComment{{ID: 2, URL: "https://x/2"}}},
+	{Path: "b.go", Resolved: true, Outdated: true, Comments: []github.ThreadComment{{ID: 2, URL: "https://x/2"}}},
 }
 
 func TestThreadCommentsAreTheSameWhetherOrNotGraphQLAnswers(t *testing.T) {
@@ -65,7 +65,7 @@ func TestAThreadCommentRESTDoesNotListHasNoAuthor(t *testing.T) {
 	c, _ := readClient(t, threadStates(`{"path":"a.go","comments":{"nodes":[{"databaseId":9}]}}`, ""),
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: `[]`})
 	got, err := c.ReadThreadComments(context.Background(), 7)
-	if err != nil || len(got) != 1 || got[0].Comments[0] != (githubapp.ThreadComment{ID: 9}) {
+	if err != nil || len(got) != 1 || got[0].Comments[0] != (github.ThreadComment{ID: 9}) {
 		t.Errorf("read %+v, err = %v", got, err)
 	}
 }
@@ -74,7 +74,7 @@ func TestAnOrdinaryGraphQLRefusalOfThreadStatesIsAnError(t *testing.T) {
 	c, net := readClient(t, query(`{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible"}]}`))
 	_, err := c.ReadThreadComments(context.Background(), 7)
 	net.done()
-	if err == nil || errors.Is(err, githubapp.ErrGraphQLUnavailable) || !strings.Contains(err.Error(), "Resource not accessible") {
+	if err == nil || errors.Is(err, github.ErrGraphQLUnavailable) || !strings.Contains(err.Error(), "Resource not accessible") {
 		t.Errorf("err = %v", err)
 	}
 }

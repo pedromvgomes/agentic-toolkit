@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const (
@@ -71,7 +71,7 @@ func TestCheckRunsAreReadWithTheirStateLinksAndApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	net.done()
-	want := []githubapp.CheckRun{
+	want := []github.CheckRun{
 		{Name: "build", Status: "completed", Conclusion: "failure", HTMLURL: "https://github.test/r/1",
 			DetailsURL: "https://ci.test/1", App: "github-actions", CheckSuiteID: 4401},
 		{Name: "lint", Status: "in_progress", HTMLURL: "https://github.test/r/2", DetailsURL: "https://ci.test/2"},
@@ -162,7 +162,7 @@ func TestWorkflowRunsAreReadForTheHeadWithTheirWorkflowAndSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	net.done()
-	want := []githubapp.WorkflowRun{
+	want := []github.WorkflowRun{
 		{ID: 44020563390, Name: "CI", WorkflowID: 9, Path: ".github/workflows/ci.yml", Event: "pull_request",
 			CheckSuiteID: 200, RunAttempt: 2, Status: "completed", Conclusion: "success",
 			HTMLURL: "https://github.test/actions/runs/44020563390", CreatedAt: time.Date(2026, 11, 1, 10, 5, 0, 0, time.UTC)},
@@ -271,7 +271,7 @@ func TestCommitStatusesAreReadWithTheCombinedState(t *testing.T) {
 		t.Fatal(err)
 	}
 	net.done()
-	want := githubapp.CombinedStatus{State: "pending", Statuses: []githubapp.CommitStatus{
+	want := github.CombinedStatus{State: "pending", Statuses: []github.CommitStatus{
 		{Context: "lydite/referral", State: "pending", Description: "waiting", TargetURL: "https://lydite.test/1"},
 		{Context: "ci/legacy", State: "success"},
 	}}
@@ -425,23 +425,23 @@ func TestACIReadRefusesAnythingButAFullCommitSHA(t *testing.T) {
 
 func TestACIReadThatGitHubRefusesIsClassified(t *testing.T) {
 	c, _ := readClient(t, get(checkRunsPath, 404, `{"message":"Not Found"}`))
-	if _, err := c.ReadCheckRuns(context.Background(), headSHA); !errors.Is(err, githubapp.ErrNotFound) {
+	if _, err := c.ReadCheckRuns(context.Background(), headSHA); !errors.Is(err, github.ErrNotFound) {
 		t.Errorf("a 404 on check runs read as %v", err)
 	}
 	c, _ = readClient(t, get(statusPath, 403, `{"message":"Resource not accessible"}`))
-	if _, err := c.ReadCommitStatuses(context.Background(), headSHA); !errors.Is(err, githubapp.ErrForbidden) {
+	if _, err := c.ReadCommitStatuses(context.Background(), headSHA); !errors.Is(err, github.ErrForbidden) {
 		t.Errorf("a 403 on statuses read as %v", err)
 	}
 	c, _ = readClient(t, get(workflowRunsPath, 403, `{"message":"Resource not accessible by personal access token"}`))
-	if _, err := c.ReadWorkflowRuns(context.Background(), headSHA); !errors.Is(err, githubapp.ErrForbidden) {
+	if _, err := c.ReadWorkflowRuns(context.Background(), headSHA); !errors.Is(err, github.ErrForbidden) {
 		t.Errorf("a 403 on GitHub Actions workflow runs read as %v", err)
 	}
 	c, _ = readClient(t, exchange{method: http.MethodGet, path: issueCommentsPath, status: 403,
 		body:   `{"message":"API rate limit exceeded"}`,
 		header: http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"2000000000"}}})
 	_, err := c.ReadIssueComments(context.Background(), 12)
-	var apiErr *githubapp.Error
-	if errors.Is(err, githubapp.ErrForbidden) || !errors.As(err, &apiErr) || !apiErr.RateLimited() {
+	var apiErr *github.Error
+	if errors.Is(err, github.ErrForbidden) || !errors.As(err, &apiErr) || !apiErr.RateLimited() {
 		t.Errorf("a rate-limited comment read read as %v", err)
 	}
 }

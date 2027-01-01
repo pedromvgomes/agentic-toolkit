@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // trustPageLength mirrors the unexported page size ReadIssueTrust asks for:
@@ -173,7 +173,7 @@ func TestAnIssueTrustRecordCarriesItsBodyAuthorEditsAndLabelEventsFromOneQuery(t
 	if got.Number != 12 || got.Body != defaultTrustState.body {
 		t.Errorf("read issue %d with body %q", got.Number, got.Body)
 	}
-	if got.Author == nil || *got.Author != (githubapp.Actor{Login: "octocat", Type: "User"}) {
+	if got.Author == nil || *got.Author != (github.Actor{Login: "octocat", Type: "User"}) {
 		t.Errorf("read author %+v", got.Author)
 	}
 	if len(got.Edits) != 2 {
@@ -185,7 +185,7 @@ func TestAnIssueTrustRecordCarriesItsBodyAuthorEditsAndLabelEventsFromOneQuery(t
 		t.Errorf("read the first edit as %+v", first)
 	}
 	if second.Editor != nil || !second.EditedAt.Equal(created) || !second.Deleted || !second.DeletedAt.Equal(deleted) ||
-		second.DeletedBy == nil || *second.DeletedBy != (githubapp.Actor{Login: "hubot", Type: "Bot"}) {
+		second.DeletedBy == nil || *second.DeletedBy != (github.Actor{Login: "hubot", Type: "Bot"}) {
 		t.Errorf("read the deleted edit by a deleted account as %+v", second)
 	}
 	if len(got.LabelEvents) != 2 {
@@ -193,7 +193,7 @@ func TestAnIssueTrustRecordCarriesItsBodyAuthorEditsAndLabelEventsFromOneQuery(t
 	}
 	labeled, unlabeled := got.LabelEvents[0], got.LabelEvents[1]
 	if !labeled.Added || labeled.Label != "agtk:queued" || !labeled.CreatedAt.Equal(queued) ||
-		labeled.Actor == nil || *labeled.Actor != (githubapp.Actor{Login: "factory", Type: "Bot"}) {
+		labeled.Actor == nil || *labeled.Actor != (github.Actor{Login: "factory", Type: "Bot"}) {
 		t.Errorf("read the labeled event as %+v", labeled)
 	}
 	if unlabeled.Added || unlabeled.Label != "agtk:queued" || unlabeled.Actor != nil ||
@@ -447,7 +447,7 @@ func TestAGraphQL403IsARefusalOfTheTokenUnlessRateLimited(t *testing.T) {
 				body: `{"message":"no"}`, header: tc.header})
 			_, err := c.ReadIssueTrust(context.Background(), 12)
 			net.done()
-			if errors.Is(err, githubapp.ErrForbidden) != tc.forbidden || errors.Is(err, githubapp.ErrGraphQLUnavailable) || err == nil {
+			if errors.Is(err, github.ErrForbidden) != tc.forbidden || errors.Is(err, github.ErrGraphQLUnavailable) || err == nil {
 				t.Errorf("err = %v, want forbidden = %v", err, tc.forbidden)
 			}
 		})
@@ -526,10 +526,10 @@ func TestGraphQLBlockedByTheNetworkIsReportedAsUnavailable(t *testing.T) {
 	c, net := readClient(t, blockedByProxy())
 	got, err := c.ReadIssueTrust(context.Background(), 12)
 	net.done()
-	if !errors.Is(err, githubapp.ErrGraphQLUnavailable) {
+	if !errors.Is(err, github.ErrGraphQLUnavailable) {
 		t.Fatalf("a GraphQL refusal from the network read as %v with %+v", err, got)
 	}
-	if errors.Is(err, githubapp.ErrForbidden) || errors.Is(err, githubapp.ErrNotFound) {
+	if errors.Is(err, github.ErrForbidden) || errors.Is(err, github.ErrNotFound) {
 		t.Errorf("a network that blocks GraphQL read as a refusal of the token: %v", err)
 	}
 	sentQueries(t, net)
@@ -553,7 +553,7 @@ func TestAGraphQLRefusalIsAnErrorRatherThanAnEmptyHistory(t *testing.T) {
 			if err == nil {
 				t.Fatalf("%s read as %+v", name, got)
 			}
-			if errors.Is(err, githubapp.ErrGraphQLUnavailable) {
+			if errors.Is(err, github.ErrGraphQLUnavailable) {
 				t.Errorf("%s read as a network that blocks GraphQL: %v", name, err)
 			}
 		})
@@ -573,7 +573,7 @@ func TestAnIssueGitHubCannotFindIsNotFound(t *testing.T) {
 			c, net := readClient(t, query(answer))
 			_, err := c.ReadIssueTrust(context.Background(), 12)
 			net.done()
-			if !errors.Is(err, githubapp.ErrNotFound) {
+			if !errors.Is(err, github.ErrNotFound) {
 				t.Errorf("%s read as %v", name, err)
 			}
 		})

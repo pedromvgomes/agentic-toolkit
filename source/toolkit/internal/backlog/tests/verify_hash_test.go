@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 func hashOf(body string) string {
@@ -26,8 +27,8 @@ func blockedItem() *fakeReader {
 	f.issue.Body = f.trust.Body
 	f.issue.AuthorType = "User"
 	f.labelEvents = f.trust.LabelEvents
-	f.trust = githubapp.IssueTrust{}
-	f.trustErr = fmt.Errorf("%w: 403 from the proxy", githubapp.ErrGraphQLUnavailable)
+	f.trust = github.IssueTrust{}
+	f.trustErr = fmt.Errorf("%w: 403 from the proxy", github.ErrGraphQLUnavailable)
 	return f
 }
 
@@ -68,11 +69,11 @@ func TestAHashIsCheckedAgainstTheBodyWhereGraphQLAnswersToo(t *testing.T) {
 
 // A hash answers for who edited the body and when, and for nothing else.
 func TestWithoutGraphQLEveryOtherConditionIsStillJudged(t *testing.T) {
-	requeue := func(actor *githubapp.Actor) func(*fakeReader) {
+	requeue := func(actor *github.Actor) func(*fakeReader) {
 		return func(f *fakeReader) {
 			f.labelEvents = append(slices.Clone(f.labelEvents),
-				githubapp.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)},
-				githubapp.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: actor, CreatedAt: queued.Add(2 * time.Minute)})
+				github.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)},
+				github.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: actor, CreatedAt: queued.Add(2 * time.Minute)})
 		}
 	}
 	for name, tc := range map[string]struct {
@@ -91,7 +92,7 @@ func TestWithoutGraphQLEveryOtherConditionIsStillJudged(t *testing.T) {
 		"queued by the App's double": {change: requeue(user("factory")), trustedApp: "factory", want: backlog.ReasonLabelActorUntrusted},
 		"no queued event":            {change: func(f *fakeReader) { f.labelEvents = f.labelEvents[:1] }, want: backlog.ReasonNoQueuedEvent},
 		"unqueued last": {change: func(f *fakeReader) {
-			f.labelEvents = append(slices.Clone(f.labelEvents), githubapp.LabelEvent{Label: backlog.LabelQueued, CreatedAt: queued.Add(time.Minute)})
+			f.labelEvents = append(slices.Clone(f.labelEvents), github.LabelEvent{Label: backlog.LabelQueued, CreatedAt: queued.Add(time.Minute)})
 		}, want: backlog.ReasonNoQueuedEvent},
 		"author without write": {change: func(f *fakeReader) { f.issue.Author = "mallory" }, want: backlog.ReasonAuthorLacksWrite},
 		"author is a bot":      {change: func(f *fakeReader) { f.issue.AuthorType = "Bot" }, want: backlog.ReasonAuthorLacksWrite},
@@ -120,7 +121,7 @@ func TestWithoutGraphQLEveryOtherConditionIsStillJudged(t *testing.T) {
 
 func TestWithoutGraphQLTheTrustedAppsQueuingCounts(t *testing.T) {
 	f := blockedItem()
-	f.labelEvents = []githubapp.LabelEvent{{Label: backlog.LabelQueued, Added: true, Actor: bot("factory[bot]"), CreatedAt: queued}}
+	f.labelEvents = []github.LabelEvent{{Label: backlog.LabelQueued, Added: true, Actor: bot("factory[bot]"), CreatedAt: queued}}
 	if _, refusal := verifyHash(t, f, "factory", hashOf(trustedBody)); refusal != nil {
 		t.Errorf("refused (%s): %s", refusal.Reason, refusal.Message)
 	}

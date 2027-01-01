@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const (
@@ -115,17 +115,17 @@ func TestAnAnswerAboutAnotherIssueIsRefused(t *testing.T) {
 func TestNotFoundAndForbiddenAreToldApart(t *testing.T) {
 	c, _ := readClient(t, get(issuePath, 404, `{"message":"Not Found"}`))
 	_, err := c.ReadIssue(context.Background(), 12)
-	if !errors.Is(err, githubapp.ErrNotFound) || errors.Is(err, githubapp.ErrForbidden) {
+	if !errors.Is(err, github.ErrNotFound) || errors.Is(err, github.ErrForbidden) {
 		t.Errorf("a 404 is reported as %v", err)
 	}
-	var apiErr *githubapp.Error
+	var apiErr *github.Error
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != 404 {
 		t.Errorf("a 404 does not carry GitHub's refusal: %v", err)
 	}
 
 	c, _ = readClient(t, get(permissionPath, 403, `{"message":"Must have push access"}`))
 	_, err = c.ReadPermission(context.Background(), "octocat")
-	if !errors.Is(err, githubapp.ErrForbidden) || errors.Is(err, githubapp.ErrNotFound) {
+	if !errors.Is(err, github.ErrForbidden) || errors.Is(err, github.ErrNotFound) {
 		t.Errorf("a 403 is reported as %v", err)
 	}
 
@@ -135,7 +135,7 @@ func TestNotFoundAndForbiddenAreToldApart(t *testing.T) {
 	c, _ = readClient(t, exchange{method: http.MethodGet, path: issuesPath, status: 403,
 		body: `{"message":"API rate limit exceeded"}`, header: limited})
 	_, err = c.ReadLabelledIssues(context.Background(), "agtk:queued")
-	if errors.Is(err, githubapp.ErrForbidden) {
+	if errors.Is(err, github.ErrForbidden) {
 		t.Errorf("a rate limit is reported as a refusal: %v", err)
 	}
 	if !errors.As(err, &apiErr) || !apiErr.RateLimited() {
@@ -221,7 +221,7 @@ func TestAFailedSecondPageOfPredecessorsReturnsNone(t *testing.T) {
 		get(blockedByPath, 404, `{"message":"Not Found"}`))
 	issues, err := c.ReadPredecessors(context.Background(), 12)
 	net.done()
-	if !errors.Is(err, githubapp.ErrNotFound) || issues != nil {
+	if !errors.Is(err, github.ErrNotFound) || issues != nil {
 		t.Errorf("issues = %v, err = %v", issues, err)
 	}
 }
@@ -236,7 +236,7 @@ func TestA403WithCallsRemainingIsARefusalCarryingItsDetails(t *testing.T) {
 	c, _ := readClient(t, exchange{method: http.MethodGet, path: issuePath, status: 403, header: header,
 		body: `{"message":"no","errors":[{"message":"first"},{"resource":"Issue","code":"custom"}]}`})
 	_, err := c.ReadIssue(context.Background(), 12)
-	if !errors.Is(err, githubapp.ErrForbidden) || !strings.HasSuffix(err.Error(), ": no; first; Issue  custom") {
+	if !errors.Is(err, github.ErrForbidden) || !strings.HasSuffix(err.Error(), ": no; first; Issue  custom") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -401,13 +401,13 @@ func TestNoParentIsToldApartFromNoIssue(t *testing.T) {
 		get(parentPath, 404, `{"message":"Not Found"}`),
 		get(issuePath, 404, `{"message":"Not Found"}`))
 	_, found, err = c.ReadParent(context.Background(), 12)
-	if !errors.Is(err, githubapp.ErrNotFound) || found {
+	if !errors.Is(err, github.ErrNotFound) || found {
 		t.Errorf("a missing issue read as found=%v err=%v", found, err)
 	}
 	net.done()
 
 	c, _ = readClient(t, get(parentPath, 403, `{"message":"Forbidden"}`))
-	if _, found, err = c.ReadParent(context.Background(), 12); !errors.Is(err, githubapp.ErrForbidden) || found {
+	if _, found, err = c.ReadParent(context.Background(), 12); !errors.Is(err, github.ErrForbidden) || found {
 		t.Errorf("a refused parent read is reported as found=%v err=%v", found, err)
 	}
 }
@@ -430,7 +430,7 @@ func TestNoParentOfAVisibleIssueIsReadInOneRequest(t *testing.T) {
 	net.done()
 
 	c, _ = readClient(t, get(parentPath, 403, `{"message":"Forbidden"}`))
-	if _, found, err = c.ReadParentOfVisibleIssue(context.Background(), 12); !errors.Is(err, githubapp.ErrForbidden) || found {
+	if _, found, err = c.ReadParentOfVisibleIssue(context.Background(), 12); !errors.Is(err, github.ErrForbidden) || found {
 		t.Errorf("a refused parent read is reported as found=%v err=%v", found, err)
 	}
 }

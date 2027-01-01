@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -25,9 +27,9 @@ const eventApprove = "APPROVE"
 // naming the four calls says exactly how much of GitHub approval touches:
 // three reads and one write.
 type GitHub interface {
-	ReadSubmittedReviews(ctx context.Context, number int) ([]githubapp.SubmittedReview, error)
-	ReadAnsweredThreads(ctx context.Context, number int) ([]githubapp.AnsweredThread, error)
-	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
+	ReadSubmittedReviews(ctx context.Context, number int) ([]github.SubmittedReview, error)
+	ReadAnsweredThreads(ctx context.Context, number int) ([]github.AnsweredThread, error)
+	ReadPermission(ctx context.Context, login string) (github.Permission, error)
 	CreateReview(ctx context.Context, number int, payload githubapp.ReviewPayload) (githubapp.PostedReview, error)
 }
 

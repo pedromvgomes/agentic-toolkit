@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // threadComment is one comment as the REST API lists it, on the thread that
@@ -45,7 +45,7 @@ func TestACommentThreadIsReadWholeAcrossPages(t *testing.T) {
 	if got.ID != 1 || got.Body != "a question" || got.Author != "agtk-code-review[bot]" || !got.Bot || len(got.Replies) != commentsPerPageForTest-1 {
 		t.Errorf("the first thread is %d of %s with %d replies", got.ID, got.Author, len(got.Replies))
 	}
-	want := githubapp.ThreadReply{Body: "agtk: defer", AuthorAssociation: "NONE", Author: "owner", URL: "https://x/500", CreatedAt: "2026-01-02T03:500:00Z"}
+	want := github.ThreadReply{Body: "agtk: defer", AuthorAssociation: "NONE", Author: "owner", URL: "https://x/500", CreatedAt: "2026-01-02T03:500:00Z"}
 	if last := got.Replies[len(got.Replies)-1]; !reflect.DeepEqual(last, want) {
 		t.Errorf("the last reply is %+v, want %+v", last, want)
 	}
@@ -55,7 +55,7 @@ func TestACommentThreadIsReadWholeAcrossPages(t *testing.T) {
 // for the App's by it.
 func TestACommentThreadNamesNoViewer(t *testing.T) {
 	page := commentsPage(threadComment(1, 0, "agtk-code-review[bot]", "q"), threadComment(2, 1, "agtk-code-review[bot]", "agtk: stop"))
-	app, net := client(t, append(auth(far()), page)...)
+	app, net := readClient(t, page)
 	threads, err := app.ReadCommentThreads(context.Background(), 7)
 	net.done()
 	if err != nil || len(threads) != 1 || len(threads[0].Replies) != 1 || threads[0].Replies[0].ByViewer || !threads[0].Replies[0].Bot {

@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 const repo = "octo/widgets"
@@ -130,7 +131,7 @@ func TestAQueuedLabelWithNoLabeledEventIsRefused(t *testing.T) {
 func TestAQueuedLabelWhoseLatestEventRemovedItIsRefused(t *testing.T) {
 	f := trustedItem()
 	f.trust.LabelEvents = append(f.trust.LabelEvents,
-		githubapp.LabelEvent{Label: backlog.LabelQueued, Added: false, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)})
+		github.LabelEvent{Label: backlog.LabelQueued, Added: false, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)})
 	mustRefuse(t, f, "", backlog.ReasonNoQueuedEvent, backlog.Untrusted)
 }
 
@@ -162,13 +163,13 @@ func TestOnlyTheLatestQueuingDecidesWhoQueuedTheItem(t *testing.T) {
 	f := trustedItem()
 	f.perms["mallory"] = triagePerm
 	f.trust.LabelEvents = append(f.trust.LabelEvents,
-		githubapp.LabelEvent{Label: backlog.LabelQueued, Added: false, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)},
-		githubapp.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: user("mallory"), CreatedAt: queued.Add(2 * time.Minute)})
+		github.LabelEvent{Label: backlog.LabelQueued, Added: false, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)},
+		github.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: user("mallory"), CreatedAt: queued.Add(2 * time.Minute)})
 	mustRefuse(t, f, "", backlog.ReasonLabelActorUntrusted, backlog.Untrusted)
 
 	f = trustedItem()
 	f.perms["mallory"] = triagePerm
-	f.trust.LabelEvents = []githubapp.LabelEvent{
+	f.trust.LabelEvents = []github.LabelEvent{
 		{Label: backlog.LabelQueued, Added: true, Actor: user("mallory"), CreatedAt: queued},
 		{Label: backlog.LabelQueued, Added: false, Actor: user("alice"), CreatedAt: queued.Add(time.Minute)},
 		{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued.Add(2 * time.Minute)},
@@ -210,7 +211,7 @@ func TestAUserNamedLikeTheTrustedAppIsNotTheApp(t *testing.T) {
 func TestAnAuthorWithoutWriteIsRefused(t *testing.T) {
 	f := trustedItem()
 	f.trust.Author = user("mallory")
-	f.perms["mallory"] = githubapp.Permission{Permission: "read", RoleName: "read"}
+	f.perms["mallory"] = github.Permission{Permission: "read", RoleName: "read"}
 	mustRefuse(t, f, "", backlog.ReasonAuthorLacksWrite, backlog.Untrusted)
 }
 
@@ -228,7 +229,7 @@ func TestADeletedAuthorIsRefused(t *testing.T) {
 
 func TestAnEditorWithoutWriteIsRefused(t *testing.T) {
 	f := trustedItem()
-	f.trust.Edits = append(f.trust.Edits, githubapp.BodyEdit{Editor: user("mallory"), EditedAt: edited.Add(time.Minute)})
+	f.trust.Edits = append(f.trust.Edits, github.BodyEdit{Editor: user("mallory"), EditedAt: edited.Add(time.Minute)})
 	f.perms["mallory"] = triagePerm
 	mustRefuse(t, f, "", backlog.ReasonEditorLacksWrite, backlog.Untrusted)
 }
@@ -289,18 +290,18 @@ func TestARefusalOverARevisionNamesItsNumberFromOne(t *testing.T) {
 
 func TestAnEditAfterTheQueuingIsRefused(t *testing.T) {
 	f := trustedItem()
-	f.trust.Edits = append(f.trust.Edits, githubapp.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Second)})
+	f.trust.Edits = append(f.trust.Edits, github.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Second)})
 	mustRefuse(t, f, "", backlog.ReasonEditedAfterQueued, backlog.Untrusted)
 }
 
 func TestAnEditInTheSameSecondAsTheQueuingIsRefused(t *testing.T) {
 	f := trustedItem()
-	f.trust.Edits = append(f.trust.Edits, githubapp.BodyEdit{Editor: user("bob"), EditedAt: queued})
+	f.trust.Edits = append(f.trust.Edits, github.BodyEdit{Editor: user("bob"), EditedAt: queued})
 	mustRefuse(t, f, "", backlog.ReasonEditedAfterQueued, backlog.Untrusted)
 }
 
 func TestTriageReadAndReadBasedRolesNeverCountAsWrite(t *testing.T) {
-	for _, perm := range []githubapp.Permission{
+	for _, perm := range []github.Permission{
 		triagePerm,
 		{Permission: "write", RoleName: "triage"},
 		{Permission: "admin", RoleName: "read"},
@@ -315,7 +316,7 @@ func TestTriageReadAndReadBasedRolesNeverCountAsWrite(t *testing.T) {
 }
 
 func TestWriteMaintainAdminAndWriteBasedCustomRolesCountAsWrite(t *testing.T) {
-	for _, perm := range []githubapp.Permission{
+	for _, perm := range []github.Permission{
 		writePerm,
 		maintainPerm,
 		adminPerm,
@@ -341,15 +342,15 @@ func TestAnUnreadablePermissionCannotBeDetermined(t *testing.T) {
 func TestARecordThatRefusesOutranksAnUnreadablePermission(t *testing.T) {
 	f := trustedItem()
 	f.permErr = map[string]error{"alice": errRead, "bob": errRead}
-	f.trust.Edits = append(f.trust.Edits, githubapp.BodyEdit{Editor: user("bob"), EditedAt: queued})
+	f.trust.Edits = append(f.trust.Edits, github.BodyEdit{Editor: user("bob"), EditedAt: queued})
 	mustRefuse(t, f, "", backlog.ReasonEditedAfterQueued, backlog.Untrusted)
 }
 
 func TestAnUnavailableGraphQLCannotBeDetermined(t *testing.T) {
 	f := trustedItem()
-	f.trustErr = fmt.Errorf("%w: 403 from the proxy", githubapp.ErrGraphQLUnavailable)
+	f.trustErr = fmt.Errorf("%w: 403 from the proxy", github.ErrGraphQLUnavailable)
 	refusal := mustRefuse(t, f, "", backlog.ReasonGraphQLUnavailable, backlog.Undetermined)
-	if !errors.Is(refusal.Err, githubapp.ErrGraphQLUnavailable) {
+	if !errors.Is(refusal.Err, github.ErrGraphQLUnavailable) {
 		t.Errorf("refusal error = %v, want ErrGraphQLUnavailable", refusal.Err)
 	}
 }
@@ -362,9 +363,9 @@ func TestAnUnreadableHistoryCannotBeDetermined(t *testing.T) {
 
 func TestAnUnreadableIssueCannotBeDetermined(t *testing.T) {
 	f := trustedItem()
-	f.issueErr = fmt.Errorf("%w: 404", githubapp.ErrNotFound)
+	f.issueErr = fmt.Errorf("%w: 404", github.ErrNotFound)
 	refusal := mustRefuse(t, f, "", backlog.ReasonIssueUnreadable, backlog.Undetermined)
-	if !errors.Is(refusal.Err, githubapp.ErrNotFound) {
+	if !errors.Is(refusal.Err, github.ErrNotFound) {
 		t.Errorf("refusal error = %v, want ErrNotFound", refusal.Err)
 	}
 }
@@ -399,7 +400,7 @@ func TestAQueuedLabelInAnotherCaseDoesNotQueueTheItem(t *testing.T) {
 func TestARemovalAtTheTimeOfTheQueuingEndsIt(t *testing.T) {
 	f := trustedItem()
 	f.trust.LabelEvents = append(f.trust.LabelEvents,
-		githubapp.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued})
+		github.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued})
 	mustRefuse(t, f, "", backlog.ReasonNoQueuedEvent, backlog.Untrusted)
 }
 
@@ -458,10 +459,10 @@ func TestAnEditANanosecondBeforeTheQueuingIsAllowed(t *testing.T) {
 // queuing included.
 func TestAnEditBeforeTheLatestQueuingIsAllowed(t *testing.T) {
 	f := trustedItem()
-	f.trust.Edits = append(f.trust.Edits, githubapp.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Minute)})
+	f.trust.Edits = append(f.trust.Edits, github.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Minute)})
 	f.trust.LabelEvents = append(f.trust.LabelEvents,
-		githubapp.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued.Add(2 * time.Minute)},
-		githubapp.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued.Add(3 * time.Minute)})
+		github.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued.Add(2 * time.Minute)},
+		github.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued.Add(3 * time.Minute)})
 	mustTrust(t, f, "")
 }
 

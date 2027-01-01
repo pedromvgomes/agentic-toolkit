@@ -15,6 +15,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.pedromvgomes.dev/agentic-driver v0.11.0
+	go.pedromvgomes.dev/agentic-toolkit v0.0.0-20270101055717-d19f4992cbf8
 	go.vipengele.org/cli/core v0.8.0
 	go.vipengele.org/cli/spec v0.4.3
 	go.vipengele.org/config v0.2.2

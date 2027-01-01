@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -133,7 +133,7 @@ const (
 	CommentsPerThread      = 20
 )
 
-// ReadAnsweredThreads reads every comment thread on a pull request together
+// AnsweredThreadsAsViewer reads every comment thread on a pull request together
 // with the replies on it.
 //
 // The whole list or an error, the way the run's thread read is. A list that is
@@ -144,29 +144,33 @@ const (
 // A GraphQL query refused specifically because it was made from inside a
 // network that blocks it is read again over the substitute route that
 // refusal names, rather than failed: see graphQLBlockedByProxy.
-func (c *Client) ReadAnsweredThreads(ctx context.Context, number int) ([]AnsweredThread, error) {
+//
+// It reports whether the token's account wrote each comment, which is only evidence
+// of anything when the token is the App's. login answers the App's login, and is
+// asked only where GitHub is read over REST, which does not say who the viewer is.
+func AnsweredThreadsAsViewer(ctx context.Context, t *Transport, login func(context.Context) (string, error), number int) ([]AnsweredThread, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not a pull request number", number)
 	}
-	owner, repo, err := c.ownerRepo()
+	owner, repo, err := t.ownerRepo()
 	if err != nil {
 		return nil, err
 	}
 
-	out, err := c.readAnsweredThreadsGraphQL(ctx, owner, repo, number)
+	out, err := t.readAnsweredThreadsGraphQL(ctx, owner, repo, number)
 	if graphQLBlockedByProxy(err) {
-		return c.readAnsweredThreadsViaProxy(ctx, owner, repo, number)
+		return t.readAnsweredThreadsViaProxy(ctx, login, owner, repo, number)
 	}
 	return out, err
 }
 
-func (c *Client) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo string, number int) ([]AnsweredThread, error) {
+func (t *Transport) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo string, number int) ([]AnsweredThread, error) {
 	var out []AnsweredThread
 	cursor := ""
 	for page := 0; ; page++ {
 		if page >= maxPages {
 			return nil, fmt.Errorf("the comment threads on %s#%d did not end after %d pages of %d",
-				c.slug, number, maxPages, answeredThreadsPerPage)
+				t.slug, number, maxPages, answeredThreadsPerPage)
 		}
 		var answer struct {
 			Repository *struct {
@@ -202,11 +206,11 @@ func (c *Client) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo str
 		if cursor != "" {
 			vars["cursor"] = cursor
 		}
-		if err := c.graphql(ctx, "answered threads", answeredThreadsQuery, vars, &answer); err != nil {
+		if err := t.graphql(ctx, "answered threads", answeredThreadsQuery, vars, &answer); err != nil {
 			return nil, err
 		}
 		if answer.Repository == nil || answer.Repository.PullRequest == nil {
-			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, c.slug)
+			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, t.slug)
 		}
 		threads := answer.Repository.PullRequest.ReviewThreads
 		for _, node := range threads.Nodes {
@@ -254,19 +258,19 @@ func (c *Client) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo str
 // list reports: see checkThreadNodesComplete. Approval reads threads only
 // through this path, so failing here is what keeps a partial answer from
 // ever reading as "no thread is open".
-func (c *Client) readAnsweredThreadsViaProxy(ctx context.Context, owner, repo string, number int) ([]AnsweredThread, error) {
-	nodes, err := c.readThreadNodesViaProxy(ctx, owner, repo, number)
+func (t *Transport) readAnsweredThreadsViaProxy(ctx context.Context, login func(context.Context) (string, error), owner, repo string, number int) ([]AnsweredThread, error) {
+	nodes, err := t.readThreadNodesViaProxy(ctx, owner, repo, number)
 	if err != nil {
 		return nil, err
 	}
-	comments, err := c.readAllPRComments(ctx, owner, repo, number)
+	comments, err := t.readAllPRComments(ctx, owner, repo, number)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkThreadNodesComplete(nodes, comments); err != nil {
 		return nil, err
 	}
-	viewer, err := c.viewerLogin(ctx)
+	viewer, err := login(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +283,7 @@ func (c *Client) readAnsweredThreadsViaProxy(ctx context.Context, owner, repo st
 			comment, ok := comments[id]
 			if !ok {
 				return nil, fmt.Errorf("the thread on %s names comment %d, which is not among %s#%d's comments",
-					node.Path, id, c.slug, number)
+					node.Path, id, t.slug, number)
 			}
 			// The root is the first comment ever made on the thread; the
 			// substitute route reports comment ids in that order. A reply
@@ -329,15 +333,15 @@ type CommentThread struct {
 //
 // It reads over REST, where a thread is the comments that name its first one, so
 // no thread's length is bounded and a network that blocks GraphQL reads the same.
-func (c *Client) ReadCommentThreads(ctx context.Context, number int) ([]CommentThread, error) {
+func (r *ReadClient) ReadCommentThreads(ctx context.Context, number int) ([]CommentThread, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not a pull request number", number)
 	}
-	owner, repo, err := c.ownerRepo()
+	owner, repo, err := r.t.ownerRepo()
 	if err != nil {
 		return nil, err
 	}
-	comments, err := c.readAllPRComments(ctx, owner, repo, number)
+	comments, err := r.t.readAllPRComments(ctx, owner, repo, number)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +396,7 @@ type SubmittedReview struct {
 	ByViewer bool
 }
 
-// ReadSubmittedReviews reads every review on a pull request, in the order they
+// SubmittedReviewsAsViewer reads every review on a pull request, in the order they
 // were submitted.
 //
 // Both readers of a posted review come through here: approval, which asks what
@@ -404,29 +408,33 @@ type SubmittedReview struct {
 // A GraphQL query refused specifically because it was made from inside a
 // network that blocks it is read again over REST, rather than failed: see
 // graphQLBlockedByProxy.
-func (c *Client) ReadSubmittedReviews(ctx context.Context, number int) ([]SubmittedReview, error) {
+//
+// It reports whether the token's account wrote each review, which is only evidence
+// of anything when the token is the App's. login answers the App's login, and is
+// asked only where GitHub is read over REST, which does not say who the viewer is.
+func SubmittedReviewsAsViewer(ctx context.Context, t *Transport, login func(context.Context) (string, error), number int) ([]SubmittedReview, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not a pull request number", number)
 	}
-	owner, repo, err := c.ownerRepo()
+	owner, repo, err := t.ownerRepo()
 	if err != nil {
 		return nil, err
 	}
 
-	out, err := c.readSubmittedReviewsGraphQL(ctx, owner, repo, number)
+	out, err := t.readSubmittedReviewsGraphQL(ctx, owner, repo, number)
 	if graphQLBlockedByProxy(err) {
-		return c.readSubmittedReviewsREST(ctx, owner, repo, number)
+		return t.readSubmittedReviewsREST(ctx, login, owner, repo, number)
 	}
 	return out, err
 }
 
-func (c *Client) readSubmittedReviewsGraphQL(ctx context.Context, owner, repo string, number int) ([]SubmittedReview, error) {
+func (t *Transport) readSubmittedReviewsGraphQL(ctx context.Context, owner, repo string, number int) ([]SubmittedReview, error) {
 	var out []SubmittedReview
 	cursor := ""
 	for page := 0; ; page++ {
 		if page >= maxPages {
 			return nil, fmt.Errorf("the reviews on %s#%d did not end after %d pages of %d",
-				c.slug, number, maxPages, reviewsPerPage)
+				t.slug, number, maxPages, reviewsPerPage)
 		}
 		var answer struct {
 			Repository *struct {
@@ -448,11 +456,11 @@ func (c *Client) readSubmittedReviewsGraphQL(ctx context.Context, owner, repo st
 		if cursor != "" {
 			vars["cursor"] = cursor
 		}
-		if err := c.graphql(ctx, "submitted reviews", submittedReviewsQuery, vars, &answer); err != nil {
+		if err := t.graphql(ctx, "submitted reviews", submittedReviewsQuery, vars, &answer); err != nil {
 			return nil, err
 		}
 		if answer.Repository == nil || answer.Repository.PullRequest == nil {
-			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, c.slug)
+			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, t.slug)
 		}
 		reviews := answer.Repository.PullRequest.Reviews
 		for _, node := range reviews.Nodes {
@@ -475,8 +483,8 @@ func (c *Client) readSubmittedReviewsGraphQL(ctx context.Context, owner, repo st
 // resolved/outdated state, everything a review carries has always had a
 // plain, always-available REST answer, so no non-standard route is needed
 // here the way readReviewThreadsViaProxy needs one.
-func (c *Client) readSubmittedReviewsREST(ctx context.Context, owner, repo string, number int) ([]SubmittedReview, error) {
-	viewer, err := c.viewerLogin(ctx)
+func (t *Transport) readSubmittedReviewsREST(ctx context.Context, login func(context.Context) (string, error), owner, repo string, number int) ([]SubmittedReview, error) {
+	viewer, err := login(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +492,7 @@ func (c *Client) readSubmittedReviewsREST(ctx context.Context, owner, repo strin
 	for page := 1; ; page++ {
 		if page > maxPages {
 			return nil, fmt.Errorf("the reviews on %s#%d did not end after %d pages of %d",
-				c.slug, number, maxPages, reviewsPerPage)
+				t.slug, number, maxPages, reviewsPerPage)
 		}
 		var batch []struct {
 			Body     string `json:"body"`
@@ -494,7 +502,7 @@ func (c *Client) readSubmittedReviewsREST(ctx context.Context, owner, repo strin
 			} `json:"user"`
 		}
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews?per_page=%d&page=%d", owner, repo, number, reviewsPerPage, page)
-		if err := c.call(ctx, http.MethodGet, path, nil, &batch); err != nil {
+		if err := t.Call(ctx, http.MethodGet, path, nil, &batch); err != nil {
 			return nil, err
 		}
 		for _, node := range batch {

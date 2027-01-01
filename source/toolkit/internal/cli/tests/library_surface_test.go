@@ -38,12 +38,19 @@ func walkShippedGo(repo string, fn filepath.WalkFunc) error {
 // imported. Adding one is a deliberate edit, and one holding functions that read
 // or print needs them listed in libraryBannedCalls.
 var libraryAllowedImports = []string{
-	"context", "errors", "fmt", "io", "io/fs", "path", "path/filepath", "slices", "sort", "strconv", "strings",
+	"bytes", "context", "encoding/json", "errors", "fmt", "io", "io/fs", "maps", "net/http", "net/url", "path",
+	"path/filepath", "slices", "sort", "strconv", "strings", "time",
 }
 
-// libraryBannedCalls are the functions in allowed packages that print, or read
-// the terminal, the environment or the filesystem.
+// libraryBannedCalls are the names in allowed packages that print, or read the
+// terminal, the environment or the filesystem. net/http's default transport
+// takes its proxy from the environment, and time.Local is read from TZ.
 var libraryBannedCalls = map[string][]string{
+	"net/http": {
+		"DefaultClient", "DefaultTransport", "Dir", "Get", "Head", "ListenAndServe", "ListenAndServeTLS", "Post",
+		"PostForm", "ProxyFromEnvironment", "ServeFile", "ServeTLS",
+	},
+	"time":          {"LoadLocation", "Local"},
 	"fmt":           {"Print", "Printf", "Println", "Scan", "Scanf", "Scanln"},
 	"path/filepath": {"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"},
 }
@@ -53,6 +60,7 @@ var libraryBannedCalls = map[string][]string{
 func libraryOffences(f *ast.File) []string {
 	var offences []string
 	locals := map[string][]string{}
+	httpLocal := ""
 	for _, imp := range f.Imports {
 		path, _ := strconv.Unquote(imp.Path.Value)
 		if !slices.Contains(libraryAllowedImports, path) && path != libraryModule && !strings.HasPrefix(path, libraryModule+"/") {
@@ -70,12 +78,23 @@ func libraryOffences(f *ast.File) []string {
 			offences = append(offences, "dot-imports "+path)
 		}
 		locals[local] = banned
+		if path == "net/http" {
+			httpLocal = local
+		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
 			if pkg, ok := n.X.(*ast.Ident); ok && slices.Contains(locals[pkg.Name], n.Sel.Name) {
 				offences = append(offences, "names "+pkg.Name+"."+n.Sel.Name)
+			}
+		case *ast.CompositeLit:
+			sel, ok := n.Type.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Client" {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == httpLocal && !slices.ContainsFunc(n.Elts, setsTransport) {
+				offences = append(offences, "builds an http.Client on the default transport")
 			}
 		case *ast.CallExpr:
 			if id, ok := n.Fun.(*ast.Ident); ok && (id.Name == "print" || id.Name == "println") {
@@ -85,6 +104,17 @@ func libraryOffences(f *ast.File) []string {
 		return true
 	})
 	return offences
+}
+
+// setsTransport reports whether e, an element of an http.Client literal, names
+// its Transport. A Client without one uses the default transport.
+func setsTransport(e ast.Expr) bool {
+	kv, ok := e.(*ast.KeyValueExpr)
+	if !ok {
+		return false
+	}
+	key, ok := kv.Key.(*ast.Ident)
+	return ok && key.Name == "Transport"
 }
 
 // The library reads nothing of its own and does not depend on agtk (ADR 0078):
@@ -137,6 +167,9 @@ func TestTheLibraryGuardRecognisesEachOffence(t *testing.T) {
 		`import "log/slog"; func f() { slog.Info("") }`,
 		`func f() { println() }`,
 		`import "net/http"; var _, _ = http.Get("u")`,
+		`import "net/http"; var _ = http.DefaultClient`,
+		`import "net/http"; var _ = &http.Client{Timeout: 1}`,
+		`import "net/http"; var _ = &http.Transport{Proxy: http.ProxyFromEnvironment}`,
 		`import "text/template"; var _, _ = template.ParseFiles("f")`,
 		`import "html/template"; var _, _ = template.ParseFiles("f")`,
 		`import "archive/zip"; var _, _ = zip.OpenReader("f")`,
@@ -154,21 +187,27 @@ func TestTheLibraryGuardRecognisesEachOffence(t *testing.T) {
 // What the library may do is not an offence: the allowed packages and its own.
 func TestTheLibraryGuardAcceptsAllowedImports(t *testing.T) {
 	src := `import (
+		"bytes"
 		"context"
+		"encoding/json"
 		"errors"
 		"fmt"
 		"io"
 		"io/fs"
+		"maps"
+		"net/http"
+		"net/url"
 		"path"
 		"path/filepath"
 		"slices"
 		"sort"
 		"strconv"
 		"strings"
+		"time"
 
 		_ "go.pedromvgomes.dev/agentic-toolkit"
 		_ "go.pedromvgomes.dev/agentic-toolkit/sub"
-	); var _ = fmt.Sprintf("")`
+	); var _ = fmt.Sprintf(""); var _ = &http.Client{Transport: &http.Transport{}}`
 	if offences := libraryOffences(parseLibrarySource(t, src)); len(offences) != 0 {
 		t.Errorf("offences found in allowed source: %v", offences)
 	}

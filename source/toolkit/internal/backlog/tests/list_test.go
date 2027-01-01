@@ -7,12 +7,13 @@ import (
 	"slices"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
-func issue(number int, title string, labels ...string) githubapp.Issue {
-	return githubapp.Issue{Number: number, Title: title, State: "open", Labels: labels}
+func issue(number int, title string, labels ...string) github.Issue {
+	return github.Issue{Number: number, Title: title, State: "open", Labels: labels}
 }
 
 func list(t *testing.T, f *fakeReader) []backlog.Item {
@@ -25,7 +26,7 @@ func list(t *testing.T, f *fakeReader) []backlog.Item {
 }
 
 func TestListReadsEveryItemLabelAndListsAnItemOnceInNumberOrder(t *testing.T) {
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{
+	f := &fakeReader{labelled: map[string][]github.Issue{
 		backlog.LabelStub:    {issue(9, "later", backlog.LabelStub, backlog.LabelBlocked)},
 		backlog.LabelBlocked: {issue(9, "later", backlog.LabelStub, backlog.LabelBlocked)},
 		backlog.LabelQueued:  {issue(4, "first", backlog.LabelQueued)},
@@ -60,7 +61,7 @@ func TestListReadsEveryItemLabelAndListsAnItemOnceInNumberOrder(t *testing.T) {
 func TestListSkipsInitiativesAndFeaturesAndKeepsItemsWithNoKindLabel(t *testing.T) {
 	feature := issue(3, "a feature", backlog.LabelFeature, backlog.LabelQueued)
 	initiative := issue(2, "an initiative", backlog.LabelInitiative, backlog.LabelBacklogItem)
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{
+	f := &fakeReader{labelled: map[string][]github.Issue{
 		backlog.LabelQueued:      {feature, issue(6, "no kind label", backlog.LabelQueued)},
 		backlog.LabelBacklogItem: {initiative, issue(7, "an item", backlog.LabelBacklogItem, backlog.LabelNeedsInfo)},
 	}}
@@ -77,7 +78,7 @@ func TestListSkipsADeferredFindingUnlessItIsAlsoABacklogItem(t *testing.T) {
 	deferred := issue(4, "a deferred finding", backlog.LabelDeferred, backlog.LabelSeverityAmber, backlog.LabelQueued)
 	deferredItem := issue(5, "an item a finding was deferred to",
 		backlog.LabelBacklogItem, backlog.LabelDeferred, backlog.LabelSeverityRed, backlog.LabelQueued)
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{
+	f := &fakeReader{labelled: map[string][]github.Issue{
 		backlog.LabelQueued:      {deferred, deferredItem},
 		backlog.LabelBacklogItem: {deferredItem},
 	}}
@@ -90,7 +91,7 @@ func TestListSkipsADeferredFindingUnlessItIsAlsoABacklogItem(t *testing.T) {
 func TestListSkipsPullRequests(t *testing.T) {
 	pr := issue(5, "a pull request", backlog.LabelQueued)
 	pr.PullRequest = true
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {pr, issue(6, "an issue", backlog.LabelQueued)}}}
+	f := &fakeReader{labelled: map[string][]github.Issue{backlog.LabelQueued: {pr, issue(6, "an issue", backlog.LabelQueued)}}}
 	items := list(t, f)
 	if len(items) != 1 || items[0].Number != 6 {
 		t.Errorf("items = %+v, want only #6", items)
@@ -99,7 +100,7 @@ func TestListSkipsPullRequests(t *testing.T) {
 
 func TestListReportsEveryStateAnItemCarries(t *testing.T) {
 	both := issue(3, "contradictory", backlog.LabelInProgress, backlog.LabelQueued, "bug")
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {both}, backlog.LabelInProgress: {both}}}
+	f := &fakeReader{labelled: map[string][]github.Issue{backlog.LabelQueued: {both}, backlog.LabelInProgress: {both}}}
 	items := list(t, f)
 	if want := []string{backlog.LabelQueued, backlog.LabelInProgress}; !slices.Equal(items[0].States, want) {
 		t.Errorf("states = %v, want %v", items[0].States, want)
@@ -107,7 +108,7 @@ func TestListReportsEveryStateAnItemCarries(t *testing.T) {
 }
 
 func TestListReportsABuiltItemByItsState(t *testing.T) {
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelBuilt: {issue(2, "built", backlog.LabelBuilt)}}}
+	f := &fakeReader{labelled: map[string][]github.Issue{backlog.LabelBuilt: {issue(2, "built", backlog.LabelBuilt)}}}
 	items := list(t, f)
 	if len(items) != 1 || !slices.Equal(items[0].States, []string{backlog.LabelBuilt}) {
 		t.Errorf("items = %+v, want the one built item", items)
@@ -115,16 +116,16 @@ func TestListReportsABuiltItemByItsState(t *testing.T) {
 }
 
 func TestAPredecessorIsDoneOnlyWhenClosedAsCompleted(t *testing.T) {
-	completed := githubapp.Issue{Number: 1, State: "closed", StateReason: "completed"}
-	for name, other := range map[string]githubapp.Issue{
+	completed := github.Issue{Number: 1, State: "closed", StateReason: "completed"}
+	for name, other := range map[string]github.Issue{
 		"open":                  {Number: 2, State: "open"},
 		"closed as not planned": {Number: 2, State: "closed", StateReason: "not_planned"},
 		"closed with no reason": {Number: 2, State: "closed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeReader{
-				labelled:     map[string][]githubapp.Issue{backlog.LabelBlocked: {issue(8, "waits", backlog.LabelBlocked)}},
-				predecessors: map[int][]githubapp.Issue{8: {other, completed}},
+				labelled:     map[string][]github.Issue{backlog.LabelBlocked: {issue(8, "waits", backlog.LabelBlocked)}},
+				predecessors: map[int][]github.Issue{8: {other, completed}},
 			}
 			item := list(t, f)[0]
 			if item.PredecessorsDone {
@@ -137,8 +138,8 @@ func TestAPredecessorIsDoneOnlyWhenClosedAsCompleted(t *testing.T) {
 	}
 
 	f := &fakeReader{
-		labelled:     map[string][]githubapp.Issue{backlog.LabelBlocked: {issue(8, "waits", backlog.LabelBlocked)}},
-		predecessors: map[int][]githubapp.Issue{8: {completed}},
+		labelled:     map[string][]github.Issue{backlog.LabelBlocked: {issue(8, "waits", backlog.LabelBlocked)}},
+		predecessors: map[int][]github.Issue{8: {completed}},
 	}
 	if !list(t, f)[0].PredecessorsDone {
 		t.Error("an item whose predecessors all completed reads as blocked")
@@ -146,7 +147,7 @@ func TestAPredecessorIsDoneOnlyWhenClosedAsCompleted(t *testing.T) {
 }
 
 func TestAnItemWithNoPredecessorsHasThemAllDone(t *testing.T) {
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "free", backlog.LabelQueued)}}}
+	f := &fakeReader{labelled: map[string][]github.Issue{backlog.LabelQueued: {issue(2, "free", backlog.LabelQueued)}}}
 	if item := list(t, f)[0]; !item.PredecessorsDone || item.Predecessors == nil {
 		t.Errorf("item = %+v, want done with an empty, non-nil list", item)
 	}
@@ -154,8 +155,8 @@ func TestAnItemWithNoPredecessorsHasThemAllDone(t *testing.T) {
 
 func TestAnItemsFeatureIsTheIssueItIsASubIssueOf(t *testing.T) {
 	f := &fakeReader{
-		labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued), issue(3, "orphan", backlog.LabelQueued)}},
-		parents:  map[int]githubapp.Issue{2: {Number: 1, Title: "The feature"}},
+		labelled: map[string][]github.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued), issue(3, "orphan", backlog.LabelQueued)}},
+		parents:  map[int]github.Issue{2: {Number: 1, Title: "The feature"}},
 	}
 	items := list(t, f)
 	if got := items[0].Feature; got == nil || *got != (backlog.Feature{Number: 1, Title: "The feature"}) {
@@ -170,8 +171,8 @@ func TestAnItemsFeatureIsTheIssueItIsASubIssueOf(t *testing.T) {
 // read as an issue known to be visible and the issue itself is not read again.
 func TestListReadsEachParentWithoutReReadingTheItem(t *testing.T) {
 	f := &fakeReader{
-		labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {issue(3, "orphan", backlog.LabelQueued), issue(2, "child", backlog.LabelQueued)}},
-		parents:  map[int]githubapp.Issue{2: {Number: 1, Title: "The feature"}},
+		labelled: map[string][]github.Issue{backlog.LabelQueued: {issue(3, "orphan", backlog.LabelQueued), issue(2, "child", backlog.LabelQueued)}},
+		parents:  map[int]github.Issue{2: {Number: 1, Title: "The feature"}},
 	}
 	list(t, f)
 	if !slices.Equal(f.parentReads, []int{2, 3}) {
@@ -192,7 +193,7 @@ func TestAnEmptyBacklogAndEmptyFieldsEncodeAsArrays(t *testing.T) {
 		t.Errorf("empty backlog encodes as %s, want []", raw)
 	}
 
-	items = list(t, &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelStub: {issue(2, "stub", backlog.LabelStub)}}})
+	items = list(t, &fakeReader{labelled: map[string][]github.Issue{backlog.LabelStub: {issue(2, "stub", backlog.LabelStub)}}})
 	raw, err = json.Marshal(items[0])
 	if err != nil {
 		t.Fatal(err)
@@ -215,15 +216,15 @@ func TestAFailedReadFailsTheWholeList(t *testing.T) {
 	}
 
 	f = &fakeReader{
-		labelled:        map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued)}},
-		predecessorsErr: githubapp.ErrForbidden,
+		labelled:        map[string][]github.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued)}},
+		predecessorsErr: github.ErrForbidden,
 	}
-	if items, err := backlog.List(context.Background(), f, repo); !errors.Is(err, githubapp.ErrForbidden) || items != nil {
+	if items, err := backlog.List(context.Background(), f, repo); !errors.Is(err, github.ErrForbidden) || items != nil {
 		t.Errorf("List = %v, %v, want no items and the refused predecessor read", items, err)
 	}
 
 	f = &fakeReader{
-		labelled:  map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued)}},
+		labelled:  map[string][]github.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued)}},
 		parentErr: errRead,
 	}
 	if items, err := backlog.List(context.Background(), f, repo); !errors.Is(err, errRead) || items != nil {
@@ -234,7 +235,7 @@ func TestAFailedReadFailsTheWholeList(t *testing.T) {
 // Listing says what labels an item carries; whether its body may run is
 // Verify's alone, so List reads no history and no permission.
 func TestListNeverVerifies(t *testing.T) {
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "queued", backlog.LabelQueued)}}}
+	f := &fakeReader{labelled: map[string][]github.Issue{backlog.LabelQueued: {issue(2, "queued", backlog.LabelQueued)}}}
 	list(t, f)
 	if f.trustReads != 0 || len(f.permReads) != 0 {
 		t.Errorf("List read %d histories and %d permissions", f.trustReads, len(f.permReads))

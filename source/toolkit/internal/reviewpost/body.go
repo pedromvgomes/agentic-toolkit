@@ -6,7 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -32,7 +33,7 @@ import (
 // read as findings fixed. It is kept over the prose, and given up before the
 // review marker leaves out a finding: a review marker that does is incomplete,
 // and blocks approval.
-func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
+func Body(r *reviewrun.Review, pr github.PullRequest, place Placement) string {
 	var body string
 	for _, reported := range []string{reportedMarker(r, pr), ""} {
 		for _, c := range capTiers {
@@ -52,7 +53,7 @@ func fits(body string) bool { return utf8.RuneCountInString(body) <= bodyLimit }
 
 // reportedMarker is the line recording every finding the review still reports,
 // and is empty for a review that does not vouch for that list.
-func reportedMarker(r *reviewrun.Review, pr githubapp.PullRequest) string {
+func reportedMarker(r *reviewrun.Review, pr github.PullRequest) string {
 	if !r.Reported.Vouched {
 		return ""
 	}
@@ -90,7 +91,7 @@ func writeUnvouched(b *strings.Builder, r *reviewrun.Review) {
 //
 // A body carrying a reported marker records every finding, whether or not it
 // then fits: Body drops that marker before any finding is left out.
-func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, reported string) string {
+func reducedBody(r *reviewrun.Review, pr github.PullRequest, place Placement, reported string) string {
 	var injected, rest []markedFinding
 	for _, m := range markedFindings(place) {
 		if m.finding.Injected() {
@@ -243,7 +244,7 @@ var capTiers = []caps{
 }
 
 // render writes the body under one set of caps.
-func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c caps, reported string) string {
+func render(r *reviewrun.Review, pr github.PullRequest, place Placement, c caps, reported string) string {
 	var b strings.Builder
 
 	if !writePreamble(&b, r) {
@@ -307,7 +308,7 @@ func writeDeadlock(b *strings.Builder, place Placement, shown int) {
 // what a review found. A finding agtk could give nobody a thread to answer on
 // is recorded as such, because approval must not demand an answer that cannot
 // be written.
-func reviewMarker(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
+func reviewMarker(r *reviewrun.Review, pr github.PullRequest, place Placement) string {
 	return newMarker(r, pr, markedFindings(place)).Render()
 }
 
@@ -336,7 +337,7 @@ func markedFindings(place Placement) []markedFinding {
 }
 
 // newMarker is the marker recording findings.
-func newMarker(r *reviewrun.Review, pr githubapp.PullRequest, findings []markedFinding) reviewrun.ReviewMarker {
+func newMarker(r *reviewrun.Review, pr github.PullRequest, findings []markedFinding) reviewrun.ReviewMarker {
 	marker := reviewrun.ReviewMarker{
 		Head:  pr.HeadSHA,
 		Since: r.Since,
@@ -700,7 +701,7 @@ func writeThreads(b *strings.Builder, r *reviewrun.Review, c caps) {
 // The markers are last and each on its own line: they are invisible in
 // rendered markdown either way, and a reader diffing raw bodies should find
 // them in one place.
-func writeRecord(b *strings.Builder, r *reviewrun.Review, pr githubapp.PullRequest, place Placement, reported string) {
+func writeRecord(b *strings.Builder, r *reviewrun.Review, pr github.PullRequest, place Placement, reported string) {
 	writeUnvouched(b, r)
 	writeRecordLine(b, r)
 	fmt.Fprintf(b, "\n%s\n%s", reviewMarker(r, pr, place), reported)

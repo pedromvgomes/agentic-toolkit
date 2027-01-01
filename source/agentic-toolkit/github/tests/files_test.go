@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const loopFilePath = "/repos/acme/widgets/contents/loops/feat/a b#1?%/corre\u00e7\u00e3o/pr.json"
 
-func readLoopFile(c *githubapp.ReadClient) ([]byte, error) {
+func readLoopFile(c *github.ReadClient) ([]byte, error) {
 	return c.ReadFile(context.Background(), "state/\u00e7&x", "loops/feat/a b#1?%/corre\u00e7\u00e3o/pr.json")
 }
 
@@ -44,7 +44,7 @@ func TestOnlyAMissingFileReadsAsNotFound(t *testing.T) {
 	for status, missing := range map[int]bool{404: true, 403: false, 500: false} {
 		c, _ := readClient(t, get(loopFilePath, status, `{"message":"no"}`))
 		data, err := readLoopFile(c)
-		if err == nil || data != nil || errors.Is(err, githubapp.ErrNotFound) != missing {
+		if err == nil || data != nil || errors.Is(err, github.ErrNotFound) != missing {
 			t.Errorf("a %d gave %q, %v", status, data, err)
 		}
 	}

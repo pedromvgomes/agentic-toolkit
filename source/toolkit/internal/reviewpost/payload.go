@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -104,7 +106,7 @@ func (a AddedLines) touches(path string) bool {
 // Every finding reaches the pull request. Where it reaches — an inline
 // comment, a comment against the file, or the review body — is decided here,
 // by whether GitHub will accept a comment where the finding points.
-func Build(r *reviewrun.Review, pr githubapp.PullRequest, added AddedLines) (githubapp.ReviewPayload, Placement) {
+func Build(r *reviewrun.Review, pr github.PullRequest, added AddedLines) (githubapp.ReviewPayload, Placement) {
 	var place Placement
 	comments := []githubapp.ReviewComment{}
 
@@ -130,7 +132,7 @@ func Build(r *reviewrun.Review, pr githubapp.PullRequest, added AddedLines) (git
 
 // FileComments renders the comments that are posted against a whole file,
 // after the review itself.
-func FileComments(pr githubapp.PullRequest, place Placement) []githubapp.FileComment {
+func FileComments(pr github.PullRequest, place Placement) []githubapp.FileComment {
 	out := make([]githubapp.FileComment, 0, len(place.FileLevel))
 	for _, f := range place.FileLevel {
 		out = append(out, githubapp.FileComment{

@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -120,20 +120,20 @@ func (p issuePayload) issue() Issue {
 const issuesPerPage = 25
 
 // ReadIssue fetches one issue.
-func (c *Client) ReadIssue(ctx context.Context, number int) (Issue, error) {
+func (r *ReadClient) ReadIssue(ctx context.Context, number int) (Issue, error) {
 	if number < 1 {
 		return Issue{}, fmt.Errorf("%d is not an issue number", number)
 	}
 	var payload issuePayload
-	path := fmt.Sprintf("/repos/%s/issues/%d", c.slug, number)
-	if err := c.call(ctx, http.MethodGet, path, nil, &payload); err != nil {
+	path := fmt.Sprintf("/repos/%s/issues/%d", r.t.slug, number)
+	if err := r.t.Call(ctx, http.MethodGet, path, nil, &payload); err != nil {
 		return Issue{}, classifyRead(err)
 	}
 	if payload.Number == 0 {
-		return Issue{}, fmt.Errorf("GitHub reported issue %d on %s with no number", number, c.slug)
+		return Issue{}, fmt.Errorf("GitHub reported issue %d on %s with no number", number, r.t.slug)
 	}
 	if payload.Number != number {
-		return Issue{}, fmt.Errorf("GitHub answered issue %d on %s with issue %d", number, c.slug, payload.Number)
+		return Issue{}, fmt.Errorf("GitHub answered issue %d on %s with issue %d", number, r.t.slug, payload.Number)
 	}
 	return payload.issue(), nil
 }
@@ -149,11 +149,11 @@ const labelEventsPerPage = 100
 // backwards in time would name the wrong event as the latest, so each is
 // refused. A bot's Login carries the "[bot]" suffix here, which the same
 // account's GraphQL login does not.
-func (c *Client) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
+func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not an issue number", number)
 	}
-	what := fmt.Sprintf("the events on %s#%d", c.slug, number)
+	what := fmt.Sprintf("the events on %s#%d", r.t.slug, number)
 	out := []LabelEvent{}
 	seen := map[int64]bool{}
 	var latest time.Time
@@ -173,8 +173,8 @@ func (c *Client) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent,
 				Name string `json:"name"`
 			} `json:"label"`
 		}
-		path := fmt.Sprintf("/repos/%s/issues/%d/events?per_page=%d&page=%d", c.slug, number, labelEventsPerPage, page)
-		if err := c.call(ctx, http.MethodGet, path, nil, &batch); err != nil {
+		path := fmt.Sprintf("/repos/%s/issues/%d/events?per_page=%d&page=%d", r.t.slug, number, labelEventsPerPage, page)
+		if err := r.t.Call(ctx, http.MethodGet, path, nil, &batch); err != nil {
 			return nil, classifyRead(err)
 		}
 		for _, node := range batch {
@@ -233,7 +233,7 @@ func (p Permission) CanWrite() bool {
 }
 
 // ReadPermission fetches login's collaborator permission on the repository.
-func (c *Client) ReadPermission(ctx context.Context, login string) (Permission, error) {
+func (r *ReadClient) ReadPermission(ctx context.Context, login string) (Permission, error) {
 	if strings.TrimSpace(login) == "" {
 		return Permission{}, errors.New("no login to read a permission for")
 	}
@@ -241,12 +241,12 @@ func (c *Client) ReadPermission(ctx context.Context, login string) (Permission, 
 		Permission string `json:"permission"`
 		RoleName   string `json:"role_name"`
 	}
-	path := fmt.Sprintf("/repos/%s/collaborators/%s/permission", c.slug, url.PathEscape(login))
-	if err := c.call(ctx, http.MethodGet, path, nil, &payload); err != nil {
+	path := fmt.Sprintf("/repos/%s/collaborators/%s/permission", r.t.slug, url.PathEscape(login))
+	if err := r.t.Call(ctx, http.MethodGet, path, nil, &payload); err != nil {
 		return Permission{}, classifyRead(err)
 	}
 	if payload.Permission == "" {
-		return Permission{}, fmt.Errorf("GitHub reported no permission for %s on %s", login, c.slug)
+		return Permission{}, fmt.Errorf("GitHub reported no permission for %s on %s", login, r.t.slug)
 	}
 	return Permission{Permission: payload.Permission, RoleName: payload.RoleName}, nil
 }
@@ -257,7 +257,7 @@ func (c *Client) ReadPermission(ctx context.Context, login string) (Permission, 
 // a list of labels that must all be present, so a prefix cannot be asked for
 // and a label containing a comma cannot be asked for at all. Pull requests
 // carrying the label are included, with PullRequest set.
-func (c *Client) ReadLabelledIssues(ctx context.Context, label string) ([]Issue, error) {
+func (r *ReadClient) ReadLabelledIssues(ctx context.Context, label string) ([]Issue, error) {
 	if strings.TrimSpace(label) == "" {
 		return nil, errors.New("no label to read issues by")
 	}
@@ -265,28 +265,28 @@ func (c *Client) ReadLabelledIssues(ctx context.Context, label string) ([]Issue,
 		return nil, fmt.Errorf("label %q contains a comma, which GitHub reads as two labels", label)
 	}
 	query := url.Values{"state": {"open"}, "labels": {label}}
-	return c.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues", c.slug), query,
-		fmt.Sprintf("the open issues labelled %q on %s", label, c.slug))
+	return r.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues", r.t.slug), query,
+		fmt.Sprintf("the open issues labelled %q on %s", label, r.t.slug))
 }
 
 // ReadPredecessors reads every issue the numbered one is blocked by, each with
 // its state and state reason.
-func (c *Client) ReadPredecessors(ctx context.Context, number int) ([]Issue, error) {
+func (r *ReadClient) ReadPredecessors(ctx context.Context, number int) ([]Issue, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not an issue number", number)
 	}
-	return c.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues/%d/dependencies/blocked_by", c.slug, number), url.Values{},
-		fmt.Sprintf("the issues blocking %s#%d", c.slug, number))
+	return r.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues/%d/dependencies/blocked_by", r.t.slug, number), url.Values{},
+		fmt.Sprintf("the issues blocking %s#%d", r.t.slug, number))
 }
 
 // ReadSubIssues reads every sub-issue of the numbered issue, open or closed,
 // each with its state.
-func (c *Client) ReadSubIssues(ctx context.Context, number int) ([]Issue, error) {
+func (r *ReadClient) ReadSubIssues(ctx context.Context, number int) ([]Issue, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not an issue number", number)
 	}
-	return c.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues/%d/sub_issues", c.slug, number), url.Values{},
-		fmt.Sprintf("the sub-issues of %s#%d", c.slug, number))
+	return r.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues/%d/sub_issues", r.t.slug, number), url.Values{},
+		fmt.Sprintf("the sub-issues of %s#%d", r.t.slug, number))
 }
 
 // readIssuePages reads a paged list of issues to its end.
@@ -294,7 +294,7 @@ func (c *Client) ReadSubIssues(ctx context.Context, number int) ([]Issue, error)
 // The whole list or an error. A page shorter than issuesPerPage is the last,
 // and a list still going after maxPages is refused rather than returned short:
 // a list read as complete when it is not is a blocker nobody sees.
-func (c *Client) readIssuePages(ctx context.Context, path string, query url.Values, what string) ([]Issue, error) {
+func (r *ReadClient) readIssuePages(ctx context.Context, path string, query url.Values, what string) ([]Issue, error) {
 	var out []Issue
 	for page := 1; ; page++ {
 		if page > maxPages {
@@ -303,7 +303,7 @@ func (c *Client) readIssuePages(ctx context.Context, path string, query url.Valu
 		query.Set("per_page", fmt.Sprint(issuesPerPage))
 		query.Set("page", fmt.Sprint(page))
 		var batch []issuePayload
-		if err := c.call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &batch); err != nil {
+		if err := r.t.Call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &batch); err != nil {
 			return nil, classifyRead(err)
 		}
 		for _, payload := range batch {
@@ -322,8 +322,8 @@ func (c *Client) readIssuePages(ctx context.Context, path string, query url.Valu
 // does not exist or that the token cannot see. A 404 is therefore followed by
 // a read of the issue itself, and is "no parent" only when that read succeeds;
 // otherwise the issue read's own failure is returned.
-func (c *Client) ReadParent(ctx context.Context, number int) (parent Issue, found bool, err error) {
-	return c.readParent(ctx, number, false)
+func (r *ReadClient) ReadParent(ctx context.Context, number int) (parent Issue, found bool, err error) {
+	return r.readParent(ctx, number, false)
 }
 
 // ReadParentOfVisibleIssue reads the parent of an issue the caller has
@@ -333,20 +333,20 @@ func (c *Client) ReadParent(ctx context.Context, number int) (parent Issue, foun
 //
 // A caller holding only a number uses ReadParent: given an issue that is not
 // there, this reports it as having no parent.
-func (c *Client) ReadParentOfVisibleIssue(ctx context.Context, number int) (parent Issue, found bool, err error) {
-	return c.readParent(ctx, number, true)
+func (r *ReadClient) ReadParentOfVisibleIssue(ctx context.Context, number int) (parent Issue, found bool, err error) {
+	return r.readParent(ctx, number, true)
 }
 
 // readParent reads the parent of the numbered issue. visible says the caller
 // has already read the issue, so a 404 needs no read of the issue to tell
 // "no parent" apart from "no issue".
-func (c *Client) readParent(ctx context.Context, number int, visible bool) (Issue, bool, error) {
+func (r *ReadClient) readParent(ctx context.Context, number int, visible bool) (Issue, bool, error) {
 	if number < 1 {
 		return Issue{}, false, fmt.Errorf("%d is not an issue number", number)
 	}
 	var payload issuePayload
-	path := fmt.Sprintf("/repos/%s/issues/%d/parent", c.slug, number)
-	if err := c.call(ctx, http.MethodGet, path, nil, &payload); err != nil {
+	path := fmt.Sprintf("/repos/%s/issues/%d/parent", r.t.slug, number)
+	if err := r.t.Call(ctx, http.MethodGet, path, nil, &payload); err != nil {
 		var apiErr *Error
 		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
 			return Issue{}, false, classifyRead(err)
@@ -354,55 +354,13 @@ func (c *Client) readParent(ctx context.Context, number int, visible bool) (Issu
 		if visible {
 			return Issue{}, false, nil
 		}
-		if _, err := c.ReadIssue(ctx, number); err != nil {
+		if _, err := r.ReadIssue(ctx, number); err != nil {
 			return Issue{}, false, err
 		}
 		return Issue{}, false, nil
 	}
 	if payload.Number == 0 {
-		return Issue{}, false, fmt.Errorf("GitHub reported a parent of %s#%d with no number", c.slug, number)
+		return Issue{}, false, fmt.Errorf("GitHub reported a parent of %s#%d with no number", r.t.slug, number)
 	}
 	return payload.issue(), true, nil
-}
-
-// ReadIssue fetches one issue.
-func (r *ReadClient) ReadIssue(ctx context.Context, number int) (Issue, error) {
-	return r.c.ReadIssue(ctx, number)
-}
-
-// ReadLabelEvents reads every labeled and unlabeled event on an issue.
-func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
-	return r.c.ReadLabelEvents(ctx, number)
-}
-
-// ReadPermission fetches login's collaborator permission on the repository.
-func (r *ReadClient) ReadPermission(ctx context.Context, login string) (Permission, error) {
-	return r.c.ReadPermission(ctx, login)
-}
-
-// ReadLabelledIssues reads every open issue carrying label.
-func (r *ReadClient) ReadLabelledIssues(ctx context.Context, label string) ([]Issue, error) {
-	return r.c.ReadLabelledIssues(ctx, label)
-}
-
-// ReadPredecessors reads every issue the numbered one is blocked by.
-func (r *ReadClient) ReadPredecessors(ctx context.Context, number int) ([]Issue, error) {
-	return r.c.ReadPredecessors(ctx, number)
-}
-
-// ReadParent reads the issue the numbered one is a sub-issue of, and reports
-// found false, with no error, when it has none.
-func (r *ReadClient) ReadParent(ctx context.Context, number int) (Issue, bool, error) {
-	return r.c.ReadParent(ctx, number)
-}
-
-// ReadParentOfVisibleIssue reads the parent of an issue already read with
-// this client, and reports found false, with no error, on a 404.
-func (r *ReadClient) ReadParentOfVisibleIssue(ctx context.Context, number int) (Issue, bool, error) {
-	return r.c.ReadParentOfVisibleIssue(ctx, number)
-}
-
-// ReadSubIssues reads every sub-issue of the numbered issue.
-func (r *ReadClient) ReadSubIssues(ctx context.Context, number int) ([]Issue, error) {
-	return r.c.ReadSubIssues(ctx, number)
 }

@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
@@ -34,10 +36,17 @@ import (
 // minted from it live. Nothing else in the binary holds either.
 const credentialPackage = "github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 
+// githubAccess are the packages a credential for GitHub is spent through: the one
+// that holds the App's, and the library's client, which spends any token. A
+// package kept away from one is kept away from both.
+var githubAccess = []string{credentialPackage, clientImportPath}
+
 // credentialSurface are the packages a credential passes through: the one that
-// holds it, and the one that builds what it is spent on. Both are walked
-// whole, so a guard keeps covering a package as files are added to it.
+// holds it, the one that sends it, and the ones that build what it is spent on.
+// Each is walked whole, so a guard keeps covering a package as files are added
+// to it.
 var credentialSurface = []string{
+	clientPackage,
 	"source/toolkit/internal/githubapp",
 	"source/toolkit/internal/reviewpost",
 	"source/toolkit/internal/reviewapprove",
@@ -98,7 +107,9 @@ func mustResolve(t *testing.T, importPath string) {
 // model cannot reach the package that holds the credential, so passing the
 // token would require adding an import rather than forgetting to remove one.
 func TestTheModelInvokingPackagesCannotReachTheCredential(t *testing.T) {
-	mustResolve(t, credentialPackage)
+	for _, pkg := range githubAccess {
+		mustResolve(t, pkg)
+	}
 	for _, pkg := range []string{
 		"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun",
 		"github.com/pedromvgomes/agentic-toolkit/internal/curator",
@@ -109,8 +120,8 @@ func TestTheModelInvokingPackagesCannotReachTheCredential(t *testing.T) {
 			t.Fatalf("go list %s: %v", pkg, err)
 		}
 		for dep := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-			if dep == credentialPackage {
-				t.Errorf("%s depends on %s, so a run that reads someone else's diff can reach this machine's GitHub App key", pkg, credentialPackage)
+			if slices.Contains(githubAccess, dep) {
+				t.Errorf("%s depends on %s, so a run that reads someone else's diff can reach GitHub, or this machine's App key", pkg, dep)
 			}
 		}
 	}
@@ -126,15 +137,17 @@ const relayImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/relay"
 // property of the import graph, so handing the relay the App's credential
 // would take adding an import rather than forgetting to remove one.
 func TestTheRelayCannotReachTheCredential(t *testing.T) {
-	mustResolve(t, credentialPackage)
+	for _, pkg := range githubAccess {
+		mustResolve(t, pkg)
+	}
 	mustResolve(t, relayImportPath)
 	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", relayImportPath).Output()
 	if err != nil {
 		t.Fatalf("go list %s: %v", relayImportPath, err)
 	}
 	for dep := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if dep == credentialPackage {
-			t.Errorf("%s depends on %s, so the package carrying a caller's token can reach the App's key", relayImportPath, credentialPackage)
+		if slices.Contains(githubAccess, dep) {
+			t.Errorf("%s depends on %s, so the package carrying a caller's token can reach another way to GitHub, or the App's key", relayImportPath, dep)
 		}
 	}
 }
@@ -147,7 +160,7 @@ const backlogPackage = "source/toolkit/internal/backlog"
 // the reason approvalImportPath is: the module root is source/toolkit.
 const backlogImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 
-// backlogMayName is everything backlog may name from the credential package:
+// backlogMayName is everything backlog may name from the GitHub client package:
 // the read results and the errors that classify a failed read. None of them
 // holds a key or a token, or builds anything that mints one.
 var backlogMayName = map[string]bool{
@@ -170,13 +183,12 @@ var backlogMayName = map[string]bool{
 // and the review App's installation token reaches every repository it is
 // installed on; neither belongs in the package that reads somebody's issue.
 //
-// backlog has to import the credential package for the types its reads
-// return, so the import graph cannot keep it out. What holds instead is that
-// it names only those types and errors: the Client, the Credential, Load and
-// every constructor stay out of reach, so minting a token here would take
-// widening this list rather than forgetting to remove a call. backlog may
-// import no other package of this module.
-func TestTheBacklogNamesNothingFromTheCredentialPackageButReadResults(t *testing.T) {
+// backlog imports no package of agtk's module, so it cannot reach the one that
+// holds a key. From the client package it names only the types and errors its
+// reads return: the Transport and every constructor stay out of reach, so a
+// request of its own would take widening this list rather than forgetting to
+// remove a call.
+func TestTheBacklogNamesNothingFromTheClientPackageButReadResults(t *testing.T) {
 	mustResolve(t, backlogImportPath)
 	assertNamesOnlyReadResults(t, backlogPackage, backlogMayName)
 }
@@ -189,7 +201,7 @@ const prWaitPackage = "source/toolkit/internal/prwait"
 // the reason approvalImportPath is: the module root is source/toolkit.
 const prWaitImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 
-// prWaitMayName is everything prwait may name from the credential package:
+// prWaitMayName is everything prwait may name from the GitHub client package:
 // the results of the reads a poll makes, and ErrForbidden, the refusal one of
 // those reads may meet. None of them holds a key or a token, or builds
 // anything that mints one.
@@ -206,21 +218,22 @@ var prWaitMayName = map[string]bool{
 
 // A wait reads a pull request with the token in the caller's environment and
 // writes nothing, so it has no use for the App's key or its installation
-// token. It imports the credential package for the types its reads return,
-// so what holds, as for the backlog, is that it names only those: minting a
-// token or reaching a client that posts would take widening this list.
-func TestThePRWaitNamesNothingFromTheCredentialPackageButReadResults(t *testing.T) {
+// token. What holds, as for the backlog, is that it imports nothing of agtk's
+// module and names only what its reads return: reaching a client that posts
+// would take widening this list.
+func TestThePRWaitNamesNothingFromTheClientPackageButReadResults(t *testing.T) {
 	mustResolve(t, prWaitImportPath)
 	assertNamesOnlyReadResults(t, prWaitPackage, prWaitMayName)
 }
 
 // assertNamesOnlyReadResults fails unless every non-test file under dir
-// names nothing from the credential package outside mayName, and imports no
-// other package of this module. A dir that names nothing from it at all fails
-// too, so a guard pointed at the wrong place does not pass asserting nothing.
+// names nothing from the library's GitHub client package outside mayName, and
+// imports no other package of either module. A dir that names nothing from it at
+// all fails too, so a guard pointed at the wrong place does not pass asserting
+// nothing.
 func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]bool) {
 	t.Helper()
-	mustResolve(t, credentialPackage)
+	mustResolve(t, clientImportPath)
 	repo := repoRoot(t)
 	const modulePrefix = "github.com/pedromvgomes/agentic-toolkit/"
 	var offenders []string
@@ -238,19 +251,19 @@ func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]boo
 		local := ""
 		for _, imp := range f.Imports {
 			importPath, _ := strconv.Unquote(imp.Path.Value)
-			if !strings.HasPrefix(importPath, modulePrefix) {
+			if !strings.HasPrefix(importPath, modulePrefix) && importPath != libraryModule && !strings.HasPrefix(importPath, libraryModule+"/") {
 				continue
 			}
-			if importPath != credentialPackage {
+			if importPath != clientImportPath {
 				offenders = append(offenders, rel+" imports "+importPath)
 				continue
 			}
-			local = "githubapp"
+			local = "github"
 			if imp.Name != nil {
 				local = imp.Name.Name
 			}
 			if local == "." || local == "_" {
-				offenders = append(offenders, rel+" imports "+credentialPackage+" as "+local)
+				offenders = append(offenders, rel+" imports "+clientImportPath+" as "+local)
 			}
 		}
 		if local == "" {
@@ -267,7 +280,7 @@ func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]boo
 			}
 			named++
 			if !mayName[sel.Sel.Name] {
-				offenders = append(offenders, rel+":"+strconv.Itoa(fset.Position(sel.Pos()).Line)+" names githubapp."+sel.Sel.Name)
+				offenders = append(offenders, rel+":"+strconv.Itoa(fset.Position(sel.Pos()).Line)+" names github."+sel.Sel.Name)
 			}
 			return true
 		})
@@ -277,10 +290,10 @@ func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]boo
 		t.Fatalf("walk %s: %v", dir, err)
 	}
 	if named == 0 {
-		t.Fatalf("%s names nothing from %s, so this guard is not where it looks", dir, credentialPackage)
+		t.Fatalf("%s names nothing from %s, so this guard is not where it looks", dir, clientImportPath)
 	}
 	if len(offenders) > 0 {
-		t.Errorf("%s reaches past the read results of %s, toward the App credential: %v", dir, credentialPackage, offenders)
+		t.Errorf("%s reaches past the read results of %s: %v", dir, clientImportPath, offenders)
 	}
 }
 
@@ -566,7 +579,7 @@ var writeEndpoints = []string{
 // fileReader is the one file that may name the contents endpoint, however it is
 // spelled, and only to read: the same path written to with another method changes a
 // file.
-const fileReader = "source/toolkit/internal/githubapp/files.go"
+const fileReader = clientPackage + "/files.go"
 
 // The App holds `contents: write` only so that its approvals count.
 //
@@ -633,7 +646,7 @@ func TestNothingInTheBinaryWritesToARepository(t *testing.T) {
 // write method from being added to it, which would make that refusal a matter
 // of nobody calling it.
 func TestATokenClientReadsAndNothingElse(t *testing.T) {
-	read := reflect.TypeFor[*githubapp.ReadClient]()
+	read := reflect.TypeFor[*github.ReadClient]()
 	if read.Implements(reflect.TypeFor[reviewapprove.GitHub]()) {
 		t.Errorf("%s satisfies reviewapprove.GitHub, so a token could approve a pull request", read)
 	}
@@ -721,13 +734,12 @@ func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 // under that identity leaves the review bookkeeping as it was.
 //
 // The client that writes them creates, updates and deletes labels and labels
-// an issue, and does nothing else. A fifth method
-// on it, a field that hands out the Client inside it, or a label write on
-// *Client itself — reachable with the App's installation token, or from a
-// ReadClient's wrapped Client — would each widen what a token can change past
-// what this guard was written to allow.
+// an issue, and does nothing else. Another method on it, or a label write on
+// *githubapp.Client, reachable with the App's installation token, would widen
+// what is written past what this guard was written to allow.
+// TestNoClientHandsOutItsTransport keeps what it wraps out of reach.
 func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
-	label := reflect.TypeFor[*githubapp.LabelClient]()
+	label := reflect.TypeFor[*github.LabelClient]()
 	if label.Implements(reflect.TypeFor[reviewapprove.GitHub]()) {
 		t.Errorf("%s satisfies reviewapprove.GitHub, so a token could approve a pull request", label)
 	}
@@ -740,15 +752,6 @@ func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s has methods %v; a label client creates, updates and deletes labels and labels and unlabels an issue, and does nothing else", label, got)
-	}
-	for i := range label.Elem().NumField() {
-		field := label.Elem().Field(i)
-		if field.IsExported() {
-			t.Errorf("%s exports its field %s, so a caller could reach what it wraps", label, field.Name)
-		}
-		if field.Anonymous {
-			t.Errorf("%s embeds %s, so the embedded type's methods are promoted onto it", label, field.Type)
-		}
 	}
 	client := reflect.TypeFor[*githubapp.Client]()
 	for _, name := range []string{"CreateLabel", "UpdateLabel", "DeleteLabel", "AddLabelToIssue", "RemoveLabelFromIssue"} {
@@ -779,7 +782,9 @@ const (
 // import rather than forgetting to remove one. sessioninit holds no token, and
 // is held to the same rule because it builds the body posted to the collector.
 func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
-	mustResolve(t, credentialPackage)
+	for _, pkg := range githubAccess {
+		mustResolve(t, pkg)
+	}
 	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath, collectorImportPath, sessionInitImportPath, monitorImportPath} {
 		mustResolve(t, pkg)
 		out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
@@ -787,8 +792,8 @@ func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 			t.Fatalf("go list %s: %v", pkg, err)
 		}
 		for dep := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-			if dep == credentialPackage {
-				t.Errorf("%s depends on %s, so a package on the usage ingest path can reach the App's key", pkg, credentialPackage)
+			if slices.Contains(githubAccess, dep) {
+				t.Errorf("%s depends on %s, so a package on the usage ingest path can reach GitHub, or the App's key", pkg, dep)
 			}
 		}
 	}
@@ -799,7 +804,7 @@ func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 // use the ingest token, out of its dependencies makes reaching one a matter of
 // adding an import rather than forgetting to remove one.
 func TestTheSessionRegistrationClientCannotReachACredentialHolder(t *testing.T) {
-	forbidden := []string{credentialPackage, usageTokenImportPath, usageIngestImportPath, monitorImportPath, collectorImportPath}
+	forbidden := append([]string{usageTokenImportPath, usageIngestImportPath, monitorImportPath, collectorImportPath}, githubAccess...)
 	for _, pkg := range forbidden {
 		mustResolve(t, pkg)
 	}
@@ -904,7 +909,7 @@ const githubAPI = "https://api.github.com"
 // the host each sends it to: GitHub's API, or for usageingest the endpoint
 // its token names, which TestTheIngestTokenGoesToTheHostItNames checks.
 var authorizationSenders = map[string]bool{
-	"source/toolkit/internal/githubapp":   true,
+	clientPackage:                         true,
 	"source/toolkit/internal/relay":       true,
 	"source/toolkit/internal/usageingest": true,
 }
@@ -918,8 +923,8 @@ var authorizationSenders = map[string]bool{
 // ingest sender names no URL of its own, so the host it sends to can only be
 // the one it is given.
 func TestOnlyTheIngestSenderSendsACredentialOffGitHub(t *testing.T) {
-	if githubapp.DefaultBaseURL != githubAPI {
-		t.Errorf("githubapp.DefaultBaseURL is %q, want %q", githubapp.DefaultBaseURL, githubAPI)
+	if github.DefaultBaseURL != githubAPI {
+		t.Errorf("github.DefaultBaseURL is %q, want %q", github.DefaultBaseURL, githubAPI)
 	}
 	repo := repoRoot(t)
 	var offenders []string
@@ -960,9 +965,7 @@ func TestOnlyTheIngestSenderSendsACredentialOffGitHub(t *testing.T) {
 						}
 					}
 				case "WithBaseURL":
-					if pkg != "source/toolkit/internal/githubapp" {
-						offenders = append(offenders, at+" points a GitHub client at another origin")
-					}
+					offenders = append(offenders, at+" points a GitHub client at another origin")
 				}
 			case *ast.ValueSpec:
 				if pkg != "source/toolkit/internal/relay" {

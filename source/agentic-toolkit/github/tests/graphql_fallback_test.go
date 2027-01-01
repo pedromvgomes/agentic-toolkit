@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const (
@@ -16,7 +16,7 @@ const (
 	prCommentsPath = "/repos/acme/widgets/pulls/7/comments"
 
 	// commentsPerPageForTest and reviewsPerPageForTest mirror the unexported
-	// commentsPerPage and reviewsPerPage constants in package githubapp,
+	// commentsPerPage and reviewsPerPage constants in package github,
 	// which this package (a black box against it) cannot reference directly.
 	// A page exactly this size is what forces a second page to be fetched.
 	commentsPerPageForTest = 25
@@ -40,8 +40,8 @@ func blockedByProxy() exchange {
 // route: that route does not exist outside the network the refusal names,
 // so retrying it there would trade one failure for a more confusing one.
 func TestAnOrdinaryGraphQLRefusalIsNeverRetriedOverTheSubstituteRoute(t *testing.T) {
-	c, net := client(t, append(auth(far()), query(
-		`{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}`))...)
+	c, net := client(t, query(
+		`{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}`))
 
 	_, err := c.ReadReviewThreads(context.Background(), 7)
 	net.done()
@@ -82,7 +82,7 @@ func prComment(id int64, body, login, authorAssociation string) string {
 // paginated read of the pull request's own comments rather than one REST
 // call per comment id.
 func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[` +
 			`{"resolved":false,"outdated":false,"path":"a.go","comment_ids":[1,3]},` +
 			`{"resolved":true,"outdated":false,"path":"b.go","comment_ids":[2,4]},` +
@@ -93,9 +93,7 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 			prComment(2, "resolved by a person", "someone", ""),
 			prComment(3, "answered by the author", "author", "OWNER"),
 			prComment(4, "answered by an app", "lydite[bot]", ""),
-		)},
-		appLogin(),
-	)...)
+		)})
 
 	threads, err := c.ReadReviewThreads(context.Background(), 7)
 	if err != nil {
@@ -103,7 +101,7 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 	}
 	net.done()
 
-	want := []githubapp.ReviewThread{
+	want := []github.ReviewThread{
 		{ID: 1, Path: "a.go", Body: "open by the app", ByViewer: true, RootAuthor: "agtk-code-review[bot]", RootBot: true, LastAuthor: "author"},
 		{ID: 2, Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "lydite[bot]", LastBot: true},
 		{Path: "c.go", Outdated: true},
@@ -156,14 +154,13 @@ func TestAReadClientClearsByViewerOnThreadsReadOverTheSubstituteRoute(t *testing
 // route it comes from answers unpaginated, unlike the GraphQL connection it
 // replaces, so a caller has no other way to notice a partial answer.
 func TestAThreadListMissingAKnownCommentIsRefused(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[` +
 			`{"resolved":false,"outdated":false,"path":"a.go","comment_ids":[1]}]`},
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: prComments(
 			prComment(1, "open by the app", "agtk-code-review[bot]", ""),
 			prComment(2, "an open reply the thread list never named", "someone", "OWNER"),
-		)},
-	)...)
+		)})
 
 	_, err := c.ReadReviewThreads(context.Background(), 7)
 	net.done()
@@ -196,13 +193,11 @@ func TestEveryPageOfPRCommentsIsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200,
 			body: `[{"resolved":false,"outdated":false,"path":"a.go","comment_ids":` + string(allIDs) + `}]`},
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: page1},
-		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: page2},
-		appLogin(),
-	)...)
+		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: page2})
 
 	threads, err := c.ReadReviewThreads(context.Background(), 7)
 	if err != nil {
@@ -263,11 +258,10 @@ func TestReadingExactlyMaxPagesOfCommentsSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exchanges := append(auth(far()), blockedByProxy(),
-		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200,
-			body: `[{"resolved":false,"outdated":false,"path":"a.go","comment_ids":` + string(idsJSON) + `}]`})
+	exchanges := []exchange{blockedByProxy(),
+		{method: http.MethodGet, path: ccrThreadsPath, status: 200,
+			body: `[{"resolved":false,"outdated":false,"path":"a.go","comment_ids":` + string(idsJSON) + `}]`}}
 	exchanges = append(exchanges, pages...)
-	exchanges = append(exchanges, appLogin())
 	c, net := client(t, exchanges...)
 
 	if _, err := c.ReadReviewThreads(context.Background(), 7); err != nil {
@@ -280,8 +274,8 @@ func TestReadingExactlyMaxPagesOfCommentsSucceeds(t *testing.T) {
 // rate-limited API is worse than a refusal — the same bound the GraphQL
 // connection this read replaces is held to.
 func TestAPRCommentListThatNeverEndsIsRefusedRatherThanLoopedOn(t *testing.T) {
-	exchanges := append(auth(far()), blockedByProxy(),
-		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: "[]"})
+	exchanges := []exchange{blockedByProxy(),
+		{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: "[]"}}
 	// One more page than the bound allows, so reaching the bound is what
 	// stops it rather than running out of script.
 	for i := 0; i <= 40; i++ {
@@ -321,11 +315,9 @@ func reviewsPage(commitID, login string, n int) string {
 // The paginated review read that backs the REST fallback joins every page,
 // the same way the GraphQL connection it replaces does.
 func TestEveryPageOfReviewsIsReadOverREST(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
-		appLogin(),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: reviewsPage("abc", "someone", reviewsPerPageForTest)},
-		exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: reviewsPage("abc", "someone", 1)},
-	)...)
+		exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: reviewsPage("abc", "someone", 1)})
 
 	reviews, err := c.ReadSubmittedReviews(context.Background(), 7)
 	if err != nil {
@@ -343,7 +335,7 @@ func TestEveryPageOfReviewsIsReadOverREST(t *testing.T) {
 // Reading exactly maxPages of reviews succeeds — the boundary itself is
 // still allowed, and only one page past it is refused.
 func TestReadingExactlyMaxPagesOfReviewsSucceedsOverREST(t *testing.T) {
-	exchanges := append(auth(far()), blockedByProxy(), appLogin())
+	exchanges := []exchange{blockedByProxy()}
 	for i := 0; i < 39; i++ {
 		exchanges = append(exchanges,
 			exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: reviewsPage("abc", "someone", reviewsPerPageForTest)})
@@ -362,7 +354,7 @@ func TestReadingExactlyMaxPagesOfReviewsSucceedsOverREST(t *testing.T) {
 // A review list that never ends is refused rather than looped on, the same
 // bound the GraphQL connection this read replaces is held to.
 func TestAReviewListThatNeverEndsIsRefusedRatherThanLoopedOnOverREST(t *testing.T) {
-	exchanges := append(auth(far()), blockedByProxy(), appLogin())
+	exchanges := []exchange{blockedByProxy()}
 	for i := 0; i <= 40; i++ {
 		exchanges = append(exchanges,
 			exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: reviewsPage("abc", "someone", reviewsPerPageForTest)})
@@ -386,16 +378,14 @@ func TestAReviewListThatNeverEndsIsRefusedRatherThanLoopedOnOverREST(t *testing.
 // them, with the root read as the thread's own body and author rather than
 // as a reply.
 func TestReadAnsweredThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[` +
 			`{"resolved":false,"outdated":false,"path":"a.go","comment_ids":[1,2,3]}]`},
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: prComments(
 			prComment(1, "a finding", "agtk-code-review[bot]", ""),
 			prComment(2, "not a defect", "someone", "OWNER"),
 			prComment(3, "noted", "agtk-code-review[bot]", ""),
-		)},
-		appLogin(),
-	)...)
+		)})
 
 	threads, err := c.ReadAnsweredThreads(context.Background(), 7)
 	if err != nil {
@@ -428,12 +418,11 @@ func TestReadAnsweredThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t 
 // read exactly as it is for a review run's: approval trusts "no thread was
 // found open" only when the list it read from is known whole.
 func TestReadAnsweredThreadsRefusesAThreadListMissingAKnownComment(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[]`},
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: prComments(
 			prComment(1, "an open thread no node named", "someone", "OWNER"),
-		)},
-	)...)
+		)})
 
 	_, err := c.ReadAnsweredThreads(context.Background(), 7)
 	net.done()
@@ -442,44 +431,16 @@ func TestReadAnsweredThreadsRefusesAThreadListMissingAKnownComment(t *testing.T)
 	}
 }
 
-// The App's own bot login costs one request the first time ByViewer needs
-// it, and is reused rather than resolved again on a second read from the
-// same client.
-func TestTheAppLoginIsResolvedOnceAndReused(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
-		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[]`},
-		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: `[]`},
-		appLogin(),
-		blockedByProxy(),
-		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[]`},
-		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: `[]`},
-	)...)
-
-	if _, err := c.ReadReviewThreads(context.Background(), 7); err != nil {
-		t.Fatalf("first read: %v", err)
-	}
-	if _, err := c.ReadReviewThreads(context.Background(), 7); err != nil {
-		t.Fatalf("second read: %v", err)
-	}
-	// net.done() alone proves this: a second /app call would consume the
-	// exchange scripted for the second read's blocked GraphQL query instead,
-	// failing that call on a method/path mismatch rather than silently
-	// passing with one call unconsumed.
-	net.done()
-}
-
 // Reviews read over REST after a blocked GraphQL query carry the same body,
 // commit and ByViewer a GraphQL answer would have — over REST because a
 // review's body, commit and author have always had a plain REST answer,
 // unlike a comment thread's resolved/outdated state.
 func TestReadSubmittedReviewsFallsBackToRESTWhenGraphQLIsBlocked(t *testing.T) {
-	c, net := client(t, append(append(auth(far()), blockedByProxy()),
-		appLogin(),
+	c, net := client(t, blockedByProxy(),
 		exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: `[` +
 			`{"body":"by the app","commit_id":"abc","user":{"login":"agtk-code-review[bot]"}},` +
 			`{"body":"by a person","commit_id":"abc","user":{"login":"someone"}}` +
-			`]`},
-	)...)
+			`]`})
 
 	reviews, err := c.ReadSubmittedReviews(context.Background(), 7)
 	if err != nil {

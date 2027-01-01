@@ -5,15 +5,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 )
 
 // workflowRun is a run of the GitHub Actions workflow with id workflow, triggered by
 // event, whose check runs sit in the suite with id suite, created minute
 // minutes past 11:00.
-func workflowRun(id, workflow, suite int64, event string, minute int, status, conclusion string) githubapp.WorkflowRun {
-	return githubapp.WorkflowRun{
+func workflowRun(id, workflow, suite int64, event string, minute int, status, conclusion string) github.WorkflowRun {
+	return github.WorkflowRun{
 		ID: id, Name: "CI", WorkflowID: workflow, Path: ".github/workflows/ci.yml", Event: event,
 		CheckSuiteID: suite, RunAttempt: 1, Status: status, Conclusion: conclusion,
 		HTMLURL:   fmt.Sprint("https://github.com/o/r/actions/runs/", id),
@@ -22,7 +23,7 @@ func workflowRun(id, workflow, suite int64, event string, minute int, status, co
 }
 
 // inSuite is a GitHub Actions check run in the suite with id suite.
-func inSuite(suite int64, name, status, conclusion string) githubapp.CheckRun {
+func inSuite(suite int64, name, status, conclusion string) github.CheckRun {
 	r := run(name, status, conclusion)
 	r.App, r.CheckSuiteID = "github-actions", suite
 	return r
@@ -35,11 +36,11 @@ func inSuite(suite int64, name, status, conclusion string) githubapp.CheckRun {
 func TestAnOlderRunOfAWorkflowCancelledByANewerOneIsNotJudged(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
-		workflows: []githubapp.WorkflowRun{
+		workflows: []github.WorkflowRun{
 			workflowRun(44020563390, 9, 200, "pull_request", 5, "completed", "success"),
 			workflowRun(44020526981, 9, 100, "pull_request", 4, "completed", "cancelled"),
 		},
-		runs: []githubapp.CheckRun{
+		runs: []github.CheckRun{
 			inSuite(200, "test (unit)", "completed", "success"),
 			inSuite(200, "test (integration)", "completed", "success"),
 			inSuite(200, "build", "completed", "success"),
@@ -56,11 +57,11 @@ func TestAnOlderRunOfAWorkflowCancelledByANewerOneIsNotJudged(t *testing.T) {
 func TestANewerRunThatFailsStillNeedsActionOverAnOlderGreenOne(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
-		workflows: []githubapp.WorkflowRun{
+		workflows: []github.WorkflowRun{
 			workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"),
 			workflowRun(2, 9, 200, "pull_request", 5, "completed", "failure"),
 		},
-		runs: []githubapp.CheckRun{
+		runs: []github.CheckRun{
 			inSuite(100, "test", "completed", "success"),
 			inSuite(200, "test", "completed", "failure"),
 		},
@@ -78,11 +79,11 @@ func TestANewerRunThatFailsStillNeedsActionOverAnOlderGreenOne(t *testing.T) {
 func TestBetweenRunsCreatedTogetherTheHigherIDIsTheNewest(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
-		workflows: []githubapp.WorkflowRun{
+		workflows: []github.WorkflowRun{
 			workflowRun(8, 9, 800, "pull_request", 5, "completed", "failure"),
 			workflowRun(7, 9, 700, "pull_request", 5, "completed", "success"),
 		},
-		runs: []githubapp.CheckRun{
+		runs: []github.CheckRun{
 			inSuite(700, "test", "completed", "success"),
 			inSuite(800, "test", "completed", "failure"),
 		},
@@ -97,11 +98,11 @@ func TestBetweenRunsCreatedTogetherTheHigherIDIsTheNewest(t *testing.T) {
 func TestAFullTieBetweenRunsKeepsTheRunGitHubListedFirst(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
-		workflows: []githubapp.WorkflowRun{
+		workflows: []github.WorkflowRun{
 			workflowRun(7, 9, 700, "pull_request", 5, "completed", "success"),
 			workflowRun(7, 9, 800, "pull_request", 5, "completed", "success"),
 		},
-		runs: []githubapp.CheckRun{
+		runs: []github.CheckRun{
 			inSuite(700, "test", "completed", "success"),
 			inSuite(800, "test", "completed", "failure"),
 		},
@@ -118,11 +119,11 @@ func TestACheckRunInASuiteNoWorkflowRunOwnsIsJudgedAsItIs(t *testing.T) {
 	other.App, other.CheckSuiteID = "circleci", 900
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
-		workflows: []githubapp.WorkflowRun{
+		workflows: []github.WorkflowRun{
 			workflowRun(1, 9, 100, "pull_request", 4, "completed", "cancelled"),
 			workflowRun(2, 9, 200, "pull_request", 5, "completed", "success"),
 		},
-		runs: []githubapp.CheckRun{
+		runs: []github.CheckRun{
 			inSuite(100, "build", "completed", "cancelled"),
 			inSuite(200, "build", "completed", "success"),
 			other,
@@ -139,11 +140,11 @@ func TestACheckRunInASuiteNoWorkflowRunOwnsIsJudgedAsItIs(t *testing.T) {
 func TestRunsOfOneWorkflowTriggeredByDifferentEventsAreBothJudged(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
-		workflows: []githubapp.WorkflowRun{
+		workflows: []github.WorkflowRun{
 			workflowRun(1, 9, 100, "push", 4, "completed", "failure"),
 			workflowRun(2, 9, 200, "pull_request", 5, "completed", "success"),
 		},
-		runs: []githubapp.CheckRun{
+		runs: []github.CheckRun{
 			inSuite(100, "build", "completed", "failure"),
 			inSuite(200, "build", "completed", "success"),
 		},
@@ -161,13 +162,13 @@ func TestANewestRunWithNoCheckRunsIsJudgedByItsOwnStatus(t *testing.T) {
 	reader := &fakeReader{states: []state{
 		{
 			pr:        open(headA),
-			workflows: []githubapp.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"), queued},
-			runs:      []githubapp.CheckRun{inSuite(100, "build", "completed", "success")},
+			workflows: []github.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"), queued},
+			runs:      []github.CheckRun{inSuite(100, "build", "completed", "success")},
 		},
 		{
 			pr:        open(headA),
-			workflows: []githubapp.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"), workflowRun(2, 9, 200, "pull_request", 5, "completed", "startup_failure")},
-			runs:      []githubapp.CheckRun{inSuite(100, "build", "completed", "success")},
+			workflows: []github.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"), workflowRun(2, 9, 200, "pull_request", 5, "completed", "startup_failure")},
+			runs:      []github.CheckRun{inSuite(100, "build", "completed", "success")},
 		},
 	}}
 	var pending []int
@@ -193,8 +194,8 @@ func TestANewestRunWithNoCheckRunsIsJudgedByItsOwnStatus(t *testing.T) {
 func TestACheckRunOfARunTheWorkflowReadMissedIsJudged(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:        open(headA),
-		workflows: []githubapp.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "success")},
-		runs: []githubapp.CheckRun{
+		workflows: []github.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "success")},
+		runs: []github.CheckRun{
 			inSuite(100, "build", "completed", "success"),
 			inSuite(200, "build", "in_progress", ""),
 		},
@@ -212,8 +213,8 @@ func TestACheckRunOfARunTheWorkflowReadMissedIsJudged(t *testing.T) {
 func TestAForbiddenWorkflowRunReadJudgesEveryCheckRunAsItIs(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:           open(headA),
-		workflowsErr: fmt.Errorf("%w: GitHub answered 403", githubapp.ErrForbidden),
-		runs: []githubapp.CheckRun{
+		workflowsErr: fmt.Errorf("%w: GitHub answered 403", github.ErrForbidden),
+		runs: []github.CheckRun{
 			inSuite(200, "build", "completed", "success"),
 			inSuite(100, "build", "completed", "failure"),
 		},
@@ -233,7 +234,7 @@ func TestAWorkflowRunReadFailureOtherThanForbiddenFailsThePoll(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr:           open(headA),
 		workflowsErr: errTransient,
-		runs:         []githubapp.CheckRun{inSuite(100, "build", "completed", "success")},
+		runs:         []github.CheckRun{inSuite(100, "build", "completed", "success")},
 	}}}
 	res := wait(t, reader, newClock())
 	if res.Verdict != prwait.CouldNotRead {

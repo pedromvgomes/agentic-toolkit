@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -333,7 +335,7 @@ func TestARenderedReviewSaysWhenItsThreadsCouldNotBeRead(t *testing.T) {
 func TestThePostedJSONSeparatesAFailedThreadReadFromAQuietPullRequest(t *testing.T) {
 	target := &pullRequestTarget{
 		slug: mustSlug("acme", "widgets"),
-		pr:   githubapp.PullRequest{Number: 7, HeadSHA: "abc", BaseSHA: "def"},
+		pr:   github.PullRequest{Number: 7, HeadSHA: "abc", BaseSHA: "def"},
 	}
 
 	unread := reviewFor(true)

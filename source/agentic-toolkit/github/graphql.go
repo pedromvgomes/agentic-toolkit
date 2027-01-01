@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -40,7 +40,7 @@ func (e *GraphQLError) Error() string {
 // 200 carrying `errors` are the same event to every caller — the query did not
 // answer — and separating them would leave each caller to rediscover that a
 // 200 is not enough.
-func (c *Client) graphql(ctx context.Context, operation, query string, vars map[string]any, out any) error {
+func (t *Transport) graphql(ctx context.Context, operation, query string, vars map[string]any, out any) error {
 	var envelope struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {
@@ -49,7 +49,7 @@ func (c *Client) graphql(ctx context.Context, operation, query string, vars map[
 		} `json:"errors"`
 	}
 	body := map[string]any{"query": query, "variables": vars}
-	if err := c.call(ctx, http.MethodPost, graphqlPath, body, &envelope); err != nil {
+	if err := t.Call(ctx, http.MethodPost, graphqlPath, body, &envelope); err != nil {
 		return err
 	}
 	if len(envelope.Errors) > 0 {
@@ -74,10 +74,10 @@ func (c *Client) graphql(ctx context.Context, operation, query string, vars map[
 
 // ownerRepo splits the slug this client was built for into the two arguments
 // GraphQL addresses a repository by.
-func (c *Client) ownerRepo() (string, string, error) {
-	owner, repo, ok := strings.Cut(c.slug, "/")
+func (t *Transport) ownerRepo() (string, string, error) {
+	owner, repo, ok := strings.Cut(t.slug, "/")
 	if !ok || owner == "" || repo == "" {
-		return "", "", fmt.Errorf("%q is not an owner/repository pair", c.slug)
+		return "", "", fmt.Errorf("%q is not an owner/repository pair", t.slug)
 	}
 	return owner, repo, nil
 }

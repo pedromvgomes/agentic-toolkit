@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -19,20 +19,15 @@ import (
 // ErrForbidden and ErrNotFound apart from an outage. An answer with no login
 // is refused rather than returned: an empty login would compare equal to every
 // comment whose author's account has been deleted.
-func (c *Client) ReadViewer(ctx context.Context) (string, error) {
+func (r *ReadClient) ReadViewer(ctx context.Context) (string, error) {
 	var user struct {
 		Login string `json:"login"`
 	}
-	if err := c.call(ctx, http.MethodGet, "/user", nil, &user); err != nil {
+	if err := r.t.Call(ctx, http.MethodGet, "/user", nil, &user); err != nil {
 		return "", classifyRead(err) // [lydite:exclude_from_mutation][every caller returns on the error before reading the login beside it, so it is never observed]
 	}
 	if user.Login == "" {
 		return "", errors.New("GitHub reported no login for the account this token belongs to") // [lydite:exclude_from_mutation][every caller returns on the error before reading the login beside it, so it is never observed]
 	}
 	return user.Login, nil
-}
-
-// ReadViewer reads the login of the account the token belongs to.
-func (r *ReadClient) ReadViewer(ctx context.Context) (string, error) {
-	return r.c.ReadViewer(ctx)
 }

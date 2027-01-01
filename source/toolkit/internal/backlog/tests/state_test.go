@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 type fakeStateStore struct {
@@ -213,19 +214,19 @@ func TestAStopAndAReviewTakeOffTheBuiltLabel(t *testing.T) {
 
 type fakeCloseReader struct {
 	parents map[int]int
-	subs    map[int][]githubapp.Issue
+	subs    map[int][]github.Issue
 }
 
-func (f fakeCloseReader) ReadParent(_ context.Context, n int) (githubapp.Issue, bool, error) {
+func (f fakeCloseReader) ReadParent(_ context.Context, n int) (github.Issue, bool, error) {
 	p, ok := f.parents[n]
-	return githubapp.Issue{Number: p}, ok, nil
+	return github.Issue{Number: p}, ok, nil
 }
 
-func (f fakeCloseReader) ReadSubIssues(_ context.Context, n int) ([]githubapp.Issue, error) {
+func (f fakeCloseReader) ReadSubIssues(_ context.Context, n int) ([]github.Issue, error) {
 	return f.subs[n], nil
 }
 
-func issueState(n int, state string) githubapp.Issue { return githubapp.Issue{Number: n, State: state} }
+func issueState(n int, state string) github.Issue { return github.Issue{Number: n, State: state} }
 
 func TestAnItemWithNoFeatureClosesOnlyItself(t *testing.T) {
 	res, err := backlog.Closes(context.Background(), fakeCloseReader{}, 5)
@@ -237,7 +238,7 @@ func TestAnItemWithNoFeatureClosesOnlyItself(t *testing.T) {
 func TestTheLastOpenSliceClosesItsFeatureAndALastFeatureItsInitiative(t *testing.T) {
 	r := fakeCloseReader{
 		parents: map[int]int{5: 10, 10: 20},
-		subs: map[int][]githubapp.Issue{
+		subs: map[int][]github.Issue{
 			10: {issueState(4, "closed"), issueState(5, "open")},
 			20: {issueState(10, "open"), issueState(11, "closed")},
 		},
@@ -251,7 +252,7 @@ func TestTheLastOpenSliceClosesItsFeatureAndALastFeatureItsInitiative(t *testing
 func TestAnOpenSiblingStopsTheFeatureFromClosing(t *testing.T) {
 	r := fakeCloseReader{
 		parents: map[int]int{5: 10},
-		subs:    map[int][]githubapp.Issue{10: {issueState(5, "open"), issueState(6, "open")}},
+		subs:    map[int][]github.Issue{10: {issueState(5, "open"), issueState(6, "open")}},
 	}
 	res, err := backlog.Closes(context.Background(), r, 5)
 	if err != nil || !slices.Equal(res.Closes, []int{5}) {
@@ -262,7 +263,7 @@ func TestAnOpenSiblingStopsTheFeatureFromClosing(t *testing.T) {
 func TestAnOpenNeighbourFeatureStopsTheInitiativeFromClosing(t *testing.T) {
 	r := fakeCloseReader{
 		parents: map[int]int{5: 10, 10: 20},
-		subs: map[int][]githubapp.Issue{
+		subs: map[int][]github.Issue{
 			10: {issueState(5, "open")},
 			20: {issueState(10, "open"), issueState(12, "open")},
 		},

@@ -8,12 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const (
@@ -77,22 +76,14 @@ func labelsJSON(first, count int) string {
 	return "[" + strings.Join(items, ",") + "]"
 }
 
-func labelReader(t *testing.T, base string) *githubapp.ReadClient {
+func labelReader(t *testing.T, base string) *github.ReadClient {
 	t.Helper()
-	c, err := githubapp.NewReadClient("ghp_reader", "acme/widgets", githubapp.WithBaseURL(base))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
+	return github.NewReadClient("acme/widgets", github.StaticToken("ghp_reader"), github.WithBaseURL(base))
 }
 
-func labelWriter(t *testing.T, base string) *githubapp.LabelClient {
+func labelWriter(t *testing.T, base string) *github.LabelClient {
 	t.Helper()
-	c, err := githubapp.NewLabelClient("ghp_writer", "acme/widgets", githubapp.WithBaseURL(base))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
+	return github.NewLabelClient("acme/widgets", github.StaticToken("ghp_writer"), github.WithBaseURL(base))
 }
 
 // A label missing from the list reads as one to create, so a read that
@@ -111,7 +102,7 @@ func TestEveryPageOfLabelsIsRead(t *testing.T) {
 	if len(labels) != labelsPageLength+3 {
 		t.Fatalf("read %d labels across two pages, want %d", len(labels), labelsPageLength+3)
 	}
-	if last := labels[len(labels)-1]; last != (githubapp.Label{Name: "label-103", Color: "ededed", Description: "number 103"}) {
+	if last := labels[len(labels)-1]; last != (github.Label{Name: "label-103", Color: "ededed", Description: "number 103"}) {
 		t.Errorf("the last label read is %+v", last)
 	}
 	reqs := srv.recorded()
@@ -188,7 +179,7 @@ func TestAListEndingOnTheLastAllowedPageIsRead(t *testing.T) {
 func TestARefusedLabelReadIsClassified(t *testing.T) {
 	base, _ := serveLabels(t, func(int, *http.Request) (int, string) { return 404, `{"message":"Not Found"}` })
 	_, err := labelReader(t, base).ReadLabels(context.Background())
-	if !errors.Is(err, githubapp.ErrNotFound) {
+	if !errors.Is(err, github.ErrNotFound) {
 		t.Errorf("a 404 on the label read is %v, not ErrNotFound", err)
 	}
 }
@@ -207,7 +198,7 @@ func TestALabelIsCreatedWithItsNameColourAndDescription(t *testing.T) {
 		return 201, `{"id":1,"name":"agtk:queued","color":"0e8a16","description":"Ready"}`
 	})
 	err := labelWriter(t, base).CreateLabel(context.Background(),
-		githubapp.Label{Name: "agtk:queued", Color: "0e8a16", Description: "Ready"})
+		github.Label{Name: "agtk:queued", Color: "0e8a16", Description: "Ready"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +224,7 @@ func TestALabelIsCreatedWithItsNameColourAndDescription(t *testing.T) {
 func TestALabelIsUpdatedByItsCurrentName(t *testing.T) {
 	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `{}` })
 	err := labelWriter(t, base).UpdateLabel(context.Background(), "agtk: running/old",
-		githubapp.Label{Name: "agtk:in-progress", Color: "fbca04"})
+		github.Label{Name: "agtk:in-progress", Color: "fbca04"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,10 +248,10 @@ func TestACreateOfALabelThatExistsIsAnAlreadyExistsError(t *testing.T) {
 	base, _ := serveLabels(t, func(int, *http.Request) (int, string) {
 		return 422, `{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}]}`
 	})
-	err := labelWriter(t, base).CreateLabel(context.Background(), githubapp.Label{Name: "agtk:queued", Color: "0e8a16"})
-	var apiErr *githubapp.Error
+	err := labelWriter(t, base).CreateLabel(context.Background(), github.Label{Name: "agtk:queued", Color: "0e8a16"})
+	var apiErr *github.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("a refused create is %v, not a *githubapp.Error", err)
+		t.Fatalf("a refused create is %v, not a *github.Error", err)
 	}
 	if apiErr.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("status %d", apiErr.StatusCode)
@@ -274,8 +265,8 @@ func TestARefusedLabelUpdateIsAnError(t *testing.T) {
 	base, _ := serveLabels(t, func(int, *http.Request) (int, string) {
 		return 403, `{"message":"Resource not accessible by personal access token"}`
 	})
-	err := labelWriter(t, base).UpdateLabel(context.Background(), "agtk:queued", githubapp.Label{Name: "agtk:queued"})
-	var apiErr *githubapp.Error
+	err := labelWriter(t, base).UpdateLabel(context.Background(), "agtk:queued", github.Label{Name: "agtk:queued"})
+	var apiErr *github.Error
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden || apiErr.Method != http.MethodPatch {
 		t.Fatalf("a refused update is %v", err)
 	}
@@ -287,25 +278,17 @@ func TestALabelWriteWithNoNameNeverReachesTheNetwork(t *testing.T) {
 	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `{}` })
 	c := labelWriter(t, base)
 	ctx := context.Background()
-	if err := c.CreateLabel(ctx, githubapp.Label{Name: "  "}); err == nil {
+	if err := c.CreateLabel(ctx, github.Label{Name: "  "}); err == nil {
 		t.Error("a label with no name was created")
 	}
-	if err := c.UpdateLabel(ctx, "", githubapp.Label{Name: "agtk:queued"}); err == nil {
+	if err := c.UpdateLabel(ctx, "", github.Label{Name: "agtk:queued"}); err == nil {
 		t.Error("an update naming no label was sent")
 	}
-	if err := c.UpdateLabel(ctx, "agtk:queued", githubapp.Label{}); err == nil {
+	if err := c.UpdateLabel(ctx, "agtk:queued", github.Label{}); err == nil {
 		t.Error("a label was renamed to nothing")
 	}
 	if n := len(srv.recorded()); n != 0 {
 		t.Errorf("%d requests were made", n)
-	}
-}
-
-func TestALabelClientRefusesAnEmptyToken(t *testing.T) {
-	for _, token := range []string{"", "   ", "\n"} {
-		if _, err := githubapp.NewLabelClient(token, "acme/widgets"); err == nil {
-			t.Errorf("token %s was accepted", strconv.Quote(token))
-		}
 	}
 }
 
@@ -367,7 +350,7 @@ func TestAnIssueIsNeverQueuedThroughTheLabelClient(t *testing.T) {
 func TestARefusedLabelDeleteIsAnError(t *testing.T) {
 	base, _ := serveLabels(t, func(int, *http.Request) (int, string) { return 404, `{"message":"Not Found"}` })
 	err := labelWriter(t, base).DeleteLabel(context.Background(), "agtk:gone")
-	var apiErr *githubapp.Error
+	var apiErr *github.Error
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound || apiErr.Method != http.MethodDelete {
 		t.Fatalf("a refused delete is %v", err)
 	}
@@ -433,7 +416,7 @@ func TestRemovingALabelAnIssueDoesNotCarryIsNotAnError(t *testing.T) {
 func TestARefusedLabelRemovalIsAnError(t *testing.T) {
 	base, _ := serveLabels(t, func(int, *http.Request) (int, string) { return 403, `{"message":"Forbidden"}` })
 	err := labelWriter(t, base).RemoveLabelFromIssue(context.Background(), 42, "agtk:in-review")
-	var apiErr *githubapp.Error
+	var apiErr *github.Error
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
 		t.Fatalf("a refused removal is %v", err)
 	}

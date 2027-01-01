@@ -9,23 +9,23 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
-// Reader is what this package reads GitHub through. A *githubapp.ReadClient
+// Reader is what this package reads GitHub through. A *github.ReadClient
 // satisfies it; nothing in it writes, and nothing in it reads a comment.
 type Reader interface {
-	ReadIssue(ctx context.Context, number int) (githubapp.Issue, error)
-	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
-	ReadIssueTrust(ctx context.Context, number int) (githubapp.IssueTrust, error)
+	ReadIssue(ctx context.Context, number int) (github.Issue, error)
+	ReadPermission(ctx context.Context, login string) (github.Permission, error)
+	ReadIssueTrust(ctx context.Context, number int) (github.IssueTrust, error)
 	// ReadLabelEvents reads the issue's label events, oldest first, without
 	// GraphQL.
-	ReadLabelEvents(ctx context.Context, number int) ([]githubapp.LabelEvent, error)
-	ReadLabelledIssues(ctx context.Context, label string) ([]githubapp.Issue, error)
-	ReadPredecessors(ctx context.Context, number int) ([]githubapp.Issue, error)
+	ReadLabelEvents(ctx context.Context, number int) ([]github.LabelEvent, error)
+	ReadLabelledIssues(ctx context.Context, label string) ([]github.Issue, error)
+	ReadPredecessors(ctx context.Context, number int) ([]github.Issue, error)
 	// ReadParentOfVisibleIssue reads the parent of an issue the reader has
 	// already returned, so a 404 means it has none.
-	ReadParentOfVisibleIssue(ctx context.Context, number int) (githubapp.Issue, bool, error)
+	ReadParentOfVisibleIssue(ctx context.Context, number int) (github.Issue, bool, error)
 }
 
 // Verified is a trusted item's work: the body exactly as verified, and the
@@ -166,7 +166,7 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 	}
 
 	trust, err := reader.ReadIssueTrust(ctx, number)
-	if errors.Is(err, githubapp.ErrGraphQLUnavailable) {
+	if errors.Is(err, github.ErrGraphQLUnavailable) {
 		if verifiedSHA256 != "" {
 			return verifyByHash(ctx, reader, item, issue, trustedApp, verifiedSHA256)
 		}
@@ -236,7 +236,7 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 // refused. Everything REST does expose is judged as it is now: the queuing in
 // force, who made it, and the author's access. issue is the read the item's
 // labels were judged on, so the body handed over is from that same answer.
-func verifyByHash(ctx context.Context, reader Reader, item string, issue githubapp.Issue, trustedApp, verifiedSHA256 string) (Verified, *Refusal) {
+func verifyByHash(ctx context.Context, reader Reader, item string, issue github.Issue, trustedApp, verifiedSHA256 string) (Verified, *Refusal) {
 	events, err := reader.ReadLabelEvents(ctx, issue.Number)
 	if err != nil {
 		return Verified{}, refuse(ReasonHistoryUnreadable, err, "could not read the label events of %s: %v", item, err)
@@ -252,7 +252,7 @@ func verifyByHash(ctx context.Context, reader Reader, item string, issue githuba
 	if refusal != nil {
 		return Verified{}, refusal
 	}
-	author := &githubapp.Actor{Login: issue.Author, Type: issue.AuthorType}
+	author := &github.Actor{Login: issue.Author, Type: issue.AuthorType}
 	if refusal := newAccess(reader).queuerAndAuthor(ctx, item, queued.Actor, author, trustedApp); refusal != nil {
 		return Verified{}, refusal
 	}
@@ -277,10 +277,10 @@ func refuseDeletedAuthor(item string) *Refusal {
 
 // queuingInForce returns the event that queued the item, and refuses when
 // there is none or a later event removed the label.
-func queuingInForce(item string, events []githubapp.LabelEvent) (githubapp.LabelEvent, *Refusal) {
+func queuingInForce(item string, events []github.LabelEvent) (github.LabelEvent, *Refusal) {
 	queued, found := latestQueuedEvent(events)
 	if !found {
-		return githubapp.LabelEvent{}, refuse(ReasonNoQueuedEvent, nil,
+		return github.LabelEvent{}, refuse(ReasonNoQueuedEvent, nil,
 			"%s carries %s, but its timeline holds no %s labeled event that is still in force", item, LabelQueued, LabelQueued)
 	}
 	return queued, nil
@@ -289,21 +289,21 @@ func queuingInForce(item string, events []githubapp.LabelEvent) (githubapp.Label
 // latestQueuedEvent returns the latest agtk:queued labeled event, and false
 // when there is none or a later unlabeled event removed it. Events are in
 // the timeline's order, oldest first.
-func latestQueuedEvent(events []githubapp.LabelEvent) (githubapp.LabelEvent, bool) {
+func latestQueuedEvent(events []github.LabelEvent) (github.LabelEvent, bool) {
 	for _, event := range slices.Backward(events) {
 		if event.Label != LabelQueued {
 			continue
 		}
 		return event, event.Added
 	}
-	return githubapp.LabelEvent{}, false
+	return github.LabelEvent{}, false
 }
 
 // appliedByTrustedApp reports whether actor is the bot account of the App
 // named trustedApp. GitHub reports a bot's login as the App's slug, with or
 // without the "[bot]" suffix depending on the API, so both are matched. An
 // unset trustedApp matches nothing.
-func appliedByTrustedApp(actor *githubapp.Actor, trustedApp string) bool {
+func appliedByTrustedApp(actor *github.Actor, trustedApp string) bool {
 	if actor == nil || trustedApp == "" || actor.Type != "Bot" {
 		return false
 	}
@@ -325,7 +325,7 @@ func newAccess(reader Reader) *access {
 // Only a User is looked up. A bot's login is its App's slug, which the
 // collaborator endpoint would read as a user of the same name, and no other
 // kind of account is a collaborator; none of them counts.
-func (a *access) write(ctx context.Context, actor *githubapp.Actor) (bool, error) {
+func (a *access) write(ctx context.Context, actor *github.Actor) (bool, error) {
 	if actor == nil || actor.Type != "User" || actor.Login == "" {
 		return false, nil
 	}
@@ -344,7 +344,7 @@ func (a *access) write(ctx context.Context, actor *githubapp.Actor) (bool, error
 
 // queuerAndAuthor refuses unless the item was queued by the trusted App or an
 // account with write access, and written by an account with write access.
-func (a *access) queuerAndAuthor(ctx context.Context, item string, queuer, author *githubapp.Actor, trustedApp string) *Refusal {
+func (a *access) queuerAndAuthor(ctx context.Context, item string, queuer, author *github.Actor, trustedApp string) *Refusal {
 	if !appliedByTrustedApp(queuer, trustedApp) {
 		ok, err := a.write(ctx, queuer)
 		if err != nil {
@@ -369,7 +369,7 @@ func (a *access) queuerAndAuthor(ctx context.Context, item string, queuer, autho
 	return nil
 }
 
-func actorLogin(actor *githubapp.Actor) string {
+func actorLogin(actor *github.Actor) string {
 	if actor == nil {
 		return ""
 	}
@@ -377,7 +377,7 @@ func actorLogin(actor *githubapp.Actor) string {
 }
 
 // describeActor names an account for a message, quoting what GitHub reported.
-func describeActor(actor *githubapp.Actor) string {
+func describeActor(actor *github.Actor) string {
 	if actor == nil {
 		return "a deleted account"
 	}

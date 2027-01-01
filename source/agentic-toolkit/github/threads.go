@@ -1,4 +1,4 @@
-package githubapp
+package github
 
 import (
 	"context"
@@ -83,7 +83,7 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
   }
 }`, pageSize)
 
-// ReadReviewThreads reads every comment thread on a pull request.
+// ReviewThreadsAsViewer reads every comment thread on a pull request.
 //
 // The whole list or an error. A thread list that is silently short is a
 // finding whose thread was not seen and is therefore posted a second time,
@@ -92,29 +92,33 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
 // A GraphQL query refused specifically because it was made from inside a
 // network that blocks it is read again over the substitute route that
 // refusal names, rather than failed: see graphQLBlockedByProxy.
-func (c *Client) ReadReviewThreads(ctx context.Context, number int) ([]ReviewThread, error) {
+//
+// It reports whether the token's account wrote each thread, which is only evidence
+// of anything when the token is the App's. login answers the App's login, and is
+// asked only where GitHub is read over REST, which does not say who the viewer is.
+func ReviewThreadsAsViewer(ctx context.Context, t *Transport, login func(context.Context) (string, error), number int) ([]ReviewThread, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not a pull request number", number)
 	}
-	owner, repo, err := c.ownerRepo()
+	owner, repo, err := t.ownerRepo()
 	if err != nil {
 		return nil, err
 	}
 
-	out, err := c.readReviewThreadsGraphQL(ctx, owner, repo, number)
+	out, err := t.readReviewThreadsGraphQL(ctx, owner, repo, number)
 	if graphQLBlockedByProxy(err) {
-		return c.readReviewThreadsViaProxy(ctx, owner, repo, number)
+		return t.readReviewThreadsViaProxy(ctx, login, owner, repo, number)
 	}
 	return out, err
 }
 
-func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo string, number int) ([]ReviewThread, error) {
+func (t *Transport) readReviewThreadsGraphQL(ctx context.Context, owner, repo string, number int) ([]ReviewThread, error) {
 	var out []ReviewThread
 	cursor := ""
 	for page := 0; ; page++ {
 		if page >= maxPages {
 			return nil, fmt.Errorf("the comment threads on %s#%d did not end after %d pages of %d",
-				c.slug, number, maxPages, pageSize)
+				t.slug, number, maxPages, pageSize)
 		}
 		var answer struct {
 			Repository *struct {
@@ -157,11 +161,11 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 		if cursor != "" {
 			vars["cursor"] = cursor
 		}
-		if err := c.graphql(ctx, "review threads", reviewThreadsQuery, vars, &answer); err != nil {
+		if err := t.graphql(ctx, "review threads", reviewThreadsQuery, vars, &answer); err != nil {
 			return nil, err
 		}
 		if answer.Repository == nil || answer.Repository.PullRequest == nil {
-			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, c.slug)
+			return nil, fmt.Errorf("GitHub reported no pull request %d on %s", number, t.slug)
 		}
 		threads := answer.Repository.PullRequest.ReviewThreads
 		for _, node := range threads.Nodes {
@@ -195,19 +199,19 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 // Refused, rather than answered short, when the substitute thread list does
 // not account for every comment the pull request's own paginated comment
 // list reports: see checkThreadNodesComplete.
-func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo string, number int) ([]ReviewThread, error) {
-	nodes, err := c.readThreadNodesViaProxy(ctx, owner, repo, number)
+func (t *Transport) readReviewThreadsViaProxy(ctx context.Context, login func(context.Context) (string, error), owner, repo string, number int) ([]ReviewThread, error) {
+	nodes, err := t.readThreadNodesViaProxy(ctx, owner, repo, number)
 	if err != nil {
 		return nil, err
 	}
-	comments, err := c.readAllPRComments(ctx, owner, repo, number)
+	comments, err := t.readAllPRComments(ctx, owner, repo, number)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkThreadNodesComplete(nodes, comments); err != nil {
 		return nil, err
 	}
-	viewer, err := c.viewerLogin(ctx)
+	viewer, err := login(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +224,7 @@ func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo stri
 			root, ok := comments[node.CommentIDs[0]]
 			if !ok {
 				return nil, fmt.Errorf("the thread on %s names comment %d, which is not among %s#%d's comments",
-					node.Path, node.CommentIDs[0], c.slug, number)
+					node.Path, node.CommentIDs[0], t.slug, number)
 			}
 			thread.ID, thread.Body = root.ID, root.Body
 			thread.ByViewer = viewer != "" && root.User.Login == viewer
@@ -229,7 +233,7 @@ func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo stri
 			last, ok := comments[lastID]
 			if !ok {
 				return nil, fmt.Errorf("the thread on %s names comment %d, which is not among %s#%d's comments",
-					node.Path, lastID, c.slug, number)
+					node.Path, lastID, t.slug, number)
 			}
 			thread.LastAuthor, thread.LastBot = last.User.Login, last.User.Type == accountBot
 		}

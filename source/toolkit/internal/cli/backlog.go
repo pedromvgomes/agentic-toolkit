@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -115,15 +115,12 @@ func backlogToken(seam clientSeam, repo, what, can string) (token, source string
 
 // backlogReader builds the client every backlog read goes through, from the
 // token backlogToken resolves.
-func backlogReader(seam clientSeam, repo string) (*githubapp.ReadClient, string, error) {
+func backlogReader(seam clientSeam, repo string) (*github.ReadClient, string, error) {
 	token, source, err := backlogToken(seam, repo, "read", "read its issues")
 	if err != nil {
 		return nil, "", err
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return nil, "", err
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
 	return reader, source, nil
 }
 
@@ -468,14 +465,8 @@ func runBacklogLabelsSync(ctx context.Context, env *Env, seam clientSeam, repoFl
 	if err != nil {
 		return err
 	}
-	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
-	writer, err := githubapp.NewLabelClient(token, repo, seam.options()...)
-	if err != nil {
-		return err
-	}
+	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
+	writer := github.NewLabelClient(repo, github.StaticToken(token), seam.options()...)
 	if full {
 		return syncLabelsFull(ctx, env, repo, source, reader, writer)
 	}
@@ -516,7 +507,7 @@ func reportLabelsSync(env *Env, repo, source string, res backlog.SyncResult, err
 // The plan is read once, up front, for the person to judge; Sync and Retire
 // each read again when they write, so an item labelled between the plan and
 // the answer is carried over too rather than stripped by the delete.
-func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *githubapp.ReadClient, writer *githubapp.LabelClient) error {
+func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *github.ReadClient, writer *github.LabelClient) error {
 	store := retireStore{reader: reader, writer: writer}
 	existing, err := store.ReadLabels(ctx)
 	if err != nil {
@@ -690,8 +681,8 @@ func backlogSyncRepo(env *Env, repoFlag string) (string, error) {
 // through: read with a token's ReadClient and written with the same token's
 // LabelClient, so the read client stays unable to write.
 type labelStore struct {
-	reader *githubapp.ReadClient
-	writer *githubapp.LabelClient
+	reader *github.ReadClient
+	writer *github.LabelClient
 }
 
 func (s labelStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
@@ -700,7 +691,7 @@ func (s labelStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
 
 // readRepoLabels reads every label the repository defines, as backlog spells
 // a label.
-func readRepoLabels(ctx context.Context, reader *githubapp.ReadClient) ([]backlog.Label, error) {
+func readRepoLabels(ctx context.Context, reader *github.ReadClient) ([]backlog.Label, error) {
 	read, err := reader.ReadLabels(ctx)
 	if err != nil {
 		return nil, err
@@ -716,8 +707,8 @@ func readRepoLabels(ctx context.Context, reader *githubapp.ReadClient) ([]backlo
 // backlog.ErrLabelExists so Sync retries it as an update. Every other 422 is
 // a failure of its own and passes through as one.
 func (s labelStore) CreateLabel(ctx context.Context, label backlog.Label) error {
-	err := s.writer.CreateLabel(ctx, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
-	var ghErr *githubapp.Error
+	err := s.writer.CreateLabel(ctx, github.Label{Name: label.Name, Color: label.Color, Description: label.Description})
+	var ghErr *github.Error
 	if errors.As(err, &ghErr) && ghErr.StatusCode == http.StatusUnprocessableEntity && strings.Contains(ghErr.Message, "already_exists") {
 		return fmt.Errorf("%w: %w", backlog.ErrLabelExists, err)
 	}
@@ -725,7 +716,7 @@ func (s labelStore) CreateLabel(ctx context.Context, label backlog.Label) error 
 }
 
 func (s labelStore) UpdateLabel(ctx context.Context, current string, label backlog.Label) error {
-	return s.writer.UpdateLabel(ctx, current, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
+	return s.writer.UpdateLabel(ctx, current, github.Label{Name: label.Name, Color: label.Color, Description: label.Description})
 }
 
 // retireStore is the backlog.RetireStore a --full sync retires labels
@@ -733,8 +724,8 @@ func (s labelStore) UpdateLabel(ctx context.Context, current string, label backl
 // LabelClient. It is a type of its own so labelStore, which plain sync writes
 // through, has no path to a delete.
 type retireStore struct {
-	reader *githubapp.ReadClient
-	writer *githubapp.LabelClient
+	reader *github.ReadClient
+	writer *github.LabelClient
 }
 
 func (s retireStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
@@ -761,7 +752,7 @@ func (s retireStore) AddLabel(ctx context.Context, number int, label string) err
 // backlog.ErrLabelNotFound so Retire counts a label already gone as deleted.
 func (s retireStore) DeleteLabel(ctx context.Context, name string) error {
 	err := s.writer.DeleteLabel(ctx, name)
-	var ghErr *githubapp.Error
+	var ghErr *github.Error
 	if errors.As(err, &ghErr) && ghErr.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("%w: %w", backlog.ErrLabelNotFound, err)
 	}

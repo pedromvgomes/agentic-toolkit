@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // LyditeMarker opens every lydite results comment.
@@ -49,8 +49,8 @@ type LyditeRow struct {
 // and its rows would otherwise reach a session as findings to fix.
 // lyditeRunningAt is the last time this wait saw a lydite check still
 // running on the head, zero when it never did.
-func lyditeDetail(comments []githubapp.IssueComment, app string, lyditeRunningAt time.Time) *LyditeDetail {
-	var latest *githubapp.IssueComment
+func lyditeDetail(comments []github.IssueComment, app string, lyditeRunningAt time.Time) *LyditeDetail {
+	var latest *github.IssueComment
 	for i := range comments {
 		c := &comments[i]
 		if !byLydite(c.Author, app) || !strings.HasPrefix(strings.TrimSpace(c.Body), LyditeMarker) {
@@ -83,7 +83,7 @@ func byLydite(login, app string) bool {
 // once the mutant is killed, and a surviving mutant fails lydite's own check,
 // so that check carries the thread's verdict. A thread somebody else opened,
 // or somebody else spoke last on, is judged like any other.
-func lyditeThread(thread githubapp.ReviewThread, app string) bool {
+func lyditeThread(thread github.ReviewThread, app string) bool {
 	byApp := func(login string, bot bool) bool {
 		return byLydite(login, app) || (bot && strings.EqualFold(login, app))
 	}
@@ -92,7 +92,7 @@ func lyditeThread(thread githubapp.ReviewThread, app string) bool {
 
 // lastWritten is when a comment was last written: lydite edits one comment
 // in place on every push, so its update time moves and its id does not.
-func lastWritten(c githubapp.IssueComment) time.Time {
+func lastWritten(c github.IssueComment) time.Time {
 	if c.UpdatedAt.After(c.CreatedAt) {
 		return c.UpdatedAt
 	}

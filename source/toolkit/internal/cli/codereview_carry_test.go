@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
@@ -146,7 +148,7 @@ func (p posted) comments(t *testing.T) map[string]string {
 // fileCommentCapture answers the file-comment endpoint, refusing every comment
 // when refuse is set, and records what it accepted.
 type fileCommentCapture struct {
-	next   githubapp.Doer
+	next   github.Doer
 	refuse bool
 	files  []githubapp.FileComment
 }
@@ -436,8 +438,8 @@ func TestACarriedBugOutsideTheDiffBlocksApproval(t *testing.T) {
 		t.Fatalf("the finding was not posted against its file: %+v", p)
 	}
 	refusals := reviewapprove.Check(reviewapprove.Inputs{Number: 7, Head: l.headSHA, Floor: review.SeverityAmber,
-		Reviews: []githubapp.SubmittedReview{{ByViewer: true, CommitSHA: l.headSHA, Body: p.review.Body}},
-		Threads: []githubapp.AnsweredThread{{ReviewThread: githubapp.ReviewThread{Path: "a.go", Resolved: true, ByViewer: true, Body: p.files[0].Body}}}})
+		Reviews: []github.SubmittedReview{{ByViewer: true, CommitSHA: l.headSHA, Body: p.review.Body}},
+		Threads: []github.AnsweredThread{{ReviewThread: github.ReviewThread{Path: "a.go", Resolved: true, ByViewer: true, Body: p.files[0].Body}}}})
 	if len(refusals) != 1 || !strings.Contains(refusals[0].Missing, f.Fingerprint()) {
 		t.Errorf("approval over a resolved, unanswered carried bug is refused with %+v, want its finding alone", refusals)
 	}
@@ -481,7 +483,7 @@ func TestAFindingTheLedgerHoldsNoWordsOfIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var errOut bytes.Buffer
-	target := &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}
+	target := &pullRequestTarget{pr: github.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}
 	got, _, err := carriedFindings(&Env{Stderr: &errOut}, l.work, target)
 	if err != nil || len(got) != 0 || !strings.Contains(errOut.String(), f.Fingerprint()) {
 		t.Errorf("a finding with no words gave %v, %v and said %q", got, err, errOut.String())
@@ -493,7 +495,7 @@ func (l *localPhase) carries(fork bool) ([]reviewrun.Finding, string) {
 	l.t.Helper()
 	var errOut bytes.Buffer
 	got, _, err := carriedFindings(&Env{Stderr: &errOut}, l.work,
-		&pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA, Fork: fork}})
+		&pullRequestTarget{pr: github.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA, Fork: fork}})
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -600,7 +602,7 @@ func TestAHandOverThatFailsIsReported(t *testing.T) {
 	l := newLocalPhase(t)
 	f := bug(4, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
-	target := &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}
+	target := &pullRequestTarget{pr: github.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}
 	for ref, warns := range map[string]bool{"feature/x": false, "feature/gone": true} {
 		var errOut bytes.Buffer
 		target.pr.HeadRef = ref
@@ -643,7 +645,7 @@ func TestARewrittenOpenPassLosesNoRecordedFinding(t *testing.T) {
 	if got, said := l.carries(false); len(got) != 1 || got[0].Fingerprint() != f.Fingerprint() || !strings.Contains(said, "999999999999") {
 		t.Errorf("the recorded finding is not carried, or the open pass's not named: %v, and said %q", got, said)
 	}
-	handOver(&Env{Stderr: &bytes.Buffer{}}, l.work, &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}, nil)
+	handOver(&Env{Stderr: &bytes.Buffer{}}, l.work, &pullRequestTarget{pr: github.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}, nil)
 	if storedLedger(t, l.work, "local")["open"] == nil {
 		t.Error("handing the findings over closed the open pass")
 	}

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 const userPath = "/user"
@@ -41,28 +41,13 @@ func TestAViewerWithNoLoginIsRefused(t *testing.T) {
 
 func TestAViewerReadGitHubRefusesIsClassified(t *testing.T) {
 	c, _ := readClient(t, get(userPath, 403, `{"message":"Resource not accessible by integration"}`))
-	if _, err := c.ReadViewer(context.Background()); !errors.Is(err, githubapp.ErrForbidden) {
+	if _, err := c.ReadViewer(context.Background()); !errors.Is(err, github.ErrForbidden) {
 		t.Errorf("a 403 on the viewer read as %v", err)
 	}
 	c, _ = readClient(t, get(userPath, 401, `{"message":"Bad credentials"}`))
 	_, err := c.ReadViewer(context.Background())
-	var apiErr *githubapp.Error
+	var apiErr *github.Error
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != 401 {
 		t.Errorf("a 401 on the viewer read as %v", err)
-	}
-}
-
-// The App's client reads the viewer with its installation token, which
-// GitHub may refuse; the refusal reaches the caller rather than an empty login.
-func TestAnAppClientReadsTheViewerWithItsInstallationToken(t *testing.T) {
-	c, net := client(t, append(auth(far()),
-		exchange{method: http.MethodGet, path: userPath, status: 403, body: `{"message":"Resource not accessible by integration"}`})...)
-	login, err := c.ReadViewer(context.Background())
-	net.done()
-	if !errors.Is(err, githubapp.ErrForbidden) {
-		t.Errorf("an App client's refused viewer read returned %q, %v", login, err)
-	}
-	if got := net.seen[len(net.seen)-1].Header.Get("Authorization"); got != "Bearer ghs_scripted" {
-		t.Errorf("the viewer read carried %q, want the installation token", got)
 	}
 }

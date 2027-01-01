@@ -4,8 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
 // An item failing several conditions is refused for the first one judged. A
@@ -14,7 +15,7 @@ func TestWhichRefusalWinsOverAnother(t *testing.T) {
 	label := func(names ...string) func(*fakeReader) {
 		return func(f *fakeReader) { f.issue.Labels = append(f.issue.Labels, names...) }
 	}
-	lateEdit := githubapp.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Hour)}
+	lateEdit := github.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Hour)}
 	for name, tc := range map[string]struct {
 		alter []func(*fakeReader)
 		want  backlog.Reason
@@ -34,15 +35,15 @@ func TestWhichRefusalWinsOverAnother(t *testing.T) {
 		"an untimed event before a deleted author": {want: backlog.ReasonHistoryUnreadable, alter: []func(*fakeReader){
 			func(f *fakeReader) { f.trust.LabelEvents[1].CreatedAt, f.trust.Author = time.Time{}, nil }}},
 		"a deleted author before a late edit": {want: backlog.ReasonAuthorDeleted, alter: []func(*fakeReader){
-			func(f *fakeReader) { f.trust.Author, f.trust.Edits = nil, []githubapp.BodyEdit{lateEdit} }}},
+			func(f *fakeReader) { f.trust.Author, f.trust.Edits = nil, []github.BodyEdit{lateEdit} }}},
 		"a deleted editor before a missing time": {want: backlog.ReasonEditorDeleted, alter: []func(*fakeReader){
-			func(f *fakeReader) { f.trust.Edits[1] = githubapp.BodyEdit{} }}},
+			func(f *fakeReader) { f.trust.Edits[1] = github.BodyEdit{} }}},
 		"a deleted editor before a late time": {want: backlog.ReasonEditorDeleted, alter: []func(*fakeReader){
-			func(f *fakeReader) { f.trust.Edits[1] = githubapp.BodyEdit{EditedAt: lateEdit.EditedAt} }}},
+			func(f *fakeReader) { f.trust.Edits[1] = github.BodyEdit{EditedAt: lateEdit.EditedAt} }}},
 		"a deleted revision before its editor and time": {want: backlog.ReasonRevisionDeleted, alter: []func(*fakeReader){
-			func(f *fakeReader) { f.trust.Edits[1] = githubapp.BodyEdit{Deleted: true} }}},
+			func(f *fakeReader) { f.trust.Edits[1] = github.BodyEdit{Deleted: true} }}},
 		"the first revision that refuses": {want: backlog.ReasonEditedAfterQueued, alter: []func(*fakeReader){
-			func(f *fakeReader) { f.trust.Edits = []githubapp.BodyEdit{lateEdit, {Deleted: true}} }}},
+			func(f *fakeReader) { f.trust.Edits = []github.BodyEdit{lateEdit, {Deleted: true}} }}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := trustedItem()
@@ -81,7 +82,7 @@ func TestWhichRefusalWinsWithoutGraphQL(t *testing.T) {
 		reads int
 	}{
 		"unqueued before a deleted author": {hash: trustedBody, want: backlog.ReasonNoQueuedEvent, alter: func(f *fakeReader) {
-			f.labelEvents = append(f.labelEvents, githubapp.LabelEvent{Label: backlog.LabelQueued, CreatedAt: queued.Add(time.Minute)})
+			f.labelEvents = append(f.labelEvents, github.LabelEvent{Label: backlog.LabelQueued, CreatedAt: queued.Add(time.Minute)})
 			deleted(f)
 		}},
 		"a deleted author before the hash": {hash: "another body", want: backlog.ReasonAuthorDeleted, alter: deleted},

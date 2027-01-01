@@ -28,13 +28,13 @@ func commentNode(body string, byViewer bool, association string) string {
 // thread agtk opened carries replies from the change's author and from a
 // maintainer, and only one of those clears anything.
 func TestAThreadCarriesItsRepliesAndWhatEachAuthorMayDo(t *testing.T) {
-	c, net := client(t, append(auth(far()), query(threadsPage(
+	c, net := client(t, query(threadsPage(
 		repliedThreadNode("a.go", true,
 			commentNode("the finding", true, "NONE")+","+
 				commentNode("I disagree", false, "CONTRIBUTOR")+","+
 				commentNode("agtk: false positive — guarded upstream", false, "OWNER"),
 			false),
-		false, "")))...)
+		false, "")))
 
 	threads, err := c.ReadAnsweredThreads(context.Background(), 7)
 	if err != nil {
@@ -67,9 +67,9 @@ func TestAThreadCarriesItsRepliesAndWhatEachAuthorMayDo(t *testing.T) {
 // lets it refuse on what it cannot see rather than grant on what it did not
 // read.
 func TestAThreadWithMoreRepliesThanOnePageSaysSo(t *testing.T) {
-	c, net := client(t, append(auth(far()), query(threadsPage(
+	c, net := client(t, query(threadsPage(
 		repliedThreadNode("a.go", true, commentNode("the finding", true, "NONE"), true),
-		false, "")))...)
+		false, "")))
 
 	threads, err := c.ReadAnsweredThreads(context.Background(), 7)
 	if err != nil {
@@ -90,7 +90,7 @@ func TestSubmittedReviewsCarryTheirCommitAndBody(t *testing.T) {
 		`{"body":"by the app","commit":{"oid":"abc"},"viewerDidAuthor":true},` +
 		`{"body":"by a person","commit":{"oid":"abc"},"viewerDidAuthor":false}` +
 		`]}}}}}`
-	c, net := client(t, append(auth(far()), query(page))...)
+	c, net := client(t, query(page))
 
 	reviews, err := c.ReadSubmittedReviews(context.Background(), 7)
 	if err != nil {

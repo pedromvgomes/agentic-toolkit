@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -16,9 +17,9 @@ const earlier = "fedcba9876543210fedcba9876543210fedcba98"
 
 // reviewAt builds a review this installation posted against one commit,
 // reading on from since when since is not empty.
-func reviewAt(at, since string, complete bool, findings ...reviewrun.MarkedFinding) githubapp.SubmittedReview {
+func reviewAt(at, since string, complete bool, findings ...reviewrun.MarkedFinding) github.SubmittedReview {
 	marker := reviewrun.ReviewMarker{Head: at, Since: since, Complete: complete, Findings: findings}
-	return githubapp.SubmittedReview{
+	return github.SubmittedReview{
 		CommitSHA: at,
 		Body:      "## Review by `agtk`\n\n" + marker.Render() + "\n",
 		ByViewer:  true,
@@ -26,12 +27,12 @@ func reviewAt(at, since string, complete bool, findings ...reviewrun.MarkedFindi
 }
 
 // answer is a reply from an account that can push that says what was done.
-func answer(body string) githubapp.ThreadReply {
-	return githubapp.ThreadReply{Body: body, AuthorAssociation: githubapp.AssociationOwner}
+func answer(body string) github.ThreadReply {
+	return github.ThreadReply{Body: body, AuthorAssociation: github.AssociationOwner}
 }
 
 // open is a thread left unresolved.
-func open(thread githubapp.AnsweredThread) githubapp.AnsweredThread {
+func open(thread github.AnsweredThread) github.AnsweredThread {
 	thread.Resolved = false
 	return thread
 }
@@ -40,7 +41,7 @@ func open(thread githubapp.AnsweredThread) githubapp.AnsweredThread {
 // whole change together with it. The chain walks back to the review that read
 // everything, newest first.
 func TestTheChainWalksBackToAReviewOfTheWholeChange(t *testing.T) {
-	chain, intact := reviewapprove.ReviewChain([]githubapp.SubmittedReview{
+	chain, intact := reviewapprove.ReviewChain([]github.SubmittedReview{
 		reviewAt(earlier, "", true),
 		reviewAt(head, earlier, true),
 	}, head)
@@ -54,7 +55,7 @@ func TestTheChainWalksBackToAReviewOfTheWholeChange(t *testing.T) {
 
 // Each ways a link can fail leaves part of the change read by nobody.
 func TestABrokenChainRefusesAndAsksForAFullReview(t *testing.T) {
-	cases := map[string][]githubapp.SubmittedReview{
+	cases := map[string][]github.SubmittedReview{
 		"the earlier review is missing": {
 			reviewAt(head, earlier, true),
 		},
@@ -63,7 +64,7 @@ func TestABrokenChainRefusesAndAsksForAFullReview(t *testing.T) {
 			reviewAt(head, earlier, true),
 		},
 		"the earlier review was not posted by this installation": {
-			func() githubapp.SubmittedReview {
+			func() github.SubmittedReview {
 				r := reviewAt(earlier, "", true)
 				r.ByViewer = false
 				return r
@@ -86,26 +87,26 @@ func TestABrokenChainRefusesAndAsksForAFullReview(t *testing.T) {
 // cleared only by a statement on its thread: an answer from somebody who can
 // push, and the thread resolved — or a false-positive marking.
 func TestACarriedFindingIsClearedByAnAnswerAndResolution(t *testing.T) {
-	reviews := []githubapp.SubmittedReview{
+	reviews := []github.SubmittedReview{
 		reviewAt(earlier, "", true, answerable(amber, review.SeverityAmber)),
 		reviewAt(head, earlier, true),
 	}
 	cases := []struct {
 		name    string
-		thread  githubapp.AnsweredThread
+		thread  github.AnsweredThread
 		refused bool
 	}{
 		{"answered and resolved", threadFor(amber, answer("fixed in abc123")), false},
 		{"marked a false positive", open(threadFor(amber, marking("intended"))), false},
 		{"answered and left open", open(threadFor(amber, answer("fixed in abc123"))), true},
 		{"resolved with no answer", threadFor(amber), true},
-		{"answered by somebody who cannot push", threadFor(amber, githubapp.ThreadReply{
+		{"answered by somebody who cannot push", threadFor(amber, github.ThreadReply{
 			Body: "fixed", AuthorAssociation: "CONTRIBUTOR",
 		}), true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			said := missing(gate(reviews, []githubapp.AnsweredThread{tc.thread}))
+			said := missing(gate(reviews, []github.AnsweredThread{tc.thread}))
 			carried := strings.Contains(said, "carried from the review of "+earlier)
 			if carried != tc.refused {
 				t.Fatalf("refused = %v, want %v:\n%s", carried, tc.refused, said)
@@ -118,11 +119,11 @@ func TestACarriedFindingIsClearedByAnAnswerAndResolution(t *testing.T) {
 // head's rule rather than the carried one: an answer and a resolution do not
 // clear a defect a review of this head still reports.
 func TestAFindingTheDeltaRepeatsIsHeldToTheHeadsRule(t *testing.T) {
-	reviews := []githubapp.SubmittedReview{
+	reviews := []github.SubmittedReview{
 		reviewAt(earlier, "", true, answerable(amber, review.SeverityAmber)),
 		reviewAt(head, earlier, true, answerable(amber, review.SeverityAmber)),
 	}
-	said := missing(gate(reviews, []githubapp.AnsweredThread{threadFor(amber, answer("fixed in abc123"))}))
+	said := missing(gate(reviews, []github.AnsweredThread{threadFor(amber, answer("fixed in abc123"))}))
 	if strings.Contains(said, "carried from") {
 		t.Errorf("a finding the head's review repeats is treated as carried:\n%s", said)
 	}
@@ -133,11 +134,11 @@ func TestAFindingTheDeltaRepeatsIsHeldToTheHeadsRule(t *testing.T) {
 
 // A carried remark obliges nothing, as it did when it was reported.
 func TestACarriedFindingBelowTheFloorBlocksNothing(t *testing.T) {
-	reviews := []githubapp.SubmittedReview{
+	reviews := []github.SubmittedReview{
 		reviewAt(earlier, "", true, answerable(green, review.SeverityGreen)),
 		reviewAt(head, earlier, true),
 	}
-	if refusals := gate(reviews, []githubapp.AnsweredThread{threadFor(green)}); len(refusals) != 0 {
+	if refusals := gate(reviews, []github.AnsweredThread{threadFor(green)}); len(refusals) != 0 {
 		t.Fatalf("a carried GREEN refused approval:\n%s", missing(refusals))
 	}
 }
@@ -146,7 +147,7 @@ func TestACarriedFindingBelowTheFloorBlocksNothing(t *testing.T) {
 // review can lift, because none reads the code it names unless that changed.
 func TestACarriedDeadlockAsksForAFullReview(t *testing.T) {
 	stuck := reviewrun.MarkedFinding{Fingerprint: red, Severity: review.SeverityRed, Injected: true}
-	reviews := []githubapp.SubmittedReview{
+	reviews := []github.SubmittedReview{
 		reviewAt(earlier, "", true, stuck),
 		reviewAt(head, earlier, true),
 	}
@@ -159,7 +160,7 @@ func TestACarriedDeadlockAsksForAFullReview(t *testing.T) {
 // A review that read the whole change is read exactly as before: the chain is
 // the review itself.
 func TestAFullReviewHasNoCarriedFindings(t *testing.T) {
-	reviews := []githubapp.SubmittedReview{
+	reviews := []github.SubmittedReview{
 		reviewAt(earlier, "", true, answerable(amber, review.SeverityAmber)),
 		reviewAt(head, "", true),
 	}
