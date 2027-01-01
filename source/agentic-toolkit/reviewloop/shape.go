@@ -384,14 +384,19 @@ func checkOpenShape(open obj) error {
 	return checkReviewedShape(open, "the open step")
 }
 
-// checkRejectedShape fails unless the rejected reports the open step holds
-// each have their head, time and errors, its locks are strings by name by
-// fingerprint, and its findings objects by fingerprint. A step none of whose
-// reports was rejected has none of these keys.
+// checkRejectedShape fails unless the rejected reports the open step holds are
+// at most MaxViolations, each with its head, time and errors, its locks are
+// strings by name by fingerprint, and its findings objects by fingerprint. A
+// step none of whose reports was rejected has none of these keys. The bound
+// matters because reading a ledger's status can cost requests per rejected
+// report, and a ledger is text others can write.
 func checkRejectedShape(open obj) error {
 	violations, err := ledgerdoc.Require(open, "violations", []string{ledgerdoc.KindList}, "the open step", true)
 	if err != nil {
 		return err
+	}
+	if count := len(ledgerdoc.AsList(violations)); count > MaxViolations {
+		return fmt.Errorf("the open step 'violations' holds %d, more than %d", count, MaxViolations)
 	}
 	for n, raw := range ledgerdoc.AsList(violations) {
 		where := fmt.Sprintf("violation %d", n)

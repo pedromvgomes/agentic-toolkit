@@ -20,11 +20,25 @@ func validLedger() obj {
 		"entries": []any{obj{"fingerprint": "fp", "outcome": "fixed", "dismissal_check": nil, "path": "a.go"}}}
 }
 
+// rejectedReports is n well-formed rejected reports of an open step.
+func rejectedReports(n int) []any {
+	reports := make([]any, n)
+	for i := range reports {
+		reports[i] = obj{"at": "t", "head": someCommit, "errors": []any{}}
+	}
+	return reports
+}
+
 // A ledger that parses with the wrong shape is as unreadable as one that does
 // not parse: each way it can be wrong is named, so the lost reason says what.
 func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 	if err := checkShape(validLedger()); err != nil {
 		t.Fatalf("a valid ledger was refused: %v", err)
+	}
+	full := validLedger()
+	full["open"].(obj)["violations"] = rejectedReports(MaxViolations)
+	if err := checkShape(full); err != nil {
+		t.Errorf("a ledger with %d rejected reports was refused: %v", MaxViolations, err)
 	}
 	for _, c := range []struct {
 		want   string
@@ -50,6 +64,9 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		}},
 		{"violation 0 'errors' is str", func(l obj) {
 			l["open"].(obj)["violations"] = []any{obj{"at": "t", "head": someCommit, "errors": "x"}}
+		}},
+		{"the open step 'violations' holds 4, more than 3", func(l obj) {
+			l["open"].(obj)["violations"] = rejectedReports(MaxViolations + 1)
 		}},
 		{"the open step 'locks' is list", func(l obj) { l["open"].(obj)["locks"] = []any{} }},
 		{"the lock of 'fp' is a str, not an object", func(l obj) { l["open"].(obj)["locks"] = obj{"fp": "RED"} }},
