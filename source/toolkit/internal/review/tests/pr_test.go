@@ -216,6 +216,7 @@ func TestAddedLinesDoesNotCountRemovedLinesAgainstThePostImage(t *testing.T) {
 // diff, which is the half a hand-written patch cannot check.
 func TestAddedLinesAtAgreesWithGit(t *testing.T) {
 	r := newRepo(t)
+	r.git("config", "color.diff", "always")
 	r.write("f.go", "package f\n\nfunc a() {}\nfunc b() {}\n")
 	base := r.commit("base")
 	r.write("f.go", "package f\n\nfunc a() {}\nfunc inserted() {}\nfunc b() {}\n")

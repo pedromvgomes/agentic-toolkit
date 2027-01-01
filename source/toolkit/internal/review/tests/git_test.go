@@ -17,6 +17,8 @@ func TestPatchParsingSurvivesTheInvokersGitConfig(t *testing.T) {
 		{"diff.noprefix", "true"},
 		{"diff.mnemonicPrefix", "true"},
 		{"core.quotePath", "true"},
+		{"color.ui", "always"},
+		{"color.diff", "always"},
 	} {
 		t.Run(cfg[0], func(t *testing.T) {
 			// Committed at the base and modified here: an untracked file is
@@ -34,6 +36,20 @@ func TestPatchParsingSurvivesTheInvokersGitConfig(t *testing.T) {
 				t.Errorf("%s=%s turned signal detection off; signals were %s", cfg[0], cfg[1], p.Signals)
 			}
 		})
+	}
+}
+
+func TestInterHunkContextDoesNotExtendChangedRegions(t *testing.T) {
+	r := newRepo(t)
+	r.write("worker.go", "package main\nvar a = 1\nvar b = 2\nvar c = 3\n")
+	base := r.commit("base")
+	r.git("config", "diff.interHunkContext", "1")
+	r.write("worker.go", "package main\nvar a = 4\nvar b = 2\nvar c = 5\n")
+
+	hunks := review.Hunks(mustPatch(t, r, base))
+	if len(hunks) != 2 || hunks[0].Start != 2 || hunks[1].Start != 4 ||
+		hunks[0].Length != 1 || hunks[1].Length != 1 {
+		t.Errorf("got hunks %v, want two single-line changes with line 3 left out", hunks)
 	}
 }
 

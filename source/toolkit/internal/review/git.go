@@ -121,9 +121,13 @@ func withoutLiteralPathspecs(env []string) []string {
 // silently off — a review reporting nothing rather than reporting that it
 // could not look. `core.quotePath=false` keeps non-ASCII paths unescaped, so a
 // file named in a language other than English is read rather than skipped.
+// Colour escapes hide the line prefixes the parsers read. Inter-hunk
+// context would include unchanged lines in the ranges sent to git log -L
+// even when the caller requests zero lines of context.
 var diffArgs = []string{
 	"-c", "core.quotePath=false",
-	"diff", "-M", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+	"diff", "-M", "--no-ext-diff", "--no-color", "--inter-hunk-context=0",
+	"--src-prefix=a/", "--dst-prefix=b/",
 }
 
 // DiffFile is one file's line counts in a change, before any judgement about
