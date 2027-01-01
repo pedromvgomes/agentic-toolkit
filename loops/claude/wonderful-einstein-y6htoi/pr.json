@@ -1,0 +1,17 @@
+{
+  "branch": "claude/wonderful-einstein-y6htoi",
+  "created": "2027-01-01T02:36:33Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "151125a292109caf9f297323edf991cd935a09e4",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-01T02:36:33Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
