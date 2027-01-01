@@ -1,17 +1,145 @@
 {
   "branch": "claude/affectionate-faraday-bcjsx5",
   "created": "2027-01-01T13:07:58Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/reviewloop/ledger.go:363-377",
+        "source/agentic-toolkit/reviewloop/state.go:466-486",
+        "source/agentic-toolkit/github/commits.go:119-129",
+        "source/agentic-toolkit/githubhistory/githubhistory.go:124-126"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 66,
+        "failure_scenario": "The pr phase's first pass is open at commit S and holds one rejected report at commit V; no step is recorded yet. The branch is then force-pushed to an unrelated (orphan) history O. Entry point: githubhistory.Status, the library's public API for the Factory's server (no in-tree production caller). Read: rewritten() returns \"\" because the open step has violations. State -> Rejected -> missingCommits(S, violations): IsAncestor(S, O) gets GitHub's 404 \"No common ancestor\", which ReadIsAncestor answers as false; ResolveCommit(S) is held, since GitHub keeps force-pushed commits; then CommitsBetween(O, S) gets the same 404 and returns ErrNotFound, so Status returns an error on every call. In a clone, `git rev-list O..S` lists S's commits and `loop status` prints `rejected`. TestAClonesHistoryAndGitHubsGiveTheSameState covers an unrelated history only with a recorded step (ledger lost), so it does not exercise this.",
+        "fingerprint": "b4001f2178a6",
+        "issue": "CommitsBetween fails for two commits with no common ancestor, but the rules in reviewloop.missingCommits call CommitsBetween(current, head) exactly when head is NOT in the branch's history, which includes that case. githubhistory.Status then returns a permanent error for a phase that agtk, reading the same ledger through git, reports as `rejected` with its missing commits. The Factory's server never gets a next step for that pull request and cannot tell it needs its owner, which contradicts the package's contract that it reads the state \"as agtk reads it from\" a clone.",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/githubhistory/githubhistory.go",
+        "root": 5116684504,
+        "severity": "AMBER",
+        "start_line": 62,
+        "suggestion": "**Fails when:** The pr phase's first pass is open at commit S and holds one rejected report at commit V; no step is recorded yet. The branch is then force-pushed to an unrelated (orphan) history O. Entry point: githubhistory.Status, the library's public API for the Factory's server (no in-tree production caller). Read: rewritten() returns \"\" because the open step has violations. State -> Rejected -> missingCommits(S, violations): IsAncestor(S, O) gets GitHub's 404 \"No common ancestor\", which ReadIsAncestor answers as false; ResolveCommit(S) is held, since GitHub keeps force-pushed commits; then CommitsBetween(O, S) gets the same 404 and returns ErrNotFound, so Status returns an error on every call. In a clone, `git rev-list O..S` lists S's commits and `loop status` prints `rejected`. TestAClonesHistoryAndGitHubsGiveTheSameState covers an unrelated history only with a recorded step (ledger lost), so it does not exercise this."
+      },
+      "fingerprint": "b4001f2178a6",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 62,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "the first pass is open with a rejected report and no step recorded",
+          "line": "source/agentic-toolkit/reviewloop/ledger.go:367"
+        },
+        {
+          "condition": "the branch is force-pushed to a history with no common ancestor",
+          "line": "source/agentic-toolkit/github/commits.go:101"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/agentic-toolkit/githubhistory/githubhistory.go",
+      "reachable_by": null,
+      "reason": "It needs a first pass left open with a rejected report and a force-push to an unrelated history at once, and the result is a returned error, never a wrong next step.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "52f68db1ae460b66565539ba0452fa1858b1c851",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/reviewloop/state.go:295-303"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 1,
+        "failure_scenario": "A pull request's pr phase is clean at head C with passes below max, then its branch is updated by merging a busy default branch that brings in more than 4000 commits. The Factory's server calls githubhistory.Status (public API; no in-tree production caller). Read finds C in the history, State reaches `current != cleanAt`, and CommitsBetween(C, head) makes 40 requests and fails with \"did not end after 40 pages of 100\". Status errors on every poll although the answer, `review` from base C, needs none of the commits. With fewer commits it succeeds, but spends one request per 100 commits on each poll and throws the result away.",
+        "fingerprint": "82d9fca79ff2",
+        "issue": "When a clean phase's head has moved, State lists every commit since the clean head before checking the cap, and uses the list only in the `capped` branch. In the usual `review` branch it is discarded. Against a clone this is one local rev-list. Through the new GitHub History it is up to 40 sequential comparison requests, the first carrying up to 300 files' patches, on every Status call. It also makes the answer depend on a list it does not need: past 40 pages of 100 commits ReadCommitsBetween returns an error, so a phase that should answer `review` gets no state at all.",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/reviewloop/state.go",
+        "root": 5116684536,
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "**Fails when:** A pull request's pr phase is clean at head C with passes below max, then its branch is updated by merging a busy default branch that brings in more than 4000 commits. The Factory's server calls githubhistory.Status (public API; no in-tree production caller). Read finds C in the history, State reaches `current != cleanAt`, and CommitsBetween(C, head) makes 40 requests and fails with \"did not end after 40 pages of 100\". Status errors on every poll although the answer, `review` from base C, needs none of the commits. With fewer commits it succeeds, but spends one request per 100 commits on each poll and throws the result away."
+      },
+      "fingerprint": "82d9fca79ff2",
+      "fix_files": [
+        "source/agentic-toolkit/reviewloop/state.go",
+        "source/agentic-toolkit/reviewloop/read_test.go",
+        "source/agentic-toolkit/githubhistory/githubhistory_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "The Factory's server spends discarded requests on a reopened phase and gets no state past 4000 commits.",
+      "needs": [
+        {
+          "condition": "for the outright error, more than 4000 commits between the clean head and the branch head",
+          "line": "source/agentic-toolkit/github/commits.go:147"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/agentic-toolkit/reviewloop/state.go",
+      "reachable_by": "source/agentic-toolkit/githubhistory/githubhistory.go:103",
+      "reason": "The commits were listed before the cap was checked, though only the capped answer uses them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "read_test.go (review below the cap without asking for commits)",
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "7631300a6059e5f55b9644b8f3360526349fc855",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-01T13:07:58Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "cd6266c5f8afa730cda810a827add2e0a2b37b1a",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "52f68db1ae460b66565539ba0452fa1858b1c851"
+      ],
+      "fingerprints": [
+        "82d9fca79ff2",
+        "b4001f2178a6"
+      ],
+      "head_after": "52f68db1ae460b66565539ba0452fa1858b1c851",
+      "head_before": "7631300a6059e5f55b9644b8f3360526349fc855",
+      "pass": 1,
+      "recorded": "2027-01-01T13:15:51Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
