@@ -54,9 +54,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:secret-handling",
+      "check_reason": "the file is generated and toleo has no setting for it",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "docs/THREAT_MODEL.md:122-123",
@@ -103,9 +104,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "plain toleo init writes only ignored files and never starts the go command",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         ".gitignore:29-30",
@@ -200,13 +202,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "f06bff8fe8859a2fadd99fe13cfa176de7b817ff",
-    "pass": 2,
-    "review_base": null,
-    "started": "2027-01-01T02:45:16Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "efe7e2b1b6ecc93339fc52550699e0fbcc0afec4",
   "phase": "pr",
   "steps": [
@@ -236,6 +232,20 @@
       "pass": 2,
       "recorded": "2027-01-01T02:45:13Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "2940743f936a",
+        "c7096b6d7cfa"
+      ],
+      "head_after": "f06bff8fe8859a2fadd99fe13cfa176de7b817ff",
+      "head_before": "f06bff8fe8859a2fadd99fe13cfa176de7b817ff",
+      "pass": 2,
+      "recorded": "2027-01-01T02:46:16Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
