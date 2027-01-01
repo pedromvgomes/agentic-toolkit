@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -294,6 +296,38 @@ func TestAnAnswerTheQuestionDoesNotOfferHidesTheOlderOne(t *testing.T) {
 	a.reply("owner", "agtk: stop", 1)
 	a.reply("owner", "agtk: more", 2)
 	a.wantUntouched("a newer answer not offered", a.apply())
+}
+
+// failsFirst answers 502 to the first request for path, and passes every other on.
+type failsFirst struct {
+	asked
+	path   string
+	failed *bool
+}
+
+func (f failsFirst) Do(req *http.Request) (*http.Response, error) {
+	if !*f.failed && strings.HasSuffix(req.URL.Path, f.path) {
+		*f.failed = true
+		return &http.Response{StatusCode: http.StatusBadGateway, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
+	}
+	return f.asked.Do(req)
+}
+
+// An older answer is one its writer replaced, so a read that fails for the newer
+// reply does not let a second read count the older.
+func TestAWithdrawnAnswerIsNotAppliedWhenAPermissionReadFails(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, askedInjection)
+	a.reply("owner", "agtk: cleared", 1)
+	a.reply("owner", "agtk: stop", 2)
+	seam := a.seam()
+	failed := false
+	seam.doer = failsFirst{a, "/collaborators/owner/permission", &failed}
+	out, err := a.answersWith(true, seam)
+	if err != nil || !failed || !strings.Contains(out, "no answer yet: "+a.id) {
+		t.Errorf("failed %v, %v:\n%s", failed, err, out)
+	}
+	a.wantUntouched("a failed permission read", out)
 }
 
 func TestATokenAloneAppliesAnAnswer(t *testing.T) {

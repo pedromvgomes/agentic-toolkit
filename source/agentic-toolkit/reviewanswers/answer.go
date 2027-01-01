@@ -42,10 +42,11 @@ type PermissionReader interface {
 }
 
 // ReadPermissionsOnce is perms asked once for each account, so that the number of
-// replies an account writes does not set the number of requests. It keeps a
-// permission and ErrNotFound; any other error is no answer, and the account is asked
-// about again. It keeps them for as long as it is used, so one command or approval
-// takes its own. It is not safe for concurrent use.
+// replies an account writes does not set the number of requests. It keeps whatever
+// the read gave, a failure included: a read that fails for an account's newer reply
+// and succeeds for its older one would count an answer the account has replaced. It
+// keeps them for as long as it is used, so one command or approval takes its own,
+// and the next reads afresh. It is not safe for concurrent use.
 func ReadPermissionsOnce(perms PermissionReader) PermissionReader {
 	return &permissionMemo{perms: perms, seen: map[string]permissionAnswer{}}
 }
@@ -55,7 +56,8 @@ type permissionMemo struct {
 	seen  map[string]permissionAnswer
 }
 
-// permissionAnswer is a permission, or the ErrNotFound given for one.
+// permissionAnswer is what one read of a permission gave: the permission, or the
+// error in place of it.
 type permissionAnswer struct {
 	perm github.Permission
 	err  error
@@ -67,9 +69,7 @@ func (m *permissionMemo) ReadPermission(ctx context.Context, login string) (gith
 		return a.perm, a.err
 	}
 	perm, err := m.perms.ReadPermission(ctx, login)
-	if err == nil || errors.Is(err, github.ErrNotFound) {
-		m.seen[key] = permissionAnswer{perm, err}
-	}
+	m.seen[key] = permissionAnswer{perm, err}
 	return perm, err
 }
 

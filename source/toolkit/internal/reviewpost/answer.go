@@ -21,7 +21,8 @@ type Decision struct {
 //
 // An answer the ledger does not take is an error, returned with every decision up to
 // that one. A reply whose author's access could not be read is among its decision's
-// Refused, and the answer before it stands.
+// Refused. No answer of that account counts, and an older one of another account
+// stands.
 func DecideAnswers(ctx context.Context, ledger *reviewloop.Ledger, asking reviewanswers.Asking, threads []github.CommentThread, perms reviewanswers.PermissionReader) (decisions []Decision, waiting bool, err error) {
 	// The error repeats what the decisions' Refused say, which the caller prints.
 	decided, waiting, _ := reviewanswers.Decide(ctx, ledger, asking, threads, perms)

@@ -3,7 +3,6 @@ package tests
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -97,8 +96,7 @@ func TestTheNewestAnswerOfAnAccountThatCanPushCounts(t *testing.T) {
 	}
 }
 
-// flaky fails the first read of each account and then answers as access does, or
-// with a 404 for an account access does not name.
+// flaky fails the first read of each account and then answers as access does.
 type flaky struct {
 	access
 	reads map[string]int
@@ -110,33 +108,27 @@ func (f flaky) ReadPermission(ctx context.Context, login string) (github.Permiss
 	if f.reads[login] == 1 {
 		return github.Permission{}, errors.New("GitHub is down")
 	}
-	if _, ok := f.access[login]; !ok {
-		return github.Permission{}, fmt.Errorf("%w: %s", github.ErrNotFound, login)
-	}
 	return f.access.ReadPermission(ctx, login)
 }
 
-// An answer about an account is kept, a 404 included, and a failed read is not one.
-func TestAnAccountsPermissionIsReadUntilItIsAnswered(t *testing.T) {
-	who := flaky{access{"reader": "read"}, map[string]int{}}
+// A failed read is kept too, so no reply of that account is judged by a later one.
+func TestAFailedPermissionReadRefusesEveryReplyOfTheAccount(t *testing.T) {
+	who := flaky{access{"owner": "admin"}, map[string]int{}}
 	perms := reviewanswers.ReadPermissionsOnce(who)
-	for _, login := range []string{"reader", "stranger"} {
-		var replies []github.ThreadReply
-		for range 50 {
-			replies = append(replies, github.ThreadReply{Author: login, Body: "agtk: stop"}, github.ThreadReply{Author: strings.ToUpper(login), Body: "agtk: stop"})
-		}
-		replies = append(replies, github.ThreadReply{Author: login, Body: "agtk: stop"})
-		_, refused := reviewanswers.ReadAnswer(context.Background(), []string{reviewanswers.OptionStop}, replies, "review-app", perms)
-		if who.reads[login] != 2 {
-			t.Errorf("%s: %d reads, want the failed one and the one that was answered", login, who.reads[login])
-		}
-		if len(refused) != 101 || refused[0].Unreadable == nil {
-			t.Fatalf("%s: refused %d replies, the first with %v", login, len(refused), refused[0].Unreadable)
-		}
-		for _, r := range refused[1:] {
-			if r.Unreadable != nil || !strings.Contains(r.Reason, "cannot push") {
-				t.Fatalf("%s: a kept answer reads as %+v", login, r)
-			}
+	var replies []github.ThreadReply
+	for range 50 {
+		replies = append(replies, github.ThreadReply{Author: "owner", Body: "agtk: stop"}, github.ThreadReply{Author: "OWNER", Body: "agtk: stop"})
+	}
+	answer, refused := reviewanswers.ReadAnswer(context.Background(), []string{reviewanswers.OptionStop}, replies, "review-app", perms)
+	if who.reads["owner"] != 1 {
+		t.Errorf("%d reads, want one", who.reads["owner"])
+	}
+	if answer != nil || len(refused) != len(replies) {
+		t.Fatalf("answered %+v, refused %d replies", answer, len(refused))
+	}
+	for _, r := range refused {
+		if r.Unreadable == nil {
+			t.Fatalf("refused as %+v, want unreadable", r)
 		}
 	}
 }
