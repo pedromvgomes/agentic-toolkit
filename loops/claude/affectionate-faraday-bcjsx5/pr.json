@@ -6,9 +6,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs an open refused report and a force-push to an unrelated root; the result is a returned error.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/agentic-toolkit/reviewloop/ledger.go:363-377",
@@ -177,9 +178,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
-      "commit": null,
+      "check_reason": "An open question counts as answered whenever the token's own account spoke last, so only a token without contents access remains and the harm is silent.",
+      "commit": "cc3fe510d82114d892e901651725723a429a242a",
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/agentic-toolkit/prwait/prwait.go:700-714",
@@ -221,23 +223,24 @@
       "not_worth_because": null,
       "not_worth_fixing": true,
       "origin": "preexisting",
-      "outcome": "dismissed",
+      "outcome": "fixed",
       "pass": 2,
       "path": "source/agentic-toolkit/prwait/questions.go",
       "reachable_by": null,
       "reason": "A wrong clean verdict needs a token without the documented contents access and an open question's thread that does not already hold the wait.",
       "risk": null,
       "severity": "AMBER",
-      "test": null,
+      "test": "TestALoopAskedNothingOnlyWhereItHasNoState",
       "tracked": null
     },
     {
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs an open refused report and a force-push to an unrelated root; the result is a returned error.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/agentic-toolkit/reviewloop/ledger.go:363-377",
@@ -349,9 +352,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs an open refused report and a force-push to an unrelated root; the result is a returned error.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/agentic-toolkit/reviewloop/ledger.go:369-381",
@@ -421,13 +425,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "0c20301b264cab01c238f5260977adac680df759",
-    "pass": 3,
-    "review_base": null,
-    "started": "2027-01-01T13:42:11Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "cd6266c5f8afa730cda810a827add2e0a2b37b1a",
   "phase": "pr",
   "steps": [
@@ -483,6 +481,23 @@
       "pass": 3,
       "recorded": "2027-01-01T13:42:05Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "cc3fe510d82114d892e901651725723a429a242a"
+      ],
+      "fingerprints": [
+        "37ce853233cc",
+        "b4001f2178a6",
+        "eb840998e93b"
+      ],
+      "head_after": "cc3fe510d82114d892e901651725723a429a242a",
+      "head_before": "0c20301b264cab01c238f5260977adac680df759",
+      "pass": 3,
+      "recorded": "2027-01-01T13:50:45Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
