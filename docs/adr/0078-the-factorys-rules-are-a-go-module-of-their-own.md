@@ -8,7 +8,7 @@ The Factory's server is written in Go and has to answer what `agtk` answers, wit
 ## Decision
 
 **The rules the server needs live once, in a second Go module in this repository**,
-`go.vipengele.org/agentic-toolkit`, in `source/agentic-toolkit/`. go-vanity serves the path. The
+`go.pedromvgomes.dev/agentic-toolkit`, in `source/agentic-toolkit/`. go-vanity serves the path. The
 code moves there from `agtk`'s module, and `agtk` imports it.
 
 **toleo releases it beside `agtk`,** on its own version, with tags

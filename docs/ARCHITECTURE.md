@@ -15,7 +15,7 @@ most often used with.
 ## Code map
 
 There are two Go modules. `source/toolkit/` is `agtk`; packages below are in its `internal/`.
-`source/agentic-toolkit/` is the library, `go.vipengele.org/agentic-toolkit`: the Factory's rules that
+`source/agentic-toolkit/` is the library, `go.pedromvgomes.dev/agentic-toolkit`: the Factory's rules that
 `agtk` and the Factory's server share, public because no other module can import an `internal/` package.
 `agtk` may depend on the library, never the reverse. The two are versioned and released apart, and build
 together through the `go.work` that `toleo init` generates. (ADR 0078)
