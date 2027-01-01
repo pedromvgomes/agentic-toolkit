@@ -36,7 +36,7 @@ subdirectory only when the declared path is the repo root plus that subdirectory
 declared path short is what stops every import repeating `source/toolkit`, and `agtk` is a
 binary rather than a library, so nothing is given up: every package of its module is `internal/`, and
 its release tags stay plain semver instead of needing a `source/toolkit/` prefix. The Go code other
-programs import is a second module, `go.vipengele.org/agentic-toolkit`, in `source/agentic-toolkit/`.
+programs import is a second module, `go.pedromvgomes.dev/agentic-toolkit`, in `source/agentic-toolkit/`.
 
 ## What you get
 

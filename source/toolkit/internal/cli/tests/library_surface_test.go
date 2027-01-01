@@ -17,7 +17,7 @@ import (
 const libraryDir = "source/agentic-toolkit"
 
 // libraryModule is the library's module path.
-const libraryModule = "go.vipengele.org/agentic-toolkit"
+const libraryModule = "go.pedromvgomes.dev/agentic-toolkit"
 
 // shippedGoDirs hold the Go code the agtk binary is built from: its own
 // packages and the library's.
@@ -166,8 +166,8 @@ func TestTheLibraryGuardAcceptsAllowedImports(t *testing.T) {
 		"strconv"
 		"strings"
 
-		_ "go.vipengele.org/agentic-toolkit"
-		_ "go.vipengele.org/agentic-toolkit/sub"
+		_ "go.pedromvgomes.dev/agentic-toolkit"
+		_ "go.pedromvgomes.dev/agentic-toolkit/sub"
 	); var _ = fmt.Sprintf("")`
 	if offences := libraryOffences(parseLibrarySource(t, src)); len(offences) != 0 {
 		t.Errorf("offences found in allowed source: %v", offences)
