@@ -200,13 +200,16 @@ func (lp *loop) beginLedger(b BeginOptions) (*Ledger, obj, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := h.current(); err != nil {
-		return nil, nil, err
-	}
 	if err := h.lock(); err != nil {
 		return nil, nil, err
 	}
 	ledger, extra, err := readForBegin(lp.git, b, h, branch)
+	if err == nil {
+		// The home keeps the first head it is asked for, so asking before the ledger
+		// is read judges a step another clone recorded in between against a head
+		// older than it, and replaces its ledger as lost.
+		err = h.current()
+	}
 	if err != nil {
 		h.release()
 		return nil, nil, err
