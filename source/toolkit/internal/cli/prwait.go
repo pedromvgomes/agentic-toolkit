@@ -12,9 +12,8 @@ import (
 	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.pedromvgomes.dev/agentic-toolkit/prwait"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
 	"go.vipengele.org/cli/spec"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 )
 
 // exitCodeError ends the command with code. When err is set it is printed
@@ -259,7 +258,7 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
 		Questions: func(pr github.PullRequest) ([]prwait.Question, error) {
-			return prwait.LoopQuestions(ctx, reader, pr, loopstate.Branch, loopstate.Path(pr.HeadRef))
+			return prwait.LoopQuestions(ctx, reader, pr, reviewloop.StateBranch, reviewloop.StatePath(pr.HeadRef))
 		},
 		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})
