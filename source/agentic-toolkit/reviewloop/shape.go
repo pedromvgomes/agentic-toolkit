@@ -20,6 +20,11 @@ var fingerprint = regexp.MustCompile(`^[0-9a-f]{12}$`)
 // answerOptions is every option a question may offer.
 var answerOptions = []string{AnswerDefer, AnswerDirect, AnswerMore, AnswerCleared, AnswerStop}
 
+// maxEntries is the most entries a ledger holds, and the most findings a
+// review's lands_on names. What judges a ledger compares them pair by pair, and
+// a ledger is text others can write.
+const maxEntries = 1000
+
 // requireCommits fails unless each of keys in container is a commit's full
 // object id. An optional one may also be absent or null, which is how a ledger
 // stores that there is no commit. A ledger is text others can write, and its
@@ -107,6 +112,9 @@ func checkShape(doc any) error {
 	entries, err := ledgerdoc.Require(ledger, "entries", []string{ledgerdoc.KindList}, "the ledger", false)
 	if err != nil {
 		return err
+	}
+	if count := len(entries.([]any)); count > maxEntries {
+		return fmt.Errorf("the ledger 'entries' holds %d, more than %d", count, maxEntries)
 	}
 	for n, raw := range entries.([]any) {
 		if err := checkEntryShape(n, raw); err != nil {
@@ -477,6 +485,9 @@ func checkReviewedShape(step obj, where string) error {
 	lands, err := ledgerdoc.Require(reviewed, "lands_on", []string{ledgerdoc.KindDict}, where, true)
 	if err != nil || lands == nil {
 		return err
+	}
+	if count := len(lands.(obj)); count > maxEntries {
+		return fmt.Errorf("%s 'lands_on' holds %d, more than %d", where, count, maxEntries)
 	}
 	for fp := range lands.(obj) {
 		if err := checkLandingShape(lands.(obj), fp, where); err != nil {

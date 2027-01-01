@@ -29,6 +29,8 @@ const (
 	// most passes any phase takes, so a phase begun at the ceiling has no raise
 	// left to it.
 	RaiseCeiling = Cap
+	// maxBytes is the most text a ledger is decoded from.
+	maxBytes = 16 << 20
 )
 
 // Steps are the steps a phase opens: a pass, or the Dismissal check.
@@ -111,6 +113,9 @@ func Read(data []byte, history History) (l *Ledger, lost string, err error) {
 
 // Parse is the document data holds, and an error when it is no ledger.
 func Parse(data []byte) (ledgerdoc.Obj, error) {
+	if len(data) > maxBytes {
+		return nil, fmt.Errorf("the ledger is %d bytes, more than %d", len(data), maxBytes)
+	}
 	doc, err := ledgerdoc.ParseJSON(data)
 	if err != nil {
 		return nil, err

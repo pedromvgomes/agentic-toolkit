@@ -1,6 +1,9 @@
 package reviewloop
 
 import (
+	"bytes"
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,6 +21,24 @@ func validLedger() obj {
 		"steps": []any{obj{"step": "pass", "pass": 1, "head_before": someCommit, "head_after": someCommit,
 			"commits": []any{}, "unfixed": []any{}}},
 		"entries": []any{obj{"fingerprint": "fp", "outcome": "fixed", "dismissal_check": nil, "path": "a.go"}}}
+}
+
+// entries is n well-formed entries.
+func entries(n int) []any {
+	list := make([]any, n)
+	for i := range list {
+		list[i] = obj{"fingerprint": "fp", "outcome": "fixed", "dismissal_check": nil}
+	}
+	return list
+}
+
+// landings is a lands_on naming n findings.
+func landings(n int) obj {
+	lands := obj{}
+	for i := range n {
+		lands[strconv.Itoa(i)] = obj{"commit": someCommit, "fingerprints": []any{}}
+	}
+	return lands
 }
 
 // rejectedReports is n well-formed rejected reports of an open step.
@@ -148,6 +169,50 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 	}
 	if err := checkShape([]any{}); err == nil || !strings.Contains(err.Error(), "the ledger is a list, not an object") {
 		t.Errorf("checkShape of a list = %v", err)
+	}
+}
+
+// Judging a ledger compares its findings pair by pair, so one with more of
+// them, or more text, than the bounds allow is unreadable.
+func TestALedgerPastItsBoundsIsUnreadable(t *testing.T) {
+	withLandings := func(n int) obj {
+		l := validLedger()
+		l["open"].(obj)["reviewed"] = obj{"head": someCommit, "at": "t", "available": true, "already_reviewed": false,
+			"cost_usd": 0, "scope": "", "lands_on": landings(n)}
+		return l
+	}
+	withEntries := func(n int) obj {
+		l := validLedger()
+		l["entries"] = entries(n)
+		return l
+	}
+	for _, c := range []struct {
+		ledger obj
+		want   string
+	}{
+		{withEntries(maxEntries + 1), "the ledger 'entries' holds 1001, more than 1000"},
+		{withLandings(maxEntries + 1), "the open step review 'lands_on' holds 1001, more than 1000"},
+	} {
+		if err := checkShape(c.ledger); err == nil || err.Error() != c.want {
+			t.Errorf("checkShape = %v, want %q", err, c.want)
+		}
+	}
+	for _, l := range []obj{withEntries(maxEntries), withLandings(maxEntries)} {
+		if err := checkShape(l); err != nil {
+			t.Errorf("a ledger at a bound was refused: %v", err)
+		}
+	}
+	data, err := json.Marshal(validLedger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := append(data, bytes.Repeat([]byte(" "), maxBytes-len(data))...)
+	if _, err := Parse(padded); err != nil {
+		t.Errorf("a ledger of %d bytes was refused: %v", len(padded), err)
+	}
+	want := "the ledger is 16777217 bytes, more than 16777216"
+	if _, err := Parse(append(padded, ' ')); err == nil || err.Error() != want {
+		t.Errorf("Parse = %v, want %q", err, want)
 	}
 }
 
