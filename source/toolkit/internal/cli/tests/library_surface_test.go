@@ -16,12 +16,8 @@ import (
 // libraryDir is the library module's root, as a path from the repo root.
 const libraryDir = "source/agentic-toolkit"
 
-// libraryModule is the library's module path, and agtkModule the one it must
-// not depend on.
-const (
-	libraryModule = "go.vipengele.org/agentic-toolkit"
-	agtkModule    = "github.com/pedromvgomes/agentic-toolkit"
-)
+// libraryModule is the library's module path.
+const libraryModule = "go.vipengele.org/agentic-toolkit"
 
 // shippedGoDirs hold the Go code the agtk binary is built from: its own
 // packages and the library's.
@@ -37,17 +33,20 @@ func walkShippedGo(repo string, fn filepath.WalkFunc) error {
 	return nil
 }
 
-// libraryBannedImports are the packages that read the environment or a file,
-// start a program or print. The errors a library needs from os are in io/fs.
-var libraryBannedImports = []string{
-	"os", "os/exec", "os/user", "io/ioutil", "syscall", "log", "log/slog", "golang.org/x/sys",
+// libraryAllowedImports are the packages outside its own module that the
+// library may import: none reaches the environment or the disk merely by being
+// imported. Adding one is a deliberate edit, and one holding functions that read
+// or print needs them listed in libraryBannedCalls.
+var libraryAllowedImports = []string{
+	"context", "errors", "fmt", "io", "io/fs", "path", "path/filepath", "slices", "sort", "strconv", "strings", "time",
 }
 
-// libraryBannedCalls are the functions that print, or read the terminal or the
-// filesystem, in packages the library may otherwise use.
+// libraryBannedCalls are the functions in allowed packages that print, or read
+// the terminal, the environment or the filesystem.
 var libraryBannedCalls = map[string][]string{
 	"fmt":           {"Print", "Printf", "Println", "Scan", "Scanf", "Scanln"},
 	"path/filepath": {"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"},
+	"time":          {"LoadLocation"},
 }
 
 // libraryOffences returns what f does that the library may not. It judges the
@@ -57,10 +56,7 @@ func libraryOffences(f *ast.File) []string {
 	locals := map[string][]string{}
 	for _, imp := range f.Imports {
 		path, _ := strconv.Unquote(imp.Path.Value)
-		if path == agtkModule || strings.HasPrefix(path, agtkModule+"/") {
-			offences = append(offences, "imports agtk's "+path)
-		}
-		if slices.Contains(libraryBannedImports, path) || strings.HasPrefix(path, "golang.org/x/sys/") {
+		if !slices.Contains(libraryAllowedImports, path) && path != libraryModule && !strings.HasPrefix(path, libraryModule+"/") {
 			offences = append(offences, "imports "+path)
 		}
 		banned, ok := libraryBannedCalls[path]
@@ -141,13 +137,51 @@ func TestTheLibraryGuardRecognisesEachOffence(t *testing.T) {
 		`import "log"; func f() { log.Print() }`,
 		`import "log/slog"; func f() { slog.Info("") }`,
 		`func f() { println() }`,
+		`import "net/http"; var _, _ = http.Get("u")`,
+		`import "text/template"; var _, _ = template.ParseFiles("f")`,
+		`import "html/template"; var _, _ = template.ParseFiles("f")`,
+		`import "archive/zip"; var _, _ = zip.OpenReader("f")`,
+		`import "crypto/tls"; var _, _ = tls.LoadX509KeyPair("c", "k")`,
+		`import "go/parser"; var _, _ = parser.ParseFile(nil, "f", nil, 0)`,
+		`import "plugin"; var _, _ = plugin.Open("f")`,
+		`import "time"; var _, _ = time.LoadLocation("Europe/Lisbon")`,
 	} {
-		f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x; "+src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatalf("parse %s: %v", src, err)
-		}
-		if len(libraryOffences(f)) == 0 {
+		if len(libraryOffences(parseLibrarySource(t, src))) == 0 {
 			t.Errorf("no offence found in %s", src)
 		}
 	}
+}
+
+// What the library may do is not an offence: the allowed packages and its own.
+func TestTheLibraryGuardAcceptsAllowedImports(t *testing.T) {
+	src := `import (
+		"context"
+		"errors"
+		"fmt"
+		"io"
+		"io/fs"
+		"path"
+		"path/filepath"
+		"slices"
+		"sort"
+		"strconv"
+		"strings"
+		"time"
+
+		_ "go.vipengele.org/agentic-toolkit"
+		_ "go.vipengele.org/agentic-toolkit/sub"
+	); var _ = fmt.Sprintf("")`
+	if offences := libraryOffences(parseLibrarySource(t, src)); len(offences) != 0 {
+		t.Errorf("offences found in allowed source: %v", offences)
+	}
+}
+
+// parseLibrarySource parses src as the body of a Go file.
+func parseLibrarySource(t *testing.T, src string) *ast.File {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x; "+src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parse %s: %v", src, err)
+	}
+	return f
 }
