@@ -1,0 +1,17 @@
+{
+  "branch": "claude/determined-hamilton-zzkhav",
+  "created": "2027-01-01T01:10:47Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "51e76a5b52e38d863925659612e2b0b93a16996d",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-01T01:10:47Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
