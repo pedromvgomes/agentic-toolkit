@@ -1,7 +1,6 @@
 description: |
-  Default toolkit stack — the feature flow (plan a request on opus into an Initiative whose
-  Features are written in full with mockups, detail every item of a Feature on opus, implement
-  each verified item on sonnet, review in a capped loop, open the PR and loop its review too), the workflow-agnostic skills around it, the plan-approval
+  Default toolkit stack — the feature flow, from the feature-flow stack this extends, the
+  workflow-agnostic skills around it, the plan-approval
   instruction, the caller-named-tools instruction, under which a session sends its questions and
   final report through the tools its caller names, and the session agents. The skills only some repos want (merge-dependabot and the
   upstream skill-creator) come from the maintenance stack, which this one does not extend. The memory store and everything that reads it come from the memory stack
@@ -14,15 +13,12 @@ description: |
   A repo states its own trust, architecture and design rules in docs/THREAT_MODEL.md,
   docs/ARCHITECTURE.md and DESIGN.md. The repository-documents instruction says when a session
   reads each, a review note per document has reviewers read the base branch's copy, and the
-  write-threat-model, write-architecture and write-design skills write them. A repo without
-  one of them is unaffected.
+  write-threat-model, write-architecture and write-design skills of the feature-flow stack
+  write them. A repo without one of them is unaffected.
 
   A session-start hook sets git's identity and commit signing from the AGTK_GH_USER,
   AGTK_GH_EMAIL and AGTK_SIGNING_KEY_B64 variables. It does nothing unless one of them is set.
   It renders nothing: the setup script's render is the only one.
-
-  It sets the session's default model to sonnet, because the implementing half of the flow is
-  meant to land there and only the planning commands' own frontmatter raises a session above it.
 extends:
   # The memory store and its tooling. Extended rather than listed so a repo can
   # adopt memory on its own, and so the grants those definitions need travel
@@ -33,45 +29,14 @@ extends:
   # Extended rather than listed so a repo can adopt the instruction and the output style on
   # their own.
   - ./lean.yaml
+  # Extended rather than listed so a repo can adopt the flow without the rest of this stack.
+  - ./feature-flow.yaml
 skills:
   - agents-md-creator
-  - settle-decisions
-  - panel-code-review
-  - pr-review-resolver
   - tdd-bugfix
   - using-agentic-toolkit
   - wrap-session
-  # The feature flow. Each is usable on its own — a backlog item written by
-  # hand, a review loop over any branch, shipping any finished branch — so they
-  # are listed as skills rather than hidden behind the command that chains them.
-  - write-feature
-  - detail-backlog-item
-  # Whether an Initiative, Feature or item earns a diagram, and the parse and
-  # render checks one passes before it stays in the issue.
-  - issue-diagrams
-  - implement-backlog-item
-  - review-implementation
-  - review-pull-request
-  - open-pr
-  # The documents a repo states its own rules in, each read by the
-  # repository-documents instruction and the review note named after it.
-  - write-threat-model
-  - write-architecture
-  - write-design
-agents:
-  - wrap-session-reviewer
-  - plan-reviewer
-  - task-implementer
-  # The fixer's two read-only judges, under pr-review-resolver's
-  # references/triage.md: one triages each pass's findings, the other runs the
-  # Dismissal check before a phase ends.
-  - review-triager
-  - dismissal-verifier
-commands:
-  - plan-initiative
-  - detail-feature
 instructions:
-  - caller-named-tools
   - comments-describe-code-not-its-history
   - git
   - plan-approval
@@ -86,6 +51,3 @@ review-notes:
 hooks:
   - cloud-init-claude-session-start
   - no-authoring-footers-claude-pre-tool-use
-settings:
-  - skill-permissions
-  - feature-flow-model

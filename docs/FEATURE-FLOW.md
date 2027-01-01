@@ -77,7 +77,7 @@ through `ExitPlanMode` opens with a summary of what it covers too.
 
 | Where | Model | Set by |
 |---|---|---|
-| Session default | sonnet | `settings/feature-flow-model`, in the `default.yaml` stack |
+| Session default | sonnet | `settings/feature-flow-model`, in the `feature-flow.yaml` stack |
 | `/plan-initiative`, `/detail-feature` | opus | each command's own `model:` frontmatter |
 | `plan-reviewer` | fable | the agent definition |
 | A `routine` task | sonnet | `task-implementer`'s definition |
@@ -547,7 +547,8 @@ records where the item's commits start, not which pull request to build on.
 
 ## Where it ships, and the model it sets
 
-The flow is in the `default.yaml` stack. Extending that stack is all that is needed:
+The flow is in the `feature-flow.yaml` stack, which `default.yaml` extends. Extending `default.yaml` brings
+it; extending `feature-flow.yaml` brings the flow alone:
 
 ```yaml
 extends:
