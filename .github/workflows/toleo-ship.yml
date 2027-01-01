@@ -55,15 +55,27 @@ jobs:
     # resolves it only because it declares that environment and toleo.yml passes `secrets: inherit`.
     environment: release
     steps:
+      # Only source/toolkit ships a checksums.txt to sign. The release of source/agentic-toolkit is
+      # its tag: this step checks its tags, every later step is skipped and the job succeeds. Any
+      # other module fails here.
       - id: tags
-        name: Read the releases to sign
+        name: Read the releases to ship
         env:
+          MODULE: ${{ inputs.module }}
           PENDING: ${{ inputs.pending }}
           UNFINISHED: ${{ inputs.unfinished }}
         run: |
+          case "$MODULE" in
+            source/toolkit)         tag_prefix="" ;;
+            source/agentic-toolkit) tag_prefix="source/agentic-toolkit/" ;;
+            *)
+              echo "::error::toleo-ship.yml does not know how to ship the module ${MODULE//[$'\r\n']/ }"
+              exit 1
+              ;;
+          esac
           tags="$(jq -c -n '[(env.PENDING | fromjson) + (env.UNFINISHED | fromjson) | .[].tag]')"
-          if ! jq -e 'all(.[]; type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$tags" >/dev/null; then
-            echo "::error::a release tag is not vX.Y.Z"
+          if ! jq -e --arg prefix "$tag_prefix" 'all(.[]; type == "string" and test("^" + $prefix + "v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$tags" >/dev/null; then
+            echo "::error::a release tag is not ${tag_prefix}vX.Y.Z"
             exit 1
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
@@ -71,7 +83,8 @@ jobs:
 
       # The checkout holds the public key the signature is verified against, at the release run's
       # commit on `main`.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: inputs.module == 'source/toolkit'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: source/toolkit/internal/selfupdate/minisign.pub
           sparse-checkout-cone-mode: false
@@ -80,6 +93,7 @@ jobs:
       # minisign 0.12 from its upstream release, pinned by the SHA-256 of its archive.
       - id: install-minisign
         name: Install minisign
+        if: inputs.module == 'source/toolkit'
         env:
           MINISIGN_URL: https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
           MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
@@ -102,6 +116,7 @@ jobs:
       # command fails the step under bash -e, and the count catches a list that came back short.
       - id: download
         name: Download checksums.txt of each draft Release
+        if: inputs.module == 'source/toolkit'
         env:
           GH_TOKEN: ${{ github.token }}
           TAGS: ${{ steps.tags.outputs.tags }}
@@ -126,6 +141,7 @@ jobs:
       # stdin is closed so a key that asks for a password fails instead of waiting.
       - id: sign
         name: Sign checksums.txt
+        if: inputs.module == 'source/toolkit'
         env:
           MINISIGN: ${{ steps.install-minisign.outputs.path }}
           MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
@@ -156,6 +172,7 @@ jobs:
       # uploaded, so a release is never signed by a key agtk does not trust.
       - id: verify
         name: Verify each signature against minisign.pub
+        if: inputs.module == 'source/toolkit'
         env:
           MINISIGN: ${{ steps.install-minisign.outputs.path }}
           ROOT: ${{ steps.download.outputs.dir }}
@@ -176,6 +193,7 @@ jobs:
 
       - id: upload
         name: Upload each signature to its draft Release
+        if: inputs.module == 'source/toolkit'
         env:
           GH_TOKEN: ${{ github.token }}
           ROOT: ${{ steps.download.outputs.dir }}

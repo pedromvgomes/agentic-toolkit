@@ -2,6 +2,7 @@ package tests
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ type toleoModule struct {
 	Language     string `yaml:"language"`
 	TagPrefix    string `yaml:"tag_prefix"`
 	Distribution string `yaml:"distribution"`
+	// Latest is nil when the key is absent, which leaves the module free to take "Latest".
+	Latest *bool `yaml:"latest"`
 }
 
 type toleoConfig struct {
@@ -28,6 +31,7 @@ type toleoConfig struct {
 type workflowStep struct {
 	ID   string            `yaml:"id"`
 	Name string            `yaml:"name"`
+	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	Env  map[string]string `yaml:"env"`
 	Run  string            `yaml:"run"`
@@ -89,14 +93,78 @@ func stepIndex(steps []workflowStep, want ...string) int {
 	return -1
 }
 
-func TestToleo_ReleasesTheToolkitModuleAsAssetsUnderBareVersionTags(t *testing.T) {
-	cfg := loadToleoConfig(t)
+// `agtk update` and install.sh take the Release GitHub marks "Latest" for agtk's, so a library
+// release that could take the mark breaks both.
+func TestToleo_ReleasesTheToolkitAsAssetsAndNeverMarksTheLibraryLatest(t *testing.T) {
+	modules := loadToleoConfig(t).Modules
+	never := false
 	want := []toleoModule{
 		{Path: "source/toolkit", Language: "go", TagPrefix: "", Distribution: "assets"},
-		{Path: "source/agentic-toolkit", Language: "go", Distribution: "registry"},
+		{Path: "source/agentic-toolkit", Language: "go", Distribution: "registry", Latest: &never},
 	}
-	if !slices.Equal(cfg.Modules, want) {
-		t.Errorf("modules = %+v, want %+v", cfg.Modules, want)
+	if !reflect.DeepEqual(modules, want) {
+		t.Errorf("modules = %+v, want %+v", modules, want)
+	}
+}
+
+func TestToleo_CallsTheBuildAndShipStagesForEveryModule(t *testing.T) {
+	jobs := loadWorkflow(t, "toleo.yml").Jobs
+	for _, m := range loadToleoConfig(t).Modules {
+		id := strings.ReplaceAll(m.Path, "/", "-")
+		for stage, file := range map[string]string{"build": "toleo-build.yml", "ship": "toleo-ship.yml"} {
+			job := jobs[stage+"-"+id]
+			if want := "./.github/workflows/" + file; job.Uses != want {
+				t.Errorf("toleo.yml %s-%s uses %q, want %q", stage, id, job.Uses, want)
+			}
+			if job.With["module"] != m.Path {
+				t.Errorf("toleo.yml %s-%s module = %q, want %q", stage, id, job.With["module"], m.Path)
+			}
+		}
+		for _, stage := range []string{"tag", "announce"} {
+			if _, ok := jobs[stage+"-"+id]; !ok {
+				t.Errorf("toleo.yml has no %s-%s job", stage, id)
+			}
+		}
+	}
+}
+
+// onlyToolkit is the condition of a step that runs for agtk's releases alone.
+const onlyToolkit = "inputs.module == 'source/toolkit'"
+
+// toleo.yml calls both stages for the library too, and stops its release unless each succeeds.
+func TestToleoStages_AcceptTheLibraryAndShipNoFileForIt(t *testing.T) {
+	build := loadWorkflow(t, "toleo-build.yml").Jobs["build"].Steps
+	ship := loadWorkflow(t, "toleo-ship.yml").Jobs["ship"].Steps
+
+	for name, steps := range map[string][]workflowStep{"toleo-build.yml": build, "toleo-ship.yml": ship} {
+		i := stepIndex(steps, `source/toolkit)         tag_prefix="" ;;`,
+			`source/agentic-toolkit) tag_prefix="source/agentic-toolkit/" ;;`, "*)", "exit 1")
+		if i < 0 {
+			t.Errorf("%s does not choose the tag prefix by module and refuse an unknown one", name)
+			continue
+		}
+		if steps[i].If != "" {
+			t.Errorf("%s checks the tags only if %q; it must check every module's", name, steps[i].If)
+		}
+		if got := steps[i].Env["MODULE"]; got != "${{ inputs.module }}" {
+			t.Errorf("%s MODULE = %q, want ${{ inputs.module }}", name, got)
+		}
+		for _, s := range steps {
+			if strings.Contains(s.Run, "${{") {
+				t.Errorf("%s step %q expands an expression into its script", name, s.Name)
+			}
+		}
+	}
+
+	for _, s := range build {
+		if strings.HasPrefix(s.Uses, "actions/upload-artifact@") && s.If != "steps.stage.outputs.assets != '[]'" {
+			t.Errorf("the upload step runs if %q; a build of no files fails on it", s.If)
+		}
+	}
+	for i, s := range ship {
+		if i > 0 && s.If != onlyToolkit {
+			t.Errorf("toleo-ship.yml step %d (%s%s) runs if %q, want %q", i, s.Name, s.Uses, s.If, onlyToolkit)
+		}
 	}
 }
 
@@ -130,9 +198,18 @@ func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *tes
 	if test < 0 || test > run {
 		t.Errorf("toleo-build.yml must run the Go suite before goreleaser in the build loop")
 	}
+	toleo := slices.IndexFunc(steps, func(s workflowStep) bool { return s.Uses == "./.github/actions/toleo" })
+	if toleo < 0 || toleo > build || steps[toleo].If != "" {
+		t.Errorf("toleo-build.yml must install toleo for every module before the build step: toleo %d, build %d", toleo, build)
+	}
+	env := strings.Index(script, `release_env="$(cd "$worktree" && env -u GITHUB_ENV toleo init --release)"`)
+	eval := strings.Index(script, `eval "$release_env"`)
+	if env < 0 || eval < env || eval > test {
+		t.Errorf("toleo-build.yml must take the release environment of each worktree before its tests: init %d, eval %d, test %d", env, eval, test)
+	}
 	for _, want := range []string{
 		"git config --global init.defaultBranch main",
-		`go -C "${worktree}/source/toolkit" test ./...`,
+		`go -C "${worktree}/${MODULE}" test ./...`,
 		`cd "${worktree}/source/toolkit" && GORELEASER_CURRENT_TAG="$tag"`,
 		"git worktree add --detach",
 		`cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${tag}/"`,

@@ -12,3 +12,4 @@ modules:
   - path: source/agentic-toolkit
     language: go
     distribution: registry
+    latest: false    # `agtk update` and install.sh read the Release GitHub marks "Latest" as agtk's
