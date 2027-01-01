@@ -17,9 +17,8 @@ BIN ?= $(CURDIR)/bin/agtk
 
 .PHONY: build install test fmt vet check generate logo
 
-# toleo writes the workspace, which git ignores. Without one, agtk builds against
-# the released library its go.mod requires, not the one in this tree. Every target
-# that builds or tests uses it, except install, which makes its own.
+# toleo writes the workspace, which git ignores. Without it agtk builds against
+# the released library its go.mod requires, not the one in this tree.
 go.work:
 	@command -v toleo >/dev/null 2>&1 || { \
 	  echo "go.work is missing: install toleo (https://github.com/pedromvgomes/toleo) and run make again" >&2; exit 1; \
@@ -29,14 +28,10 @@ go.work:
 build: go.work
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/agtk
 
-# Needs only Go and make. It builds against the library in this tree through a
-# workspace in a temporary directory, and neither reads nor writes go.work here.
+# Uses go.work when present, and needs no toleo to do without it. Building from
+# go.mod alone works only if the library version it requires holds all the library
+# code agtk uses; between releases it may not, so run `toleo init` first.
 install:
-	@tmp=$$(mktemp -d) || exit 1; \
-	trap 'rm -f "$$tmp/go.work" "$$tmp/go.work.sum"; rmdir "$$tmp"' EXIT; \
-	trap 'exit 1' HUP INT TERM; \
-	export GOWORK="$$tmp/go.work"; \
-	go work init $(MODULE_DIRS:%="$(CURDIR)/%") && \
 	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/agtk
 
 # -count=1: tests read files outside the module, which Go's test cache does not track.

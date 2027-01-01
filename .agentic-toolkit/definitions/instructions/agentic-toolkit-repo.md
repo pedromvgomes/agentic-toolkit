@@ -37,10 +37,11 @@ before writing about any of those concepts. Terms there are precise and words li
 Requires Go 1.26+. There are two Go modules, `source/toolkit` (`agtk`) and `source/agentic-toolkit`
 (the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`. The
 Makefile needs `toleo` to write `go.work`: when the file is missing, every target that depends on it
-runs `toleo init`. `make install` does not depend on it and needs only Go and make: it builds against
-the library in the tree through a temporary workspace outside the checkout. A `go` command run
-without a workspace builds `agtk` against the released library its `go.mod` requires, not the one in
-the tree. `go.work` is never committed.
+runs `toleo init`. Without the workspace, `agtk` builds against the released library its `go.mod`
+requires, not the one in the tree. `make install` does not depend on `go.work`: it uses it when it is
+there, and otherwise builds from `go.mod` alone, which works only when that library version holds
+all the library code `agtk` uses. Between releases it may not, and then `toleo init` has to run first.
+`go.work` is never committed.
 
 lydite (`.lydite/components.yml`) has three components: the two Go modules and the Worker.
 
