@@ -2,8 +2,6 @@
 
 Amends `docs/adr/0028-a-backlog-item-is-trusted-by-who-wrote-it.md` for what a queuing proves and for
 a network that refuses GraphQL. Supersedes `docs/adr/0051-a-queued-feature-vouches-for-its-items.md`.
-Amended by `docs/adr/0077-agtk-rules-are-written-twice.md`: the `agtk-rules` package takes the same
-hash path, and applies `agtk:queued` no more than `agtk` does.
 
 The **Factory** runs with nobody starting it: when a pull request merges, the items it unblocked are
 to be queued and dispatched. Two rules prevent that. ADR 0051 has a person vouch for every Feature

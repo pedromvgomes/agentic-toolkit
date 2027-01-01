@@ -100,6 +100,14 @@ func TestATargetOutsideTheStateSetIsRefusedBeforeAnyRead(t *testing.T) {
 	}
 }
 
+func TestAFailedLabelReadWritesNoState(t *testing.T) {
+	store := &fakeStateStore{readErr: errRead}
+	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress)
+	if !errors.Is(err, errRead) || len(store.calls) != 0 || res.StillQueued || res.NoStateLabel {
+		t.Errorf("result = %+v err = %v calls = %v, want the read failure and nothing written", res, err, store.calls)
+	}
+}
+
 func TestAFailedRemovalOfQueuedIsReportedLoudlyAndTheRestStillRuns(t *testing.T) {
 	store := &fakeStateStore{
 		labels:    []string{backlog.LabelQueued, backlog.LabelInProgress},

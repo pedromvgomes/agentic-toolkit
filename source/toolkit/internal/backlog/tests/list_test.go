@@ -215,6 +215,14 @@ func TestAFailedReadFailsTheWholeList(t *testing.T) {
 	}
 
 	f = &fakeReader{
+		labelled:        map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued)}},
+		predecessorsErr: githubapp.ErrForbidden,
+	}
+	if items, err := backlog.List(context.Background(), f, repo); !errors.Is(err, githubapp.ErrForbidden) || items != nil {
+		t.Errorf("List = %v, %v, want no items and the refused predecessor read", items, err)
+	}
+
+	f = &fakeReader{
 		labelled:  map[string][]githubapp.Issue{backlog.LabelQueued: {issue(2, "child", backlog.LabelQueued)}},
 		parentErr: errRead,
 	}

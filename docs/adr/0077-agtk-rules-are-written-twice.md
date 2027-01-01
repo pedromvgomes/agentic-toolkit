@@ -1,5 +1,7 @@
 # The agtk-rules are written twice
 
+Superseded by `docs/adr/0078-the-factorys-rules-are-a-go-module-of-their-own.md`.
+
 Amends `docs/adr/0028-a-backlog-item-is-trusted-by-who-wrote-it.md` and
 `docs/adr/0064-the-factory-queues-and-a-hash-stands-in-for-the-edit-history.md`: `agtk` is not the
 only thing that decides what they decide.

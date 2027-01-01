@@ -91,20 +91,6 @@ const (
 	ReasonBodyHashMismatch Reason = "body-hash-mismatch"
 )
 
-// reasons is every Reason, in the order declared.
-var reasons = []Reason{
-	ReasonIssueUnreadable, ReasonHistoryUnreadable, ReasonGraphQLUnavailable, ReasonPermissionUnreadable,
-	ReasonPullRequest, ReasonClosed, ReasonStub, ReasonNeedsInfo, ReasonNotABacklogItem, ReasonNotQueued,
-	ReasonNoQueuedEvent, ReasonLabelActorUntrusted, ReasonAuthorDeleted, ReasonAuthorLacksWrite,
-	ReasonEditorDeleted, ReasonEditorLacksWrite, ReasonRevisionDeleted, ReasonEditedAfterQueued,
-	ReasonBodyHashMismatch,
-}
-
-// Reasons returns every reason Verify refuses with. The slice is a copy.
-func Reasons() []Reason {
-	return slices.Clone(reasons)
-}
-
 // Kind reports whether the reason is a failed read or a failed condition.
 // A reason this package does not name is Undetermined, which refuses
 // without claiming anything about the item.

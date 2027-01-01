@@ -388,6 +388,111 @@ func TestEachAccountsPermissionIsReadOnce(t *testing.T) {
 	}
 }
 
+// Label names are compared exactly, so another case is another label.
+func TestAQueuedLabelInAnotherCaseDoesNotQueueTheItem(t *testing.T) {
+	f := trustedItem()
+	f.issue.Labels = []string{"AGTK:QUEUED", "agtk:Queued"}
+	mustRefuse(t, f, "", backlog.ReasonNotQueued, backlog.Untrusted)
+}
+
+// Events at one time keep the order GitHub reports them in.
+func TestARemovalAtTheTimeOfTheQueuingEndsIt(t *testing.T) {
+	f := trustedItem()
+	f.trust.LabelEvents = append(f.trust.LabelEvents,
+		githubapp.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued})
+	mustRefuse(t, f, "", backlog.ReasonNoQueuedEvent, backlog.Untrusted)
+}
+
+// The trusted App's slug matches a bot's login in any ASCII case, with one
+// exact "[bot]" suffix trimmed, and matches no other login.
+func TestWhichBotLoginsAreTheTrustedApp(t *testing.T) {
+	for _, tc := range []struct {
+		login, trustedApp string
+		trusted           bool
+	}{
+		{"FacTory", "fACtory", true},
+		{"factory[BOT]", "factory", false},
+		{"factory[bot][bot]", "factory", false},
+		{"factory-two", "factory", false},
+		{"", "", false},
+	} {
+		t.Run(tc.login+"/"+tc.trustedApp, func(t *testing.T) {
+			f := trustedItem()
+			f.trust.LabelEvents[1].Actor = bot(tc.login)
+			if tc.trusted {
+				mustTrust(t, f, tc.trustedApp)
+				return
+			}
+			mustRefuse(t, f, tc.trustedApp, backlog.ReasonLabelActorUntrusted, backlog.Untrusted)
+		})
+	}
+}
+
+func TestAnEditorWithNoLoginIsNotLookedUp(t *testing.T) {
+	f := trustedItem()
+	f.trust.Edits[1].Editor = user("")
+	mustRefuse(t, f, "", backlog.ReasonEditorLacksWrite, backlog.Untrusted)
+	if slices.Contains(f.permReads, "") {
+		t.Error("an empty login was looked up")
+	}
+}
+
+// Logins differing only in case are one account, looked up as first named.
+func TestLoginsDifferingOnlyInCaseAreReadOnce(t *testing.T) {
+	f := trustedItem()
+	f.trust.Author = user("ALICE")
+	f.trust.Edits = nil
+	mustTrust(t, f, "")
+	if want := []string{"alice"}; !slices.Equal(f.permReads, want) {
+		t.Errorf("permission reads = %v, want %v", f.permReads, want)
+	}
+}
+
+func TestAnEditANanosecondBeforeTheQueuingIsAllowed(t *testing.T) {
+	f := trustedItem()
+	f.trust.Edits[1].EditedAt = queued.Add(-time.Nanosecond)
+	mustTrust(t, f, "")
+}
+
+// The latest queuing covers every edit before it, one that followed an earlier
+// queuing included.
+func TestAnEditBeforeTheLatestQueuingIsAllowed(t *testing.T) {
+	f := trustedItem()
+	f.trust.Edits = append(f.trust.Edits, githubapp.BodyEdit{Editor: user("bob"), EditedAt: queued.Add(time.Minute)})
+	f.trust.LabelEvents = append(f.trust.LabelEvents,
+		githubapp.LabelEvent{Label: backlog.LabelQueued, Actor: user("alice"), CreatedAt: queued.Add(2 * time.Minute)},
+		githubapp.LabelEvent{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued.Add(3 * time.Minute)})
+	mustTrust(t, f, "")
+}
+
+func TestALateEditIsReportedInUTCToTheSecond(t *testing.T) {
+	f := trustedItem()
+	zone := time.FixedZone("east", 2*60*60)
+	f.trust.Edits[1].EditedAt = queued.Add(500 * time.Millisecond).In(zone)
+	f.trust.LabelEvents[1].CreatedAt = queued.In(zone)
+	refusal := mustRefuse(t, f, "", backlog.ReasonEditedAfterQueued, backlog.Untrusted)
+	want := "at 2026-11-01T11:00:00Z, not before it was queued at 2026-11-01T11:00:00Z"
+	if !strings.Contains(refusal.Message, want) {
+		t.Errorf("message = %q, want it to contain %q", refusal.Message, want)
+	}
+}
+
+// The state is GitHub's text, so a message quotes it.
+func TestTheStateInARefusalIsQuoted(t *testing.T) {
+	f := trustedItem()
+	f.issue.State = "a\nb"
+	if refusal := mustRefuse(t, f, "", backlog.ReasonClosed, backlog.Untrusted); !strings.Contains(refusal.Message, `"a\nb"`) {
+		t.Errorf("message = %q", refusal.Message)
+	}
+}
+
+func TestAnUnreadableAuthorPermissionCannotBeDetermined(t *testing.T) {
+	f := trustedItem()
+	f.trust.Author = user("carol")
+	f.permErr = map[string]error{"carol": errRead}
+	mustRefuse(t, f, "", backlog.ReasonPermissionUnreadable, backlog.Undetermined)
+}
+
 // Comments are the one place on an issue anybody who can see it writes, so
 // the interface Verify reads through has no way to reach one.
 func TestTheReaderCannotReadAComment(t *testing.T) {

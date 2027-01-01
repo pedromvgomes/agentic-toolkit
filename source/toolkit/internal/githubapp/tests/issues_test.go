@@ -166,6 +166,81 @@ func TestAPermissionIsReadForABotLogin(t *testing.T) {
 	net.done()
 }
 
+// A login is one path segment, whatever it holds: left unescaped it asks
+// GitHub another question.
+func TestALoginIsEscapedAsOnePathSegment(t *testing.T) {
+	c, net := readClient(t, get("/repos/acme/widgets/collaborators/a/b?c#d/permission", 200,
+		`{"permission":"write","role_name":"write"}`))
+	if _, err := c.ReadPermission(context.Background(), "a/b?c#d"); err != nil {
+		t.Fatal(err)
+	}
+	net.done()
+	if got, want := net.seen[0].URL.EscapedPath(), "/repos/acme/widgets/collaborators/a%2Fb%3Fc%23d/permission"; got != want {
+		t.Errorf("path = %s, want %s", got, want)
+	}
+}
+
+func TestALoginOfWhiteSpaceNeverReachesTheNetwork(t *testing.T) {
+	c, net := readClient(t)
+	if _, err := c.ReadPermission(context.Background(), "\u0085 "); err == nil {
+		t.Error("a blank login was looked up")
+	}
+	net.done()
+}
+
+func TestAnIssueAnswerWithNoNumberIsRefused(t *testing.T) {
+	c, _ := readClient(t, get(issuePath, 200, `{"message":"ok"}`))
+	if _, err := c.ReadIssue(context.Background(), 12); err == nil || !strings.Contains(err.Error(), "with no number") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// 1 MiB of an answer is read, so a longer one is cut and refused rather than
+// read short.
+func TestAnAnswerIsReadUpToOneMiB(t *testing.T) {
+	padded := func(size int, body string) string { return strings.Repeat(" ", size-len(body)) + body }
+	const issue = `{"number":12,"state":"open"}`
+	c, _ := readClient(t, get(issuePath, 200, padded(1<<20, issue)))
+	if _, err := c.ReadIssue(context.Background(), 12); err != nil {
+		t.Errorf("an answer of 1 MiB was refused: %v", err)
+	}
+	c, _ = readClient(t, get(issuePath, 200, padded(1<<20+1, issue)))
+	if _, err := c.ReadIssue(context.Background(), 12); err == nil {
+		t.Error("an issue answer past 1 MiB was accepted")
+	}
+	c, _ = readClient(t, get(issuesPath, 200, strings.Repeat(" ", 1<<20)+`[{"number":3}]`))
+	if issues, err := c.ReadLabelledIssues(context.Background(), "agtk:queued"); err == nil {
+		t.Errorf("a list page past 1 MiB read as %+v", issues)
+	}
+}
+
+// A full page is followed by the next, whose failure fails the whole list.
+func TestAFailedSecondPageOfPredecessorsReturnsNone(t *testing.T) {
+	c, net := readClient(t,
+		get(blockedByPath, 200, issuesJSON(1, issuesPageLength)),
+		get(blockedByPath, 404, `{"message":"Not Found"}`))
+	issues, err := c.ReadPredecessors(context.Background(), 12)
+	net.done()
+	if !errors.Is(err, githubapp.ErrNotFound) || issues != nil {
+		t.Errorf("issues = %v, err = %v", issues, err)
+	}
+}
+
+// A 403 with calls remaining is no rate limit, whatever reset it names. Each
+// detail of the refusal follows its message, named by resource, field and code
+// where it has no message of its own.
+func TestA403WithCallsRemainingIsARefusalCarryingItsDetails(t *testing.T) {
+	header := http.Header{}
+	header.Set("X-RateLimit-Remaining", "5")
+	header.Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10))
+	c, _ := readClient(t, exchange{method: http.MethodGet, path: issuePath, status: 403, header: header,
+		body: `{"message":"no","errors":[{"message":"first"},{"resource":"Issue","code":"custom"}]}`})
+	_, err := c.ReadIssue(context.Background(), 12)
+	if !errors.Is(err, githubapp.ErrForbidden) || !strings.HasSuffix(err.Error(), ": no; first; Issue  custom") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // An answer with no permission in it is not "none": it is an answer nobody
 // can decide on.
 func TestAPermissionAnswerWithNoPermissionIsRefused(t *testing.T) {

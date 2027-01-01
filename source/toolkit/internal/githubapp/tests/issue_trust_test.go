@@ -311,6 +311,8 @@ func TestABodyThatChangesBetweenPagesIsRefused(t *testing.T) {
 	edited.body = "## Goal\nDo something else."
 	moved := defaultTrustState
 	moved.lastEditedAt = "2026-03-09T10:00:00Z"
+	nudged := defaultTrustState
+	nudged.lastEditedAt = "2026-03-01T10:00:00.000000001Z"
 	for name, later := range map[string]struct {
 		state    trustIssueState
 		editsLen int
@@ -318,6 +320,7 @@ func TestABodyThatChangesBetweenPagesIsRefused(t *testing.T) {
 	}{
 		"a different body":           {state: edited, editsLen: trustPageLength + 1, labels: 1},
 		"a later last edit":          {state: moved, editsLen: trustPageLength + 1, labels: 1},
+		"a last edit 1ns later":      {state: nudged, editsLen: trustPageLength + 1, labels: 1},
 		"a longer edit history":      {state: defaultTrustState, editsLen: trustPageLength + 2, labels: 1},
 		"a different label timeline": {state: defaultTrustState, editsLen: trustPageLength + 1, labels: 2},
 	} {
@@ -334,6 +337,118 @@ func TestABodyThatChangesBetweenPagesIsRefused(t *testing.T) {
 			net.done()
 			if err == nil {
 				t.Fatalf("a read across %s succeeded with %d edits", name, len(got.Edits))
+			}
+		})
+	}
+}
+
+// A later page of label events is held to the first answer as a page of edits
+// is.
+func TestABodyThatChangesBetweenLabelEventPagesIsRefused(t *testing.T) {
+	start := mustTime(t, "2026-01-01T00:00:00Z")
+	changed := defaultTrustState
+	changed.body = "## Goal\nDo something else."
+	c, net := readClient(t,
+		trustAnswer(t, defaultTrustState,
+			trustConnection(0, []map[string]any{}, false, ""),
+			trustConnection(2, labelRun(start, 1), true, "timeline-1")),
+		trustAnswer(t, changed,
+			trustConnection(0, nil, false, ""),
+			trustConnection(2, labelRun(start, 1), false, "")))
+	if _, err := c.ReadIssueTrust(context.Background(), 12); err == nil {
+		t.Error("label events read across a changed body were accepted")
+	}
+	net.done()
+}
+
+// A history whose first page reads and whose next does not is not whole.
+func TestALaterHistoryPageThatFailsFailsTheRead(t *testing.T) {
+	start := mustTime(t, "2026-01-01T00:00:00Z")
+	badGateway := exchange{method: http.MethodPost, path: graphqlPath, status: 502, body: `{"message":"Bad Gateway"}`}
+	for name, first := range map[string]exchange{
+		"edits": trustAnswer(t, defaultTrustState,
+			trustConnection(2, editsRun(start, 1), true, "edits-1"),
+			trustConnection(0, []map[string]any{}, false, "")),
+		"label events": trustAnswer(t, defaultTrustState,
+			trustConnection(0, []map[string]any{}, false, ""),
+			trustConnection(2, labelRun(start, 1), true, "timeline-1")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, net := readClient(t, first, badGateway)
+			_, err := c.ReadIssueTrust(context.Background(), 12)
+			if err == nil || !strings.Contains(err.Error(), "502") {
+				t.Errorf("err = %v, want the failed page", err)
+			}
+			net.done()
+		})
+	}
+}
+
+// More pages with no cursor to read them by is refused at once: asking again
+// with an empty cursor reads the first page over.
+func TestAHistoryWithMorePagesAndNoCursorIsRefused(t *testing.T) {
+	start := mustTime(t, "2026-01-01T00:00:00Z")
+	for name, first := range map[string]exchange{
+		"edits": trustAnswer(t, defaultTrustState,
+			trustConnection(2, editsRun(start, 1), true, ""),
+			trustConnection(0, []map[string]any{}, false, "")),
+		"label events": trustAnswer(t, defaultTrustState,
+			trustConnection(0, []map[string]any{}, false, ""),
+			trustConnection(2, labelRun(start, 1), true, "")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, net := readClient(t, first)
+			_, err := c.ReadIssueTrust(context.Background(), 12)
+			if err == nil || !strings.Contains(err.Error(), "did not end after 1 pages") {
+				t.Errorf("err = %v, want the history refused as not whole", err)
+			}
+			net.done()
+		})
+	}
+}
+
+func TestATrustAnswerAboutAnotherIssueIsRefused(t *testing.T) {
+	c, _ := readClient(t, trustAnswer(t, defaultTrustState,
+		trustConnection(0, []map[string]any{}, false, ""), trustConnection(0, []map[string]any{}, false, "")))
+	if _, err := c.ReadIssueTrust(context.Background(), 13); err == nil || !strings.Contains(err.Error(), "with issue 12") {
+		t.Errorf("err = %v, want the other issue named", err)
+	}
+}
+
+// A label event naming no label could be the one that queued the item.
+func TestATrustLabelEventNamingNoLabelIsRefused(t *testing.T) {
+	start := mustTime(t, "2026-01-01T00:00:00Z")
+	unnamed := trustLabelEvent("LabeledEvent", "", nil, start)
+	missing := trustLabelEvent("LabeledEvent", "x", nil, start)
+	missing["label"] = nil
+	for name, event := range map[string]map[string]any{"an empty name": unnamed, "a null label": missing} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := readClient(t, trustAnswer(t, defaultTrustState,
+				trustConnection(0, []map[string]any{}, false, ""),
+				trustConnection(1, []map[string]any{event}, false, "")))
+			if _, err := c.ReadIssueTrust(context.Background(), 12); err == nil || !strings.Contains(err.Error(), "naming no label") {
+				t.Errorf("err = %v, want the event refused", err)
+			}
+		})
+	}
+}
+
+// A 403 that is not the network blocking GraphQL judges the token, unless it
+// is a rate limit, which judges nothing.
+func TestAGraphQL403IsARefusalOfTheTokenUnlessRateLimited(t *testing.T) {
+	limited := http.Header{}
+	limited.Set("Retry-After", "60")
+	for name, tc := range map[string]struct {
+		header    http.Header
+		forbidden bool
+	}{"refused": {forbidden: true}, "secondary rate limit": {header: limited}} {
+		t.Run(name, func(t *testing.T) {
+			c, net := readClient(t, exchange{method: http.MethodPost, path: graphqlPath, status: 403,
+				body: `{"message":"no"}`, header: tc.header})
+			_, err := c.ReadIssueTrust(context.Background(), 12)
+			net.done()
+			if errors.Is(err, githubapp.ErrForbidden) != tc.forbidden || errors.Is(err, githubapp.ErrGraphQLUnavailable) || err == nil {
+				t.Errorf("err = %v, want forbidden = %v", err, tc.forbidden)
 			}
 		})
 	}
@@ -449,6 +564,8 @@ func TestAnIssueGitHubCannotFindIsNotFound(t *testing.T) {
 	for name, answer := range map[string]string{
 		"a NOT_FOUND error": `{"data":{"repository":{"issue":null}},"errors":[{"type":"NOT_FOUND",` +
 			`"message":"Could not resolve to an Issue with the number of 12."}]}`,
+		"a NOT_FOUND error after another": `{"data":{"repository":{"issue":null}},"errors":[{"type":"FORBIDDEN",` +
+			`"message":"no"},{"type":"NOT_FOUND","message":"Could not resolve to an Issue."}]}`,
 		"a null issue":      `{"data":{"repository":{"issue":null}}}`,
 		"a null repository": `{"data":{"repository":null}}`,
 	} {

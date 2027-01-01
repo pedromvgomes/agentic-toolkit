@@ -536,6 +536,34 @@ func TestListRefusesAMalformedRepo(t *testing.T) {
 	}
 }
 
+// A command line naming no item or repository GitHub allows is refused for
+// that, ahead of any other flag but the hash, before anything is sent. The
+// number starts at the first "#", and the refused text is quoted.
+func TestWhatABacklogCommandLineIsRefusedFor(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, trustedItem)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"verify", "o/a#1#7"}, "the issue number must be a positive integer"},
+		{[]string{"verify", "o/r/a#1#7"}, "want owner/repo#N"},
+		{[]string{"verify", "o-/r#7", "--trusted-app", "-"}, "want owner/repo#N"},
+		{[]string{"verify", "o-/r#7", "--sha256", strings.ToUpper(sha("x"))}, "64 lower-case hex digits"},
+		{[]string{"verify", "o/r/x\t#7"}, `"o/r/x\t#7"`},
+		{[]string{"list", "--repo", "-o/r"}, `"-o/r" is not a repository`},
+	} {
+		code, _, stderr := runBacklog(t, append([]string{"backlog"}, tc.args...)...)
+		if code == 0 || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%q: exit %d, stderr %q, want it to contain %q", tc.args, code, stderr, tc.want)
+		}
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("requests made for a refused command line: %v", fake.requests)
+	}
+}
+
 // backlogOnGitHub is a repository with three items: #3, queued with a
 // newline in its title, blocked by #1 (done) and #2 (not planned), in
 // Feature #9; #4, a stub with no state; #5, blocked, with no predecessors
