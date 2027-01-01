@@ -427,9 +427,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Needs a refused report and a force-push to an unrelated root; returns an error.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/agentic-toolkit/reviewloop/ledger.go:368-382",
@@ -485,9 +486,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "No shipped writer produces such a ledger.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:1658-1732",
@@ -534,9 +536,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:untrusted-input-validation",
+      "check_reason": "No shipped writer produces such a ledger; one command ends.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/triagecheck/record.go:1658-1732",
@@ -581,13 +584,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ae3107c5d7fbe3258c58011e1256e834e0abba7b",
-    "pass": 4,
-    "review_base": null,
-    "started": "2027-01-01T13:55:15Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "cd6266c5f8afa730cda810a827add2e0a2b37b1a",
   "phase": "pr",
   "steps": [
@@ -675,6 +672,21 @@
       "pass": 4,
       "recorded": "2027-01-01T13:55:08Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "00734e776e85",
+        "b022b0af8fe1",
+        "d5e623cc29d7"
+      ],
+      "head_after": "ae3107c5d7fbe3258c58011e1256e834e0abba7b",
+      "head_before": "ae3107c5d7fbe3258c58011e1256e834e0abba7b",
+      "pass": 4,
+      "recorded": "2027-01-01T13:56:12Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
