@@ -44,17 +44,179 @@
     }
   ],
   "created": "2027-01-01T07:49:43Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        ".agentic-toolkit/memory/candidates/20270101-queued-label-single-source.md:7"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Someone runs `agtk memory candidates` (or `--json`, via jsonout.go:234) on this branch. Candidate.Verdict holds \"false\", Verdict.Valid() returns false, and CandidateIssues (candidate.go:175-176) reports `verdict \"false\" is not one of still-true, now-false, unchecked`. If the YAML decoder rejects the boolean for a string field instead, the file becomes an unreadable candidate and a curate run fails. Either way the `now-false` verdict on the note `queued-label-name-is-duplicated-in-githubapp` is not recorded, although this change made that note false.",
+        "fingerprint": "061ab1b280d6",
+        "issue": "The new candidate records `verdict: false`, which is not in the closed Verdict set (`still-true | now-false | unchecked`) that CONTEXT.md defines and source/toolkit/internal/memory/candidate.go:27-36 enforces. The re-check result is invalid, so the Curator does not inherit a usable statement that the targeted note is now false. Harm is limited to the memory store: a wrong, still-`verified` note can survive.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/memory/candidates/20270101-queued-label-single-source.md",
+        "reviewed_head": "8be864d667ed65672cde0262a9eebe78536741ce",
+        "roots": [
+          5115413663
+        ],
+        "severity": "AMBER",
+        "start_line": 7
+      },
+      "fingerprint": "061ab1b280d6",
+      "fix_files": [
+        ".agentic-toolkit/memory/candidates/20270101-queued-label-single-source.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 7,
+      "loses": "The curator loses the recorded result that a verified note is now false",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": ".agentic-toolkit/memory/candidates/20270101-queued-label-single-source.md",
+      "reachable_by": "source/toolkit/internal/cli/memory.go:1071",
+      "reason": "verdict was outside the closed set",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "agtk memory candidates reports an invalid verdict",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+        "time": "2027-01-01T07:52:14Z"
+      },
+      "accepted_by": "Accept both (Recommended)",
+      "category": "correctness",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "On a runner or machine with only Go and make, clone the repository after this change merges and run `make install`. `go.work` is git-ignored, so it is absent, and `install` has no `go.work` prerequisite. The recipe runs `go -C source/toolkit install ./cmd/agtk`. Go resolves `go.pedromvgomes.dev/agentic-toolkit` to the pseudo-version for d19f4992cbf8 (source/toolkit/go.mod:18). `source/toolkit/internal/cli/backlog.go:14-15` imports `go.pedromvgomes.dev/agentic-toolkit/backlog` and `/github`, which that version does not contain, so Go reports that the module was found but does not contain the package, and no binary is installed. Triggers: README.md:107 documents the command, and `.agentic-toolkit/memory/notes/relay-workflow-builds-agtk-from-main.md:15-16` records the Relay workflow setting `AGTK_REF: main` and running `make install` (that note is marked suspect, and the workflow is in another repository). At the origin base `agtk` kept this code in its own `internal/` packages: the base docs/ARCHITECTURE.md lists `backlog` and `prwait` as depending on `githubapp`, not on the library.",
+        "fingerprint": "2132b44081c4",
+        "issue": "`make install` on a fresh clone fails to compile. The change removes the temporary workspace, so without `go.work` the target builds `agtk` against the library version `source/toolkit/go.mod` requires. That version is `v0.0.0-20270101055717-d19f4992cbf8`, which is this change's own origin base. At that commit the library did not yet hold the `github` and `backlog` packages that `agtk` imports across `internal/cli`, `internal/backlog`, `internal/githubapp`, `internal/prwait`, `internal/reviewpost` and others. The new comment says this 'may' happen between releases, but with the committed go.mod it always happens. The documented source install breaks for everyone without toleo. So does the Relay, if its workflow still installs from main as the repo's memory note records, and then reviews and approvals cannot be posted from machines with no App registration. The change also deletes `TestMakeInstallNeedsNoWorkspaceFileOrToleo`, the only test that ran this target, so CI stays green: every CI job runs `toleo init` first.",
+        "origin": "introduced",
+        "path": "Makefile",
+        "reviewed_head": "8be864d667ed65672cde0262a9eebe78536741ce",
+        "roots": [
+          5115413737
+        ],
+        "severity": "RED",
+        "start_line": 1
+      },
+      "fingerprint": "2132b44081c4",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "Makefile",
+      "reachable_by": null,
+      "reason": "The owner accepts the broken source install until the library is released",
+      "risk": "`make install` on a clone without toleo fails to compile until a library release holding the github and backlog packages is required by source/toolkit/go.mod",
+      "severity": "RED",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+        "time": "2027-01-01T07:52:16Z"
+      },
+      "accepted_by": "Accept both (Recommended)",
+      "category": "correctness",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A person clones the repository after this merges, has Go and make but not toleo, and runs `make install` (README.md:107, a target with no go.work prerequisite). Go resolves go.pedromvgomes.dev/agentic-toolkit at d19f4992cbf8, finds no `github` or `backlog` package there for the imports in source/toolkit/internal/cli/backlog.go:14-15, and the build stops. It keeps failing until a library release containing the packages is made and go.mod is bumped, or until they install toleo and run `toleo init`.",
+        "fingerprint": "5bf7cfb2d8c8",
+        "issue": "go.mod requires the library at a pseudo-version of the change's own base commit, d19f4992cbf8. That commit does not contain the library's `github` or `backlog` packages, because this change creates them. `agtk` imports both, so every build without a `go.work` fails. At the base, `make install` worked on a clone with only Go and make, and the Makefile said so. The change removes that guarantee and rewrites the docs to match. ADR 0078 accepts workspace-only builds between releases, but it also says a module imported for the first time has to be released before the pull request that imports it. The owner should confirm this window is intended.",
+        "origin": "introduced",
+        "path": "source/toolkit/go.mod",
+        "reviewed_head": "8be864d667ed65672cde0262a9eebe78536741ce",
+        "roots": [
+          5115413667
+        ],
+        "severity": "AMBER",
+        "start_line": 18
+      },
+      "fingerprint": "5bf7cfb2d8c8",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 18,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "source/toolkit/go.mod",
+      "reachable_by": null,
+      "reason": "The owner accepts the broken source install until the library is released",
+      "risk": "`make install` on a clone without toleo fails to compile until a library release holding the github and backlog packages is required by source/toolkit/go.mod",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "8be864d667ed65672cde0262a9eebe78536741ce",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-01T07:49:43Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "d19f4992cbf844f09aa0f91be56c7f261bea05f5",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "9957dd1152c6038f888538c76ad6adb35027e1c5"
+      ],
+      "fingerprints": [
+        "061ab1b280d6",
+        "2132b44081c4",
+        "5bf7cfb2d8c8"
+      ],
+      "head_after": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+      "head_before": "8be864d667ed65672cde0262a9eebe78536741ce",
+      "pass": 1,
+      "recorded": "2027-01-01T07:52:18Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
