@@ -253,9 +253,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Same pin, same cause and same harm as the accepted finding, the relay included; nothing it rests on changed",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/go.mod:18",
@@ -303,9 +304,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:request-path-injection",
+      "check_reason": "Nothing shipped or documented hands a constructor an unparsed slug",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/agentic-toolkit/backlog/refs.go:22-32",
@@ -352,13 +354,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
-    "pass": 3,
-    "review_base": null,
-    "started": "2027-01-01T08:19:26Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "d19f4992cbf844f09aa0f91be56c7f261bea05f5",
   "phase": "pr",
   "steps": [
@@ -411,6 +407,20 @@
       "pass": 3,
       "recorded": "2027-01-01T08:19:20Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "5bf7cfb2d8c8",
+        "8b89c912e24a"
+      ],
+      "head_after": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+      "head_before": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+      "pass": 3,
+      "recorded": "2027-01-01T08:20:22Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
