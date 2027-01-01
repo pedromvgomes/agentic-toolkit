@@ -9,7 +9,7 @@ import (
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 const stackRepo = "acme/widgets"
@@ -68,35 +68,35 @@ func TestAnItemMayBuildOnAPullRequestThatHoldsItsPredecessors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		reader  *fakeReader
 		stackOn int
-		want    backlog.StackDecision
+		want    agtkbacklog.StackDecision
 	}{
 		"a pull request in no stack": {blockedBy(alone(), own(1)), 11,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
 		"a merged pull request in no stack": {blockedBy(mergedAlone, own(1)), 11,
-			backlog.StackDecision{StackOnState: "merged", Base: "main", LandsOn: "main", Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "merged", Base: "main", LandsOn: "main", Above: []int{}}},
 		"the bottom of a stack": {blockedBy(threeHigh(), own(1)), 11,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Stack: 9, Above: []int{12, 13}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Stack: 9, Above: []int{12, 13}}},
 		"the middle of a stack": {blockedBy(threeHigh(), own(1), own(2)), 12,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-2-two", LandsOn: "main", Stack: 9, Above: []int{13}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-2-two", LandsOn: "main", Stack: 9, Above: []int{13}}},
 		"the top of a stack": {blockedBy(threeHigh(), own(1), own(2), own(3)), 13,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-3-three", LandsOn: "main", Stack: 9, Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-3-three", LandsOn: "main", Stack: 9, Above: []int{}}},
 		"a merged one whose own base is the lower branch": {blockedBy(stackOf(
 			stacked(11, "merged", "feat/backlog-1-one"), stacked(12, "merged", "feat/backlog-2-two")), own(1), own(2)), 12,
-			backlog.StackDecision{StackOnState: "merged", Base: "main", LandsOn: "main", Stack: 9, Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "merged", Base: "main", LandsOn: "main", Stack: 9, Above: []int{}}},
 		"an open one above a merged one": {blockedBy(stackOf(
 			stacked(11, "merged", "feat/backlog-1-one"), stacked(12, "open", "feat/backlog-2-two")), own(1), own(2)), 12,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-2-two", LandsOn: "main", Stack: 9, Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-2-two", LandsOn: "main", Stack: 9, Above: []int{}}},
 		"a predecessor closed as completed": {blockedBy(alone(),
 			github.Issue{Number: 5, State: "closed", StateReason: "completed", Repository: "other/gadgets"}), 11,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
 		"a repository spelled in another case": {blockedBy(alone(), openIn("Acme/Widgets", 1)), 11,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
 		"no predecessors": {alone(), 11,
-			backlog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
+			agtkbacklog.StackDecision{StackOnState: "open", Base: "feat/backlog-1-one", LandsOn: "main", Above: []int{}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.want.Number, tc.want.StackOn = 7, tc.stackOn
-			got, refusal := backlog.DecideStack(context.Background(), tc.reader, stackRepo, 7, tc.stackOn)
+			got, refusal := agtkbacklog.DecideStack(context.Background(), tc.reader, stackRepo, 7, tc.stackOn)
 			if refusal != nil {
 				t.Fatalf("refused: %+v", refusal)
 			}
@@ -140,9 +140,9 @@ func TestAnItemMayNotBuildWhereAPredecessorIsMissing(t *testing.T) {
 		"the item itself": {blockedBy(onBranch("feat/backlog-7-seven"), openIn(stackRepo, 7)), 11, []int{7}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, refusal := backlog.DecideStack(context.Background(), tc.reader, stackRepo, 7, tc.stackOn)
-			if refusal == nil || refusal.Reason != backlog.StackPredecessorMissing || !slices.Equal(refusal.Predecessors, tc.missing) {
-				t.Errorf("refusal = %+v, want %s naming %v", refusal, backlog.StackPredecessorMissing, tc.missing)
+			_, refusal := agtkbacklog.DecideStack(context.Background(), tc.reader, stackRepo, 7, tc.stackOn)
+			if refusal == nil || refusal.Reason != agtkbacklog.StackPredecessorMissing || !slices.Equal(refusal.Predecessors, tc.missing) {
+				t.Errorf("refusal = %+v, want %s naming %v", refusal, agtkbacklog.StackPredecessorMissing, tc.missing)
 			}
 		})
 	}
@@ -152,11 +152,11 @@ func TestAnItemMayNotBuildWhereAPredecessorIsMissing(t *testing.T) {
 // each with the reason.
 func unusableStacks() map[string]struct {
 	reader *fakeReader
-	reason backlog.StackReason
+	reason agtkbacklog.StackReason
 } {
 	type unusable = struct {
 		reader *fakeReader
-		reason backlog.StackReason
+		reason agtkbacklog.StackReason
 	}
 	with := func(change func(f *fakeReader, pr *github.PullRequest)) *fakeReader {
 		f := threeHigh()
@@ -166,18 +166,18 @@ func unusableStacks() map[string]struct {
 		return f
 	}
 	return map[string]unusable{
-		"a fork": {with(func(_ *fakeReader, pr *github.PullRequest) { pr.Fork = true }), backlog.StackFork},
+		"a fork": {with(func(_ *fakeReader, pr *github.PullRequest) { pr.Fork = true }), agtkbacklog.StackFork},
 		"a merged fork": {with(func(_ *fakeReader, pr *github.PullRequest) {
 			pr.Fork, pr.State, pr.Merged = true, "closed", true
-		}), backlog.StackFork},
-		"closed without merging": {with(func(_ *fakeReader, pr *github.PullRequest) { pr.State = "closed" }), backlog.StackClosed},
-		"a stack with no number": {with(func(_ *fakeReader, pr *github.PullRequest) { pr.StackNumber = 0 }), backlog.StackUndetermined},
+		}), agtkbacklog.StackFork},
+		"closed without merging": {with(func(_ *fakeReader, pr *github.PullRequest) { pr.State = "closed" }), agtkbacklog.StackClosed},
+		"a stack with no number": {with(func(_ *fakeReader, pr *github.PullRequest) { pr.StackNumber = 0 }), agtkbacklog.StackUndetermined},
 		"a stack that does not list it": {with(func(f *fakeReader, _ *github.PullRequest) {
 			f.stacks[9] = github.Stack{Number: 9, BaseRef: "main", PullRequests: []github.StackedPullRequest{
 				stacked(11, "open", "feat/backlog-1-one")}}
-		}), backlog.StackUndetermined},
-		"an unreadable pull request": {with(func(f *fakeReader, _ *github.PullRequest) { f.pullErr = errRead }), backlog.StackUndetermined},
-		"an unreadable stack":        {with(func(f *fakeReader, _ *github.PullRequest) { f.stackErr = errRead }), backlog.StackUndetermined},
+		}), agtkbacklog.StackUndetermined},
+		"an unreadable pull request": {with(func(f *fakeReader, _ *github.PullRequest) { f.pullErr = errRead }), agtkbacklog.StackUndetermined},
+		"an unreadable stack":        {with(func(f *fakeReader, _ *github.PullRequest) { f.stackErr = errRead }), agtkbacklog.StackUndetermined},
 	}
 }
 
@@ -188,7 +188,7 @@ func TestAReopenedItemIsHeldByAnOpenPullRequestOnly(t *testing.T) {
 	reopened.StateReason = "reopened"
 	for state, held := range map[string]bool{"open": true, "merged": false} {
 		f := blockedBy(stackOf(stacked(11, state, "feat/backlog-1-one"), stacked(12, "open", "feat/backlog-2-two")), reopened)
-		if _, refusal := backlog.DecideStack(context.Background(), f, stackRepo, 7, 12); (refusal == nil) != held {
+		if _, refusal := agtkbacklog.DecideStack(context.Background(), f, stackRepo, 7, 12); (refusal == nil) != held {
 			t.Errorf("with the pull request %s, refusal = %+v", state, refusal)
 		}
 	}
@@ -209,13 +209,13 @@ func TestAnUnusablePullRequestIsRefusedWithItsReason(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, refusal := backlog.DecideStack(context.Background(), tc.reader, stackRepo, 7, 12)
+			_, refusal := agtkbacklog.DecideStack(context.Background(), tc.reader, stackRepo, 7, 12)
 			if refusal == nil || refusal.Reason != tc.reason || refusal.Message == "" {
 				t.Fatalf("refusal = %+v, want %s", refusal, tc.reason)
 			}
-			wantKind := backlog.Untrusted
-			if tc.reason == backlog.StackUndetermined {
-				wantKind = backlog.Undetermined
+			wantKind := agtkbacklog.Untrusted
+			if tc.reason == agtkbacklog.StackUndetermined {
+				wantKind = agtkbacklog.Undetermined
 			}
 			if refusal.Reason.Kind() != wantKind {
 				t.Errorf("kind = %s, want %s", refusal.Reason.Kind(), wantKind)
@@ -256,7 +256,7 @@ func TestAFeatureClosesWithTheItemOnlyWhenEveryOpenSiblingIsAtOrBelowTheNamedPul
 					20: append(tc.features, openIn(stackRepo, 10)),
 				},
 			}}
-			res, err := backlog.ClosesOnStack(context.Background(), r, stackRepo, 7, 12)
+			res, err := agtkbacklog.ClosesOnStack(context.Background(), r, stackRepo, 7, 12)
 			if err != nil || !slices.Equal(res.Closes, tc.want) {
 				t.Errorf("closes = %v, %v, want %v", res.Closes, err, tc.want)
 			}
@@ -269,7 +269,7 @@ func TestAFeatureClosesWithTheItemOnlyWhenEveryOpenSiblingIsAtOrBelowTheNamedPul
 func TestAnOpenSiblingKeepsTheFeatureOpenWithoutANamedPullRequest(t *testing.T) {
 	r := fakeCloseReader{parents: map[int]int{7: 10},
 		subs: map[int][]github.Issue{10: {openIn(stackRepo, 1), openIn(stackRepo, 7)}}}
-	res, err := backlog.Closes(context.Background(), r, 7)
+	res, err := agtkbacklog.Closes(context.Background(), r, 7)
 	if err != nil || !slices.Equal(res.Closes, []int{7}) {
 		t.Errorf("closes = %v, %v, want only the item", res.Closes, err)
 	}
@@ -278,7 +278,7 @@ func TestAnOpenSiblingKeepsTheFeatureOpenWithoutANamedPullRequest(t *testing.T) 
 func TestClosesOnAnUnusablePullRequestIsAnError(t *testing.T) {
 	for name, tc := range unusableStacks() {
 		t.Run(name, func(t *testing.T) {
-			res, err := backlog.ClosesOnStack(context.Background(), stackCloseReader{fakeReader: tc.reader}, stackRepo, 7, 12)
+			res, err := agtkbacklog.ClosesOnStack(context.Background(), stackCloseReader{fakeReader: tc.reader}, stackRepo, 7, 12)
 			if err == nil || !strings.Contains(err.Error(), string(tc.reason)) || len(res.Closes) != 0 {
 				t.Errorf("closes = %v, err = %v, want an error naming %s", res.Closes, err, tc.reason)
 			}

@@ -3,13 +3,13 @@ package tests
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 type fakeStateStore struct {
@@ -36,7 +36,7 @@ func (f *fakeStateStore) RemoveLabel(_ context.Context, _ int, label string) err
 
 func TestAPickupSwapsQueuedForInProgress(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelBacklogItem, backlog.LabelQueued}}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInProgress)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestAPickupSwapsQueuedForInProgress(t *testing.T) {
 
 func TestAStopRemovesEverySessionLabelTheItemCarriesInOrder(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelInReview, backlog.LabelQueued, backlog.LabelInProgress}}
-	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelNeedsHuman); err != nil {
+	if _, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelNeedsHuman); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"remove agtk:queued", "add agtk:needs-human", "remove agtk:in-progress", "remove agtk:in-review"}
@@ -61,7 +61,7 @@ func TestAStopRemovesEverySessionLabelTheItemCarriesInOrder(t *testing.T) {
 
 func TestAStateTheItemAlreadyCarriesIsNeitherRemovedNorAdded(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelInProgress}}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInProgress)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestAStateTheItemAlreadyCarriesIsNeitherRemovedNorAdded(t *testing.T) {
 
 func TestNoneRemovesAndAddsNothingMore(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelInProgress}}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.StateNone)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.StateNone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestNoneRemovesAndAddsNothingMore(t *testing.T) {
 func TestQueuedIsNeverATargetInAnyCase(t *testing.T) {
 	for _, to := range []string{backlog.LabelQueued, "AGTK:QUEUED"} {
 		store := &fakeStateStore{labels: []string{backlog.LabelFailed}}
-		if _, err := backlog.SetState(context.Background(), store, 7, to); err == nil {
+		if _, err := backlog.SetState(context.Background(), store, repo, 7, to); err == nil {
 			t.Errorf("%q was accepted as a target", to)
 		}
 		if len(store.calls) != 0 {
@@ -95,7 +95,7 @@ func TestQueuedIsNeverATargetInAnyCase(t *testing.T) {
 
 func TestATargetOutsideTheStateSetIsRefusedBeforeAnyRead(t *testing.T) {
 	store := &fakeStateStore{readErr: errors.New("must not be read")}
-	_, err := backlog.SetState(context.Background(), store, 7, "agtk:feature")
+	_, err := backlog.SetState(context.Background(), store, repo, 7, "agtk:feature")
 	if err == nil || strings.Contains(err.Error(), "must not be read") {
 		t.Errorf("err = %v, want a refusal of the target", err)
 	}
@@ -103,7 +103,7 @@ func TestATargetOutsideTheStateSetIsRefusedBeforeAnyRead(t *testing.T) {
 
 func TestAFailedLabelReadWritesNoState(t *testing.T) {
 	store := &fakeStateStore{readErr: errRead}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInProgress)
 	if !errors.Is(err, errRead) || len(store.calls) != 0 || res.StillQueued || res.NoStateLabel {
 		t.Errorf("result = %+v err = %v calls = %v, want the read failure and nothing written", res, err, store.calls)
 	}
@@ -114,7 +114,7 @@ func TestAFailedRemovalOfQueuedIsReportedLoudlyAndTheRestStillRuns(t *testing.T)
 		labels:    []string{backlog.LabelQueued, backlog.LabelInProgress},
 		removeErr: map[string]error{backlog.LabelQueued: errors.New("forbidden")},
 	}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelFailed)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelFailed)
 	if err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Fatalf("err = %v, want the failure named", err)
 	}
@@ -131,7 +131,7 @@ func TestAnItemLeftWithNoStateLabelIsFlagged(t *testing.T) {
 		labels: []string{backlog.LabelQueued},
 		addErr: map[string]error{backlog.LabelInProgress: errors.New("label does not exist")},
 	}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInProgress)
 	if err == nil || !res.NoStateLabel || res.StillQueued {
 		t.Errorf("result = %+v err = %v, want no state label and queued removed", res, err)
 	}
@@ -144,7 +144,7 @@ func TestAStopWhoseLabelCannotBeAddedLeavesTheItemInProgress(t *testing.T) {
 		labels: []string{backlog.LabelQueued, backlog.LabelInProgress},
 		addErr: map[string]error{backlog.LabelNeedsHuman: errors.New("forbidden")},
 	}
-	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelNeedsHuman)
+	res, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelNeedsHuman)
 	if err == nil {
 		t.Fatal("a failed add was not reported")
 	}
@@ -159,7 +159,7 @@ func TestAStopWhoseLabelCannotBeAddedLeavesTheItemInProgress(t *testing.T) {
 func TestAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
 	for _, old := range []string{backlog.LabelBlocked, backlog.LabelBuilt, backlog.LabelFailed, backlog.LabelNeedsHuman} {
 		store := &fakeStateStore{labels: []string{old, backlog.LabelQueued}}
-		if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress); err != nil {
+		if _, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInProgress); err != nil {
 			t.Fatal(err)
 		}
 		if want := []string{"remove agtk:queued", "add agtk:in-progress", "remove " + old}; !slices.Equal(store.calls, want) {
@@ -170,7 +170,7 @@ func TestAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
 
 func TestOnlyAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelBlocked, backlog.LabelInProgress}}
-	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInReview); err != nil {
+	if _, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInReview); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"add agtk:in-review", "remove agtk:in-progress"}; !slices.Equal(store.calls, want) {
@@ -182,14 +182,14 @@ func TestOnlyAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
 // session's label, and removing the session labels alone leaves it on.
 func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelThroughNone(t *testing.T) {
 	store := &fakeStateStore{labels: []string{backlog.LabelInProgress}}
-	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelBuilt); err != nil {
+	if _, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelBuilt); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"add agtk:built", "remove agtk:in-progress"}; !slices.Equal(store.calls, want) {
 		t.Errorf("calls = %v, want %v", store.calls, want)
 	}
 	store = &fakeStateStore{labels: []string{backlog.LabelBuilt}}
-	if _, err := backlog.SetState(context.Background(), store, 7, backlog.StateNone); err != nil {
+	if _, err := backlog.SetState(context.Background(), store, repo, 7, backlog.StateNone); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.calls) != 0 {
@@ -203,7 +203,7 @@ func TestABuiltItemIsReleasedByItsSessionAndKeepsTheLabelThroughNone(t *testing.
 func TestAStopAndAReviewTakeOffTheBuiltLabel(t *testing.T) {
 	for _, to := range []string{backlog.LabelInReview, backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo} {
 		store := &fakeStateStore{labels: []string{backlog.LabelQueued, backlog.LabelBuilt}}
-		if _, err := backlog.SetState(context.Background(), store, 7, to); err != nil {
+		if _, err := backlog.SetState(context.Background(), store, repo, 7, to); err != nil {
 			t.Fatal(err)
 		}
 		if want := []string{"remove agtk:queued", "add " + to, "remove agtk:built"}; !slices.Equal(store.calls, want) {
@@ -212,64 +212,46 @@ func TestAStopAndAReviewTakeOffTheBuiltLabel(t *testing.T) {
 	}
 }
 
-type fakeCloseReader struct {
-	parents map[int]int
-	subs    map[int][]github.Issue
-}
-
-func (f fakeCloseReader) ReadParent(_ context.Context, n int) (github.Issue, bool, error) {
-	p, ok := f.parents[n]
-	return github.Issue{Number: p}, ok, nil
-}
-
-func (f fakeCloseReader) ReadSubIssues(_ context.Context, n int) ([]github.Issue, error) {
-	return f.subs[n], nil
-}
-
-func issueState(n int, state string) github.Issue { return github.Issue{Number: n, State: state} }
-
-func TestAnItemWithNoFeatureClosesOnlyItself(t *testing.T) {
-	res, err := backlog.Closes(context.Background(), fakeCloseReader{}, 5)
-	if err != nil || !slices.Equal(res.Closes, []int{5}) {
-		t.Errorf("res = %+v err = %v", res, err)
+func TestAMalformedItemMovesToNoState(t *testing.T) {
+	for _, tc := range []struct {
+		repo   string
+		number int
+	}{{"octo", 7}, {repo, 0}} {
+		store := &fakeStateStore{labels: []string{backlog.LabelQueued}, readErr: errors.New("must not be read")}
+		_, err := backlog.SetState(context.Background(), store, tc.repo, tc.number, backlog.LabelFailed)
+		if err == nil || strings.Contains(err.Error(), "must not be read") || len(store.calls) != 0 {
+			t.Errorf("%s#%d: err = %v calls = %v, want a refusal before any read", tc.repo, tc.number, err, store.calls)
+		}
 	}
 }
 
-func TestTheLastOpenSliceClosesItsFeatureAndALastFeatureItsInitiative(t *testing.T) {
-	r := fakeCloseReader{
-		parents: map[int]int{5: 10, 10: 20},
-		subs: map[int][]github.Issue{
-			10: {issueState(4, "closed"), issueState(5, "open")},
-			20: {issueState(10, "open"), issueState(11, "closed")},
-		},
-	}
-	res, err := backlog.Closes(context.Background(), r, 5)
-	if err != nil || !slices.Equal(res.Closes, []int{5, 10, 20}) {
-		t.Errorf("res = %+v err = %v", res, err)
-	}
+// fakeLabeller records the label writes it is asked for.
+type fakeLabeller struct{ calls []string }
+
+func (f *fakeLabeller) AddLabelToIssue(_ context.Context, number int, label string) error {
+	f.calls = append(f.calls, fmt.Sprintf("add %s to #%d", label, number))
+	return nil
 }
 
-func TestAnOpenSiblingStopsTheFeatureFromClosing(t *testing.T) {
-	r := fakeCloseReader{
-		parents: map[int]int{5: 10},
-		subs:    map[int][]github.Issue{10: {issueState(5, "open"), issueState(6, "open")}},
-	}
-	res, err := backlog.Closes(context.Background(), r, 5)
-	if err != nil || !slices.Equal(res.Closes, []int{5}) {
-		t.Errorf("res = %+v err = %v", res, err)
-	}
+func (f *fakeLabeller) RemoveLabelFromIssue(_ context.Context, number int, label string) error {
+	f.calls = append(f.calls, fmt.Sprintf("remove %s from #%d", label, number))
+	return nil
 }
 
-func TestAnOpenNeighbourFeatureStopsTheInitiativeFromClosing(t *testing.T) {
-	r := fakeCloseReader{
-		parents: map[int]int{5: 10, 10: 20},
-		subs: map[int][]github.Issue{
-			10: {issueState(5, "open")},
-			20: {issueState(10, "open"), issueState(12, "open")},
-		},
+// The token clients are what a caller builds the store from.
+var _ = backlog.NewStateStore((*github.ReadClient)(nil), (*github.LabelClient)(nil))
+
+func TestTheStateStoreReadsTheIssueAndWritesItsLabels(t *testing.T) {
+	writer := &fakeLabeller{}
+	store := backlog.NewStateStore(trustedItem(), writer)
+	if _, err := backlog.SetState(context.Background(), store, repo, 7, backlog.LabelInProgress); err != nil {
+		t.Fatal(err)
 	}
-	res, err := backlog.Closes(context.Background(), r, 5)
-	if err != nil || !slices.Equal(res.Closes, []int{5, 10}) {
-		t.Errorf("res = %+v err = %v", res, err)
+	if want := []string{"remove agtk:queued from #7", "add agtk:in-progress to #7"}; !slices.Equal(writer.calls, want) {
+		t.Errorf("calls = %v, want %v", writer.calls, want)
+	}
+	unreadable := backlog.NewStateStore(&fakeReader{issueErr: errRead}, writer)
+	if _, err := unreadable.ReadItemLabels(context.Background(), 7); !errors.Is(err, errRead) {
+		t.Errorf("err = %v, want the read failure", err)
 	}
 }

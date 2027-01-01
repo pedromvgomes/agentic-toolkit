@@ -152,17 +152,25 @@ func TestTheRelayCannotReachTheCredential(t *testing.T) {
 	}
 }
 
-// backlogPackage reads backlog items with a caller's token, as a path from the
-// repo root.
+// backlogRulesPackage is the library's backlog package, which reads backlog
+// items with a caller's token, as a path from the repo root.
+const backlogRulesPackage = libraryDir + "/backlog"
+
+// backlogRulesImportPath is the same package as an import path.
+const backlogRulesImportPath = libraryModule + "/backlog"
+
+// backlogPackage is what agtk does with a backlog beside the library's rules,
+// with the same token, as a path from the repo root.
 const backlogPackage = "source/toolkit/internal/backlog"
 
 // backlogImportPath is the same package as an import path. Spelled out for
 // the reason approvalImportPath is: the module root is source/toolkit.
 const backlogImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 
-// backlogMayName is everything backlog may name from the GitHub client package:
-// the read results and the errors that classify a failed read. None of them
-// holds a key or a token, or builds anything that mints one.
+// backlogMayName is everything either backlog package may name from the GitHub
+// client package: the read results, the errors that classify a failed read and
+// the queued label's name. None of them holds a key or a token, or builds
+// anything that mints one.
 var backlogMayName = map[string]bool{
 	"Issue":                 true,
 	"Permission":            true,
@@ -176,6 +184,7 @@ var backlogMayName = map[string]bool{
 	"ErrNotFound":           true,
 	"ErrForbidden":          true,
 	"ErrGraphQLUnavailable": true,
+	"LabelQueued":           true,
 }
 
 // Verify decides whether an unattended session may act on an issue body, and
@@ -183,14 +192,17 @@ var backlogMayName = map[string]bool{
 // and the review App's installation token reaches every repository it is
 // installed on; neither belongs in the package that reads somebody's issue.
 //
-// backlog imports no package of agtk's module, so it cannot reach the one that
-// holds a key. From the client package it names only the types and errors its
-// reads return: the Transport and every constructor stay out of reach, so a
-// request of its own would take widening this list rather than forgetting to
-// remove a call.
+// Neither backlog package imports a package of agtk's module, so neither can
+// reach the one that holds a key. From the client package they name only the
+// types and errors their reads return and a label: the Transport and every
+// constructor stay out of reach, so a request of their own would take widening
+// this list rather than forgetting to remove a call. agtk's package may also
+// import the library's, which is held to the same list.
 func TestTheBacklogNamesNothingFromTheClientPackageButReadResults(t *testing.T) {
+	mustResolve(t, backlogRulesImportPath)
+	assertNamesOnlyReadResults(t, backlogRulesPackage, backlogMayName)
 	mustResolve(t, backlogImportPath)
-	assertNamesOnlyReadResults(t, backlogPackage, backlogMayName)
+	assertNamesOnlyReadResults(t, backlogPackage, backlogMayName, backlogRulesImportPath)
 }
 
 // prWaitPackage watches a pull request with a caller's token, as a path from
@@ -228,10 +240,10 @@ func TestThePRWaitNamesNothingFromTheClientPackageButReadResults(t *testing.T) {
 
 // assertNamesOnlyReadResults fails unless every non-test file under dir
 // names nothing from the library's GitHub client package outside mayName, and
-// imports no other package of either module. A dir that names nothing from it at
-// all fails too, so a guard pointed at the wrong place does not pass asserting
-// nothing.
-func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]bool) {
+// imports no other package of either module but those in mayImport. A dir that
+// names nothing from it at all fails too, so a guard pointed at the wrong place
+// does not pass asserting nothing.
+func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]bool, mayImport ...string) {
 	t.Helper()
 	mustResolve(t, clientImportPath)
 	repo := repoRoot(t)
@@ -252,6 +264,9 @@ func assertNamesOnlyReadResults(t *testing.T, dir string, mayName map[string]boo
 		for _, imp := range f.Imports {
 			importPath, _ := strconv.Unquote(imp.Path.Value)
 			if !strings.HasPrefix(importPath, modulePrefix) && importPath != libraryModule && !strings.HasPrefix(importPath, libraryModule+"/") {
+				continue
+			}
+			if slices.Contains(mayImport, importPath) {
 				continue
 			}
 			if importPath != clientImportPath {

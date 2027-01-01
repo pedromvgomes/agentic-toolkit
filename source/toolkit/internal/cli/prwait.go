@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
@@ -80,7 +81,7 @@ func parsePullRequestRef(s string) (string, int, error) {
 	if !ok {
 		return "", 0, fmt.Errorf("%q is not a pull request: want owner/repo#N", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
 	}
-	repo, err := parseBacklogRepo(slug)
+	repo, err := backlog.ParseRepo(slug)
 	if err != nil {
 		return "", 0, fmt.Errorf("%q is not a pull request: want owner/repo#N", s) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
 	}

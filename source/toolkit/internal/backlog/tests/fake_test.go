@@ -6,102 +6,41 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
-// The token client is what the command layer hands this package, so it has
-// to satisfy Reader.
-var _ backlog.Reader = (*github.ReadClient)(nil)
-
-// The same client is what stack and closes read through.
+// The token client is what stack and closes read through.
 var (
-	_ backlog.StackReader      = (*github.ReadClient)(nil)
-	_ backlog.StackCloseReader = (*github.ReadClient)(nil)
+	_ agtkbacklog.StackReader      = (*github.ReadClient)(nil)
+	_ agtkbacklog.StackCloseReader = (*github.ReadClient)(nil)
 )
 
-// fakeReader answers every read from fields, and records what was read.
+// fakeReader answers the reads of issues, predecessors, pull requests and
+// stacks from fields.
 type fakeReader struct {
 	issue    github.Issue
 	issueErr error
 
-	trust    github.IssueTrust
-	trustErr error
-
-	// labelEvents is what REST answers, apart from trust.LabelEvents, which
-	// is what GraphQL does.
-	labelEvents    []github.LabelEvent
-	labelEventsErr error
-
-	perms   map[string]github.Permission
-	permErr map[string]error
-
-	labelled    map[string][]github.Issue
-	labelledErr error
-
 	predecessors    map[int][]github.Issue
 	predecessorsErr error
-	parents         map[int]github.Issue
-	parentErr       error
 
 	pulls    map[int]github.PullRequest
 	pullErr  error
 	stacks   map[int]github.Stack
 	stackErr error
-
-	permReads     []string
-	trustReads    int
-	eventReads    int
-	labelledReads []string
-	issueReads    []int
-	parentReads   []int
 }
 
 func (f *fakeReader) ReadIssue(_ context.Context, number int) (github.Issue, error) {
-	f.issueReads = append(f.issueReads, number)
 	if f.issueErr != nil {
 		return github.Issue{}, f.issueErr
 	}
 	out := f.issue
 	out.Number = number
 	return out, nil
-}
-
-func (f *fakeReader) ReadPermission(_ context.Context, login string) (github.Permission, error) {
-	f.permReads = append(f.permReads, login)
-	if err := f.permErr[login]; err != nil {
-		return github.Permission{}, err
-	}
-	if perm, ok := f.perms[login]; ok {
-		return perm, nil
-	}
-	return github.Permission{Permission: "none", RoleName: "none"}, nil
-}
-
-func (f *fakeReader) ReadIssueTrust(_ context.Context, number int) (github.IssueTrust, error) {
-	f.trustReads++
-	if f.trustErr != nil {
-		return github.IssueTrust{}, f.trustErr
-	}
-	out := f.trust
-	out.Number = number
-	return out, nil
-}
-
-func (f *fakeReader) ReadLabelEvents(context.Context, int) ([]github.LabelEvent, error) {
-	f.eventReads++
-	return f.labelEvents, f.labelEventsErr
-}
-
-func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]github.Issue, error) {
-	f.labelledReads = append(f.labelledReads, label)
-	if f.labelledErr != nil {
-		return nil, f.labelledErr
-	}
-	return f.labelled[label], nil
 }
 
 func (f *fakeReader) ReadPredecessors(_ context.Context, number int) ([]github.Issue, error) {
@@ -116,67 +55,15 @@ func (f *fakeReader) ReadStack(_ context.Context, number int) (github.Stack, err
 	return f.stacks[number], f.stackErr
 }
 
-func (f *fakeReader) ReadParentOfVisibleIssue(_ context.Context, number int) (github.Issue, bool, error) {
-	f.parentReads = append(f.parentReads, number)
-	if f.parentErr != nil {
-		return github.Issue{}, false, f.parentErr
-	}
-	parent, ok := f.parents[number]
-	return parent, ok, nil
-}
-
 // errRead stands for any read GitHub did not answer.
 var errRead = errors.New("connection reset")
-
-var (
-	created = time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	edited  = created.Add(time.Hour)
-	queued  = created.Add(2 * time.Hour)
-)
-
-func user(login string) *github.Actor { return &github.Actor{Login: login, Type: "User"} }
-
-func bot(slug string) *github.Actor { return &github.Actor{Login: slug, Type: "Bot"} }
-
-var (
-	writePerm    = github.Permission{Permission: "write", RoleName: "write"}
-	maintainPerm = github.Permission{Permission: "write", RoleName: "maintain"}
-	adminPerm    = github.Permission{Permission: "admin", RoleName: "admin"}
-	triagePerm   = github.Permission{Permission: "read", RoleName: "triage"}
-)
-
-// trustedBody carries the bytes a hash is most easily wrong about: a CRLF,
-// trailing whitespace and a multibyte character.
-const trustedBody = "## Goal\r\nShip it — carefully.  \n"
-
-// trustedItem is an open, queued issue that alice wrote, bob edited before
-// alice queued it, with both holding write access.
-func trustedItem() *fakeReader {
-	return &fakeReader{
-		issue: github.Issue{Title: "Do the work", State: "open", Author: "alice",
-			Labels: []string{"enhancement", backlog.LabelQueued}},
-		trust: github.IssueTrust{
-			Body:   trustedBody,
-			Author: user("alice"),
-			Edits: []github.BodyEdit{
-				{Editor: user("alice"), EditedAt: created},
-				{Editor: user("bob"), EditedAt: edited},
-			},
-			LabelEvents: []github.LabelEvent{
-				{Label: "enhancement", Added: true, Actor: user("carol"), CreatedAt: created},
-				{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued},
-			},
-		},
-		perms: map[string]github.Permission{"alice": adminPerm, "bob": maintainPerm},
-	}
-}
 
 // fakeRetireStore holds a repository's labels and the open items carrying
 // each, keyed by the label's exact spelling, refuses the calls named in its
 // error maps, and records every call in calls, in order.
 type fakeRetireStore struct {
 	existing []backlog.Label
-	items    map[string][]backlog.LabelledItem
+	items    map[string][]agtkbacklog.LabelledItem
 
 	labelsErr error
 	itemsErr  map[string]error
@@ -193,7 +80,7 @@ type labelAdd struct {
 	label  string
 }
 
-var _ backlog.RetireStore = (*fakeRetireStore)(nil)
+var _ agtkbacklog.RetireStore = (*fakeRetireStore)(nil)
 
 func (f *fakeRetireStore) ReadLabels(context.Context) ([]backlog.Label, error) {
 	f.calls = append(f.calls, "read labels")
@@ -203,12 +90,12 @@ func (f *fakeRetireStore) ReadLabels(context.Context) ([]backlog.Label, error) {
 	return append([]backlog.Label(nil), f.existing...), nil
 }
 
-func (f *fakeRetireStore) ReadLabelledItems(_ context.Context, label string) ([]backlog.LabelledItem, error) {
+func (f *fakeRetireStore) ReadLabelledItems(_ context.Context, label string) ([]agtkbacklog.LabelledItem, error) {
 	f.calls = append(f.calls, "read items "+label)
 	if err := f.itemsErr[label]; err != nil {
 		return nil, err
 	}
-	return append([]backlog.LabelledItem(nil), f.items[label]...), nil
+	return append([]agtkbacklog.LabelledItem(nil), f.items[label]...), nil
 }
 
 func (f *fakeRetireStore) AddLabel(_ context.Context, number int, label string) error {

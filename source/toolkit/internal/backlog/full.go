@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 )
 
 // ErrLabelNotFound is what a RetireStore's DeleteLabel returns, or wraps,
@@ -24,7 +26,7 @@ type LabelledItem struct {
 // of them.
 type RetireReader interface {
 	// ReadLabels returns every label the repository defines, or an error.
-	ReadLabels(ctx context.Context) ([]Label, error)
+	ReadLabels(ctx context.Context) ([]backlog.Label, error)
 	// ReadLabelledItems returns every open issue and pull request carrying
 	// label, or an error. A short list is never returned as a whole one.
 	ReadLabelledItems(ctx context.Context, label string) ([]LabelledItem, error)
@@ -42,6 +44,38 @@ type RetireStore interface {
 	// it every item's use of it. It returns ErrLabelNotFound when there is no
 	// such label.
 	DeleteLabel(ctx context.Context, name string) error
+}
+
+// RetiredLabel is a label the toolkit no longer writes. A repository that still
+// carries it can delete it, or move its issues to ReplacedBy.
+type RetiredLabel struct {
+	Name string `json:"name"`
+	// ReplacedBy is the canonical label that takes over its meaning, or nil
+	// when none does.
+	ReplacedBy *string `json:"replaced_by"`
+}
+
+var (
+	inProgress = backlog.LabelInProgress
+
+	// retired is the set of retired labels, in the order it is printed.
+	retired = []RetiredLabel{
+		{Name: "agtk:running", ReplacedBy: &inProgress},
+	}
+)
+
+// Retired returns the retired labels. The slice is a copy, so a caller that
+// changes it changes nothing anyone else reads.
+func Retired() []RetiredLabel {
+	out := make([]RetiredLabel, len(retired))
+	for i, r := range retired {
+		out[i] = r
+		if r.ReplacedBy != nil {
+			name := *r.ReplacedBy
+			out[i].ReplacedBy = &name
+		}
+	}
+	return out
 }
 
 // Retirement is one retired label the repository has, and what retiring it
@@ -205,7 +239,7 @@ func checkRetired(retired []RetiredLabel) error {
 		if strings.TrimSpace(r.Name) == "" {
 			return errors.New("a retired label has no name")
 		}
-		if _, canonical := findLabel(labels, r.Name); canonical {
+		if _, canonical := findLabel(backlog.Labels(), r.Name); canonical {
 			return fmt.Errorf("%s is a canonical label and is never retired", r.Name)
 		}
 		for _, earlier := range retired[:i] {
@@ -216,10 +250,10 @@ func checkRetired(retired []RetiredLabel) error {
 		if r.ReplacedBy == nil {
 			continue
 		}
-		if strings.EqualFold(*r.ReplacedBy, LabelQueued) {
-			return fmt.Errorf("%s cannot be replaced by %s: agtk never applies it", r.Name, LabelQueued)
+		if strings.EqualFold(*r.ReplacedBy, backlog.LabelQueued) {
+			return fmt.Errorf("%s cannot be replaced by %s: agtk never applies it", r.Name, backlog.LabelQueued)
 		}
-		if _, canonical := findLabel(labels, *r.ReplacedBy); !canonical {
+		if _, canonical := findLabel(backlog.Labels(), *r.ReplacedBy); !canonical {
 			return fmt.Errorf("%s is replaced by %s, which is not a canonical label", r.Name, *r.ReplacedBy)
 		}
 	}
@@ -233,7 +267,7 @@ func replacementOf(r RetiredLabel) *string {
 	if r.ReplacedBy == nil {
 		return nil
 	}
-	want, _ := findLabel(labels, *r.ReplacedBy)
+	want, _ := findLabel(backlog.Labels(), *r.ReplacedBy)
 	name := want.Name
 	return &name
 }

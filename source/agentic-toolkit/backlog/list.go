@@ -50,6 +50,9 @@ type Feature struct {
 // item left out reads the same as an item that does not exist. repo names
 // the repository in errors; reader is already bound to it.
 func List(ctx context.Context, reader Reader, repo string) ([]Item, error) {
+	if _, err := ParseRepo(repo); err != nil {
+		return nil, err
+	}
 	found := map[int]github.Issue{}
 	for _, label := range labels {
 		if marksNoItem(label.Name) {
@@ -109,7 +112,7 @@ func readItem(ctx context.Context, reader Reader, repo string, issue github.Issu
 	}
 	for _, predecessor := range predecessors {
 		item.Predecessors = append(item.Predecessors, predecessor.Number)
-		if !done(predecessor) {
+		if !Done(predecessor) {
 			item.PredecessorsDone = false
 		}
 	}
@@ -127,8 +130,8 @@ func readItem(ctx context.Context, reader Reader, repo string, issue github.Issu
 	return item, nil
 }
 
-// done reports whether a predecessor is done: closed as completed. An issue
+// Done reports whether a predecessor is done: closed as completed. An issue
 // closed as not planned did not deliver what its dependents wait on.
-func done(issue github.Issue) bool {
+func Done(issue github.Issue) bool {
 	return issue.State == "closed" && issue.StateReason == "completed"
 }

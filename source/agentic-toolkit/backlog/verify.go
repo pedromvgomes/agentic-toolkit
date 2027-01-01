@@ -37,40 +37,10 @@ type Verified struct {
 	SHA256 string `json:"sha256"`
 }
 
-// Kind separates the two answers a refusal can be.
-//
-// They lead to different actions — Undetermined means fix the reading,
-// Untrusted means a person has to look at the item — and an answer that
-// merged them would make an outage indistinguishable from an attack.
-type Kind string
-
-const (
-	// Undetermined is a refusal because a read failed: nothing about the
-	// item was learned.
-	Undetermined Kind = "could-not-determine"
-	// Untrusted is a refusal because GitHub's record shows the item fails a
-	// condition.
-	Untrusted Kind = "not-trusted"
-)
-
-// Reason names why an item was refused.
+// Reason names the condition an item fails.
 type Reason string
 
-// Reasons a read failed, each of Kind Undetermined.
-const (
-	// ReasonIssueUnreadable is a failed read of the issue itself.
-	ReasonIssueUnreadable Reason = "issue-unreadable"
-	// ReasonHistoryUnreadable is a failed read of the body's edit history or
-	// the label events, or a record missing a timestamp the rule compares.
-	ReasonHistoryUnreadable Reason = "history-unreadable"
-	// ReasonGraphQLUnavailable is a network that refuses GraphQL, the only
-	// place the body's edit history is exposed.
-	ReasonGraphQLUnavailable Reason = "graphql-unavailable"
-	// ReasonPermissionUnreadable is a permission lookup that did not answer.
-	ReasonPermissionUnreadable Reason = "permission-unreadable"
-)
-
-// Reasons the record refuses the item, each of Kind Untrusted.
+// Reasons GitHub's record refuses an item.
 const (
 	ReasonPullRequest         Reason = "pull-request"
 	ReasonClosed              Reason = "closed"
@@ -91,38 +61,65 @@ const (
 	ReasonBodyHashMismatch Reason = "body-hash-mismatch"
 )
 
-// Kind reports whether the reason is a failed read or a failed condition.
-// A reason this package does not name is Undetermined, which refuses
-// without claiming anything about the item.
-func (r Reason) Kind() Kind {
-	switch r {
-	case ReasonPullRequest, ReasonClosed, ReasonStub, ReasonNeedsInfo, ReasonNotABacklogItem, ReasonNotQueued, ReasonNoQueuedEvent,
-		ReasonLabelActorUntrusted, ReasonAuthorDeleted, ReasonAuthorLacksWrite,
-		ReasonEditorDeleted, ReasonEditorLacksWrite, ReasonRevisionDeleted, ReasonEditedAfterQueued,
-		ReasonBodyHashMismatch:
-		return Untrusted
-	}
-	return Undetermined
-}
-
-// Refusal is why an item is not handed over.
+// Refusal is why an item whose record was read is not trusted. A person has to
+// look at the item.
 type Refusal struct {
-	Reason Reason `json:"reason"`
-	Kind   Kind   `json:"kind"`
+	Reason Reason
 	// Message says, for a person, what was found. Logins and labels in it
 	// come from GitHub and are quoted.
-	Message string `json:"message"`
-	// Err is the read failure behind an Undetermined refusal, and nil for an
-	// Untrusted one.
-	Err error `json:"-"`
+	Message string
 }
 
-func refuse(reason Reason, err error, format string, args ...any) *Refusal {
-	return &Refusal{Reason: reason, Kind: reason.Kind(), Message: fmt.Sprintf(format, args...), Err: err}
+func refuse(reason Reason, format string, args ...any) *Refusal {
+	return &Refusal{Reason: reason, Message: fmt.Sprintf(format, args...)}
+}
+
+// ReadReason names the read that failed.
+type ReadReason string
+
+// Reasons nothing was learned about an item.
+const (
+	// ReasonIssueUnreadable is a failed read of the issue itself.
+	ReasonIssueUnreadable ReadReason = "issue-unreadable"
+	// ReasonHistoryUnreadable is a failed read of the body's edit history or
+	// the label events, or a record missing a timestamp the rule compares.
+	ReasonHistoryUnreadable ReadReason = "history-unreadable"
+	// ReasonGraphQLUnavailable is a network that refuses GraphQL, the only
+	// place the body's edit history is exposed.
+	ReasonGraphQLUnavailable ReadReason = "graphql-unavailable"
+	// ReasonPermissionUnreadable is a permission lookup that did not answer.
+	ReasonPermissionUnreadable ReadReason = "permission-unreadable"
+)
+
+// ReadError is a read Verify could not decide without. It is an error and not
+// a Refusal because the two lead to different actions: this one means fix the
+// reading, and an answer that merged them would make an outage
+// indistinguishable from an attack.
+type ReadError struct {
+	Reason ReadReason
+	// Message says, for a person, what could not be read, the failure
+	// included. Logins in it come from GitHub and are quoted.
+	Message string
+	// Err is the failure, and nil when GitHub answered with a record missing
+	// a time.
+	Err error
+}
+
+func (e *ReadError) Error() string { return e.Message }
+
+func (e *ReadError) Unwrap() error { return e.Err }
+
+func unread(reason ReadReason, err error, format string, args ...any) error {
+	return &ReadError{Reason: reason, Message: fmt.Sprintf(format, args...), Err: err}
 }
 
 // Verify decides whether issue number of repo may be acted on, and returns
 // its body and the body's SHA-256 when it may.
+//
+// Exactly one of the three results is non-nil. The item is trusted only when
+// the first is; a Refusal is a condition the item fails, and the error is a
+// *ReadError when a read failed, or says which argument is malformed, before
+// anything is read.
 //
 // It is trusted only when all of these hold, and refused otherwise:
 //
@@ -134,8 +131,9 @@ func refuse(reason Reason, err error, format string, args ...any) *Refusal {
 //  4. No body edit is at or after that event.
 //
 // A deleted account or a deleted revision refuses, since it names nobody
-// whose access can be checked. Any read that fails refuses as Undetermined.
-// repo names the repository in messages; reader is already bound to it.
+// whose access can be checked. repo names the repository in messages; reader is
+// already bound to it. trustedApp and verifiedSHA256 are empty when there is
+// none.
 //
 // verifiedSHA256, when set, is the hash of the body a full verification
 // printed to whoever started this run, and a body with another hash is
@@ -143,26 +141,39 @@ func refuse(reason Reason, err error, format string, args ...any) *Refusal {
 // history, which only that verification could read: see verifyByHash. Verify
 // cannot tell where the hash came from, so a caller takes it from whoever
 // started the run and never computes it (ADR 0064).
-func Verify(ctx context.Context, reader Reader, repo string, number int, trustedApp, verifiedSHA256 string) (Verified, *Refusal) {
+func Verify(ctx context.Context, reader Reader, repo string, number int, trustedApp, verifiedSHA256 string) (*Verified, *Refusal, error) {
+	if err := checkItem(repo, number); err != nil {
+		return nil, nil, err
+	}
+	if trustedApp != "" {
+		if err := CheckAppSlug(trustedApp); err != nil {
+			return nil, nil, err
+		}
+	}
+	if verifiedSHA256 != "" {
+		if err := CheckSHA256(verifiedSHA256); err != nil {
+			return nil, nil, err
+		}
+	}
 	item := fmt.Sprintf("%s#%d", repo, number)
 
 	issue, err := reader.ReadIssue(ctx, number)
 	if err != nil {
-		return Verified{}, refuse(ReasonIssueUnreadable, err, "could not read %s: %v", item, err)
+		return nil, nil, unread(ReasonIssueUnreadable, err, "could not read %s: %v", item, err)
 	}
 	switch {
 	case issue.PullRequest:
-		return Verified{}, refuse(ReasonPullRequest, nil, "%s is a pull request, not an issue", item)
+		return nil, refuse(ReasonPullRequest, "%s is a pull request, not an issue", item), nil
 	case issue.State != "open":
-		return Verified{}, refuse(ReasonClosed, nil, "%s is %q, and only an open item is acted on", item, issue.State)
+		return nil, refuse(ReasonClosed, "%s is %q, and only an open item is acted on", item, issue.State), nil
 	case isPlanningKind(issue.Labels):
-		return Verified{}, refuse(ReasonNotABacklogItem, nil, "%s is an Initiative, a Feature or a deferred finding that is not a backlog item, which is never acted on", item)
+		return nil, refuse(ReasonNotABacklogItem, "%s is an Initiative, a Feature or a deferred finding that is not a backlog item, which is never acted on", item), nil
 	case slices.Contains(issue.Labels, LabelNeedsInfo):
-		return Verified{}, refuse(ReasonNeedsInfo, nil, "%s carries %s: its body leaves something open", item, LabelNeedsInfo)
+		return nil, refuse(ReasonNeedsInfo, "%s carries %s: its body leaves something open", item, LabelNeedsInfo), nil
 	case slices.Contains(issue.Labels, LabelStub):
-		return Verified{}, refuse(ReasonStub, nil, "%s carries %s: it holds nothing to implement yet", item, LabelStub)
+		return nil, refuse(ReasonStub, "%s carries %s: it holds nothing to implement yet", item, LabelStub), nil
 	case !slices.Contains(issue.Labels, LabelQueued):
-		return Verified{}, refuse(ReasonNotQueued, nil, "%s does not carry %s", item, LabelQueued)
+		return nil, refuse(ReasonNotQueued, "%s does not carry %s", item, LabelQueued), nil
 	}
 
 	trust, err := reader.ReadIssueTrust(ctx, number)
@@ -170,12 +181,12 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 		if verifiedSHA256 != "" {
 			return verifyByHash(ctx, reader, item, issue, trustedApp, verifiedSHA256)
 		}
-		return Verified{}, refuse(ReasonGraphQLUnavailable, err,
+		return nil, nil, unread(ReasonGraphQLUnavailable, err,
 			"could not read the edit history of %s: GraphQL is not reachable from this network. "+
 				"Run `agtk backlog verify %s` where it is, and pass the hash it prints as --sha256: %v", item, item, err)
 	}
 	if err != nil {
-		return Verified{}, refuse(ReasonHistoryUnreadable, err, "could not read the edit history of %s: %v", item, err)
+		return nil, nil, unread(ReasonHistoryUnreadable, err, "could not read the edit history of %s: %v", item, err)
 	}
 
 	// The record is judged on what it says before any permission is read, so
@@ -183,49 +194,50 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 	// as unreadable when a lookup fails.
 	queued, refusal := queuingInForce(item, trust.LabelEvents)
 	if refusal != nil {
-		return Verified{}, refusal
+		return nil, refusal, nil
 	}
 	if queued.CreatedAt.IsZero() {
-		return Verified{}, refuse(ReasonHistoryUnreadable, nil, "GitHub reported the %s event on %s with no time", LabelQueued, item)
+		return nil, nil, unread(ReasonHistoryUnreadable, nil, "GitHub reported the %s event on %s with no time", LabelQueued, item)
 	}
 	if trust.Author == nil {
-		return Verified{}, refuseDeletedAuthor(item)
+		return nil, refuseDeletedAuthor(item), nil
 	}
 	for i, edit := range trust.Edits {
 		switch {
 		case edit.Deleted:
-			return Verified{}, refuse(ReasonRevisionDeleted, nil,
-				"revision %d of the body of %s has been deleted, hiding what it said and who wrote it", i+1, item)
+			return nil, refuse(ReasonRevisionDeleted,
+				"revision %d of the body of %s has been deleted, hiding what it said and who wrote it", i+1, item), nil
 		case edit.Editor == nil:
-			return Verified{}, refuse(ReasonEditorDeleted, nil,
-				"revision %d of the body of %s was made by a deleted account, whose access cannot be checked", i+1, item)
+			return nil, refuse(ReasonEditorDeleted,
+				"revision %d of the body of %s was made by a deleted account, whose access cannot be checked", i+1, item), nil
 		case edit.EditedAt.IsZero():
-			return Verified{}, refuse(ReasonHistoryUnreadable, nil, "GitHub reported revision %d of the body of %s with no time", i+1, item)
+			return nil, nil, unread(ReasonHistoryUnreadable, nil, "GitHub reported revision %d of the body of %s with no time", i+1, item)
 		case !edit.EditedAt.Before(queued.CreatedAt):
-			return Verified{}, refuse(ReasonEditedAfterQueued, nil,
+			return nil, refuse(ReasonEditedAfterQueued,
 				"the body of %s was edited by %q at %s, not before it was queued at %s",
 				item, edit.Editor.Login, edit.EditedAt.UTC().Format("2006-01-02T15:04:05Z"),
-				queued.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"))
+				queued.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")), nil
 		}
 	}
 
 	access := newAccess(reader)
-	if refusal := access.queuerAndAuthor(ctx, item, queued.Actor, trust.Author, trustedApp); refusal != nil {
-		return Verified{}, refusal
+	if refusal, err := access.queuerAndAuthor(ctx, item, queued.Actor, trust.Author, trustedApp); refusal != nil || err != nil {
+		return nil, refusal, err
 	}
 	for i, edit := range trust.Edits {
 		ok, err := access.write(ctx, edit.Editor)
 		if err != nil {
-			return Verified{}, refuse(ReasonPermissionUnreadable, err,
+			return nil, nil, unread(ReasonPermissionUnreadable, err,
 				"could not read the permission of %q, who made revision %d of %s: %v", edit.Editor.Login, i+1, item, err)
 		}
 		if !ok {
-			return Verified{}, refuse(ReasonEditorLacksWrite, nil,
-				"revision %d of the body of %s was made by %s, who does not have write access", i+1, item, describeActor(edit.Editor))
+			return nil, refuse(ReasonEditorLacksWrite,
+				"revision %d of the body of %s was made by %s, who does not have write access", i+1, item, describeActor(edit.Editor)), nil
 		}
 	}
 
-	return handOver(item, trust.Body, verifiedSHA256)
+	verified, refusal := handOver(item, trust.Body, verifiedSHA256)
+	return verified, refusal, nil
 }
 
 // verifyByHash decides on an item where the network refuses GraphQL, from
@@ -236,43 +248,43 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 // refused. Everything REST does expose is judged as it is now: the queuing in
 // force, who made it, and the author's access. issue is the read the item's
 // labels were judged on, so the body handed over is from that same answer.
-func verifyByHash(ctx context.Context, reader Reader, item string, issue github.Issue, trustedApp, verifiedSHA256 string) (Verified, *Refusal) {
+func verifyByHash(ctx context.Context, reader Reader, item string, issue github.Issue, trustedApp, verifiedSHA256 string) (*Verified, *Refusal, error) {
 	events, err := reader.ReadLabelEvents(ctx, issue.Number)
 	if err != nil {
-		return Verified{}, refuse(ReasonHistoryUnreadable, err, "could not read the label events of %s: %v", item, err)
+		return nil, nil, unread(ReasonHistoryUnreadable, err, "could not read the label events of %s: %v", item, err)
 	}
 	queued, refusal := queuingInForce(item, events)
 	if refusal != nil {
-		return Verified{}, refusal
+		return nil, refusal, nil
 	}
 	if issue.Author == "" {
-		return Verified{}, refuseDeletedAuthor(item)
+		return nil, refuseDeletedAuthor(item), nil
 	}
 	verified, refusal := handOver(item, issue.Body, verifiedSHA256)
 	if refusal != nil {
-		return Verified{}, refusal
+		return nil, refusal, nil
 	}
 	author := &github.Actor{Login: issue.Author, Type: issue.AuthorType}
-	if refusal := newAccess(reader).queuerAndAuthor(ctx, item, queued.Actor, author, trustedApp); refusal != nil {
-		return Verified{}, refusal
+	if refusal, err := newAccess(reader).queuerAndAuthor(ctx, item, queued.Actor, author, trustedApp); refusal != nil || err != nil {
+		return nil, refusal, err
 	}
-	return verified, nil
+	return verified, nil, nil
 }
 
 // handOver returns body with its hash, and refuses it when verifiedSHA256 is
 // set and names another body.
-func handOver(item, body, verifiedSHA256 string) (Verified, *Refusal) {
+func handOver(item, body, verifiedSHA256 string) (*Verified, *Refusal) {
 	sum := sha256.Sum256([]byte(body))
 	hash := hex.EncodeToString(sum[:])
 	if verifiedSHA256 != "" && hash != verifiedSHA256 {
-		return Verified{}, refuse(ReasonBodyHashMismatch, nil,
+		return nil, refuse(ReasonBodyHashMismatch,
 			"the body of %s hashes to %s, not to the %s this run was given: it is not the body that was verified", item, hash, verifiedSHA256)
 	}
-	return Verified{Body: body, SHA256: hash}, nil
+	return &Verified{Body: body, SHA256: hash}, nil
 }
 
 func refuseDeletedAuthor(item string) *Refusal {
-	return refuse(ReasonAuthorDeleted, nil, "the author of %s is a deleted account, whose access cannot be checked", item)
+	return refuse(ReasonAuthorDeleted, "the author of %s is a deleted account, whose access cannot be checked", item)
 }
 
 // queuingInForce returns the event that queued the item, and refuses when
@@ -280,7 +292,7 @@ func refuseDeletedAuthor(item string) *Refusal {
 func queuingInForce(item string, events []github.LabelEvent) (github.LabelEvent, *Refusal) {
 	queued, found := latestQueuedEvent(events)
 	if !found {
-		return github.LabelEvent{}, refuse(ReasonNoQueuedEvent, nil,
+		return github.LabelEvent{}, refuse(ReasonNoQueuedEvent,
 			"%s carries %s, but its timeline holds no %s labeled event that is still in force", item, LabelQueued, LabelQueued)
 	}
 	return queued, nil
@@ -335,7 +347,7 @@ func (a *access) write(ctx context.Context, actor *github.Actor) (bool, error) {
 	}
 	perm, err := a.reader.ReadPermission(ctx, actor.Login)
 	if err != nil {
-		return false, err // [lydite:exclude_from_mutation][Verify refuses on the error before reading the bool, so the value beside an error is never observed]
+		return false, err // [lydite:exclude_from_mutation][Verify returns on the error before reading the bool, so the value beside an error is never observed]
 	}
 	ok := perm.CanWrite()
 	a.seen[key] = ok
@@ -344,29 +356,29 @@ func (a *access) write(ctx context.Context, actor *github.Actor) (bool, error) {
 
 // queuerAndAuthor refuses unless the item was queued by the trusted App or an
 // account with write access, and written by an account with write access.
-func (a *access) queuerAndAuthor(ctx context.Context, item string, queuer, author *github.Actor, trustedApp string) *Refusal {
+func (a *access) queuerAndAuthor(ctx context.Context, item string, queuer, author *github.Actor, trustedApp string) (*Refusal, error) {
 	if !appliedByTrustedApp(queuer, trustedApp) {
 		ok, err := a.write(ctx, queuer)
 		if err != nil {
-			return refuse(ReasonPermissionUnreadable, err,
+			return nil, unread(ReasonPermissionUnreadable, err,
 				"could not read the permission of %q, who queued %s: %v", actorLogin(queuer), item, err)
 		}
 		if !ok {
-			return refuse(ReasonLabelActorUntrusted, nil,
+			return refuse(ReasonLabelActorUntrusted,
 				"%s was queued by %s, which is neither the trusted app nor an account with write access",
-				item, describeActor(queuer))
+				item, describeActor(queuer)), nil
 		}
 	}
 	ok, err := a.write(ctx, author)
 	if err != nil {
-		return refuse(ReasonPermissionUnreadable, err,
+		return nil, unread(ReasonPermissionUnreadable, err,
 			"could not read the permission of %q, the author of %s: %v", author.Login, item, err)
 	}
 	if !ok {
-		return refuse(ReasonAuthorLacksWrite, nil,
-			"the author of %s, %s, does not have write access", item, describeActor(author))
+		return refuse(ReasonAuthorLacksWrite,
+			"the author of %s, %s, does not have write access", item, describeActor(author)), nil
 	}
-	return nil
+	return nil, nil
 }
 
 func actorLogin(actor *github.Actor) string {

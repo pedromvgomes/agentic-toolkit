@@ -7,9 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 func issue(number int, title string, labels ...string) github.Issue {
@@ -239,5 +238,13 @@ func TestListNeverVerifies(t *testing.T) {
 	list(t, f)
 	if f.trustReads != 0 || len(f.permReads) != 0 {
 		t.Errorf("List read %d histories and %d permissions", f.trustReads, len(f.permReads))
+	}
+}
+
+func TestListRefusesAMalformedRepositoryBeforeAnyRead(t *testing.T) {
+	f := &fakeReader{}
+	items, err := backlog.List(context.Background(), f, "octo/..")
+	if err == nil || items != nil || len(f.labelledReads) != 0 {
+		t.Errorf("List = %v, %v after %d reads, want a refusal before any", items, err, len(f.labelledReads))
 	}
 }

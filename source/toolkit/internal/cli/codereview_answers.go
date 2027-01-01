@@ -5,10 +5,10 @@ import (
 	"context"
 	"fmt"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"

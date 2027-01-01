@@ -7,20 +7,24 @@
 // actor queued it, and nobody changed it after that (ADR 0028). The package
 // never posts to an issue, edits its body, or applies agtk:queued; it removes
 // agtk:queued only when a session takes an item up or stops on it.
-// What it writes is labels (ADR 0034): SetState moves an item between state
-// labels, Sync creates and updates the canonical
-// labels through a LabelStore, and Retire, which a person runs, adds each
-// retired label's replacement to the open items carrying it and deletes the
-// retired label through a RetireStore.
+//
+// What it writes is an item's state labels, through SetState (ADR 0034).
+//
+// Every function refuses a malformed repository, issue number, App slug or
+// hash before it reads anything.
 package backlog
 
-import "slices"
+import (
+	"slices"
+
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+)
 
 // The canonical label names.
 const (
 	LabelStub       = "agtk:stub"
 	LabelBlocked    = "agtk:blocked"
-	LabelQueued     = "agtk:queued"
+	LabelQueued     = github.LabelQueued
 	LabelInProgress = "agtk:in-progress"
 	LabelBuilt      = "agtk:built"
 	LabelInReview   = "agtk:in-review"
@@ -77,38 +81,6 @@ var labels = []Label{
 // that changes it changes nothing anyone else reads.
 func Labels() []Label {
 	return append([]Label(nil), labels...)
-}
-
-// RetiredLabel is a label the toolkit no longer writes. A repository that still
-// carries it can delete it, or move its issues to ReplacedBy.
-type RetiredLabel struct {
-	Name string `json:"name"`
-	// ReplacedBy is the canonical label that takes over its meaning, or nil
-	// when none does.
-	ReplacedBy *string `json:"replaced_by"`
-}
-
-var (
-	inProgress = LabelInProgress
-
-	// retired is the set of retired labels, in the order it is printed.
-	retired = []RetiredLabel{
-		{Name: "agtk:running", ReplacedBy: &inProgress},
-	}
-)
-
-// Retired returns the retired labels. The slice is a copy, so a caller that
-// changes it changes nothing anyone else reads.
-func Retired() []RetiredLabel {
-	out := make([]RetiredLabel, len(retired))
-	for i, r := range retired {
-		out[i] = r
-		if r.ReplacedBy != nil {
-			name := *r.ReplacedBy
-			out[i].ReplacedBy = &name
-		}
-	}
-	return out
 }
 
 // stateLabels are the labels that name an item's state. agtk:stub and

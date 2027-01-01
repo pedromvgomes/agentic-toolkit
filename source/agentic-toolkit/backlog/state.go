@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // StateStore reads and writes one repository's issue labels. It has no method
@@ -19,6 +21,45 @@ type StateStore interface {
 	// RemoveLabel takes label off the issue; a label it does not carry is not
 	// an error.
 	RemoveLabel(ctx context.Context, number int, label string) error
+}
+
+// IssueReader reads one issue. A *github.ReadClient satisfies it.
+type IssueReader interface {
+	ReadIssue(ctx context.Context, number int) (github.Issue, error)
+}
+
+// IssueLabeller labels and unlabels one issue. A *github.LabelClient satisfies
+// it, and refuses LabelQueued.
+type IssueLabeller interface {
+	AddLabelToIssue(ctx context.Context, number int, label string) error
+	RemoveLabelFromIssue(ctx context.Context, number int, label string) error
+}
+
+// NewStateStore returns the StateStore that reads through reader and writes
+// through writer, both bound to one repository.
+func NewStateStore(reader IssueReader, writer IssueLabeller) StateStore {
+	return issueLabelStore{reader: reader, writer: writer}
+}
+
+type issueLabelStore struct {
+	reader IssueReader
+	writer IssueLabeller
+}
+
+func (s issueLabelStore) ReadItemLabels(ctx context.Context, number int) ([]string, error) {
+	issue, err := s.reader.ReadIssue(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	return issue.Labels, nil
+}
+
+func (s issueLabelStore) AddLabel(ctx context.Context, number int, label string) error {
+	return s.writer.AddLabelToIssue(ctx, number, label)
+}
+
+func (s issueLabelStore) RemoveLabel(ctx context.Context, number int, label string) error {
+	return s.writer.RemoveLabelFromIssue(ctx, number, label)
 }
 
 // StateNone is the target that adds no state label: every label a session's
@@ -68,7 +109,7 @@ func ValidState(to string) bool {
 	return to == StateNone || slices.Contains(stateTargets, to)
 }
 
-// SetState moves one item to the state to: it removes each of agtk:queued,
+// SetState moves item number of repo, which store is bound to, to the state to: it removes each of agtk:queued,
 // agtk:in-progress and agtk:in-review the item carries, except to itself, and
 // adds to when the item does not carry it. A pickup, to agtk:in-progress, also
 // removes agtk:blocked, agtk:built, agtk:failed and agtk:needs-human. A move to
@@ -86,13 +127,16 @@ func ValidState(to string) bool {
 // label reads as ready to queue. Any other failed write is recorded and the
 // next still attempted. The result lists what was written beside the error
 // naming every failure.
-func SetState(ctx context.Context, store StateStore, number int, to string) (StateResult, error) {
+func SetState(ctx context.Context, store StateStore, repo string, number int, to string) (StateResult, error) {
 	res := StateResult{Number: number, To: to, Added: []string{}, Removed: []string{}, Failed: []StateFailure{}}
 	if strings.EqualFold(to, LabelQueued) {
 		return res, errors.New("agtk never applies agtk:queued: who queued an item is what the trust check judges")
 	}
 	if !ValidState(to) {
 		return res, fmt.Errorf("%q is not a state: want one of %s, or %s", to, strings.Join(stateTargets, ", "), StateNone)
+	}
+	if err := checkItem(repo, number); err != nil {
+		return res, err
 	}
 	carried, err := store.ReadItemLabels(ctx, number)
 	if err != nil {

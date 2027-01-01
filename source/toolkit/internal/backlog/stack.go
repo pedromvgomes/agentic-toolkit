@@ -7,7 +7,24 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+)
+
+// Kind separates the two answers a refusal can be.
+//
+// They lead to different actions — Undetermined means fix the reading,
+// Untrusted means a person has to look at the item — and an answer that
+// merged them would make an outage indistinguishable from an attack.
+type Kind string
+
+const (
+	// Undetermined is a refusal because a read failed: nothing about the
+	// item was learned.
+	Undetermined Kind = "could-not-determine"
+	// Untrusted is a refusal because GitHub's record shows the item fails a
+	// condition.
+	Untrusted Kind = "not-trusted"
 )
 
 // PullReader reads a pull request and the stack it is in.
@@ -100,7 +117,7 @@ func DecideStack(ctx context.Context, reader StackReader, repo string, number, s
 	var names []string
 	for _, p := range predecessors {
 		// An item's own pull request never vouches for the item.
-		if done(p) || p.Number != number && at.holds(p) {
+		if backlog.Done(p) || p.Number != number && at.holds(p) {
 			continue
 		}
 		missing = append(missing, p.Number)

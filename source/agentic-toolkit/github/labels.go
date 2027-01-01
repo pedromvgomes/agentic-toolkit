@@ -69,15 +69,15 @@ func (r *ReadClient) ReadLabels(ctx context.Context) ([]Label, error) {
 // caller's identity leaves which head was reviewed, which thread is a
 // finding's and what approval may count exactly as they were.
 //
-// It never applies queuedLabel: see AddLabelToIssue.
+// It never applies LabelQueued: see AddLabelToIssue.
 type LabelClient struct {
 	t *Transport
 }
 
-// queuedLabel is the label that queues an issue for an unattended session.
-// agtk's backlog.LabelQueued names the same label; this package cannot import
-// backlog, which imports it.
-const queuedLabel = "agtk:queued"
+// LabelQueued is the label that queues an issue for an unattended session. It
+// is declared here because backlog, which names it among the canonical labels,
+// imports this package.
+const LabelQueued = "agtk:queued"
 
 // NewLabelClient builds a client that writes the labels of the repository slug, "owner/repo".
 func NewLabelClient(slug string, token TokenSource, opts ...Option) *LabelClient {
@@ -128,7 +128,7 @@ func (l *LabelClient) DeleteLabel(ctx context.Context, name string) error {
 // AddLabelToIssue applies label to issue number, keeping the labels it
 // already carries.
 //
-// queuedLabel is refused before anything is sent, in any case: GitHub matches
+// LabelQueued is refused before anything is sent, in any case: GitHub matches
 // label names without regard to case. The trust check judges who queued an
 // item by who applied that label (ADR 0028), so a queue applied here would
 // name the caller's token as the one who queued it, and no path through agtk
@@ -141,8 +141,8 @@ func (l *LabelClient) AddLabelToIssue(ctx context.Context, number int, label str
 	if name == "" {
 		return fmt.Errorf("no label named to apply to issue #%d", number)
 	}
-	if strings.EqualFold(name, queuedLabel) {
-		return fmt.Errorf("agtk never applies %s: who queued an item is what the trust check judges", queuedLabel)
+	if strings.EqualFold(name, LabelQueued) {
+		return fmt.Errorf("agtk never applies %s: who queued an item is what the trust check judges", LabelQueued)
 	}
 	body := struct {
 		Labels []string `json:"labels"`
@@ -155,7 +155,7 @@ func (l *LabelClient) AddLabelToIssue(ctx context.Context, number int, label str
 // label it carries. A label the issue does not carry is not an error: the
 // issue is as the caller wanted it.
 //
-// Removing queuedLabel is allowed. It withdraws a queuing and vouches for
+// Removing LabelQueued is allowed. It withdraws a queuing and vouches for
 // nothing, and a session that picked an item up or stopped on it must take it
 // off, or the item is dispatched again.
 func (l *LabelClient) RemoveLabelFromIssue(ctx context.Context, number int, label string) error {

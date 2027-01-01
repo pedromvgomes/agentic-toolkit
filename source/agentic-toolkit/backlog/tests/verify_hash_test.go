@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 func hashOf(body string) string {
@@ -32,37 +31,44 @@ func blockedItem() *fakeReader {
 	return f
 }
 
-// verifyHash runs Verify with a hash and fails when a refusal hands over a body.
-func verifyHash(t *testing.T, f *fakeReader, trustedApp, hash string) (backlog.Verified, *backlog.Refusal) {
+// verifyHash runs Verify with a hash and fails unless exactly one of its
+// results is set.
+func verifyHash(t *testing.T, f *fakeReader, trustedApp, hash string) (*backlog.Verified, *backlog.Refusal, error) {
 	t.Helper()
-	got, refusal := backlog.Verify(context.Background(), f, repo, 7, trustedApp, hash)
-	if refusal != nil && got != (backlog.Verified{}) {
-		t.Errorf("a refusal handed over a body: %+v", got)
+	got, refusal, err := backlog.Verify(context.Background(), f, repo, 7, trustedApp, hash)
+	set := 0
+	for _, is := range []bool{got != nil, refusal != nil, err != nil} {
+		if is {
+			set++
+		}
 	}
-	return got, refusal
+	if set != 1 {
+		t.Errorf("Verify = %+v, %+v, %v, want exactly one of them", got, refusal, err)
+	}
+	return got, refusal, err
 }
 
 func TestTheVerifiedHashStandsInForAHistoryTheNetworkRefuses(t *testing.T) {
 	full := mustTrust(t, trustedItem(), "")
-	got, refusal := verifyHash(t, blockedItem(), "", full.SHA256)
-	if refusal != nil {
-		t.Fatalf("refused (%s): %s", refusal.Reason, refusal.Message)
+	got, refusal, err := verifyHash(t, blockedItem(), "", full.SHA256)
+	if got == nil {
+		t.Fatalf("not trusted: %+v, %v", refusal, err)
 	}
-	if got != full {
+	if *got != full {
 		t.Errorf("handed over %+v, want what the full verification did: %+v", got, full)
 	}
 }
 
 func TestAHashIsCheckedAgainstTheBodyWhereGraphQLAnswersToo(t *testing.T) {
 	f := trustedItem()
-	if _, refusal := verifyHash(t, f, "", hashOf(trustedBody)); refusal != nil {
-		t.Errorf("the verified body was refused: %s", refusal.Message)
+	if got, refusal, err := verifyHash(t, f, "", hashOf(trustedBody)); got == nil {
+		t.Errorf("the verified body was refused: %+v, %v", refusal, err)
 	}
 	if f.eventReads != 0 {
 		t.Error("the REST events were read although the full history was")
 	}
-	_, refusal := verifyHash(t, trustedItem(), "", hashOf("another body"))
-	if refusal == nil || refusal.Reason != backlog.ReasonBodyHashMismatch || refusal.Kind != backlog.Untrusted {
+	_, refusal, _ := verifyHash(t, trustedItem(), "", hashOf("another body"))
+	if refusal == nil || refusal.Reason != backlog.ReasonBodyHashMismatch {
 		t.Errorf("refusal = %+v, want %s", refusal, backlog.ReasonBodyHashMismatch)
 	}
 }
@@ -80,7 +86,7 @@ func TestWithoutGraphQLEveryOtherConditionIsStillJudged(t *testing.T) {
 		change     func(*fakeReader)
 		trustedApp string
 		want       backlog.Reason
-		kind       backlog.Kind
+		unread     backlog.ReadReason
 	}{
 		"body changed":               {change: func(f *fakeReader) { f.issue.Body += "x" }, want: backlog.ReasonBodyHashMismatch},
 		"closed":                     {change: func(f *fakeReader) { f.issue.State = "closed" }, want: backlog.ReasonClosed},
@@ -99,21 +105,24 @@ func TestWithoutGraphQLEveryOtherConditionIsStillJudged(t *testing.T) {
 		"deleted author": {change: func(f *fakeReader) { f.issue.Author, f.issue.AuthorType = "", "" },
 			want: backlog.ReasonAuthorDeleted},
 		"events unreadable": {change: func(f *fakeReader) { f.labelEventsErr = errRead },
-			want: backlog.ReasonHistoryUnreadable, kind: backlog.Undetermined},
+			unread: backlog.ReasonHistoryUnreadable},
 		"permission unreadable": {change: func(f *fakeReader) { f.permErr = map[string]error{"alice": errRead} },
-			want: backlog.ReasonPermissionUnreadable, kind: backlog.Undetermined},
+			unread: backlog.ReasonPermissionUnreadable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := blockedItem()
 			f.perms["mallory"] = triagePerm
 			tc.change(f)
-			kind := tc.kind
-			if kind == "" {
-				kind = backlog.Untrusted
+			_, refusal, err := verifyHash(t, f, tc.trustedApp, hashOf(trustedBody))
+			if tc.unread != "" {
+				var unread *backlog.ReadError
+				if !errors.As(err, &unread) || unread.Reason != tc.unread || !errors.Is(err, errRead) {
+					t.Errorf("error = %v, want %s", err, tc.unread)
+				}
+				return
 			}
-			_, refusal := verifyHash(t, f, tc.trustedApp, hashOf(trustedBody))
-			if refusal == nil || refusal.Reason != tc.want || refusal.Kind != kind {
-				t.Errorf("refusal = %+v, want %s (%s)", refusal, tc.want, kind)
+			if refusal == nil || refusal.Reason != tc.want {
+				t.Errorf("refusal = %+v, want %s", refusal, tc.want)
 			}
 		})
 	}
@@ -122,8 +131,8 @@ func TestWithoutGraphQLEveryOtherConditionIsStillJudged(t *testing.T) {
 func TestWithoutGraphQLTheTrustedAppsQueuingCounts(t *testing.T) {
 	f := blockedItem()
 	f.labelEvents = []github.LabelEvent{{Label: backlog.LabelQueued, Added: true, Actor: bot("factory[bot]"), CreatedAt: queued}}
-	if _, refusal := verifyHash(t, f, "factory", hashOf(trustedBody)); refusal != nil {
-		t.Errorf("refused (%s): %s", refusal.Reason, refusal.Message)
+	if got, refusal, err := verifyHash(t, f, "factory", hashOf(trustedBody)); got == nil {
+		t.Errorf("not trusted: %+v, %v", refusal, err)
 	}
 }
 
@@ -131,9 +140,10 @@ func TestWithoutGraphQLTheTrustedAppsQueuingCounts(t *testing.T) {
 func TestAHashDoesNotStandInForAHistoryThatFailedToRead(t *testing.T) {
 	f := blockedItem()
 	f.trustErr = errRead
-	_, refusal := verifyHash(t, f, "", hashOf(trustedBody))
-	if refusal == nil || refusal.Reason != backlog.ReasonHistoryUnreadable || !errors.Is(refusal.Err, errRead) {
-		t.Errorf("refusal = %+v, want %s", refusal, backlog.ReasonHistoryUnreadable)
+	_, _, err := verifyHash(t, f, "", hashOf(trustedBody))
+	var unread *backlog.ReadError
+	if !errors.As(err, &unread) || unread.Reason != backlog.ReasonHistoryUnreadable || !errors.Is(err, errRead) {
+		t.Errorf("error = %v, want %s", err, backlog.ReasonHistoryUnreadable)
 	}
 	if f.eventReads != 0 {
 		t.Error("the REST path was taken")

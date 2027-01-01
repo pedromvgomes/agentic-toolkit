@@ -6,35 +6,12 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
-
-// issueLabelStore is the backlog.StateStore the command layer hands SetState:
-// reads through the token's read client, label writes through the label
-// client, and nothing else.
-type issueLabelStore struct {
-	reader *github.ReadClient
-	writer *github.LabelClient
-}
-
-func (s issueLabelStore) ReadItemLabels(ctx context.Context, number int) ([]string, error) {
-	issue, err := s.reader.ReadIssue(ctx, number)
-	if err != nil {
-		return nil, err
-	}
-	return issue.Labels, nil
-}
-
-func (s issueLabelStore) AddLabel(ctx context.Context, number int, label string) error {
-	return s.writer.AddLabelToIssue(ctx, number, label)
-}
-
-func (s issueLabelStore) RemoveLabel(ctx context.Context, number int, label string) error {
-	return s.writer.RemoveLabelFromIssue(ctx, number, label)
-}
 
 const (
 	backlogStateSummary = "Move a backlog item to a state label, taking its session labels off"
@@ -134,7 +111,7 @@ func newBacklogStateSpec(seam clientSeam) *spec.Command {
 }
 
 func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to string, jsonOut bool) error {
-	repo, number, err := parseBacklogItem(ref)
+	repo, number, err := backlog.ParseItem(ref)
 	if err != nil {
 		return err
 	}
@@ -147,7 +124,7 @@ func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to str
 	}
 	reader := github.NewReadClient(repo, github.StaticToken(token), seam.options()...)
 	writer := github.NewLabelClient(repo, github.StaticToken(token), seam.options()...)
-	res, setErr := backlog.SetState(ctx, issueLabelStore{reader: reader, writer: writer}, number, to)
+	res, setErr := backlog.SetState(ctx, backlog.NewStateStore(reader, writer), repo, number, to)
 	if jsonOut {
 		if err := writeJSON(env, res); err != nil {
 			return err
@@ -208,7 +185,7 @@ func parseStackOn(s string) (int, error) {
 // runBacklogCloses prints what the item's pull request closes. stackOn is the
 // pull request it goes on top of, 0 when there is none.
 func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string, stackOn int, jsonOut bool) error {
-	repo, number, err := parseBacklogItem(ref)
+	repo, number, err := backlog.ParseItem(ref)
 	if err != nil {
 		return err
 	}
@@ -216,11 +193,11 @@ func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string
 	if err != nil {
 		return err
 	}
-	var res backlog.ClosesResult
+	var res agtkbacklog.ClosesResult
 	if stackOn == 0 {
-		res, err = backlog.Closes(ctx, reader, number)
+		res, err = agtkbacklog.Closes(ctx, reader, number)
 	} else {
-		res, err = backlog.ClosesOnStack(ctx, reader, repo, number, stackOn)
+		res, err = agtkbacklog.ClosesOnStack(ctx, reader, repo, number, stackOn)
 	}
 	if err != nil {
 		return fmt.Errorf("work out what %s#%d closes with the token in %s: %w", repo, number, variable, err)
@@ -239,13 +216,13 @@ func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string
 // backlogStackRefusedJSON is stack's answer for an item that may not build on
 // the pull request.
 type backlogStackRefusedJSON struct {
-	Repo         string              `json:"repo"`
-	Number       int                 `json:"number"`
-	StackOn      int                 `json:"stack_on"`
-	Kind         backlog.Kind        `json:"kind"`
-	Reason       backlog.StackReason `json:"reason"`
-	Message      string              `json:"message"`
-	Predecessors []int               `json:"predecessors,omitempty"`
+	Repo         string                  `json:"repo"`
+	Number       int                     `json:"number"`
+	StackOn      int                     `json:"stack_on"`
+	Kind         agtkbacklog.Kind        `json:"kind"`
+	Reason       agtkbacklog.StackReason `json:"reason"`
+	Message      string                  `json:"message"`
+	Predecessors []int                   `json:"predecessors,omitempty"`
 }
 
 func newBacklogStackSpec(seam clientSeam) *spec.Command {
@@ -271,7 +248,7 @@ func newBacklogStackSpec(seam clientSeam) *spec.Command {
 }
 
 func runBacklogStack(ctx context.Context, env *Env, seam clientSeam, ref string, stackOn int, jsonOut bool) error {
-	repo, number, err := parseBacklogItem(ref)
+	repo, number, err := backlog.ParseItem(ref)
 	if err != nil {
 		return err
 	}
@@ -279,7 +256,7 @@ func runBacklogStack(ctx context.Context, env *Env, seam clientSeam, ref string,
 	if err != nil {
 		return err
 	}
-	res, refusal := backlog.DecideStack(ctx, reader, repo, number, stackOn)
+	res, refusal := agtkbacklog.DecideStack(ctx, reader, repo, number, stackOn)
 	if refusal != nil {
 		if jsonOut {
 			if err := writeJSON(env, backlogStackRefusedJSON{
@@ -290,7 +267,7 @@ func runBacklogStack(ctx context.Context, env *Env, seam clientSeam, ref string,
 			}
 		}
 		verdict := "may not build on"
-		if refusal.Reason == backlog.StackUndetermined {
+		if refusal.Reason == agtkbacklog.StackUndetermined {
 			verdict = "could not determine whether it may build on"
 		}
 		return fmt.Errorf("%s#%d: %s #%d (%s): %q", repo, number, verdict, stackOn, refusal.Reason, refusal.Message)

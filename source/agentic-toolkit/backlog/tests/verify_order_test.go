@@ -4,9 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 // An item failing several conditions is refused for the first one judged. A
@@ -19,6 +18,8 @@ func TestWhichRefusalWinsOverAnother(t *testing.T) {
 	for name, tc := range map[string]struct {
 		alter []func(*fakeReader)
 		want  backlog.Reason
+		// unread is set in place of want where the item cannot be judged.
+		unread backlog.ReadReason
 	}{
 		"a pull request before closed": {want: backlog.ReasonPullRequest, alter: []func(*fakeReader){
 			func(f *fakeReader) { f.issue.PullRequest, f.issue.State = true, "closed" }}},
@@ -32,7 +33,7 @@ func TestWhichRefusalWinsOverAnother(t *testing.T) {
 			label(backlog.LabelStub, backlog.LabelNeedsInfo)}},
 		"no queued event before a deleted author": {want: backlog.ReasonNoQueuedEvent, alter: []func(*fakeReader){
 			func(f *fakeReader) { f.trust.LabelEvents, f.trust.Author = nil, nil }}},
-		"an untimed event before a deleted author": {want: backlog.ReasonHistoryUnreadable, alter: []func(*fakeReader){
+		"an untimed event before a deleted author": {unread: backlog.ReasonHistoryUnreadable, alter: []func(*fakeReader){
 			func(f *fakeReader) { f.trust.LabelEvents[1].CreatedAt, f.trust.Author = time.Time{}, nil }}},
 		"a deleted author before a late edit": {want: backlog.ReasonAuthorDeleted, alter: []func(*fakeReader){
 			func(f *fakeReader) { f.trust.Author, f.trust.Edits = nil, []github.BodyEdit{lateEdit} }}},
@@ -50,7 +51,11 @@ func TestWhichRefusalWinsOverAnother(t *testing.T) {
 			for _, alter := range tc.alter {
 				alter(f)
 			}
-			mustRefuse(t, f, "", tc.want, tc.want.Kind())
+			if tc.unread != "" {
+				mustNotRead(t, f, "", tc.unread)
+			} else {
+				mustRefuse(t, f, "", tc.want)
+			}
 			if len(f.permReads) != 0 {
 				t.Errorf("permissions read: %v", f.permReads)
 			}
@@ -64,7 +69,7 @@ func TestAnUntrustedQueuerIsReportedBeforeTheAuthorAndTheHash(t *testing.T) {
 	f := trustedItem()
 	f.trust.LabelEvents[1].Actor = user("mallory")
 	f.trust.Author = user("trent")
-	_, refusal := verifyHash(t, f, "", hashOf("another body"))
+	_, refusal, _ := verifyHash(t, f, "", hashOf("another body"))
 	if refusal == nil || refusal.Reason != backlog.ReasonLabelActorUntrusted {
 		t.Errorf("refusal = %+v, want %s", refusal, backlog.ReasonLabelActorUntrusted)
 	}
@@ -96,7 +101,7 @@ func TestWhichRefusalWinsWithoutGraphQL(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := blockedItem()
 			tc.alter(f)
-			_, refusal := verifyHash(t, f, "", hashOf(tc.hash))
+			_, refusal, _ := verifyHash(t, f, "", hashOf(tc.hash))
 			if refusal == nil || refusal.Reason != tc.want {
 				t.Errorf("refusal = %+v, want %s", refusal, tc.want)
 			}

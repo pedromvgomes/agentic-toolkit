@@ -1,3 +1,14 @@
+// Package backlog holds what agtk does with a repository's backlog beside the
+// rules it shares with the Factory's server, which are the library's backlog
+// package.
+//
+// Sync creates and updates the canonical labels through a LabelStore, and
+// Retire, which a person runs, adds each retired label's replacement to the
+// open items carrying it and deletes the retired label through a RetireStore
+// (ADR 0034). Closes names the issues an item's pull request closes, and
+// DecideStack decides whether an item may build on another item's pull request
+// (ADR 0069). Nothing here posts to an issue, edits its body or applies
+// agtk:queued.
 package backlog
 
 import (

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 const (
@@ -21,13 +23,13 @@ func name(s string) *string { return &s }
 
 // retiredRunning is agtk:running retired in favour of agtk:in-progress, as
 // the binary's own list has it.
-func retiredRunning() []backlog.RetiredLabel {
-	return []backlog.RetiredLabel{{Name: running, ReplacedBy: name(backlog.LabelInProgress)}}
+func retiredRunning() []agtkbacklog.RetiredLabel {
+	return []agtkbacklog.RetiredLabel{{Name: running, ReplacedBy: name(backlog.LabelInProgress)}}
 }
 
 // repoWith is a repository holding every canonical label and the labels
 // extra, each carrying the items items gives it.
-func repoWith(items map[string][]backlog.LabelledItem, extra ...string) *fakeRetireStore {
+func repoWith(items map[string][]agtkbacklog.LabelledItem, extra ...string) *fakeRetireStore {
 	existing := backlog.Labels()
 	for _, l := range extra {
 		existing = append(existing, backlog.Label{Name: l, Color: "ededed"})
@@ -35,11 +37,11 @@ func repoWith(items map[string][]backlog.LabelledItem, extra ...string) *fakeRet
 	return &fakeRetireStore{existing: existing, items: items}
 }
 
-func item(number int) backlog.LabelledItem {
-	return backlog.LabelledItem{Number: number, Title: fmt.Sprintf("item %d", number)}
+func item(number int) agtkbacklog.LabelledItem {
+	return agtkbacklog.LabelledItem{Number: number, Title: fmt.Sprintf("item %d", number)}
 }
 
-func numbers(items []backlog.LabelledItem) []int {
+func numbers(items []agtkbacklog.LabelledItem) []int {
 	var out []int
 	for _, it := range items {
 		out = append(out, it.Number)
@@ -48,9 +50,9 @@ func numbers(items []backlog.LabelledItem) []int {
 }
 
 func TestPlanNamesEachRetiredLabelItsReplacementAndTheItemsCarryingIt(t *testing.T) {
-	pr := backlog.LabelledItem{Number: 9, Title: "a pull request", PullRequest: true}
-	store := repoWith(map[string][]backlog.LabelledItem{running: {item(4), pr}}, running)
-	plan, err := backlog.Plan(context.Background(), store, backlog.Retired())
+	pr := agtkbacklog.LabelledItem{Number: 9, Title: "a pull request", PullRequest: true}
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{running: {item(4), pr}}, running)
+	plan, err := agtkbacklog.Plan(context.Background(), store, agtkbacklog.Retired())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +63,7 @@ func TestPlanNamesEachRetiredLabelItsReplacementAndTheItemsCarryingIt(t *testing
 	if got.Name != running || got.ReplacedBy == nil || *got.ReplacedBy != backlog.LabelInProgress {
 		t.Errorf("retirement = %+v, want %s replaced by %s", got, running, backlog.LabelInProgress)
 	}
-	if !slices.Equal(got.Items, []backlog.LabelledItem{item(4), pr}) {
+	if !slices.Equal(got.Items, []agtkbacklog.LabelledItem{item(4), pr}) {
 		t.Errorf("items = %+v, want #4 and pull request #9", got.Items)
 	}
 	if len(store.added) != 0 || len(store.deletes()) != 0 {
@@ -70,8 +72,8 @@ func TestPlanNamesEachRetiredLabelItsReplacementAndTheItemsCarryingIt(t *testing
 }
 
 func TestAnItemLabelledAfterThePlanIsStillCarriedOver(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{running: {item(1)}}, running)
-	plan, err := backlog.Plan(context.Background(), store, retiredRunning())
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{running: {item(1)}}, running)
+	plan, err := agtkbacklog.Plan(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +82,7 @@ func TestAnItemLabelledAfterThePlanIsStillCarriedOver(t *testing.T) {
 	}
 	store.items[running] = append(store.items[running], item(2))
 
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +99,8 @@ func TestAnItemLabelledAfterThePlanIsStillCarriedOver(t *testing.T) {
 }
 
 func TestTheReplacementIsAddedToEveryItemBeforeTheRetiredLabelIsDeleted(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{running: {item(3), item(5), item(8)}}, running)
-	if _, err := backlog.Retire(context.Background(), store, retiredRunning()); err != nil {
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{running: {item(3), item(5), item(8)}}, running)
+	if _, err := agtkbacklog.Retire(context.Background(), store, retiredRunning()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -115,9 +117,9 @@ func TestTheReplacementIsAddedToEveryItemBeforeTheRetiredLabelIsDeleted(t *testi
 }
 
 func TestADeleteAnsweredNotFoundCountsAsDeleted(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{running: {item(1)}}, running)
-	store.deleteErr = map[string]error{running: fmt.Errorf("%w: 404", backlog.ErrLabelNotFound)}
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{running: {item(1)}}, running)
+	store.deleteErr = map[string]error{running: fmt.Errorf("%w: 404", agtkbacklog.ErrLabelNotFound)}
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +131,7 @@ func TestADeleteAnsweredNotFoundCountsAsDeleted(t *testing.T) {
 func TestAFailedDeleteLeavesTheLabelReportedAsFailed(t *testing.T) {
 	store := repoWith(nil, running)
 	store.deleteErr = map[string]error{running: errRead}
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if !errors.Is(err, errRead) {
 		t.Fatalf("err = %v, want the delete's failure", err)
 	}
@@ -139,14 +141,14 @@ func TestAFailedDeleteLeavesTheLabelReportedAsFailed(t *testing.T) {
 }
 
 func TestNoDeleteWhenAnAddFailsAndTheNextRetiredLabelStillProceeds(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{
 		running:  {item(1), item(2), item(3)},
 		obsolete: {item(7)},
 	}, running, obsolete)
 	store.addErr = map[int]error{2: errRead}
-	retired := append(retiredRunning(), backlog.RetiredLabel{Name: obsolete})
+	retired := append(retiredRunning(), agtkbacklog.RetiredLabel{Name: obsolete})
 
-	res, err := backlog.Retire(context.Background(), store, retired)
+	res, err := agtkbacklog.Retire(context.Background(), store, retired)
 	if !errors.Is(err, errRead) {
 		t.Fatalf("err = %v, want the add's failure", err)
 	}
@@ -167,9 +169,9 @@ func TestNoDeleteWhenAnAddFailsAndTheNextRetiredLabelStillProceeds(t *testing.T)
 func TestAFailedItemReadDeletesNothingAndTheNextRetiredLabelStillProceeds(t *testing.T) {
 	store := repoWith(nil, running, obsolete)
 	store.itemsErr = map[string]error{running: errRead}
-	retired := append(retiredRunning(), backlog.RetiredLabel{Name: obsolete})
+	retired := append(retiredRunning(), agtkbacklog.RetiredLabel{Name: obsolete})
 
-	res, err := backlog.Retire(context.Background(), store, retired)
+	res, err := agtkbacklog.Retire(context.Background(), store, retired)
 	if !errors.Is(err, errRead) {
 		t.Fatalf("err = %v, want the read's failure", err)
 	}
@@ -184,10 +186,10 @@ func TestAFailedItemReadDeletesNothingAndTheNextRetiredLabelStillProceeds(t *tes
 func TestAFailedLabelReadChangesNothing(t *testing.T) {
 	store := repoWith(nil, running)
 	store.labelsErr = errRead
-	if _, err := backlog.Plan(context.Background(), store, retiredRunning()); !errors.Is(err, errRead) {
+	if _, err := agtkbacklog.Plan(context.Background(), store, retiredRunning()); !errors.Is(err, errRead) {
 		t.Errorf("Plan err = %v, want the read's failure", err)
 	}
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if !errors.Is(err, errRead) {
 		t.Errorf("Retire err = %v, want the read's failure", err)
 	}
@@ -197,10 +199,10 @@ func TestAFailedLabelReadChangesNothing(t *testing.T) {
 }
 
 func TestARetiredLabelWithNoReplacementIsDeletedWithNoItemEdits(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{obsolete: {item(4)}}, obsolete)
-	retired := []backlog.RetiredLabel{{Name: obsolete}}
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{obsolete: {item(4)}}, obsolete)
+	retired := []agtkbacklog.RetiredLabel{{Name: obsolete}}
 
-	plan, err := backlog.Plan(context.Background(), store, retired)
+	plan, err := agtkbacklog.Plan(context.Background(), store, retired)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +211,7 @@ func TestARetiredLabelWithNoReplacementIsDeletedWithNoItemEdits(t *testing.T) {
 	}
 
 	store.calls = nil
-	res, err := backlog.Retire(context.Background(), store, retired)
+	res, err := agtkbacklog.Retire(context.Background(), store, retired)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +227,7 @@ func TestARetiredLabelWithNoReplacementIsDeletedWithNoItemEdits(t *testing.T) {
 // and carries nothing over, so the result lists no carry-over for it.
 func TestARetiredLabelNoItemCarriesIsDeletedWithNoCarryOver(t *testing.T) {
 	store := repoWith(nil, running)
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,14 +244,14 @@ func TestARetiredLabelNoItemCarriesIsDeletedWithNoCarryOver(t *testing.T) {
 
 func TestARetiredLabelTheRepositoryLacksIsSkipped(t *testing.T) {
 	store := repoWith(nil)
-	plan, err := backlog.Plan(context.Background(), store, retiredRunning())
+	plan, err := agtkbacklog.Plan(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(plan) != 0 {
 		t.Errorf("plan = %+v, want none", plan)
 	}
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,9 +265,9 @@ func TestARetiredLabelTheRepositoryLacksIsSkipped(t *testing.T) {
 
 func TestARetiredLabelMatchesInAnyCaseAndIsActedOnByTheRepositorysSpelling(t *testing.T) {
 	const spelled = "AGTK:Running"
-	store := repoWith(map[string][]backlog.LabelledItem{spelled: {item(6)}}, spelled)
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{spelled: {item(6)}}, spelled)
 
-	plan, err := backlog.Plan(context.Background(), store, retiredRunning())
+	plan, err := agtkbacklog.Plan(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +275,7 @@ func TestARetiredLabelMatchesInAnyCaseAndIsActedOnByTheRepositorysSpelling(t *te
 		t.Errorf("plan = %+v, want %s carried by #6", plan, spelled)
 	}
 
-	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	res, err := agtkbacklog.Retire(context.Background(), store, retiredRunning())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,9 +288,9 @@ func TestARetiredLabelMatchesInAnyCaseAndIsActedOnByTheRepositorysSpelling(t *te
 }
 
 func TestAReplacementIsAddedAsTheCanonicalSetSpellsIt(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{running: {item(1)}}, running)
-	retired := []backlog.RetiredLabel{{Name: running, ReplacedBy: name("AGTK:IN-PROGRESS")}}
-	if _, err := backlog.Retire(context.Background(), store, retired); err != nil {
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{running: {item(1)}}, running)
+	retired := []agtkbacklog.RetiredLabel{{Name: running, ReplacedBy: name("AGTK:IN-PROGRESS")}}
+	if _, err := agtkbacklog.Retire(context.Background(), store, retired); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(store.added, []labelAdd{{1, backlog.LabelInProgress}}) {
@@ -298,14 +300,14 @@ func TestAReplacementIsAddedAsTheCanonicalSetSpellsIt(t *testing.T) {
 
 func TestAnAgtkLabelNeitherCanonicalNorRetiredIsNeverTouched(t *testing.T) {
 	const unknown = "agtk:from-a-newer-release"
-	store := repoWith(map[string][]backlog.LabelledItem{
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{
 		running: {item(1)},
 		unknown: {item(2)},
 	}, running, unknown)
-	if _, err := backlog.Plan(context.Background(), store, retiredRunning()); err != nil {
+	if _, err := agtkbacklog.Plan(context.Background(), store, retiredRunning()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := backlog.Retire(context.Background(), store, retiredRunning()); err != nil {
+	if _, err := agtkbacklog.Retire(context.Background(), store, retiredRunning()); err != nil {
 		t.Fatal(err)
 	}
 	for _, call := range store.calls {
@@ -316,16 +318,16 @@ func TestAnAgtkLabelNeitherCanonicalNorRetiredIsNeverTouched(t *testing.T) {
 }
 
 func TestNoCallEverNamesTheQueuedLabel(t *testing.T) {
-	store := repoWith(map[string][]backlog.LabelledItem{
+	store := repoWith(map[string][]agtkbacklog.LabelledItem{
 		running:              {item(1)},
 		backlog.LabelQueued:  {item(1), item(2)},
 		backlog.LabelBlocked: {item(3)},
 	}, running, obsolete)
-	retired := append(retiredRunning(), backlog.RetiredLabel{Name: obsolete})
-	if _, err := backlog.Plan(context.Background(), store, retired); err != nil {
+	retired := append(retiredRunning(), agtkbacklog.RetiredLabel{Name: obsolete})
+	if _, err := agtkbacklog.Plan(context.Background(), store, retired); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := backlog.Retire(context.Background(), store, retired); err != nil {
+	if _, err := agtkbacklog.Retire(context.Background(), store, retired); err != nil {
 		t.Fatal(err)
 	}
 	for _, call := range store.calls {
@@ -336,7 +338,7 @@ func TestNoCallEverNamesTheQueuedLabel(t *testing.T) {
 }
 
 func TestARetiredListThatWouldWriteOrDeleteACanonicalLabelIsRefusedBeforeAnyCall(t *testing.T) {
-	cases := map[string][]backlog.RetiredLabel{
+	cases := map[string][]agtkbacklog.RetiredLabel{
 		"replaced by queued":        {{Name: running, ReplacedBy: name("AGTK:Queued")}},
 		"queued retired":            {{Name: backlog.LabelQueued}},
 		"a canonical label retired": {{Name: "Agtk:In-Progress"}},
@@ -348,11 +350,11 @@ func TestARetiredListThatWouldWriteOrDeleteACanonicalLabelIsRefusedBeforeAnyCall
 	}
 	for what, retired := range cases {
 		t.Run(what, func(t *testing.T) {
-			store := repoWith(map[string][]backlog.LabelledItem{running: {item(1)}}, running)
-			if _, err := backlog.Plan(context.Background(), store, retired); err == nil {
+			store := repoWith(map[string][]agtkbacklog.LabelledItem{running: {item(1)}}, running)
+			if _, err := agtkbacklog.Plan(context.Background(), store, retired); err == nil {
 				t.Error("Plan accepted the list")
 			}
-			if _, err := backlog.Retire(context.Background(), store, retired); err == nil {
+			if _, err := agtkbacklog.Retire(context.Background(), store, retired); err == nil {
 				t.Error("Retire accepted the list")
 			}
 			if len(store.calls) != 0 {
@@ -376,8 +378,8 @@ func TestDiffNamesExactlyWhatSyncWrites(t *testing.T) {
 	}
 	for what, store := range cases {
 		t.Run(what, func(t *testing.T) {
-			diff := backlog.Diff(store.existing)
-			if _, err := backlog.Sync(context.Background(), store); err != nil {
+			diff := agtkbacklog.Diff(store.existing)
+			if _, err := agtkbacklog.Sync(context.Background(), store); err != nil {
 				t.Fatal(err)
 			}
 			var wantCreated []backlog.Label
@@ -400,7 +402,7 @@ func TestDiffNamesExactlyWhatSyncWrites(t *testing.T) {
 }
 
 func TestDiffOfAMatchingRepositoryIsEmpty(t *testing.T) {
-	if diff := backlog.Diff(backlog.Labels()); len(diff) != 0 {
+	if diff := agtkbacklog.Diff(backlog.Labels()); len(diff) != 0 {
 		t.Errorf("diff = %+v, want none", diff)
 	}
 }
