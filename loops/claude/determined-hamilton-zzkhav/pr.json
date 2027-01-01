@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "bdb828e93b70",
+      "head": "51e76a5b52e38d863925659612e2b0b93a16996d",
+      "pass": 1,
+      "step": "pass",
+      "time": "2027-01-01T01:11:01Z"
+    }
+  ],
   "branch": "claude/determined-hamilton-zzkhav",
   "created": "2027-01-01T01:10:47Z",
   "entries": [],
