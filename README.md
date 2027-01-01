@@ -85,9 +85,9 @@ agentic-toolkit/
 
 ## Building from source
 
-Requires Go 1.26+ and [toleo](https://github.com/pedromvgomes/toleo): neither Go module is at the
-root, and `make` runs `toleo init` to generate the `go.work` that builds them together, which is never
-committed. Use the Makefile so the binary is stamped with `git describe`:
+Requires Go 1.26+. Neither Go module is at the root, and the `go.work` that builds them together is
+never committed: `make build` runs `toleo init` to generate it when it is missing, so it needs
+[toleo](https://github.com/pedromvgomes/toleo), while `make install` needs only Go and make. Use the Makefile so the binary is stamped with `git describe`:
 
 ```bash
 make build      # writes ./bin/agtk

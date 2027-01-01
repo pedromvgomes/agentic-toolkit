@@ -28,7 +28,9 @@ go.work:
 build: go.work
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/agtk
 
-install: go.work
+# No go.work: agtk builds from its go.mod alone, so a clone with only Go and
+# make can install it.
+install:
 	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/agtk
 
 # -count=1: tests read files outside the module, which Go's test cache does not track.
