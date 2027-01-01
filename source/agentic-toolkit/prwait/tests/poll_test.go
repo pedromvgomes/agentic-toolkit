@@ -98,10 +98,18 @@ func TestTheViewerGivenIsNeverReadAndIsTheAppsOnlyWhenTypedABot(t *testing.T) {
 	}
 }
 
-// files answers every read of a file alike.
+// files answers every read of a file alike, and every read of the head commit.
 type files struct {
-	data []byte
-	err  error
+	data      []byte
+	err       error
+	commitErr error
+}
+
+func (f files) ReadCommitID(_ context.Context, sha string) (string, error) {
+	if sha != headA {
+		return "", errors.New("another commit")
+	}
+	return sha, f.commitErr
 }
 
 func (f files) ReadFile(_ context.Context, branch, path string) ([]byte, error) {
@@ -111,7 +119,7 @@ func (f files) ReadFile(_ context.Context, branch, path string) ([]byte, error) 
 	return f.data, f.err
 }
 
-// Only an absent file says that no loop asked: state that cannot be read, or is none,
+// Only a file absent from readable contents says that no loop asked: state that cannot be read, or is none,
 // is an error.
 func TestALoopAskedNothingOnlyWhereItHasNoState(t *testing.T) {
 	pr, fork := open(headA), open(headA)
@@ -125,6 +133,7 @@ func TestALoopAskedNothingOnlyWhereItHasNoState(t *testing.T) {
 		"a fork's":    {fork, files{err: errTransient}, false},
 		"unread":      {pr, files{err: errTransient}, true},
 		"forbidden":   {pr, files{err: github.ErrForbidden}, true},
+		"unreadable":  {pr, files{err: github.ErrNotFound, commitErr: github.ErrNotFound}, true},
 		"not a state": {pr, files{data: []byte("{}")}, true},
 	} {
 		asked, err := prwait.LoopQuestions(context.Background(), c.file, c.pr, "state", "feat.json")

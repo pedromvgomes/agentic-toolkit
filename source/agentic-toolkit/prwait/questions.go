@@ -9,10 +9,11 @@ import (
 	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
 )
 
-// FileReader reads a file of the repository. A token's github.ReadClient satisfies
-// it.
+// FileReader reads a file of the repository and looks a commit of it up. A token's
+// github.ReadClient satisfies it.
 type FileReader interface {
 	ReadFile(ctx context.Context, branch, path string) ([]byte, error)
+	ReadCommitID(ctx context.Context, sha string) (string, error)
 }
 
 // LoopQuestions is the questions pr's review loop asked, as its state at statePath on
@@ -23,10 +24,12 @@ func LoopQuestions(ctx context.Context, reader FileReader, pr github.PullRequest
 		return nil, nil
 	}
 	data, err := reader.ReadFile(ctx, stateBranch, statePath)
-	// The file or its branch is absent: no loop asked. The token is one that may read
-	// the repository's contents, as the caller requires.
+	// GitHub answers alike for an absent file or branch and for contents the token
+	// cannot read, so no loop asked only when the head commit, which exists, is readable.
 	if errors.Is(err, github.ErrNotFound) {
-		return nil, nil
+		if _, err = reader.ReadCommitID(ctx, pr.HeadSHA); err == nil {
+			return nil, nil
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the review loop's state of %s could not be read: %w", pr.HeadRef, err)

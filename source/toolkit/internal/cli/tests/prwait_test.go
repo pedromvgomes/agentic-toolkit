@@ -66,6 +66,8 @@ func (g *prGitHub) handle(r *http.Request) (int, string) {
 			break
 		}
 		return 200, `{"total_count":` + count(g.workflows) + `,"workflow_runs":` + g.workflows + `}`
+	case "GET /repos/o/r/commits/" + head:
+		return 200, head
 	case "GET /repos/o/r/commits/" + head + "/check-runs":
 		return 200, `{"total_count":` + count(g.runs) + `,"check_runs":` + g.runs + `}`
 	case "GET /repos/o/r/commits/" + head + "/status":
