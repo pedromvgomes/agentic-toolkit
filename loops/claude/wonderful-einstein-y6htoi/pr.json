@@ -1,17 +1,127 @@
 {
   "branch": "claude/wonderful-einstein-y6htoi",
   "created": "2027-01-01T02:36:33Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "f06bff8fe8859a2fadd99fe13cfa176de7b817ff",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Trigger: `.agentic-toolkit/memory/notes/relay-workflow-builds-agtk-from-main.md:14-16` records that the relay's `.github/workflows/relay.yml`, read through the GitHub API on 2026-12-22, set `AGTK_REF: main` and ran `make install`. The note is marked suspect, and ADR 0055 says the relay runs a released agtk, so confirm against that repository. Sequence: this change merges to main. A machine with no App registration runs `agtk code-review run --pr N` or `approve --pr N`, which dispatches relay.yml. The job checks out main and runs `make install`. `go.work` is absent because it is gitignored, and `command -v toleo` fails on a runner that never installed it. The recipe prints `go.work is missing: install toleo` and exits 1, so the relay run fails and no review or approval is posted. At the base the same command only ran `go install` and succeeded.",
+        "fingerprint": "7de1e6918724",
+        "issue": "`make install` and `make build` now depend on `go.work`. That file is never committed, and its recipe exits 1 when `toleo` is not on PATH. Any automation that builds agtk from a fresh clone with only Go and make therefore stops working when this merges. The repository's own memory note says the relay workflow does exactly that: it checks out agtk's `main` and runs `make install`. The relay is how machines without an App registration post reviews and approvals, so they would lose both until the relay repository is changed. Nothing in the change mentions or coordinates this. The dependency is also not needed yet: source/toolkit/go.mod does not require the library, so agtk builds without a workspace.",
+        "origin": "introduced",
+        "path": "Makefile",
+        "reviewed_head": "151125a292109caf9f297323edf991cd935a09e4",
+        "roots": [
+          5114269395
+        ],
+        "severity": "AMBER",
+        "start_line": 31
+      },
+      "fingerprint": "7de1e6918724",
+      "fix_files": [
+        "Makefile"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 31,
+      "loses": "machines without an App registration could post no review or approval",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "Makefile",
+      "reachable_by": "source/toolkit/internal/cli/codereview_pr.go:618",
+      "reason": "the relay runs make install without toleo",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: make install without toleo was run by hand",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:secret-handling",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/THREAT_MODEL.md:122-123",
+        ".github/workflows/toleo.yml:216"
+      ],
+      "finding": {
+        "category": "security:secret-handling",
+        "failure_scenario": "The owner stores TOLEO_TOKEN as a repository secret, as the header of toleo.yml (line 17) documents. A pull request from a branch of this repository, whose content the threat model treats as untrusted even when an agent session wrote it, edits .github/workflows/ci-build.yml to send `${{ secrets.TOLEO_TOKEN }}` to another host. ci-orchestration.yml runs on pull_request and calls that stage with `secrets: inherit` (line 97), so the secret resolves before anyone merges. The holder can then push release tags or alter Releases with a credential the job's own read-only token did not give. An environment limited to `main` would refuse the secret to that run.",
+        "fingerprint": "2940743f936a",
+        "issue": "The two new credentialed jobs, tag-source-agentic-toolkit and announce-source-agentic-toolkit, read the stored secret TOLEO_TOKEN without declaring an `environment:`. docs/THREAT_MODEL.md (\"Mechanisms to reuse\") says a stored secret in CI is used only through a GitHub environment, and only one protected to `main`. A value read this way can only be a repository or organisation secret, so every workflow run on a same-repository branch can read it. The jobs of the source/toolkit chain and `plan` already broke the rule this way, and the change adds two more users of the unprotected secret. The harm is a leaked release token that can push tags and edit Releases. Whether TOLEO_TOKEN is currently set could not be confirmed; when it is unset the jobs fall back to github.token and nothing leaks. The file is rendered by toleo, so the fix belongs in toleo or its configuration.",
+        "origin": "preexisting",
+        "path": ".github/workflows/toleo.yml",
+        "reviewed_head": "151125a292109caf9f297323edf991cd935a09e4",
+        "roots": [
+          5114269393
+        ],
+        "severity": "AMBER",
+        "start_line": 214
+      },
+      "fingerprint": "2940743f936a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/pedromvgomes/agentic-toolkit/issues/791",
+      "line": 214,
+      "loses": "the owner, once TOLEO_TOKEN is stored, to an unmerged branch workflow",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 1,
+      "path": ".github/workflows/toleo.yml",
+      "reachable_by": ".github/workflows/toleo.yml:216",
+      "reason": "toleo.yml is generated, so the environment setting has to be added to toleo",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "151125a292109caf9f297323edf991cd935a09e4",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-01T02:36:33Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "efe7e2b1b6ecc93339fc52550699e0fbcc0afec4",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "f06bff8fe8859a2fadd99fe13cfa176de7b817ff"
+      ],
+      "fingerprints": [
+        "2940743f936a",
+        "7de1e6918724"
+      ],
+      "head_after": "f06bff8fe8859a2fadd99fe13cfa176de7b817ff",
+      "head_before": "151125a292109caf9f297323edf991cd935a09e4",
+      "pass": 1,
+      "recorded": "2027-01-01T02:41:28Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
