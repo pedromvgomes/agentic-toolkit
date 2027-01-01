@@ -1,0 +1,38 @@
+{
+  "branch": "claude/blissful-bell-0hxn05",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "correctness",
+        "confidence": "high",
+        "corroboration": 1,
+        "end_line": 35,
+        "evidence": "install:\n\t$(GO) install -ldflags \"$(LDFLAGS)\" ./cmd/agtk",
+        "failure_scenario": "On a runner or machine with only Go and make, clone the repository after this change merges and run `make install`. `go.work` is git-ignored, so it is absent, and `install` has no `go.work` prerequisite. The recipe runs `go -C source/toolkit install ./cmd/agtk`. Go resolves `go.pedromvgomes.dev/agentic-toolkit` to the pseudo-version for d19f4992cbf8 (source/toolkit/go.mod:18). `source/toolkit/internal/cli/backlog.go:14-15` imports `go.pedromvgomes.dev/agentic-toolkit/backlog` and `/github`, which that version does not contain, so Go reports that the module was found but does not contain the package, and no binary is installed. Triggers: README.md:107 documents the command, and `.agentic-toolkit/memory/notes/relay-workflow-builds-agtk-from-main.md:15-16` records the Relay workflow setting `AGTK_REF: main` and running `make install` (that note is marked suspect, and the workflow is in another repository). At the origin base `agtk` kept this code in its own `internal/` packages: the base docs/ARCHITECTURE.md lists `backlog` and `prwait` as depending on `githubapp`, not on the library.",
+        "fingerprint": "2132b44081c4",
+        "id": "f1",
+        "issue": "`make install` on a fresh clone fails to compile. The change removes the temporary workspace, so without `go.work` the target builds `agtk` against the library version `source/toolkit/go.mod` requires. That version is `v0.0.0-20270101055717-d19f4992cbf8`, which is this change's own origin base. At that commit the library did not yet hold the `github` and `backlog` packages that `agtk` imports across `internal/cli`, `internal/backlog`, `internal/githubapp`, `internal/prwait`, `internal/reviewpost` and others. The new comment says this 'may' happen between releases, but with the committed go.mod it always happens. The documented source install breaks for everyone without toleo. So does the Relay, if its workflow still installs from main as the repo's memory note records, and then reviews and approvals cannot be posted from machines with no App registration. The change also deletes `TestMakeInstallNeedsNoWorkspaceFileOrToleo`, the only test that ran this target, so CI stays green: every CI job runs `toleo init` first.",
+        "origin": "introduced",
+        "path": "Makefile",
+        "reviewed_head": "db298aa68e81b2a262fa43987543cdc15bc10b67",
+        "reviewer": "unified",
+        "severity": "RED",
+        "start_line": 34,
+        "suggestion": "Restore the temporary workspace in the `install` recipe (`mktemp -d`, `GOWORK=$tmp/go.work`, `go work init` over both module directories, cleanup by trap) together with its test. Alternatively, do not merge until go.mod requires a published library version that contains the `github` and `backlog` packages, and add a CI check that builds `./cmd/agtk` with `GOWORK=off`.",
+        "unverified": false
+      },
+      "fingerprint": "2132b44081c4",
+      "outcome": "unfixed",
+      "reason": "The owner declined the temporary workspace in make install and chose to have the relay install a released agtk; toleo init is the documented way until a library release",
+      "tried": []
+    }
+  ],
+  "created": "2027-01-01T07:47:36Z",
+  "entries": [],
+  "max": 5,
+  "open": null,
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
