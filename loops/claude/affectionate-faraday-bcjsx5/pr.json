@@ -344,16 +344,84 @@
       "severity": "AMBER",
       "test": "TestAStepRecordedWhileAnotherCloneBeginsIsKept",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/reviewloop/ledger.go:369-381",
+        "source/agentic-toolkit/reviewloop/state.go:466-486",
+        "source/agentic-toolkit/github/commits.go:101-103"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "**Fails when:** The pr phase's first pass is open at commit A, no step is recorded, and the ledger holds one rejected report. The branch is then force-pushed to a history with an unrelated root B. A caller runs githubhistory.Status (the public API documented for the Factory's server; no caller exists in this tree). rewritten() returns \"\" because the open step holds violations, so the ledger is not lost. Status -> State -> Rejected -> missingCommits: IsAncestor(A, B) is false through the \"No common ancestor\" branch, ResolveCommit(A) is held because GitHub keeps orphaned commits, then CommitsBetween(B, A) gets the 404 from compare and returns ErrNotFound. Status returns an error on every call. A clone runs `git rev-list B..A`, which succeeds, and answers `rejected` with the missing commits. history_sources_test.go covers an unrelated history only with a recorded pass and no open step, so it does not reach this.",
+        "fingerprint": "eb840998e93b",
+        "issue": "missingCommits asks CommitsBetween for a step start or report head that IsAncestor already said is not in the branch's history. On GitHub, CommitsBetween is an error when the two commits share no ancestor, while ReadIsAncestor treats the same 404 (\"No common ancestor\") as a plain no. So githubhistory.Status fails permanently for a phase a clone reports as `rejected`. The server, which has no clone, gets a repeating error instead of the rejected state and its reason, although the package says it reads the state as agtk reads it from a clone. It fails loudly and never reads as clean.",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/reviewloop/state.go",
+        "root": 5116828342,
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Give unrelated histories a distinct answer. For example, have the GitHub History return a sentinel error for \"No common ancestor\", and have missingCommits then add `head` itself as missing, as it does for a commit the repository no longer holds. Add a case to history_sources_test.go with an open rejected first pass and a branch replaced by an unrelated root."
+      },
+      "fingerprint": "eb840998e93b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "the phase has recorded no step and its open first pass holds a refused report",
+          "line": "source/agentic-toolkit/reviewloop/ledger.go:372"
+        },
+        {
+          "condition": "the branch is force-pushed to a history sharing no commit with the step's start",
+          "line": "source/agentic-toolkit/github/commits.go:101"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/agentic-toolkit/reviewloop/state.go",
+      "reachable_by": null,
+      "reason": "It needs a first pass left open with a refused report and a force-push to an unrelated history; the result is an explicit error, never a wrong next step.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "security:untrusted-input-validation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "b022b0af8fe1",
+      "fix_files": [],
+      "line": 1,
+      "origin": "preexisting",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/agentic-toolkit/reviewanswers/asking.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "0c20301b264cab01c238f5260977adac680df759",
-    "pass": 3,
-    "review_base": "52f68db1ae460b66565539ba0452fa1858b1c851",
-    "started": "2027-01-01T13:38:02Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "cd6266c5f8afa730cda810a827add2e0a2b37b1a",
   "phase": "pr",
   "steps": [
@@ -395,6 +463,19 @@
       ],
       "pass": 2,
       "recorded": "2027-01-01T13:37:26Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "eb840998e93b"
+      ],
+      "head_after": "0c20301b264cab01c238f5260977adac680df759",
+      "head_before": "0c20301b264cab01c238f5260977adac680df759",
+      "pass": 3,
+      "recorded": "2027-01-01T13:42:05Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
