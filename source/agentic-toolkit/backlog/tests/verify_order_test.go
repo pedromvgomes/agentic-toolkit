@@ -52,7 +52,7 @@ func TestWhichRefusalWinsOverAnother(t *testing.T) {
 				alter(f)
 			}
 			if tc.unread != "" {
-				mustNotRead(t, f, "", tc.unread)
+				_ = mustNotRead(t, f, "", tc.unread)
 			} else {
 				mustRefuse(t, f, "", tc.want)
 			}

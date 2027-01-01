@@ -132,6 +132,46 @@ func TestASecondaryRateLimitIsRecognisedFromRetryAfter(t *testing.T) {
 	if !errors.As(err, &apiErr) || !apiErr.RateLimited() {
 		t.Fatalf("a secondary rate limit is not recognised: %v", err)
 	}
+	if wait := time.Until(apiErr.RetryAfter); wait < 30*time.Second || wait > time.Minute {
+		t.Errorf("the limit resets in %v, want about a minute", wait)
+	}
+}
+
+// GitHub refuses a request with no User-Agent, and an unpinned API version is
+// whatever is current. A content type is claimed only for a body that is sent.
+func TestARequestCarriesItsHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		method      string
+		body        any
+		contentType string
+	}{
+		{method: http.MethodGet},
+		{method: http.MethodPost, body: struct{}{}, contentType: "application/json"},
+	} {
+		net := &scripted{t: t, exchanges: []exchange{{method: tc.method, path: reviewsPath, status: 200}}}
+		c := github.NewTransport("acme/widgets", github.StaticToken("ghp_scripted"), github.WithHTTP(net))
+		if err := c.Call(context.Background(), tc.method, reviewsPath, tc.body, nil); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]string{
+			"X-GitHub-Api-Version": github.APIVersion,
+			"User-Agent":           github.UserAgent,
+			"Content-Type":         tc.contentType,
+		} {
+			if got := net.seen[0].Header.Get(name); got != want {
+				t.Errorf("%s carries %s %q, want %q", tc.method, name, got, want)
+			}
+		}
+	}
+}
+
+// A redirect the HTTP client hands back carries no answer to the request.
+func TestARedirectIsARefusal(t *testing.T) {
+	c := transport(t, exchange{method: http.MethodGet, path: pullPath, status: 300})
+	var apiErr *github.Error
+	if err := c.Call(context.Background(), http.MethodGet, pullPath, nil, nil); !errors.As(err, &apiErr) {
+		t.Errorf("a 300 is reported as %v, want a *github.Error", err)
+	}
 }
 
 // One comment on a line outside the diff rejects the whole review, and the
@@ -193,6 +233,15 @@ func TestAPullRequestIsReadWithItsCommits(t *testing.T) {
 	if pr.HeadSHA != "2222222222222222222222222222222222222222" || pr.BaseRef != "main" {
 		t.Errorf("read %+v", pr)
 	}
+}
+
+// GitHub numbers pull requests from 1, so the first one is read like any other.
+func TestTheFirstPullRequestIsRead(t *testing.T) {
+	c, net := readClient(t, exchange{method: http.MethodGet, path: "/repos/acme/widgets/pulls/1", status: 200, body: pullBody})
+	if _, err := c.ReadPullRequest(context.Background(), 1); err != nil {
+		t.Error(err)
+	}
+	net.done()
 }
 
 // A stacked pull request's base is the branch below it, so the branch the stack

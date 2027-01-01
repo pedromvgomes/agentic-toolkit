@@ -25,6 +25,12 @@ func TestParseItemRefusesWhatNamesNoItem(t *testing.T) {
 	}
 }
 
+func TestParseRepoRefusesWithNoRepository(t *testing.T) {
+	if repo, err := backlog.ParseRepo("o"); err == nil || repo != "" {
+		t.Errorf("ParseRepo = %q, %v, want a refusal and no repository", repo, err)
+	}
+}
+
 func TestCheckAppSlugAcceptsOnlyASlug(t *testing.T) {
 	for s, ok := range map[string]bool{
 		"factory": true, "My-App2": true, "a": true,

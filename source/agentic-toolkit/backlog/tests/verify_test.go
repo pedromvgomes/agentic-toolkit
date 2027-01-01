@@ -381,7 +381,7 @@ func TestAnUnavailableGraphQLCannotBeDetermined(t *testing.T) {
 func TestAnUnreadableHistoryCannotBeDetermined(t *testing.T) {
 	f := trustedItem()
 	f.trustErr = errRead
-	mustNotRead(t, f, "", backlog.ReasonHistoryUnreadable)
+	_ = mustNotRead(t, f, "", backlog.ReasonHistoryUnreadable)
 }
 
 func TestAnUnreadableIssueCannotBeDetermined(t *testing.T) {
@@ -396,11 +396,11 @@ func TestAnUnreadableIssueCannotBeDetermined(t *testing.T) {
 func TestAnUntimedEventCannotBeDetermined(t *testing.T) {
 	f := trustedItem()
 	f.trust.LabelEvents[1].CreatedAt = time.Time{}
-	mustNotRead(t, f, "", backlog.ReasonHistoryUnreadable)
+	_ = mustNotRead(t, f, "", backlog.ReasonHistoryUnreadable)
 
 	f = trustedItem()
 	f.trust.Edits[1].EditedAt = time.Time{}
-	mustNotRead(t, f, "", backlog.ReasonHistoryUnreadable)
+	_ = mustNotRead(t, f, "", backlog.ReasonHistoryUnreadable)
 }
 
 func TestEachAccountsPermissionIsReadOnce(t *testing.T) {
@@ -514,7 +514,7 @@ func TestAnUnreadableAuthorPermissionCannotBeDetermined(t *testing.T) {
 	f := trustedItem()
 	f.trust.Author = user("carol")
 	f.permErr = map[string]error{"carol": errRead}
-	mustNotRead(t, f, "", backlog.ReasonPermissionUnreadable)
+	_ = mustNotRead(t, f, "", backlog.ReasonPermissionUnreadable)
 }
 
 // Comments are the one place on an issue anybody who can see it writes, so
@@ -532,7 +532,7 @@ func TestAnUnreadableQueuerPermissionCannotBeDetermined(t *testing.T) {
 	f := trustedItem()
 	f.trust.LabelEvents[1].Actor = user("carol")
 	f.permErr = map[string]error{"carol": errRead}
-	mustNotRead(t, f, "", backlog.ReasonPermissionUnreadable)
+	_ = mustNotRead(t, f, "", backlog.ReasonPermissionUnreadable)
 }
 
 // Every argument reaches a request path or a comparison a caller outside this
