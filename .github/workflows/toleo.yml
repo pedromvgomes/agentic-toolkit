@@ -81,6 +81,8 @@ jobs:
       contents: read
     outputs:
       modules: ${{ steps.plan.outputs.modules }}
+      pending-source-agentic-toolkit: ${{ steps.plan.outputs.pending-source-agentic-toolkit }}
+      unfinished-source-agentic-toolkit: ${{ steps.plan.outputs.unfinished-source-agentic-toolkit }}
       pending-source-toolkit: ${{ steps.plan.outputs.pending-source-toolkit }}
       unfinished-source-toolkit: ${{ steps.plan.outputs.unfinished-source-toolkit }}
     steps:
@@ -118,7 +120,7 @@ jobs:
         name: Split the plan per module
         env:
           PLAN_FILE: ${{ steps.publish.outputs.file }}
-          CHAINS: '[{"id":"source-toolkit","path":"source/toolkit"}]'
+          CHAINS: '[{"id":"source-agentic-toolkit","path":"source/agentic-toolkit"},{"id":"source-toolkit","path":"source/toolkit"}]'
         run: |
           # The $names inside the single quotes are jq variables.
           # shellcheck disable=SC2016
@@ -138,6 +140,142 @@ jobs:
               | "pending-\($c.id)=\([$pending[] | select(.path == $c.path)] | tojson)",
                 "unfinished-\($c.id)=\([$unfinished[] | select(.path == $c.path)] | tojson)"' "$PLAN_FILE"
           } >> "$GITHUB_OUTPUT"
+  build-source-agentic-toolkit:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && contains(fromJSON(needs.plan.outputs.modules), 'source/agentic-toolkit') }}
+    uses: ./.github/workflows/toleo-build.yml
+    permissions:
+      contents: read
+    with:
+      module: source/agentic-toolkit
+      pending: ${{ needs.plan.outputs.pending-source-agentic-toolkit }}
+      unfinished: ${{ needs.plan.outputs.unfinished-source-agentic-toolkit }}
+      artifact: toleo-assets-source-agentic-toolkit
+  tag-source-agentic-toolkit:
+    needs: [plan, build-source-agentic-toolkit]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build-source-agentic-toolkit.result == 'success' && !contains(needs.*.result, 'failure') && contains(fromJSON(needs.plan.outputs.modules), 'source/agentic-toolkit') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/toleo
+      - name: Check the pipeline is up to date
+        run: toleo repo check
+      - id: assets
+        name: Create the assets directory
+        run: |
+          dir="${RUNNER_TEMP}/toleo-assets"
+          mkdir -p "$dir"
+          echo "dir=${dir}" >> "$GITHUB_OUTPUT"
+      - name: Download the built files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: toleo-assets-source-agentic-toolkit
+          merge-multiple: true
+          path: ${{ steps.assets.outputs.dir }}
+      # A module whose build uploads nothing has no artifact, and a pattern that matches none
+      # downloads nothing without failing. The next step checks the build's result and its
+      # `assets` output, which lists the files it built, and nothing is tagged unless exactly
+      # those files arrived, so an artifact the build did not report fails it too.
+      - name: Check the built files arrived
+        env:
+          ASSETS_DIR: ${{ steps.assets.outputs.dir }}
+          BUILD_RESULT: ${{ needs.build-source-agentic-toolkit.result }}
+          BUILT_ASSETS: ${{ needs.build-source-agentic-toolkit.outputs.assets }}
+          MODULE: source/agentic-toolkit
+        run: |
+          if [[ "$BUILD_RESULT" != "success" ]]; then
+            echo "::error::the build of ${MODULE} did not succeed (result: ${BUILD_RESULT:-none}), so nothing is tagged."
+            exit 1
+          fi
+          if ! jq -e 'type == "array" and all(type == "string")' <<< "$BUILT_ASSETS" > /dev/null 2>&1; then
+            echo "::error::the build of ${MODULE} reports no valid assets output: toleo-build.yml must declare the output assets, a JSON array of the files it uploads, [] for none."
+            exit 1
+          fi
+          expected="$(jq -r '.[]' <<< "$BUILT_ASSETS" | LC_ALL=C sort)"
+          actual="$(cd "$ASSETS_DIR" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+          if [[ "$expected" != "$actual" ]]; then
+            echo "::error::the files that arrived for ${MODULE} differ from the files its build reported, so nothing is tagged."
+            echo "reported by the build:"
+            echo "${expected:-(none)}"
+            echo "downloaded:"
+            echo "${actual:-(none)}"
+            exit 1
+          fi
+      - name: Configure git for publishing
+        run: |
+          git config --local user.name 'github-actions[bot]'
+          git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config --local "credential.${GITHUB_SERVER_URL}.helper" '!gh auth git-credential'
+      - name: Tag and attach the built files
+        env:
+          GH_TOKEN: ${{ secrets.TOLEO_TOKEN || github.token }}
+          ASSETS_DIR: ${{ steps.assets.outputs.dir }}
+          DEFAULT_BRANCH: main
+          MODULE: source/agentic-toolkit
+        run: toleo publish --assets "$ASSETS_DIR" --module "$MODULE" --branch "$DEFAULT_BRANCH"
+  ship-source-agentic-toolkit:
+    needs: [plan, tag-source-agentic-toolkit]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag-source-agentic-toolkit.result == 'success' && !contains(needs.*.result, 'failure') && contains(fromJSON(needs.plan.outputs.modules), 'source/agentic-toolkit') }}
+    uses: ./.github/workflows/toleo-ship.yml
+    permissions:
+      contents: write
+    with:
+      module: source/agentic-toolkit
+      pending: ${{ needs.plan.outputs.pending-source-agentic-toolkit }}
+      unfinished: ${{ needs.plan.outputs.unfinished-source-agentic-toolkit }}
+    # `inherit` rather than an enumerated `secrets:` block: toleo-ship.yml is the repository's own
+    # extension point, which publishes with whatever credentials the repository holds (a registry
+    # token, say), and toleo cannot know their names. The callee is this repository's own
+    # workflow, so no secret crosses a trust boundary that `inherit` does not already sit inside.
+    # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit
+    secrets: inherit
+  announce-source-agentic-toolkit:
+    needs: [plan, ship-source-agentic-toolkit]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.ship-source-agentic-toolkit.result == 'success' && !contains(needs.*.result, 'failure') && contains(fromJSON(needs.plan.outputs.modules), 'source/agentic-toolkit') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/toleo
+      - name: Check the pipeline is up to date
+        run: toleo repo check
+      # publish moves floating major tags, which are annotated and need a tagger, and force-pushes
+      # them with git. The checkout keeps no credentials, so git asks gh for them, and gh answers
+      # with the GH_TOKEN of the step that publishes.
+      - name: Configure git for publishing
+        run: |
+          git config --local user.name 'github-actions[bot]'
+          git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config --local "credential.${GITHUB_SERVER_URL}.helper" '!gh auth git-credential'
+      # --verify runs the Go command, so the job sets up the toolchain the module asks for. The
+      # version is the one the module's manifest declares at this commit, read when the job runs.
+      - id: toolchain
+        name: Read the Go version of the module
+        env:
+          MODULE: source/agentic-toolkit
+        run: |
+          version="$(toleo graph --json | jq -r --arg path "$MODULE" '.data.modules[] | select(.path == $path) | .toolchain.version // empty')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          cache: false
+      - name: Publish and verify the release
+        env:
+          GH_TOKEN: ${{ secrets.TOLEO_TOKEN || github.token }}
+          DEFAULT_BRANCH: main
+          MODULE: source/agentic-toolkit
+        run: toleo publish --finalize --verify --module "$MODULE" --branch "$DEFAULT_BRANCH"
   build-source-toolkit:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && contains(fromJSON(needs.plan.outputs.modules), 'source/toolkit') }}

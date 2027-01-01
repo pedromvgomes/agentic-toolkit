@@ -32,16 +32,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: source/toolkit/go.mod
           cache: true
+      - uses: ./.github/actions/toleo
+      - run: toleo init
+      # A release pull request builds its modules as consumers will: no workspace, and the planned
+      # versions of the plan. The tests run `make build`, which takes the workspace file `toleo init` wrote.
+      - name: set up the release build
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          changed=$(git diff --name-only "refs/remotes/origin/${DEFAULT_BRANCH}...HEAD" -- .toleo/release.yaml)
+          if [ -n "$changed" ]; then toleo init --release; fi
       # Sourcestore + CLI tests shell out to `git` against file:// fixture
       # repos. setup-go's runner already has git on PATH, but pin a
       # default branch name so `git init -b main` matches local dev.
       - name: configure git
         run: git config --global init.defaultBranch main
       - run: go -C source/toolkit test -count=1 ./...
+      - run: go -C source/agentic-toolkit test -count=1 ./...
 
   worker:
     name: worker

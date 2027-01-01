@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// moduleDir is the Go module's root, as a path from the repo root.
+// moduleDir is agtk's module root, as a path from the repo root.
 const moduleDir = "source/toolkit"
 
 // sourceStoreDir is the package that defines the live provider and the
@@ -80,15 +80,14 @@ type liveResolutionUse struct {
 	what string
 }
 
-// scanLiveResolution walks every non-test Go file of the module outside
+// scanLiveResolution walks every non-test Go file of both modules outside
 // sourcestore and returns each import of internal/bump, each live resolution
 // name and each call of a live resolution method it finds, by file.
 func scanLiveResolution(t *testing.T, repo string) []liveResolutionUse {
 	t.Helper()
 	var uses []liveResolutionUse
 	fset := token.NewFileSet()
-	root := filepath.Join(repo, moduleDir)
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	walk := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -143,9 +142,11 @@ func scanLiveResolution(t *testing.T, repo string) []liveResolutionUse {
 			return true
 		})
 		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", moduleDir, err)
+	}
+	for _, dir := range []string{moduleDir, libraryDir} {
+		if err := filepath.WalkDir(filepath.Join(repo, dir), walk); err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
 	}
 	return uses
 }

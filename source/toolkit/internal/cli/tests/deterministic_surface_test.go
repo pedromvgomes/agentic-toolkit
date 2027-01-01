@@ -45,7 +45,7 @@ func TestTheDriverIsReachedThroughNamedSeamsOnly(t *testing.T) {
 
 	var offenders []string
 	fset := token.NewFileSet()
-	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+	err := walkShippedGo(repo, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
 		}
@@ -119,7 +119,7 @@ func TestADriverIsConstructedOnlyWhereAModelIsInvoked(t *testing.T) {
 
 	var offenders []string
 	fset := token.NewFileSet()
-	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+	err := walkShippedGo(repo, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
 		}

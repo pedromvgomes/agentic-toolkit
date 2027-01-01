@@ -9,7 +9,8 @@ settings) from source repos into consumer repos, and drives a repo-resident memo
 multi-model code-review flow. Two things in one repo: a catalog of definitions under
 `.agentic-toolkit/catalog/` plus shareable stacks in `.agentic-toolkit/catalog/stacks/` bundling them, and the `agtk` CLI that consumer repos run
 to render a chosen stack into their platform's native layout (`.claude/`, `CLAUDE.md`,
-`.agents/`, `AGENTS.md`, `.codex/`). Beside them, `source/worker/` holds the usage ingest server, a
+`.agents/`, `AGENTS.md`, `.codex/`). Beside them, `source/agentic-toolkit/` is a Go library of the
+rules `agtk` and the Factory's server share, and `source/worker/` holds the usage ingest server, a
 TypeScript Cloudflare Worker.
 
 Full documentation: [README.md](README.md), [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md).
@@ -24,18 +25,25 @@ before writing about any of those concepts. Terms there are precise and words li
 
 - **Build**: `make build` (writes `./bin/agtk`, stamped with `git describe`)
 - **Install**: `make install`
-- **Test**: `make test` (`go -C source/toolkit test -count=1 ./...`)
+- **Test**: `make test` (`go -C source/toolkit test -count=1 ./...`, then the same in
+  `source/agentic-toolkit`)
 - **Single test / package**: `go -C source/toolkit test -count=1 ./internal/cli/tests -run TestName`
-- **Format**: `make fmt` (`gofmt -s -w source/toolkit`)
+- **Format**: `make fmt` (`gofmt -s -w source/toolkit source/agentic-toolkit`)
 - **Regenerate the schema docs**: `make generate` — `docs/SCHEMA.md` and
   `docs/CONFIG-SCHEMA.md` are generated from the structs and committed
 - **Vet**: `make vet`
 - **Full check** (fmt + vet + test + gofmt cleanliness): `make check`
 
-Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo root, so a bare
-`go test ./...` from the root finds no module — use the Makefile, or `go -C source/toolkit`.
+Requires Go 1.26+. There are two Go modules, `source/toolkit` (`agtk`) and `source/agentic-toolkit`
+(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`. The
+Makefile needs `toleo` to write `go.work`: when the file is missing, every target that depends on it
+runs `toleo init`. `make install` does not depend on it and needs only Go and make. Without the
+workspace, `agtk` builds against the released library its `go.mod` requires, not the one in the tree.
+`go.work` is never committed.
 
-The Makefile covers the Go module only. The Worker has its own npm scripts and needs Node 26 or
+lydite (`.lydite/components.yml`) has three components: the two Go modules and the Worker.
+
+The Makefile covers the Go modules only. The Worker has its own npm scripts and needs Node 26 or
 later (`source/worker/.node-version` pins one) and npm 11.10.0 or later; with an older Node or npm,
 the install fails:
 
@@ -45,11 +53,14 @@ the install fails:
 
 ## Project structure
 
-- `source/toolkit/` — the Go tooling, all of it, and `go.mod`/`go.sum`: the module root. The
+- `source/toolkit/` — `agtk`, all of it, and its `go.mod`/`go.sum`: the module root. The
   module path stays `github.com/pedromvgomes/agentic-toolkit`, so imports read
   `…/agentic-toolkit/internal/…` and do not repeat the directory. The toolchain therefore
   cannot fetch this module — `go install` is not an install path, and release tags stay plain
   semver rather than carrying a `source/toolkit/` prefix.
+- `source/agentic-toolkit/` — the library module, `go.vipengele.org/agentic-toolkit`: the Factory's
+  rules, public so that another module can import them. It imports nothing of `agtk`'s module, reads
+  no environment variable or file, starts no program and prints nothing (ADR 0078)
 - `source/toolkit/cmd/agtk/` — CLI entrypoint
 - `source/toolkit/internal/cli/` — every command is a `go.vipengele.org/cli` library command, not cobra.
   A usage error exits 2 (only `guard footers` opts in to a different code on purpose); `pr wait`
@@ -129,9 +140,11 @@ the install fails:
   verified by `agtk backlog verify` → review → open PR)
 - `docs/releases/` — the notes of the releases made before toleo; history, not a trigger. A release
   is the merge of the release pull request `toleo release` opens from the Conventional Commit
-  history: a build stage runs GoReleaser, toleo tags and drafts the GitHub Release, and a ship
-  stage signs `checksums.txt` with minisign in the `release` environment. Nobody pushes a tag, and
-  a pull request title is release-note text (ADR 0059)
+  history. It covers both Go modules, each on its own version. For `agtk` a build stage runs
+  GoReleaser, toleo tags and drafts the GitHub Release, and a ship stage signs `checksums.txt` with
+  minisign in the `release` environment. The library is tagged `source/agentic-toolkit/vX.Y.Z`, ships
+  no files and is never marked "Latest", the mark `agtk update` and `install.sh` read. Nobody pushes
+  a tag, and a pull request title is release-note text (ADR 0059)
 - `install.sh` and `source/toolkit/.goreleaser.yaml` — rendered from `selfupdate.Config` through
   the `go.vipengele.org/update` library, so the installer, the updater and the release build agree
   on the signing key and asset names. Tests compare the committed files with the render;
@@ -142,7 +155,7 @@ the install fails:
 - `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
   `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
 - `source/worker/` — the usage ingest server, a Cloudflare Worker over a D1 database, outside the
-  Go module: `src/` (the router and its routes), `test/` (Vitest, run inside the Workers runtime),
+  Go modules: `src/` (the router and its routes), `test/` (Vitest, run inside the Workers runtime),
   `migrations/` (the D1 schema) and `wrangler.jsonc`
 
 ## Definitions catalog

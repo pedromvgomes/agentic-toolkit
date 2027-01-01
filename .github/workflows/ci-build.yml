@@ -55,10 +55,27 @@ jobs:
     steps:
       - if: needs.changes.outputs.go != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - if: needs.changes.outputs.go != 'false'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: source/toolkit/go.mod
           cache: true
       - if: needs.changes.outputs.go != 'false'
-        run: go -C source/toolkit build ./...
+        uses: ./.github/actions/toleo
+      - if: needs.changes.outputs.go != 'false'
+        run: toleo init
+      # A release pull request builds its modules as consumers will: no workspace, and the planned
+      # versions of the plan.
+      - if: needs.changes.outputs.go != 'false'
+        name: set up the release build
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          changed=$(git diff --name-only "refs/remotes/origin/${DEFAULT_BRANCH}...HEAD" -- .toleo/release.yaml)
+          if [ -n "$changed" ]; then toleo init --release; fi
+      - if: needs.changes.outputs.go != 'false'
+        run: |
+          go -C source/toolkit build ./...
+          go -C source/agentic-toolkit build ./...

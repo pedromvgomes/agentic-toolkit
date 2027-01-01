@@ -4,7 +4,8 @@
 // a module in a subdirectory only when the declared path is the repo root plus
 // that subdirectory. Nothing needs it to — agtk ships as a release archive with
 // a self-updater, every package here is internal/, and a declared path ending
-// in /source/toolkit would also force release tags to carry that prefix.
+// in /source/toolkit would also force release tags to carry that prefix. What
+// other programs import is a module of its own, in source/agentic-toolkit.
 module github.com/pedromvgomes/agentic-toolkit
 
 go 1.27.5

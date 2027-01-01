@@ -34,8 +34,9 @@ path and cannot work — `go.mod` lives at `source/toolkit/go.mod` while declari
 `github.com/pedromvgomes/agentic-toolkit`, and the Go toolchain fetches a module in a
 subdirectory only when the declared path is the repo root plus that subdirectory. Keeping the
 declared path short is what stops every import repeating `source/toolkit`, and `agtk` is a
-binary rather than a library, so nothing is given up: every package here is `internal/`, and
-release tags stay plain semver instead of needing a `source/toolkit/` prefix.
+binary rather than a library, so nothing is given up: every package of its module is `internal/`, and
+its release tags stay plain semver instead of needing a `source/toolkit/` prefix. The Go code other
+programs import is a second module, `go.vipengele.org/agentic-toolkit`, in `source/agentic-toolkit/`.
 
 ## What you get
 
@@ -52,12 +53,13 @@ release tags stay plain semver instead of needing a `source/toolkit/` prefix.
 
 ```
 agentic-toolkit/
-  source/toolkit/       # the Go tooling, and the Go module
-    go.mod, go.sum      # the module root — every `go` command runs here
+  source/toolkit/       # the agtk Go module
+    go.mod, go.sum      # the module root: agtk's `go` commands run here
     .goreleaser.yaml    # release-time build matrix (darwin/linux × amd64/arm64)
     cmd/agtk/           # CLI entrypoint
     internal/           # CLI implementation (private packages)
     tools/              # code generators run via `go generate`
+  source/agentic-toolkit/ # the library Go module: rules agtk and the Factory's server share
   source/worker/        # the usage ingest server, a TypeScript Cloudflare Worker
     src/                # the router and its routes
     test/               # tests, run inside the Workers runtime
@@ -83,7 +85,9 @@ agentic-toolkit/
 
 ## Building from source
 
-Requires Go 1.26+. Use the Makefile so the binary is stamped with `git describe`:
+Requires Go 1.26+. Neither Go module is at the root, and the `go.work` that builds them together is
+never committed: `make build` runs `toleo init` to generate it when it is missing, so it needs
+[toleo](https://github.com/pedromvgomes/toleo), while `make install` needs only Go and make. Use the Makefile so the binary is stamped with `git describe`:
 
 ```bash
 make build      # writes ./bin/agtk
@@ -106,6 +110,6 @@ None of these needs a Cloudflare account.
 
 ## Releases
 
-Released versions are git tags in semver form: `v0.1.0`, `v1.2.3`. [toleo](https://github.com/pedromvgomes/toleo) makes them (ADR 0059): it opens a release pull request from the Conventional Commit history, and merging it runs the build stage, which runs GoReleaser at the release commit; toleo then tags it and creates a draft GitHub Release, and the ship stage signs `checksums.txt` with minisign in the `release` environment (`checksums.txt.minisig`) before the Release goes public. Nobody pushes a tag, and a tag pushed by hand releases nothing. A pull request title is release-note text, because squash merge makes it the commit subject. `docs/releases/` is the history of earlier releases.
+The two Go modules are released on their own versions. `agtk`'s are git tags in semver form: `v0.1.0`, `v1.2.3`. The library's are `source/agentic-toolkit/vX.Y.Z`, its releases carry no files, and none is ever marked "Latest", the mark `agtk update` and `install.sh` read. [toleo](https://github.com/pedromvgomes/toleo) makes them (ADR 0059): it opens a release pull request from the Conventional Commit history, and merging it runs the build stage, which for `agtk` runs GoReleaser at the release commit; toleo then tags it and creates a draft GitHub Release, and the ship stage signs `checksums.txt` with minisign in the `release` environment (`checksums.txt.minisig`) before the Release goes public. Nobody pushes a tag, and a tag pushed by hand releases nothing. A pull request title is release-note text, because squash merge makes it the commit subject. `docs/releases/` is the history of earlier releases.
 
 Consumer repos pin to a tag, branch, or commit SHA — same convention GitHub Actions uses (e.g. `extends: github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@v0.30.0`).

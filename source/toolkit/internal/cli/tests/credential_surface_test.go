@@ -491,7 +491,7 @@ const approvalImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/rev
 func TestOnlyOnePackageNamesTheApprovalEvent(t *testing.T) {
 	repo := repoRoot(t)
 	var offenders []string
-	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+	err := walkShippedGo(repo, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
 		}
@@ -582,7 +582,7 @@ func TestNothingInTheBinaryWritesToARepository(t *testing.T) {
 	repo := repoRoot(t)
 	var offenders []string
 	reads := false
-	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+	err := walkShippedGo(repo, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
 		}
@@ -659,6 +659,9 @@ const libraryImportPrefix = "go.vipengele.org/"
 // While no package imports the prefix the walk finds nothing and the test
 // passes by design: it constrains an import graph that has no such edge, and
 // fails the moment one appears outside the list.
+//
+// This repository's library shares the prefix and reads nothing of its own
+// (TestTheLibraryReadsStartsAndPrintsNothing), so importing it is not counted.
 func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 	repo := repoRoot(t)
 
@@ -672,7 +675,7 @@ func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 
 	fset := token.NewFileSet()
 	var offenders []string
-	err := filepath.WalkDir(filepath.Join(repo, "source/toolkit"), func(path string, d fs.DirEntry, err error) error {
+	walk := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -691,7 +694,8 @@ func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			importPath, unquoteErr := strconv.Unquote(imp.Path.Value)
-			if unquoteErr != nil || !strings.HasPrefix(importPath, libraryImportPrefix) {
+			if unquoteErr != nil || !strings.HasPrefix(importPath, libraryImportPrefix) ||
+				importPath == libraryModule || strings.HasPrefix(importPath, libraryModule+"/") {
 				continue
 			}
 			rel := filepath.ToSlash(mustRel(t, repo, path))
@@ -700,9 +704,11 @@ func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 			}
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk: %v", err)
+	}
+	for _, dir := range []string{"source/toolkit", libraryDir} {
+		if err := filepath.WalkDir(filepath.Join(repo, dir), walk); err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
 	}
 	if len(offenders) > 0 {
 		t.Errorf("a package that imports %s reads the environment and is not on environmentSurface: %v", libraryImportPrefix, offenders)
@@ -828,7 +834,7 @@ func TestOnlyTheTokenPackageReadsTheIngestToken(t *testing.T) {
 	var offenders []string
 	readsInPackage := 0
 	fset := token.NewFileSet()
-	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+	err := walkShippedGo(repo, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
@@ -920,7 +926,7 @@ func TestOnlyTheIngestSenderSendsACredentialOffGitHub(t *testing.T) {
 	setters := map[string]int{}
 	relayBase := ""
 	fset := token.NewFileSet()
-	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+	err := walkShippedGo(repo, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
