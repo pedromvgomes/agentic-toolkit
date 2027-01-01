@@ -46,7 +46,7 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
-| `reviewpost`, `reviewapprove` | post a review and approve as the App; `reviewpost` also decides what the review loop asks its owner and reads the answers | `githubapp`, `reviewrun`; `reviewpost` also `reviewloop`, `ledgerdoc`; `reviewapprove` also `review` |
+| `reviewpost`, `reviewapprove` | post a review and approve as the App; `reviewpost` also decides what the review loop asks its owner and reads the answers | `githubapp`, result types of library `github`, `reviewrun`; `reviewpost` also `reviewloop`, `ledgerdoc`; `reviewapprove` also `review` |
 | `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
 | `githubapp` | GitHub as the App | `identity`, library `github` |
