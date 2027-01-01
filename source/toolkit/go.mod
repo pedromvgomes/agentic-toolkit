@@ -18,7 +18,7 @@ require (
 	go.vipengele.org/cli/core v0.8.0
 	go.vipengele.org/cli/spec v0.4.3
 	go.vipengele.org/config v0.2.2
-	go.vipengele.org/update v0.2.4
+	go.vipengele.org/update v0.2.5
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
