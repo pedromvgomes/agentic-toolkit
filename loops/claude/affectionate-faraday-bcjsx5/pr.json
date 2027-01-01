@@ -1,0 +1,17 @@
+{
+  "branch": "claude/affectionate-faraday-bcjsx5",
+  "created": "2027-01-01T13:07:58Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "7631300a6059e5f55b9644b8f3360526349fc855",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-01T13:07:58Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
