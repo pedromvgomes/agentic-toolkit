@@ -49,8 +49,9 @@ var credentialSurface = []string{
 	clientPackage,
 	"source/toolkit/internal/githubapp",
 	"source/toolkit/internal/reviewpost",
-	libraryDir + "/reviewanswers",
+	reviewAnswersPackage,
 	libraryDir + "/posttext",
+	githubHistoryPackage,
 	"source/toolkit/internal/reviewapprove",
 }
 
@@ -240,18 +241,82 @@ func TestThePRWaitNamesNothingFromTheClientPackageButReadResults(t *testing.T) {
 	mustResolve(t, prWaitImportPath)
 	assertNamesOnlyReadResults(t, prWaitPackage, prWaitMayName, reviewLoopRulesImportPath)
 
-	mustResolve(t, reviewLoopRulesImportPath)
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", reviewLoopRulesImportPath).Output()
-	if err != nil {
-		t.Fatalf("go list %s: %v", reviewLoopRulesImportPath, err)
-	}
-	if slices.Contains(strings.Fields(string(out)), clientImportPath) {
-		t.Errorf("%s depends on %s, so a wait can reach past its read results through it", reviewLoopRulesImportPath, clientImportPath)
+	assertCannotReachClient(t, reviewLoopRulesImportPath)
+}
+
+// The library's packages that a package held to the client allow-list may import, as
+// import paths. None of them may reach the client package.
+const (
+	reviewLoopRulesImportPath = libraryModule + "/reviewloop"
+	ledgerDocImportPath       = libraryModule + "/ledgerdoc"
+	postTextImportPath        = libraryModule + "/posttext"
+)
+
+// assertCannotReachClient fails when one of pkgs depends on the library's GitHub
+// client package, through which a package held to an allow-list of its names would
+// reach past it.
+func assertCannotReachClient(t *testing.T, pkgs ...string) {
+	t.Helper()
+	mustResolve(t, clientImportPath)
+	for _, pkg := range pkgs {
+		mustResolve(t, pkg)
+		out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
+		if err != nil {
+			t.Fatalf("go list %s: %v", pkg, err)
+		}
+		if slices.Contains(strings.Fields(string(out)), clientImportPath) {
+			t.Errorf("%s depends on %s, so its importer can reach past what it names of it", pkg, clientImportPath)
+		}
 	}
 }
 
-// reviewLoopRulesImportPath is the library's reviewloop package, as an import path.
-const reviewLoopRulesImportPath = libraryModule + "/reviewloop"
+// githubHistoryPackage is the library's githubhistory package, which reads a review
+// loop's state with a caller's token, as a path from the repo root.
+const githubHistoryPackage = libraryDir + "/githubhistory"
+
+// githubHistoryMayName is everything githubhistory may name from the GitHub client
+// package: the client that only reads, the pull request it is asked about and the
+// error that classifies a missing thing.
+var githubHistoryMayName = map[string]bool{
+	"ReadClient":  true,
+	"PullRequest": true,
+	"ErrNotFound": true,
+}
+
+// A loop's state decides whether a pull request is merged, and reading it writes
+// nothing. The client it is given only reads (TestATokenClientReadsAndNothingElse),
+// so naming nothing else from the client package keeps a write or a post out of the
+// reader.
+func TestTheGitHubHistoryNamesNothingFromTheClientPackageButReads(t *testing.T) {
+	mustResolve(t, libraryModule+"/githubhistory")
+	assertNamesOnlyReadResults(t, githubHistoryPackage, githubHistoryMayName, reviewLoopRulesImportPath, ledgerDocImportPath)
+	assertCannotReachClient(t, reviewLoopRulesImportPath, ledgerDocImportPath)
+}
+
+// reviewAnswersPackage is the library's reviewanswers package, which judges who
+// answered a loop's question, as a path from the repo root.
+const reviewAnswersPackage = libraryDir + "/reviewanswers"
+
+// reviewAnswersMayName is everything reviewanswers may name from the GitHub client
+// package: what its reads return, the error that classifies a missing account and
+// the comparison of two logins.
+var reviewAnswersMayName = map[string]bool{
+	"Permission":     true,
+	"ErrNotFound":    true,
+	"ThreadReply":    true,
+	"CommentThread":  true,
+	"AnsweredThread": true,
+	"SameLogin":      true,
+}
+
+// Reading an owner's answer posts nothing and records nothing: its caller hands over
+// the threads and the one read of an account's permission.
+func TestTheReviewAnswersNameNothingFromTheClientPackageButReadResults(t *testing.T) {
+	mustResolve(t, libraryModule+"/reviewanswers")
+	assertNamesOnlyReadResults(t, reviewAnswersPackage, reviewAnswersMayName,
+		reviewLoopRulesImportPath, ledgerDocImportPath, postTextImportPath)
+	assertCannotReachClient(t, reviewLoopRulesImportPath, ledgerDocImportPath, postTextImportPath)
+}
 
 // assertNamesOnlyReadResults fails unless every non-test file under dir
 // names nothing from the library's GitHub client package outside mayName, and
