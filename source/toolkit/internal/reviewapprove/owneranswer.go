@@ -6,8 +6,7 @@ import (
 	"slices"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 )
 
 // OwnerAnswer is what the newest Owner question about a finding came to.
@@ -21,7 +20,7 @@ type OwnerAnswer struct {
 	// Resolved reports whether the question's thread is.
 	Resolved bool
 
-	ref    reviewpost.QuestionRef
+	ref    reviewanswers.QuestionRef
 	thread github.AnsweredThread
 }
 
@@ -57,25 +56,25 @@ func (a OwnerAnswer) refusal(number int, finding string) Refusal {
 // loop's state, and anybody who can push can write that. An answer older than a
 // reply whose author's access cannot be read, and one on a thread that was not read
 // whole, is no answer: approval refuses on what it did not see.
-func readOwnerAnswers(ctx context.Context, threads []github.AnsweredThread, perms reviewpost.PermissionReader) map[string]OwnerAnswer {
-	perms = reviewpost.ReadPermissionsOnce(perms)
+func readOwnerAnswers(ctx context.Context, threads []github.AnsweredThread, perms reviewanswers.PermissionReader) map[string]OwnerAnswer {
+	perms = reviewanswers.ReadPermissionsOnce(perms)
 	out := map[string]OwnerAnswer{}
 	for _, thread := range threads {
 		// The App reads these threads itself, so ByViewer knows its own and its
 		// login is not needed.
-		ref, ok := reviewpost.ParseQuestionMarker(thread.Body)
+		ref, ok := reviewanswers.ParseQuestionMarker(thread.Body)
 		if !ok || ref.Finding == "" || !thread.ByViewer {
 			continue
 		}
-		if newest, asked := out[ref.Finding]; asked && reviewpost.AskedAfter(newest.ref, newest.thread, ref, thread) {
+		if newest, asked := out[ref.Finding]; asked && reviewanswers.AskedAfter(newest.ref, newest.thread, ref, thread) {
 			continue
 		}
-		a := OwnerAnswer{Clears: reviewpost.OptionDefer, Resolved: thread.Resolved, ref: ref, thread: thread}
-		if slices.Contains(ref.Options, reviewpost.OptionCleared) {
-			a.Clears = reviewpost.OptionCleared
+		a := OwnerAnswer{Clears: reviewanswers.OptionDefer, Resolved: thread.Resolved, ref: ref, thread: thread}
+		if slices.Contains(ref.Options, reviewanswers.OptionCleared) {
+			a.Clears = reviewanswers.OptionCleared
 		}
-		answer, refused := reviewpost.ReadAnswer(ctx, ref.Options, thread.Replies, "", perms)
-		unread := slices.ContainsFunc(refused, func(r reviewpost.RefusedReply) bool { return r.Unreadable != nil })
+		answer, refused := reviewanswers.ReadAnswer(ctx, ref.Options, thread.Replies, "", perms)
+		unread := slices.ContainsFunc(refused, func(r reviewanswers.RefusedReply) bool { return r.Unreadable != nil })
 		switch {
 		case thread.Truncated:
 			a.Why = fmt.Sprintf("since its thread holds more than the %d comments that are read, so delete some of them first", github.CommentsPerThread)

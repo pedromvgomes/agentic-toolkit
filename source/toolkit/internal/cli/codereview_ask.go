@@ -11,6 +11,7 @@ import (
 
 	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
@@ -109,7 +110,7 @@ type asker struct {
 	t         *pullRequestTarget
 	route     *relayRoute
 	ledger    *reviewloop.Ledger
-	questions []reviewpost.Question
+	questions []reviewanswers.Question
 }
 
 // ask gives every question a thread, posting only those that have none.
@@ -172,14 +173,14 @@ func (a *asker) save() error {
 // A question's id is on the state branch before its thread is posted, where anybody
 // can read it, so only an App's thread is taken for it, and the first one if there
 // are more.
-func (a *asker) unposted(ctx context.Context) ([]reviewpost.Question, error) {
+func (a *asker) unposted(ctx context.Context) ([]reviewanswers.Question, error) {
 	threads, err := a.t.reader.ReadCommentThreads(ctx, a.t.pr.Number)
 	if err != nil {
 		return nil, fmt.Errorf("read what is already asked on %s#%d: %w", a.t.slug, a.t.pr.Number, err)
 	}
-	var due []reviewpost.Question
+	var due []reviewanswers.Question
 	for _, q := range a.questions {
-		n := slices.IndexFunc(threads, func(t github.CommentThread) bool { return t.Bot && reviewpost.Asks(t.Body, q.ID) })
+		n := slices.IndexFunc(threads, func(t github.CommentThread) bool { return t.Bot && reviewanswers.Asks(t.Body, q.ID) })
 		if n < 0 {
 			due = append(due, q)
 			continue
@@ -194,7 +195,7 @@ func (a *asker) unposted(ctx context.Context) ([]reviewpost.Question, error) {
 // afterRelay is what is left of due once every relay run that was handed one of
 // them has ended. A run that has not may still post it, so nothing is posted beside
 // one, and one whose end cannot be read fails the command.
-func (a *asker) afterRelay(ctx context.Context, due []reviewpost.Question) ([]reviewpost.Question, error) {
+func (a *asker) afterRelay(ctx context.Context, due []reviewanswers.Question) ([]reviewanswers.Question, error) {
 	runs := map[int64]bool{}
 	for _, q := range due {
 		saved, _ := a.ledger.OpenQuestion(q.Saved().Subject())
@@ -219,7 +220,7 @@ func (a *asker) afterRelay(ctx context.Context, due []reviewpost.Question) ([]re
 }
 
 // request is what the relay is handed to post due.
-func (a *asker) request(due []reviewpost.Question) (relay.Request, error) {
+func (a *asker) request(due []reviewanswers.Question) (relay.Request, error) {
 	payload, files := reviewpost.BuildQuestions(due, a.t.pr, a.t.added)
 	raw, err := json.Marshal(relayedReview{Review: payload, FileComments: files})
 	if err != nil {
@@ -230,7 +231,7 @@ func (a *asker) request(due []reviewpost.Question) (relay.Request, error) {
 
 // post posts due by the path a run posts its review by: as the App here, or
 // through the relay.
-func (a *asker) post(ctx context.Context, due []reviewpost.Question) error {
+func (a *asker) post(ctx context.Context, due []reviewanswers.Question) error {
 	if a.route != nil {
 		return a.relay(ctx, due)
 	}
@@ -250,7 +251,7 @@ func (a *asker) post(ctx context.Context, due []reviewpost.Question) error {
 
 // relay has the relay post due, in as many runs as its size takes, one after
 // another. Each run is saved before it is waited for.
-func (a *asker) relay(ctx context.Context, due []reviewpost.Question) error {
+func (a *asker) relay(ctx context.Context, due []reviewanswers.Question) error {
 	for len(due) > 0 {
 		n, req, err := a.batch(due)
 		if err != nil {
@@ -279,7 +280,7 @@ func (a *asker) relay(ctx context.Context, due []reviewpost.Question) error {
 // batch is how many of due, from the first, one dispatch takes, and the request
 // that hands them over. It is never none: a question too large on its own is left to
 // GitHub's refusal, which says so.
-func (a *asker) batch(due []reviewpost.Question) (int, relay.Request, error) {
+func (a *asker) batch(due []reviewanswers.Question) (int, relay.Request, error) {
 	for n := len(due); ; n-- {
 		req, err := a.request(due[:n])
 		if err != nil || n == 1 || req.Fits() {
@@ -323,18 +324,18 @@ func labelNeedsHuman(ctx context.Context, env *Env, t *pullRequestTarget, seam c
 // it leaves to the owner, and closes the questions it waits for no more, saying so
 // of a thread whose question is about no step of the loop, since a reply there is
 // applied to nothing. The caller saves and releases it.
-func loadAsking(env *Env, root string) (*reviewloop.Ledger, reviewpost.Asking, error) {
+func loadAsking(env *Env, root string) (*reviewloop.Ledger, reviewanswers.Asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
 	if err != nil {
-		return nil, reviewpost.Asking{}, err
+		return nil, reviewanswers.Asking{}, err
 	}
 	if ledger == nil {
-		return nil, reviewpost.Asking{}, fmt.Errorf("the pr phase has no ledger, which holds the questions (%s)", cmp.Or(lost, "absent"))
+		return nil, reviewanswers.Asking{}, fmt.Errorf("the pr phase has no ledger, which holds the questions (%s)", cmp.Or(lost, "absent"))
 	}
-	asks, err := reviewpost.AskingOf(ledger)
+	asks, err := reviewanswers.AskingOf(ledger.Ledger)
 	if err != nil {
 		ledger.Release()
-		return nil, reviewpost.Asking{}, err
+		return nil, reviewanswers.Asking{}, err
 	}
 	for _, q := range ledger.Questions() {
 		if !q.Closed && q.Thread != 0 && q.Step != "" && !slices.Contains(reviewloop.Steps, q.Step) {

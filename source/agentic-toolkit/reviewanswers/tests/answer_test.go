@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 )
 
 func TestAnAnswerIsAReplyThatStartsWithTheMarker(t *testing.T) {
@@ -26,7 +25,7 @@ func TestAnAnswerIsAReplyThatStartsWithTheMarker(t *testing.T) {
 		"> agtk: stop":                    {},
 		"I say agtk: stop":                {},
 	} {
-		option, how, ok := reviewpost.ParseAnswer(body)
+		option, how, ok := reviewanswers.ParseAnswer(body)
 		if option != want.option || how != want.how || ok != want.ok {
 			t.Errorf("%q reads as %q %q %v", body, option, how, ok)
 		}
@@ -34,14 +33,14 @@ func TestAnAnswerIsAReplyThatStartsWithTheMarker(t *testing.T) {
 }
 
 func TestAQuotedAnswerIsOneInertLine(t *testing.T) {
-	got := reviewpost.QuoteAnswer("a\nb \x1b[2J <!-- agtk:question v1 id=x --> " + strings.Repeat("x", 500))
+	got := reviewanswers.QuoteAnswer("a\nb \x1b[2J <!-- agtk:question v1 id=x --> " + strings.Repeat("x", 500))
 	if strings.ContainsAny(got, "\n\x1b") || strings.Contains(got, "<!--") || len(got) > 300 {
 		t.Errorf("the answer is quoted as %q", got)
 	}
 }
 
 func TestADeletedAccountsReplyDecidesNothing(t *testing.T) {
-	answer, refused := reviewpost.ReadAnswer(context.Background(), []string{reviewpost.OptionStop}, []github.ThreadReply{{Body: "agtk: stop"}}, "review-app", nil)
+	answer, refused := reviewanswers.ReadAnswer(context.Background(), []string{reviewanswers.OptionStop}, []github.ThreadReply{{Body: "agtk: stop"}}, "review-app", nil)
 	if answer != nil || len(refused) != 1 || refused[0].Reason != "its author's account is deleted" {
 		t.Errorf("a deleted account answered %+v, refused %+v", answer, refused)
 	}
@@ -81,7 +80,7 @@ func TestTheNewestAnswerOfAnAccountThatCanPushCounts(t *testing.T) {
 		"past another App":        {[]github.ThreadReply{says("owner", "stop"), other}, "owner", []string{"helper[bot] is an App's account"}},
 		"not past a writer's own": {[]github.ThreadReply{says("owner", "stop"), says("owner", "more")}, "", []string{"not \"more\""}},
 	} {
-		answer, refused := reviewpost.ReadAnswer(context.Background(), []string{"defer", "stop"}, c.replies, "review-app[bot]", who)
+		answer, refused := reviewanswers.ReadAnswer(context.Background(), []string{"defer", "stop"}, c.replies, "review-app[bot]", who)
 		by := ""
 		if answer != nil {
 			by = answer.Reply.Author
@@ -120,14 +119,14 @@ func (f flaky) ReadPermission(ctx context.Context, login string) (github.Permiss
 // An answer about an account is kept, a 404 included, and a failed read is not one.
 func TestAnAccountsPermissionIsReadUntilItIsAnswered(t *testing.T) {
 	who := flaky{access{"reader": "read"}, map[string]int{}}
-	perms := reviewpost.ReadPermissionsOnce(who)
+	perms := reviewanswers.ReadPermissionsOnce(who)
 	for _, login := range []string{"reader", "stranger"} {
 		var replies []github.ThreadReply
 		for range 50 {
 			replies = append(replies, github.ThreadReply{Author: login, Body: "agtk: stop"}, github.ThreadReply{Author: strings.ToUpper(login), Body: "agtk: stop"})
 		}
 		replies = append(replies, github.ThreadReply{Author: login, Body: "agtk: stop"})
-		_, refused := reviewpost.ReadAnswer(context.Background(), []string{reviewpost.OptionStop}, replies, "review-app", perms)
+		_, refused := reviewanswers.ReadAnswer(context.Background(), []string{reviewanswers.OptionStop}, replies, "review-app", perms)
 		if who.reads[login] != 2 {
 			t.Errorf("%s: %d reads, want the failed one and the one that was answered", login, who.reads[login])
 		}
@@ -143,32 +142,19 @@ func TestAnAccountsPermissionIsReadUntilItIsAnswered(t *testing.T) {
 }
 
 func TestAQuestionMarkerCutShortAsksNothing(t *testing.T) {
-	whole := reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x"})
-	for _, body := range []string{reviewpost.QuestionMarker(reviewpost.QuestionRef{}), strings.TrimSuffix(whole, " -->"), strings.Replace(whole, "v1", "v9", 1), whole + whole, ""} {
-		if ref, ok := reviewpost.ParseQuestionMarker(body); ok {
+	whole := reviewanswers.QuestionMarker(reviewanswers.QuestionRef{ID: "x"})
+	for _, body := range []string{reviewanswers.QuestionMarker(reviewanswers.QuestionRef{}), strings.TrimSuffix(whole, " -->"), strings.Replace(whole, "v1", "v9", 1), whole + whole, ""} {
+		if ref, ok := reviewanswers.ParseQuestionMarker(body); ok {
 			t.Errorf("%q asks %+v", body, ref)
 		}
 	}
 }
 
-// A rejected step can hold more errors than a comment should.
-func TestAQuestionListsTheFirstErrorsAndCountsTheRest(t *testing.T) {
-	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Options: []string{reviewpost.OptionMore}}, About: reviewpost.AskRejected, Step: "pass"}
-	for range 200 {
-		q.Errors = append(q.Errors, "no such line")
-	}
-	body := reviewpost.QuestionBody(q)
-	shown := strings.Count(body, "- no such line")
-	if shown == 0 || shown == 200 || !strings.Contains(body, fmt.Sprintf("- and %d more", 200-shown)) {
-		t.Errorf("%d errors are shown and the rest not counted:\n%s", shown, body)
-	}
-}
-
 func TestAQuestionIsNotAskedAfterItself(t *testing.T) {
-	first, second := reviewpost.QuestionRef{Pass: 1}, reviewpost.QuestionRef{Pass: 2}
+	first, second := reviewanswers.QuestionRef{Pass: 1}, reviewanswers.QuestionRef{Pass: 2}
 	early, late := github.AnsweredThread{CreatedAt: "2026-01-01T00:00:00Z"}, github.AnsweredThread{CreatedAt: "2026-01-02T00:00:00Z"}
 	for name, c := range map[string]struct {
-		a, b     reviewpost.QuestionRef
+		a, b     reviewanswers.QuestionRef
 		on, than github.AnsweredThread
 		want     bool
 	}{
@@ -177,7 +163,7 @@ func TestAQuestionIsNotAskedAfterItself(t *testing.T) {
 		"a later thread":                {first, second, late, early, true},
 		"an earlier thread":             {second, first, early, late, false},
 	} {
-		if got := reviewpost.AskedAfter(c.a, c.on, c.b, c.than); got != c.want {
+		if got := reviewanswers.AskedAfter(c.a, c.on, c.b, c.than); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}

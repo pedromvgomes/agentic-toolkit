@@ -1,4 +1,4 @@
-package reviewpost
+package reviewanswers
 
 import (
 	"strings"

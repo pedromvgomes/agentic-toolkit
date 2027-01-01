@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -270,7 +270,7 @@ func carried(in Inputs, head reviewrun.ReviewMarker) []Refusal {
 			if owner.clears(thread) {
 				continue
 			}
-			if asked && owner.Option != reviewpost.OptionDirect {
+			if asked && owner.Option != reviewanswers.OptionDirect {
 				refusals = append(refusals, owner.refusal(in.Number, fmt.Sprintf("%s %s on %s, carried from the review of %s",
 					f.Severity, f.Fingerprint, threadLocation(thread), earlier.Head)))
 				continue

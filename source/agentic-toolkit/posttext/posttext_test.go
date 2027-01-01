@@ -1,8 +1,8 @@
-package reviewpost
+package posttext
 
 import "testing"
 
-// clip keeps a string whole when it fits or n is negative, and cuts it
+// Clip keeps a string whole when it fits or n is negative, and cuts it
 // otherwise, marking the cut; zero cuts to nothing.
 func TestClipCutsToTheLengthAndKeepsWhatFits(t *testing.T) {
 	for _, tc := range []struct {
@@ -18,8 +18,8 @@ func TestClipCutsToTheLengthAndKeepsWhatFits(t *testing.T) {
 		{"exact length", "abc", 3, "abc"},
 		{"longer than needed", "abc", 4, "abc"},
 	} {
-		if got := clip(tc.s, tc.n); got != tc.want {
-			t.Errorf("%s: clip(%q, %d) = %q, want %q", tc.name, tc.s, tc.n, got, tc.want)
+		if got := Clip(tc.s, tc.n); got != tc.want {
+			t.Errorf("%s: Clip(%q, %d) = %q, want %q", tc.name, tc.s, tc.n, got, tc.want)
 		}
 	}
 }

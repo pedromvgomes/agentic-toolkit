@@ -7,6 +7,7 @@ import (
 
 	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -104,7 +105,7 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 // applyAnswers says what the thread of each question decides, records it in ledger,
 // and reports whether a question still waits. The caller saves the ledger when the
 // answers are to be applied.
-func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking reviewpost.Asking, apply bool, read unanchoredRead) (waiting bool, err error) {
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking reviewanswers.Asking, apply bool, read unanchoredRead) (waiting bool, err error) {
 	before := ledger.Answers()
 	for _, a := range before {
 		fmt.Fprintf(env.Stdout, "already applied: %s %s, by %s: %s\n", questionName(a.Question, cmp.Or(a.Finding, a.Step)), a.Option, a.By, a.URL)
@@ -121,7 +122,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 	}
 	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
 	// What was decided before an error is printed all the same.
-	decisions, waiting, err := reviewpost.DecideAnswers(ctx, ledger, asking, threads, read.reader)
+	decisions, waiting, err := reviewpost.DecideAnswers(ctx, ledger.Ledger, asking, threads, read.reader)
 	for _, d := range decisions {
 		printDecision(env, d, verb, read.pr.Number)
 	}
@@ -147,11 +148,11 @@ func printDecision(env *Env, d reviewpost.Decision, verb string, number int) {
 	}
 	how := ""
 	if d.Answer.How != "" {
-		how = " " + reviewpost.QuoteAnswer(d.Answer.How)
+		how = " " + reviewanswers.QuoteAnswer(d.Answer.How)
 	}
 	reply := d.Answer.Reply
 	fmt.Fprintf(env.Stdout, "%s: %s %s%s, by %s at %s: %s\n", verb, name, d.Answer.Option, how, reply.Author, reply.CreatedAt, reply.URL)
-	if d.Answer.Option == reviewpost.OptionStop {
+	if d.Answer.Option == reviewanswers.OptionStop {
 		fmt.Fprintf(env.Stdout, "The owner stops the loop. Its backlog item, if it has one, is to be labelled %s; the pull request stays open.\n", backlog.LabelFailed)
 	}
 }

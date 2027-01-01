@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
+	"go.pedromvgomes.dev/agentic-toolkit/prwait"
 )
 
 // mutantThread is a thread lydite opened on a line where a mutant survived,

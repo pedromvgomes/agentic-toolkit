@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
+	"go.pedromvgomes.dev/agentic-toolkit/prwait"
 )
 
 const (

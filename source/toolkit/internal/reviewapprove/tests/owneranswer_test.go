@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
@@ -36,11 +37,11 @@ func saying(who, body string) github.ThreadReply {
 // question is the resolved thread of the App's question about a finding as pass
 // left it.
 func question(fingerprint, about string, pass int64, replies ...github.ThreadReply) github.AnsweredThread {
-	options := []string{reviewpost.OptionDefer, reviewpost.OptionDirect, reviewpost.OptionStop}
-	if about == reviewpost.AskInjection {
-		options = []string{reviewpost.OptionCleared, reviewpost.OptionStop}
+	options := []string{reviewanswers.OptionDefer, reviewanswers.OptionDirect, reviewanswers.OptionStop}
+	if about == reviewanswers.AskInjection {
+		options = []string{reviewanswers.OptionCleared, reviewanswers.OptionStop}
 	}
-	body := reviewpost.QuestionBody(reviewpost.Question{About: about, QuestionRef: reviewpost.QuestionRef{
+	body := reviewpost.QuestionBody(reviewanswers.Question{About: about, QuestionRef: reviewanswers.QuestionRef{
 		ID: fingerprint + "." + string(rune('0'+pass)), Finding: fingerprint, Pass: pass, Options: options}})
 	return github.AnsweredThread{
 		ReviewThread: github.ReviewThread{Path: "a.go", Resolved: true, Body: body, ByViewer: true},
@@ -49,7 +50,7 @@ func question(fingerprint, about string, pass int64, replies ...github.ThreadRep
 }
 
 func aboutBug(replies ...github.ThreadReply) github.AnsweredThread {
-	return question(red, reviewpost.AskBug, 3, replies...)
+	return question(red, reviewanswers.AskBug, 3, replies...)
 }
 
 // bothChains is the RED finding as the head's review reports it, and as an
@@ -78,7 +79,7 @@ func TestTheOwnersAnswerClearsAFinding(t *testing.T) {
 	for name, reviews := range bothChains() {
 		for answered, q := range map[string]github.AnsweredThread{
 			"defer":   aboutBug(saying("owner", "agtk: defer")),
-			"cleared": question(red, reviewpost.AskInjection, 3, saying("agent", "agtk: cleared")),
+			"cleared": question(red, reviewanswers.AskInjection, 3, saying("agent", "agtk: cleared")),
 		} {
 			if ok, said := approves(t, reviews, threadFor(red, left), q); !ok {
 				t.Errorf("%s in %s was refused:\n%s", answered, name, said)
@@ -140,7 +141,7 @@ func TestAQuestionNobodyAnsweredKeepsItsFindingBlocking(t *testing.T) {
 func TestAnApprovalReadsEachAccountsAccessOnce(t *testing.T) {
 	noise := saying("reader", "agtk: defer")
 	gh := &fakeGitHub{reviews: bothChains()["the head's review"], threads: []github.AnsweredThread{
-		aboutBug(noise, noise), question(amber, reviewpost.AskBug, 3, noise, noise)}}
+		aboutBug(noise, noise), question(amber, reviewanswers.AskBug, 3, noise, noise)}}
 	if _, err := approve(gh); err != nil || gh.permissionReads != 1 {
 		t.Errorf("four replies of one account cost %d reads: %v", gh.permissionReads, err)
 	}
@@ -158,9 +159,9 @@ func TestAnAnswerClearsOnlyTheFindingItsQuestionNames(t *testing.T) {
 // A finding asked about again waits for the newer answer, in whatever order the
 // threads are read.
 func TestTheNewestQuestionAboutAFindingDecides(t *testing.T) {
-	deferred := question(red, reviewpost.AskBug, 3, saying("owner", "agtk: defer"))
-	again := question(red, reviewpost.AskBug, 5)
-	directed := question(red, reviewpost.AskBug, 2, saying("owner", "agtk: direct hold the lock"))
+	deferred := question(red, reviewanswers.AskBug, 3, saying("owner", "agtk: defer"))
+	again := question(red, reviewanswers.AskBug, 5)
+	directed := question(red, reviewanswers.AskBug, 2, saying("owner", "agtk: direct hold the lock"))
 	for name, reviews := range bothChains() {
 		for _, threads := range [][]github.AnsweredThread{{threadFor(red, answer("x")), deferred, again}, {again, deferred, threadFor(red, answer("x"))}} {
 			if ok, _ := approves(t, reviews, threads...); ok {
@@ -176,8 +177,8 @@ func TestTheNewestQuestionAboutAFindingDecides(t *testing.T) {
 // A ledger lost to a rewritten history starts its passes at 1 again, so the
 // newest question is the one asked last and not the one of the highest pass.
 func TestTheQuestionAskedLastDecidesWhateverItsPass(t *testing.T) {
-	deferred := question(red, reviewpost.AskBug, 3, saying("owner", "agtk: defer"))
-	stopped := question(red, reviewpost.AskBug, 1, saying("owner", "agtk: stop"))
+	deferred := question(red, reviewanswers.AskBug, 3, saying("owner", "agtk: defer"))
+	stopped := question(red, reviewanswers.AskBug, 1, saying("owner", "agtk: stop"))
 	deferred.CreatedAt, stopped.CreatedAt = "2026-01-02T03:00:00Z", "2026-01-03T03:00:00Z"
 	for name, reviews := range bothChains() {
 		if ok, _ := approves(t, reviews, threadFor(red, answer("x")), deferred, stopped); ok {
@@ -228,8 +229,8 @@ func TestACarriedFindingBlocksWhenItsThreadIsOnlyResolved(t *testing.T) {
 // GitHub lists. It read nothing, so it neither is a review of that head nor
 // replaces the one before it.
 func TestTheReviewThatPostsAQuestionIsNotAReview(t *testing.T) {
-	payload, _ := reviewpost.BuildQuestions([]reviewpost.Question{{About: reviewpost.AskBug, QuestionRef: reviewpost.QuestionRef{
-		ID: "x.1", Finding: red, Options: []string{reviewpost.OptionDefer}}}}, github.PullRequest{HeadSHA: head}, nil)
+	payload, _ := reviewpost.BuildQuestions([]reviewanswers.Question{{About: reviewanswers.AskBug, QuestionRef: reviewanswers.QuestionRef{
+		ID: "x.1", Finding: red, Options: []string{reviewanswers.OptionDefer}}}}, github.PullRequest{HeadSHA: head}, nil)
 	post := github.SubmittedReview{CommitSHA: head, Body: payload.Body, ByViewer: true}
 	if ok, said := approves(t, []github.SubmittedReview{post}); ok || !strings.Contains(said, "carries no review by this installation") {
 		t.Errorf("a post of questions counts as a review:\n%s", said)

@@ -8,13 +8,18 @@
 // GitHub, and time passes only through Clock, so a test runs the whole wait
 // without sleeping.
 //
+// Wait polls and sleeps until a verdict. A caller with a schedule of its own calls
+// Poll instead, which makes one poll and never sleeps, and keeps the State it
+// returns, as JSON when it has to, for the next one.
+//
 // # What one poll reads
 //
 // The pull request (its head commit and state), the GitHub Actions workflow
 // runs, the check runs and the combined commit status of that head, the
-// conversation's comments, and the review threads. The login of the account the token belongs to is read
-// once, on the first poll that gets as far as the head's checks, and kept
-// for the rest of the wait.
+// conversation's comments, and the review threads. The viewer, the account whose
+// last word answers a thread, is Options.Viewer. When that is empty it is the
+// account the token belongs to, whose login is read once, on the first poll that
+// gets as far as the head's checks, and kept for the rest of the wait.
 //
 // # Superseded GitHub Actions workflow runs
 //
@@ -78,8 +83,8 @@
 // # Review threads
 //
 // A resolved thread is done. An unresolved thread is answered when its latest
-// comment was written by the account the token belongs to, and waiting
-// otherwise: somebody else spoke last, so the next word is the token owner's.
+// comment was written by the viewer, and waiting otherwise: somebody else spoke
+// last, so the next word is the viewer's.
 // A bare `<slug>` login counts as the App's `<slug>[bot]` only when GitHub
 // types its author a bot, since a user can hold the slug as their login.
 // Outdated threads follow the same rule, since GitHub's own
@@ -134,6 +139,7 @@ package prwait
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -250,6 +256,11 @@ type Options struct {
 	Cap  time.Duration
 	// Clock is RealClock when nil.
 	Clock Clock
+	// Viewer is the login whose last word answers a thread: `<slug>[bot]` for an
+	// App, whose installation token GitHub refuses GET /user. A bare slug is a
+	// user's login and never the App's. The account the token belongs to, read from
+	// GitHub, when empty.
+	Viewer string
 	// LyditeApp is the slug of the GitHub App that writes lydite's results
 	// comment and its mutant threads; only a comment by `<LyditeApp>[bot]` is
 	// read, and only a thread wholly by that account, named `<LyditeApp>[bot]`
@@ -290,8 +301,8 @@ type PollReport struct {
 	WaitingThreads int
 	// Questions counts the open Owner questions.
 	Questions int
-	// AnsweredThreads counts the unresolved threads the token's account
-	// spoke last on, and the Owner questions that are not open.
+	// AnsweredThreads counts the unresolved threads the viewer spoke last on, and
+	// the Owner questions that are not open.
 	AnsweredThreads int
 	// ReadErr is set when the poll's reads failed and nothing was judged.
 	ReadErr error
@@ -328,100 +339,154 @@ type Thread struct {
 
 // Result is how a wait ended and what it saw on its last judged poll.
 type Result struct {
-	Verdict Verdict
+	Verdict Verdict `json:"verdict"`
 	// HeadSHA is the head the wait watched; NewHeadSHA is the one it moved
 	// to, set only when Verdict is HeadMoved.
-	HeadSHA    string
-	NewHeadSHA string
+	HeadSHA    string `json:"head_sha"`
+	NewHeadSHA string `json:"new_head_sha"`
 	// State is the pull request's state as GitHub last reported it.
-	State          string
-	Polls          int
-	Elapsed        time.Duration
-	Failing        []Item
-	Pending        []Item
-	WaitingThreads []Thread
+	State          string        `json:"state"`
+	Polls          int           `json:"polls"`
+	Elapsed        time.Duration `json:"elapsed"`
+	Failing        []Item        `json:"failing"`
+	Pending        []Item        `json:"pending"`
+	WaitingThreads []Thread      `json:"waiting_threads"`
 	// Questions are the open Owner questions, which are never among
 	// WaitingThreads: only the owner can answer one.
-	Questions []Thread
+	Questions []Thread `json:"questions"`
 	// AnsweredUnresolved counts the unresolved threads whose latest comment
-	// the token's account wrote, and the Owner questions that are not open:
+	// the viewer wrote, and the Owner questions that are not open:
 	// answered, and waiting on a person to resolve them.
-	AnsweredUnresolved int
-	// Viewer is the login of the account the token belongs to, empty until
-	// it has been read.
-	Viewer string
+	AnsweredUnresolved int `json:"answered_unresolved"`
+	// Viewer is the login whose last word answers a thread, empty until a poll
+	// has needed it.
+	Viewer string `json:"viewer"`
 	// ReferralPending reports that lydite/referral was pending on the head.
-	ReferralPending bool
+	ReferralPending bool `json:"referral_pending"`
 	// Lydite is the lydite comment's detail, set on an action-needed verdict,
 	// on a cap-reached one whose last good poll found a failure, and on a
 	// clean one with a referral pending, when such a comment exists.
-	Lydite *LyditeDetail
-	// Err is the last read failure, set when Verdict is CouldNotRead.
-	Err error
+	Lydite *LyditeDetail `json:"lydite"`
+	// Err is the last read failure, set when Verdict is CouldNotRead. JSON holds
+	// its text, under "error".
+	Err error `json:"-"`
 }
 
 // referralContext is the one commit status a clean head may leave pending.
 const referralContext = "lydite/referral"
 
+// MarshalJSON writes Err as its text.
+func (r Result) MarshalJSON() ([]byte, error) {
+	out := resultJSON{plainResult: plainResult(r)}
+	if r.Err != nil {
+		out.Error = r.Err.Error()
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON reads what MarshalJSON wrote. Err has the text of the one written,
+// and matches no other error.
+func (r *Result) UnmarshalJSON(data []byte) error {
+	var in resultJSON
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	*r = Result(in.plainResult)
+	if in.Error != "" {
+		r.Err = errors.New(in.Error)
+	}
+	return nil
+}
+
+// plainResult is Result without its methods, and resultJSON its JSON form.
+type plainResult Result
+
+type resultJSON struct {
+	plainResult
+	Error string `json:"error,omitempty"`
+}
+
 // Wait polls the pull request until a poll reaches a verdict.
 func Wait(ctx context.Context, reader Reader, opts Options) Result {
+	if opts.Clock == nil {
+		opts.Clock = RealClock{}
+	}
+	s := NewState(opts.Clock.Now())
+	for {
+		var verdict Verdict
+		s, verdict = Poll(ctx, reader, s, opts)
+		if verdict != "" {
+			return s.Result
+		}
+		if err := opts.Clock.Sleep(ctx, min(opts.Poll, opts.Cap-s.Result.Elapsed)); err != nil {
+			s.Result.Err = err
+			s.Result.Verdict = CouldNotRead
+			s.Result.Elapsed = opts.Clock.Now().Sub(s.Start)
+			return s.Result
+		}
+	}
+}
+
+// Poll makes one poll of the wait s is the state of: it reads the pull request once
+// and returns the state the next poll takes, with the verdict, which is empty while
+// the wait goes on. It never sleeps, and leaves s as it was.
+//
+// opts are the same on every poll of a wait, and its Poll is not read. A wait that
+// reached a verdict is over, so another one begins with NewState. A failed read is no
+// verdict until MaxConsecutiveReadFailures in a row, or until ctx has ended, and then
+// it is CouldNotRead: a caller that is shutting down keeps s, and polls again later.
+func Poll(ctx context.Context, reader Reader, s State, opts Options) (State, Verdict) {
 	clock := opts.Clock
 	if clock == nil {
 		clock = RealClock{}
 	}
-	s := newWaitState(clock.Now())
-	for {
-		obs := observation{viewer: s.res.Viewer}
-		obs.poll, obs.err = read(ctx, reader, opts, s.res.HeadSHA, &obs.viewer)
-		obs.cancelled = ctx.Err() != nil
-		now := clock.Now()
-		var verdict Verdict
-		s, verdict = step(s, obs, now, opts)
-		if opts.Progress != nil {
-			opts.Progress(s.report)
-		}
-		if verdict == "" {
-			err := clock.Sleep(ctx, min(opts.Poll, opts.Cap-now.Sub(s.start)))
-			if err == nil {
-				continue
-			}
-			s.res.Err = err
-			verdict = CouldNotRead
-		}
-		s.res.Verdict = verdict
-		s.res.Elapsed = clock.Now().Sub(s.start)
-		return s.res
+	obs := observation{viewer: cmp.Or(opts.Viewer, s.Result.Viewer)}
+	obs.poll, obs.err = read(ctx, reader, opts, s.Result.HeadSHA, &obs.viewer)
+	obs.cancelled = ctx.Err() != nil
+	now := clock.Now()
+	s, verdict := step(s, obs, now, opts)
+	s.Result.Verdict = verdict
+	s.Result.Elapsed = now.Sub(s.Start)
+	if opts.Progress != nil {
+		opts.Progress(s.report)
 	}
+	return s, verdict
 }
 
-// waitState is what a wait carries from one poll to the next.
-type waitState struct {
-	// res is the result so far; its Verdict and Elapsed are unset.
-	res   Result
-	start time.Time
-	// lyditeRunningAt is the last time a poll saw lydite still running on the
+// State is what a wait carries from one poll to the next. It holds everything the
+// next poll needs when it is written as JSON and read back.
+type State struct {
+	// Result is the result so far; its Verdict is empty until the wait ends.
+	Result Result `json:"result"`
+	// Start is when the wait started, which its cap is counted from.
+	Start time.Time `json:"start"`
+	// LyditeRunningAt is the last time a poll saw lydite still running on the
 	// head, zero when none did.
-	lyditeRunningAt time.Time
-	// capLydite is the lydite detail of the last good poll when it found a
+	LyditeRunningAt time.Time `json:"lydite_running_at"`
+	// CapLydite is the lydite detail of the last good poll when it found a
 	// failure: what a cap reached on a later, failed read still reports.
-	capLydite            *LyditeDetail
-	failures, emptyPolls int
-	// report is the last poll's outcome.
+	CapLydite *LyditeDetail `json:"cap_lydite"`
+	// Failures counts the polls in a row whose reads failed, and EmptyPolls the
+	// judged ones in a row that found nothing registered on the head.
+	Failures   int `json:"failures"`
+	EmptyPolls int `json:"empty_polls"`
+	// report is the last poll's outcome, which no later poll reads.
 	report PollReport
 }
 
-func newWaitState(start time.Time) waitState {
-	return waitState{
-		start: start,
-		res:   Result{Failing: []Item{}, Pending: []Item{}, WaitingThreads: []Thread{}, Questions: []Thread{}},
+// NewState is the state of a wait that starts at start and has made no poll.
+func NewState(start time.Time) State {
+	return State{
+		Start:  start,
+		Result: Result{Failing: []Item{}, Pending: []Item{}, WaitingThreads: []Thread{}, Questions: []Thread{}},
 	}
 }
 
 // observation is what one poll saw.
 type observation struct {
 	poll polled
-	// viewer is the login of the account the token belongs to, empty until it
-	// has been read.
+	// viewer is the login whose last word answers a thread, empty until it has
+	// been read.
 	viewer string
 	// err is the poll's read failure; poll is empty when it is set.
 	err error
@@ -432,76 +497,76 @@ type observation struct {
 // step folds one poll, seen at now, into the wait's state, and decides the
 // verdict; it is empty while the wait goes on. It reads nothing but its
 // arguments.
-func step(s waitState, obs observation, now time.Time, opts Options) (waitState, Verdict) {
-	s.res.Polls++
-	s.res.Viewer = obs.viewer
-	s.report = PollReport{Poll: s.res.Polls}
+func step(s State, obs observation, now time.Time, opts Options) (State, Verdict) {
+	s.Result.Polls++
+	s.Result.Viewer = obs.viewer
+	s.report = PollReport{Poll: s.Result.Polls}
 	if obs.err != nil {
-		s.failures++
-		s.res.Err = obs.err
+		s.Failures++
+		s.Result.Err = obs.err
 		s.report.ReadErr = obs.err
-		if s.failures >= MaxConsecutiveReadFailures || obs.cancelled {
+		if s.Failures >= MaxConsecutiveReadFailures || obs.cancelled {
 			return s, CouldNotRead
 		}
 	} else if verdict := s.take(obs.poll, now, opts); verdict != "" {
 		return s, verdict
 	}
-	if now.Sub(s.start) >= opts.Cap {
-		s.res.Lydite = s.capLydite
+	if now.Sub(s.Start) >= opts.Cap {
+		s.Result.Lydite = s.CapLydite
 		return s, CapReached
 	}
 	return s, ""
 }
 
 // take judges a poll whose reads succeeded.
-func (s *waitState) take(poll polled, now time.Time, opts Options) Verdict {
-	s.res.State = poll.pr.State
+func (s *State) take(poll polled, now time.Time, opts Options) Verdict {
+	s.Result.State = poll.pr.State
 	switch {
 	case poll.pr.State != "open":
 		s.report.Ended, s.report.State = Closed, poll.pr.State
 		return Closed
-	case s.res.HeadSHA == "":
-		s.res.HeadSHA = poll.pr.HeadSHA
-	case poll.pr.HeadSHA != s.res.HeadSHA:
-		s.res.NewHeadSHA = poll.pr.HeadSHA
+	case s.Result.HeadSHA == "":
+		s.Result.HeadSHA = poll.pr.HeadSHA
+	case poll.pr.HeadSHA != s.Result.HeadSHA:
+		s.Result.NewHeadSHA = poll.pr.HeadSHA
 		s.report.Ended, s.report.NewHeadSHA = HeadMoved, poll.pr.HeadSHA
 		return HeadMoved
 	}
-	s.failures = 0
-	s.res.Err = nil
+	s.Failures = 0
+	s.Result.Err = nil
 	lyditeApp := cmp.Or(opts.LyditeApp, DefaultLyditeApp)
-	j := judge(poll, s.res.Viewer, lyditeApp, opts)
-	s.res.Failing, s.res.Pending, s.res.WaitingThreads, s.res.ReferralPending = j.failing, j.pending, j.waiting, j.referral
-	s.res.AnsweredUnresolved, s.res.Questions = j.answered, j.questions
+	j := judge(poll, s.Result.Viewer, lyditeApp, opts)
+	s.Result.Failing, s.Result.Pending, s.Result.WaitingThreads, s.Result.ReferralPending = j.failing, j.pending, j.waiting, j.referral
+	s.Result.AnsweredUnresolved, s.Result.Questions = j.answered, j.questions
 	if j.lyditeRunning {
-		s.lyditeRunningAt = now
+		s.LyditeRunningAt = now
 	}
-	s.capLydite = nil
+	s.CapLydite = nil
 	if len(j.failing) > 0 {
-		s.capLydite = lyditeDetail(poll.comments, lyditeApp, s.lyditeRunningAt)
+		s.CapLydite = lyditeDetail(poll.comments, lyditeApp, s.LyditeRunningAt)
 	}
 	if j.empty {
-		s.emptyPolls++
+		s.EmptyPolls++
 	} else {
-		s.emptyPolls = 0
+		s.EmptyPolls = 0
 	}
 	s.report = PollReport{
-		Poll: s.res.Polls, Pending: len(j.pending), Failing: len(j.failing),
+		Poll: s.Result.Polls, Pending: len(j.pending), Failing: len(j.failing),
 		WaitingThreads: len(j.waiting), AnsweredThreads: j.answered, Questions: len(j.questions),
 	}
 	switch {
 	case (len(j.failing) > 0 || len(j.waiting) > 0) && (opts.FailFast || j.settled()):
-		s.res.Lydite = lyditeDetail(poll.comments, lyditeApp, s.lyditeRunningAt)
+		s.Result.Lydite = lyditeDetail(poll.comments, lyditeApp, s.LyditeRunningAt)
 		return ActionNeeded
 	// A head just pushed has no checks yet, and one that fails is work
 	// that comes before the question.
-	case len(j.questions) > 0 && (opts.FailFast || j.settled()) && (!j.empty || s.emptyPolls >= MaxEmptyPolls):
+	case len(j.questions) > 0 && (opts.FailFast || j.settled()) && (!j.empty || s.EmptyPolls >= MaxEmptyPolls):
 		return QuestionOpen
-	case s.emptyPolls >= MaxEmptyPolls:
+	case s.EmptyPolls >= MaxEmptyPolls:
 		return NoChecks
 	case len(j.pending) == 0:
 		if j.referral {
-			s.res.Lydite = lyditeDetail(poll.comments, lyditeApp, s.lyditeRunningAt)
+			s.Result.Lydite = lyditeDetail(poll.comments, lyditeApp, s.LyditeRunningAt)
 		}
 		return Clean
 	}

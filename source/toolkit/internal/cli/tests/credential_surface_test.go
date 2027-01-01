@@ -49,6 +49,8 @@ var credentialSurface = []string{
 	clientPackage,
 	"source/toolkit/internal/githubapp",
 	"source/toolkit/internal/reviewpost",
+	libraryDir + "/reviewanswers",
+	libraryDir + "/posttext",
 	"source/toolkit/internal/reviewapprove",
 }
 
@@ -205,20 +207,20 @@ func TestTheBacklogNamesNothingFromTheClientPackageButReadResults(t *testing.T) 
 	assertNamesOnlyReadResults(t, backlogPackage, backlogMayName, backlogRulesImportPath)
 }
 
-// prWaitPackage watches a pull request with a caller's token, as a path from
-// the repo root.
-const prWaitPackage = "source/toolkit/internal/prwait"
+// prWaitPackage is the library's prwait package, which watches a pull request with a
+// caller's token, as a path from the repo root.
+const prWaitPackage = libraryDir + "/prwait"
 
-// prWaitImportPath is the same package as an import path. Spelled out for
-// the reason approvalImportPath is: the module root is source/toolkit.
-const prWaitImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/prwait"
+// prWaitImportPath is the same package as an import path.
+const prWaitImportPath = libraryModule + "/prwait"
 
 // prWaitMayName is everything prwait may name from the GitHub client package:
-// the results of the reads a poll makes, and ErrForbidden, the refusal one of
-// those reads may meet. None of them holds a key or a token, or builds
+// the results of the reads a poll makes, and ErrForbidden and ErrNotFound, the
+// refusals two of those reads may meet. None of them holds a key or a token, or builds
 // anything that mints one.
 var prWaitMayName = map[string]bool{
 	"ErrForbidden":   true,
+	"ErrNotFound":    true,
 	"PullRequest":    true,
 	"CheckRun":       true,
 	"WorkflowRun":    true,
@@ -228,15 +230,28 @@ var prWaitMayName = map[string]bool{
 	"ReviewThread":   true,
 }
 
-// A wait reads a pull request with the token in the caller's environment and
-// writes nothing, so it has no use for the App's key or its installation
-// token. What holds, as for the backlog, is that it imports nothing of agtk's
-// module and names only what its reads return: reaching a client that posts
-// would take widening this list.
+// A wait reads a pull request with its caller's token and writes nothing, so it has
+// no use for the App's key or its installation token. What holds, as for the backlog,
+// is that it imports nothing of agtk's module and names only what its reads return:
+// reaching a client that posts would take widening this list. From the library it may
+// also import reviewloop, which reads the loop's questions out of bytes and cannot
+// itself reach the client package.
 func TestThePRWaitNamesNothingFromTheClientPackageButReadResults(t *testing.T) {
 	mustResolve(t, prWaitImportPath)
-	assertNamesOnlyReadResults(t, prWaitPackage, prWaitMayName)
+	assertNamesOnlyReadResults(t, prWaitPackage, prWaitMayName, reviewLoopRulesImportPath)
+
+	mustResolve(t, reviewLoopRulesImportPath)
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", reviewLoopRulesImportPath).Output()
+	if err != nil {
+		t.Fatalf("go list %s: %v", reviewLoopRulesImportPath, err)
+	}
+	if slices.Contains(strings.Fields(string(out)), clientImportPath) {
+		t.Errorf("%s depends on %s, so a wait can reach past its read results through it", reviewLoopRulesImportPath, clientImportPath)
+	}
 }
+
+// reviewLoopRulesImportPath is the library's reviewloop package, as an import path.
+const reviewLoopRulesImportPath = libraryModule + "/reviewloop"
 
 // assertNamesOnlyReadResults fails unless every non-test file under dir
 // names nothing from the library's GitHub client package outside mayName, and

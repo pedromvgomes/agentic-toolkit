@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
+	"go.pedromvgomes.dev/agentic-toolkit/prwait"
 )
 
 func waitWith(reader *fakeReader, clock *fakeClock, opts prwait.Options) prwait.Result {

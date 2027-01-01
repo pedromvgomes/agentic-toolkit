@@ -13,7 +13,6 @@ type (
 	Landing    = reviewloop.Landing
 	Locks      = reviewloop.Locks
 	Need       = reviewloop.Need
-	NextFix    = reviewloop.NextFix
 	OpenStep   = reviewloop.OpenStep
 	Question   = reviewloop.Question
 	Rejection  = reviewloop.Rejection
@@ -29,11 +28,10 @@ const (
 
 // What an owner's answer may be.
 const (
-	AnswerDefer   = reviewloop.AnswerDefer
-	AnswerDirect  = reviewloop.AnswerDirect
-	AnswerMore    = reviewloop.AnswerMore
-	AnswerCleared = reviewloop.AnswerCleared
-	AnswerStop    = reviewloop.AnswerStop
+	AnswerDefer  = reviewloop.AnswerDefer
+	AnswerDirect = reviewloop.AnswerDirect
+	AnswerMore   = reviewloop.AnswerMore
+	AnswerStop   = reviewloop.AnswerStop
 )
 
 // What fixes the next finding of a chain.
@@ -67,5 +65,4 @@ var (
 	NeedsOf        = reviewloop.NeedsOf
 	ParseQuestions = reviewloop.ParseQuestions
 	Remark         = reviewloop.Remark
-	RoomToDirect   = reviewloop.RoomToDirect
 )

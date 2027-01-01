@@ -13,14 +13,14 @@ func TestStepLeavesTheStateItIsGivenAsItWas(t *testing.T) {
 	opts := Options{Cap: time.Minute}
 	failed := observation{err: errors.New("boom")}
 
-	s, verdict := step(newWaitState(start), failed, start, opts)
-	if verdict != "" || s.failures != 1 {
-		t.Fatalf("first failed read: verdict %q after %d failures", verdict, s.failures)
+	s, verdict := step(NewState(start), failed, start, opts)
+	if verdict != "" || s.Failures != 1 {
+		t.Fatalf("first failed read: verdict %q after %d failures", verdict, s.Failures)
 	}
 	for range 2 {
 		next, verdict := step(s, failed, start.Add(time.Minute), opts)
-		if verdict != CapReached || next.failures != 2 || s.failures != 1 {
-			t.Fatalf("verdict %q, failures %d then %d", verdict, s.failures, next.failures)
+		if verdict != CapReached || next.Failures != 2 || s.Failures != 1 {
+			t.Fatalf("verdict %q, failures %d then %d", verdict, s.Failures, next.Failures)
 		}
 	}
 }

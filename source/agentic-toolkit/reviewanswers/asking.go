@@ -1,12 +1,12 @@
-package reviewpost
+package reviewanswers
 
 import (
 	"errors"
 	"maps"
 	"slices"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
 )
 
 // Asking is what the pr phase's ledger leaves to the owner.

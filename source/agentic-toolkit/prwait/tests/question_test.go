@@ -8,16 +8,15 @@ import (
 	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
+	"go.pedromvgomes.dev/agentic-toolkit/prwait"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 )
 
 // questionThread is thread id, opened as the review loop's question is and last
 // written on by last.
 func questionThread(id int64, last string) github.ReviewThread {
-	ref := reviewpost.QuestionRef{ID: "0123456789ab", Finding: "0123456789ab", Pass: 3, Options: []string{"defer", "stop"}}
-	return github.ReviewThread{ID: id, Path: "calc.go", Body: reviewpost.QuestionMarker(ref) + "\n\n**This bug needs your decision.**",
+	ref := reviewanswers.QuestionRef{ID: "0123456789ab", Finding: "0123456789ab", Pass: 3, Options: []string{"defer", "stop"}}
+	return github.ReviewThread{ID: id, Path: "calc.go", Body: reviewanswers.QuestionMarker(ref) + "\n\n**This bug needs your decision.**",
 		RootAuthor: "review-app", RootBot: true, LastAuthor: last}
 }
 

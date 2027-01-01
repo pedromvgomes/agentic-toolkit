@@ -11,11 +11,10 @@ import (
 
 	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/prwait"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
-	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // exitCodeError ends the command with code. When err is set it is printed
@@ -259,8 +258,10 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
-		Questions: func(pr github.PullRequest) ([]prwait.Question, error) { return loopQuestions(ctx, reader, pr) },
-		Progress:  func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
+		Questions: func(pr github.PullRequest) ([]prwait.Question, error) {
+			return prwait.LoopQuestions(ctx, reader, pr, loopstate.Branch, loopstate.Path(pr.HeadRef))
+		},
+		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})
 	if opts.jsonOut {
 		if err := writeJSON(env, prWaitResultJSON(res)); err != nil {
@@ -273,30 +274,6 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 		return &exitCodeError{code: code}
 	}
 	return nil
-}
-
-// loopQuestions is the questions pr's review loop asked, as its state on the branch
-// loopstate.Branch holds them. The loop never runs on a fork, whose branch can be
-// named as one of this repository's that has a loop.
-func loopQuestions(ctx context.Context, reader *github.ReadClient, pr github.PullRequest) ([]prwait.Question, error) {
-	if pr.Fork {
-		return nil, nil
-	}
-	data, err := reader.ReadFile(ctx, loopstate.Branch, loopstate.Path(pr.HeadRef))
-	// The file or its branch is absent: no loop asked. The token is one that may read
-	// the repository's contents, as the command requires.
-	if errors.Is(err, github.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("the review loop's state of %s could not be read: %w", pr.HeadRef, err)
-	}
-	asked, err := reviewloop.ParseQuestions(data, pr.HeadRef)
-	var out []prwait.Question
-	for _, q := range asked {
-		out = append(out, prwait.Question{Thread: q.Thread, Open: !q.Closed})
-	}
-	return out, err
 }
 
 func prWaitResultJSON(res prwait.Result) prWaitJSON {
