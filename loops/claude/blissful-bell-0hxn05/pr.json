@@ -199,16 +199,59 @@
       "severity": "AMBER",
       "test": null,
       "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+        "time": "2027-01-01T08:15:33Z"
+      },
+      "accepted_by": "Keep the acceptance",
+      "category": "correctness",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Clone main after the merge on a machine without toleo and run `make install`, the documented target at README.md:107 and Makefile:34-35. There is no go.work, so Go resolves go.pedromvgomes.dev/agentic-toolkit to v0.0.0-20270101055717-d19f4992cbf8. It then stops because that module version does not contain package go.pedromvgomes.dev/agentic-toolkit/github, imported by internal/cli/backlog.go and internal/githubapp/client.go. The memory note relay-workflow-builds-agtk-from-main.md records the relay repository's workflow as using `AGTK_REF: main` and `make install`. The note is marked suspect, and the workflow is in another repository that I could not read. If it still does that, every relayed `code-review run --pr` and `approve` from a machine with no App registration fails at the relay's build step until the release and the bump.",
+        "fingerprint": "5bf7cfb2d8c8",
+        "issue": "The required library version is a pseudo-version of the base commit d19f4992cbf8. That commit has no `github` or `backlog` package in `source/agentic-toolkit`, because this change creates both. `agtk` now imports them from almost every command, so `source/toolkit` no longer compiles from its `go.mod` alone. `make install` has no `go.work` prerequisite, so it fails on every plain clone from this merge until the library is released and this line is bumped. At the base, the README promised that `make install` needs only Go and make. The change rewrites that promise into a caveat and does not keep the target working or make it fail with a useful message. ADR 0078 accepts workspace-only builds between releases, but it also says a module imported for the first time has to be released before the pull request that imports it, and the version here is not a release. Anyone or any job installing from a clone of main loses the install path. That may include the relay that posts reviews and approvals.",
+        "origin": "introduced",
+        "path": "source/toolkit/go.mod",
+        "reviewed_head": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+        "roots": [
+          5115445280
+        ],
+        "severity": "AMBER",
+        "start_line": 18
+      },
+      "fingerprint": "5bf7cfb2d8c8",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": null,
+      "issue": null,
+      "line": 18,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "source/toolkit/go.mod",
+      "reachable_by": null,
+      "reason": "The owner keeps go.mod as it is until toleo writes the released library version",
+      "risk": "`make install` on a clone without toleo fails until the library is released; the relay installs a released agtk once its pull request 1 is merged",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "9957dd1152c6038f888538c76ad6adb35027e1c5",
-    "pass": 2,
-    "review_base": "8be864d667ed65672cde0262a9eebe78536741ce",
-    "started": "2027-01-01T07:52:34Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "d19f4992cbf844f09aa0f91be56c7f261bea05f5",
   "phase": "pr",
   "steps": [
@@ -225,6 +268,27 @@
       "head_before": "8be864d667ed65672cde0262a9eebe78536741ce",
       "pass": 1,
       "recorded": "2027-01-01T07:52:18Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6"
+      ],
+      "fingerprints": [
+        "5bf7cfb2d8c8"
+      ],
+      "head_after": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+      "head_before": "9957dd1152c6038f888538c76ad6adb35027e1c5",
+      "other_commits": [
+        {
+          "commit": "29d0dac37fc4dc2f970bb7c09f6246f2b8137ee6",
+          "reason": "tests and unchecked returns the lydite threads reported"
+        }
+      ],
+      "pass": 2,
+      "recorded": "2027-01-01T08:15:36Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
