@@ -22,7 +22,7 @@ require (
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
-	hatua.dev/go v0.1.1
+	hatua.dev/go v0.2.0
 	mvdan.cc/sh/v3 v3.15.0
 )
 
