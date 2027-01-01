@@ -38,7 +38,7 @@ func walkShippedGo(repo string, fn filepath.WalkFunc) error {
 // imported. Adding one is a deliberate edit, and one holding functions that read
 // or print needs them listed in libraryBannedCalls.
 var libraryAllowedImports = []string{
-	"context", "errors", "fmt", "io", "io/fs", "path", "path/filepath", "slices", "sort", "strconv", "strings", "time",
+	"context", "errors", "fmt", "io", "io/fs", "path", "path/filepath", "slices", "sort", "strconv", "strings",
 }
 
 // libraryBannedCalls are the functions in allowed packages that print, or read
@@ -46,7 +46,6 @@ var libraryAllowedImports = []string{
 var libraryBannedCalls = map[string][]string{
 	"fmt":           {"Print", "Printf", "Println", "Scan", "Scanf", "Scanln"},
 	"path/filepath": {"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"},
-	"time":          {"LoadLocation"},
 }
 
 // libraryOffences returns what f does that the library may not. It judges the
@@ -144,7 +143,7 @@ func TestTheLibraryGuardRecognisesEachOffence(t *testing.T) {
 		`import "crypto/tls"; var _, _ = tls.LoadX509KeyPair("c", "k")`,
 		`import "go/parser"; var _, _ = parser.ParseFile(nil, "f", nil, 0)`,
 		`import "plugin"; var _, _ = plugin.Open("f")`,
-		`import "time"; var _, _ = time.LoadLocation("Europe/Lisbon")`,
+		`import "time"; var _ = time.Now().In(time.Local)`,
 	} {
 		if len(libraryOffences(parseLibrarySource(t, src))) == 0 {
 			t.Errorf("no offence found in %s", src)
@@ -166,7 +165,6 @@ func TestTheLibraryGuardAcceptsAllowedImports(t *testing.T) {
 		"sort"
 		"strconv"
 		"strings"
-		"time"
 
 		_ "go.vipengele.org/agentic-toolkit"
 		_ "go.vipengele.org/agentic-toolkit/sub"
