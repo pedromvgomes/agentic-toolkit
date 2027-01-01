@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -130,5 +131,18 @@ func TestALoopAskedNothingOnlyWhereItHasNoState(t *testing.T) {
 		if len(asked) != 0 || (err != nil) != c.fail {
 			t.Errorf("%s: asked %+v, %v; want an error: %v", name, asked, err, c.fail)
 		}
+	}
+}
+
+// A question of the loop is open until its state says it is closed.
+func TestTheQuestionsOfALoopAreReadFromItsState(t *testing.T) {
+	state := `{"version":1,"phase":"pr","branch":"feat","max":5,"unreliable":null,"open":null,"entries":[],"steps":[],"questions":[
+		{"id":"aaaabbbb2222","finding":"0123456789ab","pass":1,"options":["stop"],"thread":11,"bot":"b","relay_run":0,"closed":false},
+		{"id":"aaaabbbb3333","finding":"0123456789ac","pass":1,"options":["stop"],"thread":12,"bot":"b","relay_run":0,"closed":true}]}`
+	pr := open(headA)
+	pr.HeadRef = "feat"
+	asked, err := prwait.LoopQuestions(context.Background(), files{data: []byte(state)}, pr, "state", "feat.json")
+	if want := []prwait.Question{{Thread: 11, Open: true}, {Thread: 12}}; err != nil || !slices.Equal(asked, want) {
+		t.Errorf("asked %+v, %v; want %+v", asked, err, want)
 	}
 }

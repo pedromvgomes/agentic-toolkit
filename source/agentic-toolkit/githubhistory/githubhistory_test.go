@@ -159,3 +159,10 @@ func TestAComparisonRefusedOfCommitsGitHubHoldsIsAnError(t *testing.T) {
 		t.Errorf("IsAncestor = %v, %v; want an error", held, err)
 	}
 }
+
+// A branch GitHub does not have is at no commit.
+func TestABranchThatCannotBeReadHasNoHead(t *testing.T) {
+	if head, err := New(context.Background(), (&answers{}).client(), "feat/x").Head(); head != "" || !errors.Is(err, github.ErrNotFound) {
+		t.Errorf("the head is %q, %v; want none and not found", head, err)
+	}
+}

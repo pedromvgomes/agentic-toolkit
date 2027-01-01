@@ -148,8 +148,8 @@ func TestAListOfCommitsThatIsNotWholeIsAnError(t *testing.T) {
 func TestOnlyAFullCommitIDReachesAPath(t *testing.T) {
 	c, _ := readClient(t)
 	for _, bad := range []string{"", "main", shaA[:12], "../../other", shaA + "?x=1"} {
-		if _, err := c.ReadCommitID(context.Background(), bad); err == nil {
-			t.Errorf("%q was read as a commit", bad)
+		if got, err := c.ReadCommitID(context.Background(), bad); got != "" || err == nil {
+			t.Errorf("%q was read as commit %q, %v", bad, got, err)
 		}
 		for _, pair := range [][2]string{{bad, shaB}, {shaA, bad}} {
 			if _, err := c.ReadIsAncestor(context.Background(), pair[0], pair[1]); err == nil {
