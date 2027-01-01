@@ -28,8 +28,9 @@ go.work:
 build: go.work
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/agtk
 
-# No go.work: agtk builds from its go.mod alone, so a clone with only Go and
-# make can install it.
+# Uses go.work when present, and needs no toleo to do without it. Building from
+# go.mod alone works only if the library version it requires holds every package
+# agtk imports; between releases it may not, and then `toleo init` runs first.
 install:
 	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/agtk
 

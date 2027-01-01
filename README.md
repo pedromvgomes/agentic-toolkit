@@ -97,7 +97,10 @@ agentic-toolkit/
 
 Requires Go 1.26+. Neither Go module is at the root, and the `go.work` that builds them together is
 never committed: `make build` runs `toleo init` to generate it when it is missing, so it needs
-[toleo](https://github.com/pedromvgomes/toleo), while `make install` needs only Go and make. Use the Makefile so the binary is stamped with `git describe`:
+[toleo](https://github.com/pedromvgomes/toleo). `make install` uses `go.work` when it is there, and
+otherwise builds from `go.mod` alone. That works only when the library version `go.mod` requires
+holds every package `agtk` imports; between releases it may not, and then `toleo init` has to run
+first. Use the Makefile so the binary is stamped with `git describe`:
 
 ```bash
 make build      # writes ./bin/agtk
