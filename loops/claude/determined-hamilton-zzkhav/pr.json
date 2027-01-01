@@ -17,17 +17,142 @@
   ],
   "branch": "claude/determined-hamilton-zzkhav",
   "created": "2027-01-01T01:10:47Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": {
+        "head": "51e76a5b52e38d863925659612e2b0b93a16996d",
+        "time": "2027-01-01T01:11:01Z"
+      },
+      "accepted_by": "Accept as written (Recommended)",
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "failure_scenario": "An unattended fixing session, possibly steered by text in the change it is fixing, writes `loops/<branch>/pr.json` on `agtk-state` with its own push credential so that the next step reads as clean. The Factory's server reads that step and merges the pull request, though no review read the head. Under the base wording this was a defect to report; under the new row it is settled as accepted. No server code is in this tree, so the consumer is the one the row and ADR 0079 describe.",
+        "fingerprint": "bdb828e93b70",
+        "issue": "The change widens an accepted risk in the threat model, which review-notes/threat-model.md says the owner must confirm. At the base the review ledger was accepted as tamperable because it \"is a record, not a control\", on the condition that \"nothing treats the ledger as proof to a third party\". The edited row makes the ledger a merge control for the Factory's server and narrows the condition to \"nothing but the Factory's server acts on the ledger as proof\". What is lost is protected item 5 of the same document, that a clean verdict came from a review that ran. The writer is the fixing session, which already holds the user's git credential and can push the `agtk-state` branch, so this is filed once for the gap. The question for the owner is whether to close it where it starts, by not resting a merge on a file the session writes. ADR 0079, already at the base, records the same decision.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "51e76a5b52e38d863925659612e2b0b93a16996d",
+        "roots": [
+          5113937675
+        ],
+        "severity": "AMBER",
+        "start_line": 142
+      },
+      "fingerprint": "bdb828e93b70",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 142,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the threat-model row as written (ADR 0079).",
+      "risk": "A session that edits its review ledger can get its pull request merged unreviewed by the Factory's server.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "51e76a5b52e38d863925659612e2b0b93a16996d",
+        "time": "2027-01-01T01:11:03Z"
+      },
+      "accepted_by": "Accept as written (Recommended)",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "A fixing session with push access reads untrusted text, such as a pull request's files or a comment, and is steered by it. It edits `loops/<branch>/pr.json` on `agtk-state` so the next step reads as clean, or forges an acceptance. The Factory's server reads that next step through the library and merges the pull request. No review of the head ran and no Approval exists. Merged definitions are then executed by the repositories that render them. Under the base document this is a reportable defect; under the new row, later reviews must treat it as settled.",
+        "fingerprint": "a27b6b468469",
+        "issue": "The change widens an accepted risk, and review-notes/threat-model.md requires that to be filed for the owner to confirm. The base row says the ledger \"is a record, not a control\" and holds while \"nothing treats the ledger as proof to a third party\". The new row accepts that the Factory's server merges on a ledger the fixing session can write, so a pull request can be merged unreviewed. That loosens protected asset 5 (\"The meaning of a review\", line 34) and exposes asset 3, the published definitions other repositories execute. The access needed is push access to `origin`: the `pr` ledger is `loops/<branch>/pr.json` on the `agtk-state` branch, pushed with the user's own git credential (docs/adr/0067, lines 13-17 and 50). The threat model already trusts that access to merge (line 41), so this is AMBER, not RED. The gap is that nothing outside the session's reach has to confirm the ledger's answer. Base ADR 0079 already records the maintainer choosing this, so the open question is whether the threat model should accept it with no narrower condition. CONTEXT.md's Finishing step and Merge gate still describe a fresh whole-change review and an Approval before the Factory merges, which the new row does not require. I found no server code in this tree that performs the merge.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "51e76a5b52e38d863925659612e2b0b93a16996d",
+        "roots": [
+          5113937678
+        ],
+        "severity": "AMBER",
+        "start_line": 142
+      },
+      "fingerprint": "a27b6b468469",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 142,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the threat-model row as written (ADR 0079).",
+      "risk": "A session that edits its review ledger can get its pull request merged unreviewed by the Factory's server.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "category": "correctness:dead-link",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "b2b0b49672f4",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "docs/adr/0077-agtk-rules-are-written-twice.md",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "51e76a5b52e38d863925659612e2b0b93a16996d",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-01T01:10:47Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "add54bfa79170d08083faeb460427eda482db371",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [],
+      "fingerprints": [
+        "a27b6b468469",
+        "bdb828e93b70"
+      ],
+      "head_after": "51e76a5b52e38d863925659612e2b0b93a16996d",
+      "head_before": "51e76a5b52e38d863925659612e2b0b93a16996d",
+      "pass": 1,
+      "recorded": "2027-01-01T01:11:21Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
