@@ -1,0 +1,12 @@
+{
+  "agentic-toolkit": {
+    "covered": 2869,
+    "total": 2873,
+    "producer": "go 1.27.5"
+  },
+  "toolkit": {
+    "covered": 20761,
+    "total": 21670,
+    "producer": "go 1.27.5"
+  }
+}
