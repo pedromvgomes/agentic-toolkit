@@ -67,15 +67,18 @@ type Assessment struct {
 // Assess has a model rate the risk of merging a change. The run is confined as
 // a review's is, except that a provider that cannot be granted tools one by one
 // is refused: its sandbox lets a run read every file the user can, and the
-// change's author wrote what would steer it there. The credentials it withholds stay out of this process's
-// environment after
-// it returns.
+// change's author wrote what would steer it there.
+//
+// The credentials a run must not inherit are withheld once the code is copied
+// and before any model process starts, since git needs them to fetch a blob a
+// partial clone lacks. They stay out of this process's environment after Assess
+// returns, with an error too.
 //
 // A run that fails, is blocked or gives no usable answer is an error and never
 // a level, and ErrDiffTooLarge is the error for a diff no run can be given.
 func Assess(ctx context.Context, opts AssessOptions) (*Assessment, error) {
 	usagetoken.Withhold()
-	provider.WithholdCredentials()
+	defer provider.WithholdCredentials()
 	if len(opts.Diff) > maxAssessedDiff {
 		return nil, fmt.Errorf("%w: it is %d bytes, and the most is %d", ErrDiffTooLarge, len(opts.Diff), maxAssessedDiff)
 	}
@@ -105,6 +108,7 @@ func Assess(ctx context.Context, opts AssessOptions) (*Assessment, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	provider.WithholdCredentials()
 
 	runner := review.Runner{Provider: opts.Provider, Model: opts.Model}
 	req, err := request(runner, assessmentPrompt(body, opts, root), assessmentSchema, root, cmp.Or(opts.Timeout, DefaultTimeout))

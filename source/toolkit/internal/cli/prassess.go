@@ -184,8 +184,9 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 		return err
 	}
 
-	// The run withholds the GitHub tokens from this process's environment, so
-	// the token is resolved before it, and no git call after it reaches a remote.
+	// The run copies the code, fetching any blob the clone lacks, and then
+	// withholds the GitHub tokens from this process's environment. So the token
+	// is resolved before it, and no git call after it reaches a remote.
 	rated, modelErr := assessWithModel(ctx, env, settings, tip, landing, reviewrun.AssessOptions{
 		Dir: root, Head: pr.HeadSHA, Title: pr.Title, Description: issue.Body, Diff: diff,
 	})

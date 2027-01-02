@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -91,6 +92,48 @@ func TestAnAssessmentRunIsConfinedAsAReviewIs(t *testing.T) {
 	}
 	if stdin := fake.Stdin(t); !strings.Contains(stdin, opts.Diff) || !strings.Contains(stdin, "Title: "+opts.Title) {
 		t.Errorf("the change did not reach the run: %q", stdin)
+	}
+}
+
+// A partial clone fetches a missing blob while the code is copied, and its
+// credential helper reads the token.
+func TestAnAssessmentWithholdsTheTokensOnlyOnceTheCodeIsCopied(t *testing.T) {
+	inv := answering(mediumAnswer)
+	inv.during = func(agentic.Request) {
+		if value, ok := os.LookupEnv("GH_TOKEN"); ok {
+			t.Errorf("the run was made with GH_TOKEN=%q", value)
+		}
+	}
+	opts := assessedRepo(t, inv)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shims := t.TempDir()
+	seen := filepath.Join(shims, "seen")
+	shim := "#!/bin/sh\ncase \"$*\" in *cat-file*) printf %s \"$GH_TOKEN\" >'" + seen + "';; esac\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shims, "git"), []byte(shim), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shims+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "a-secret")
+	if _, err := Assess(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(seen); string(got) != "a-secret" {
+		t.Errorf("git read the blobs with GH_TOKEN=%q, %v", got, err)
+	}
+	if len(inv.seen) != 1 {
+		t.Error("no run was made")
+	}
+
+	t.Setenv("GH_TOKEN", "a-secret")
+	opts.Diff = strings.Repeat("+", maxAssessedDiff+1)
+	if _, err := Assess(context.Background(), opts); !errors.Is(err, ErrDiffTooLarge) {
+		t.Fatalf("Assess = %v, want ErrDiffTooLarge", err)
+	}
+	if _, ok := os.LookupEnv("GH_TOKEN"); ok {
+		t.Error("a refused assessment leaves GH_TOKEN set")
 	}
 }
 
