@@ -1,0 +1,17 @@
+{
+  "branch": "claude/gracious-thompson-6q4c53",
+  "created": "2027-01-02T03:22:38Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "41327f4a9dec6884d85f3835d304b71a2a709c7b",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-02T03:22:38Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
