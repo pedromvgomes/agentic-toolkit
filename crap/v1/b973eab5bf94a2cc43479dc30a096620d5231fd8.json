@@ -1,0 +1,12 @@
+{
+  "agentic-toolkit": {
+    "above": 0,
+    "worst": 29,
+    "producer": "go 1.27.5"
+  },
+  "toolkit": {
+    "above": 2,
+    "worst": 50,
+    "producer": "go 1.27.5"
+  }
+}
