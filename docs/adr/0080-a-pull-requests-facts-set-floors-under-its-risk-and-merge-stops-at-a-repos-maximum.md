@@ -31,7 +31,9 @@ it says nothing about the change.
 
 **The maximum, the dangerous paths and the assessment's model and prompt are a `merge:` block in
 the entry manifest**, `.agentic-toolkit/manifest.yaml`. It is read from the tip of the branch the
-change lands on, as ADR 0054 reads the merge policy.
+change lands on, as ADR 0054 reads the merge policy. The maximum is `low` or `medium`: a `high` rating always
+needs a person, so no repository setting switches a built-in floor off. A repository with no
+`merge:` block is not merged by the command.
 
 **`agtk pr merge` merges with the caller's token, and only the head it rated.** GitHub applies that
 identity's rights and bypass rules, and the review App, which approves, does not also merge.
