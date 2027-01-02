@@ -2,7 +2,8 @@
 
 Supersedes `docs/adr/0053-a-merge-verdict-is-hard-stops-then-a-graded-risk-level.md`. Amends
 `docs/adr/0054-merge-policy-is-read-from-the-base-ref-and-a-repo-opts-in.md` for where the merge
-settings live, and `docs/adr/0019-a-token-reads-a-pull-request-and-never-posts.md` for the one
+settings live, `docs/adr/0055-the-factory-finishes-a-pull-request-apart-from-the-session-that-wrote-it.md`
+for what the finishing step runs, and `docs/adr/0019-a-token-reads-a-pull-request-and-never-posts.md` for the one
 write a token makes beside labels.
 
 The **Factory** is an external system that calls `agtk`. It does not carry the rules for when a
@@ -22,7 +23,12 @@ review App the repository names, and a change to a dangerous path. CI workflows 
 `.lydite/`, the entry manifest and the assessment prompt are dangerous in every repository; the
 repository adds its own, the paths that trigger a release among them.
 
-**A check or status that is not green forces `high`, one still pending or running included**,
+A lydite thread nobody else answered is not counted, as `agtk pr wait` does not count it. Having no
+approval to check, as in a repository with no `merge:` block, which is where the review App is
+named, forces `high` too.
+
+**A check or status that is not green forces `high`, one still pending or running included, as does
+a commit with none**,
 because an identity allowed to bypass branch protection can merge past it.
 
 **A pending lydite referral is not a failing check.** It leaves the level alone and is reported
@@ -42,6 +48,11 @@ needs a person, so no repository setting switches a built-in floor off. A reposi
 
 **`agtk pr merge` merges with the caller's token, and only the head it rated.** GitHub applies that
 identity's rights and bypass rules, and the review App, which approves, does not also merge.
+
+**The rating is the command's JSON output.** The review App also posts it as a comment, through the
+Relay where the machine holds no registration, as a record for people. Nothing reads it back, and a
+comment that cannot be posted does not change the rating. A relayed one is computed by the caller
+(ADR 0055), so it is worth what whoever holds the Relay's credential is worth.
 
 ## Considered options
 
