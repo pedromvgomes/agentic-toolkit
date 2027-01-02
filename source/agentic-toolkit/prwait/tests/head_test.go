@@ -219,6 +219,46 @@ func TestAReadingOfAGreenRunUnderANewerSkippedOneIsGreen(t *testing.T) {
 	}
 }
 
+// A cancelled run without check runs names no job, so only a newer run that
+// succeeded with every job it holds hides it.
+func TestAReadingHidesABareCancelledRunOnlyBehindANewerAllGreenOne(t *testing.T) {
+	cancelled := from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "cancelled"))
+	green := from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "completed", "success"))
+	running := from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "in_progress", ""))
+	otherWorkflow := from("o/r", "feat", workflowRun(2, 8, 200, "pull_request", 5, "completed", "success"))
+	older := from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 3, "completed", "success"))
+	passed := inSuite(200, "test", "completed", "success")
+	for name, tc := range map[string]struct {
+		by     github.WorkflowRun
+		runs   []github.CheckRun
+		hidden bool
+	}{
+		"a newer all-green run":          {green, []github.CheckRun{passed}, true},
+		"a newer run that skipped a job": {green, []github.CheckRun{passed, inSuite(200, "lint", "completed", "skipped")}, false},
+		"a newer run without check runs": {green, nil, false},
+		"a newer run still running":      {running, []github.CheckRun{passed}, false},
+		"a newer run of another key":     {otherWorkflow, []github.CheckRun{passed}, false},
+		"an older all-green run":         {older, []github.CheckRun{passed}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &fakeReader{states: []state{{
+				pr: open(headA), atHead: []int{7},
+				workflows: []github.WorkflowRun{cancelled, tc.by},
+				runs:      tc.runs,
+			}}}
+			got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"workflow-run CI cancelled"}
+			if tc.hidden {
+				want = []string{}
+			}
+			expect(t, "failing", names(got.Failing), want)
+		})
+	}
+}
+
 // A referral excuses its own pending status and nothing else of lydite's.
 func TestAPendingReferralExcusesNoOtherLyditeCheck(t *testing.T) {
 	reader := &fakeReader{states: []state{{

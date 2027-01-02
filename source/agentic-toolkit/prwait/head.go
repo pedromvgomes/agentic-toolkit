@@ -111,9 +111,12 @@ func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp stri
 // standing is the check runs and bare workflow runs a reading judges, in the order
 // GitHub listed them. A check run is left out only when a newer workflow run with the
 // same key holds one of the same name that is not skipped, still running or not.
-// bare is every workflow run that holds no check run on the head and is not skipped.
+// bare is every workflow run that holds no check run on the head and is not skipped,
+// except a cancelled one under a newer run with the same key that succeeded and
+// holds check runs, none of them skipped.
 //
-// Known limit: a cancelled check with no same-named successor fails the head until a re-run or a new commit.
+// Known limit: a cancelled check with no same-named successor, and a cancelled bare
+// run with no such successor, fail the head until a re-run or a new commit.
 func standing(runs []github.CheckRun, workflows []github.WorkflowRun, keyOf func(github.WorkflowRun) workflowKey) (kept []github.CheckRun, bare []github.WorkflowRun) {
 	bySuite := map[int64]github.WorkflowRun{}
 	for _, w := range workflows {
@@ -132,11 +135,29 @@ func standing(runs []github.CheckRun, workflows []github.WorkflowRun, keyOf func
 		}
 	}
 	for _, w := range workflows {
-		if !holding[w.CheckSuiteID] && w.Conclusion != "skipped" {
+		superseded := w.Conclusion == "cancelled" && slices.ContainsFunc(workflows, func(by github.WorkflowRun) bool {
+			return by.Conclusion == "success" && keyOf(by) == keyOf(w) && newer(by, w) && ranEveryCheck(by, runs)
+		})
+		if !holding[w.CheckSuiteID] && w.Conclusion != "skipped" && !superseded {
 			bare = append(bare, w)
 		}
 	}
 	return kept, bare
+}
+
+// ranEveryCheck reports that w holds a check run and none that is skipped.
+func ranEveryCheck(w github.WorkflowRun, runs []github.CheckRun) bool {
+	held := false
+	for _, run := range runs {
+		if run.CheckSuiteID != w.CheckSuiteID {
+			continue
+		}
+		if run.Conclusion == "skipped" {
+			return false
+		}
+		held = true
+	}
+	return held
 }
 
 // ownRuns is the key that lets a run's check runs hide another's only when both
