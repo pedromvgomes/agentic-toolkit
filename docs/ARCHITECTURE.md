@@ -122,7 +122,8 @@ What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
   review that could not answer is never reported as a clean one.
 - **Exit codes** are part of the interface: 2 is a usage error. (ADR 0036)
 - **File formats** are decoded strictly: an unknown key is an error, so a new key or category needs a
-  released binary before a shared stack uses it.
+  released binary before a shared stack uses it. The exception is `pr assess`, which reads only the
+  entry manifest's `merge:` block strictly and ignores unknown keys elsewhere in it.
 - **Generated files**: `docs/SCHEMA.md` and `docs/CONFIG-SCHEMA.md` come from the Go structs through
   `make generate`.
 - **Testing**: a stack's rendered output and the command surface are pinned by tests in `cli/tests`.
