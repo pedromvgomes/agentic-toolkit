@@ -2,7 +2,8 @@
 
 Supersedes `docs/adr/0053-a-merge-verdict-is-hard-stops-then-a-graded-risk-level.md`. Amends
 `docs/adr/0054-merge-policy-is-read-from-the-base-ref-and-a-repo-opts-in.md` for where the merge
-settings live.
+settings live, and `docs/adr/0019-a-token-reads-a-pull-request-and-never-posts.md` for the one
+write a token makes beside labels.
 
 The **Factory** is an external system that calls `agtk`. It does not carry the rules for when a
 pull request may be merged: a repository states its limit, and `agtk` applies it.
@@ -29,6 +30,9 @@ it says nothing about the change.
 the entry manifest**, `.agentic-toolkit/manifest.yaml`. It is read from the tip of the branch the
 change lands on, as ADR 0054 reads the merge policy.
 
+**`agtk pr merge` merges with the caller's token, and only the head it rated.** GitHub applies that
+identity's rights and bypass rules, and the review App, which approves, does not also merge.
+
 ## Considered options
 
 **Binary hard stops beside a graded level** (ADR 0053). Rejected: the facts are themselves the
@@ -36,3 +40,6 @@ risk of merging, and one rating answers both.
 
 **A manifest of its own for merging** (ADR 0054). Rejected by the maintainer: the settings belong
 in a manifest the repository already has.
+
+**Merging as the review App, directly or through the Relay.** Rejected: one credential would review,
+approve and merge.
