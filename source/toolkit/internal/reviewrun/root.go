@@ -2,9 +2,9 @@ package reviewrun
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -207,7 +207,7 @@ func classifyEntries(entries []treeEntry) (write []treeEntry, skipped []Skipped)
 // a branch author chose reaches the request framing — which is what lets this
 // use the newline-delimited form safely, where a path-keyed batch would need
 // NUL framing to survive a filename containing a newline.
-func writeBlobs(repoDir, dir string, entries []treeEntry) error {
+func writeBlobs(ctx context.Context, repoDir, dir string, entries []treeEntry) error {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -215,12 +215,13 @@ func writeBlobs(repoDir, dir string, entries []treeEntry) error {
 	for _, e := range entries {
 		fmt.Fprintf(&stdin, "%s\n", e.SHA)
 	}
-	cmd := exec.Command("git", "cat-file", "--batch") // #nosec G204 -- fixed argv; object ids travel on stdin
-	cmd.Dir = repoDir
+	cmd := gitCommand(ctx, repoDir, "cat-file", "--batch")
 	cmd.Stdin = &stdin
-	cmd.Env = append(os.Environ(), "GIT_LITERAL_PATHSPECS=1")
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		return fmt.Errorf("read the tree's blobs: %w", err)
 	}
 	return spreadBatch(out, dir, entries)

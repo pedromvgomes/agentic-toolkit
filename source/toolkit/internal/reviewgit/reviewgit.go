@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Repo is the repository git runs in.
@@ -271,6 +273,70 @@ func (r Repo) diff(args ...string) (string, error) {
 	out, err := r.Run(nil, nil, append([]string{"diff", "--no-relative", "--no-renames", "--ignore-submodules=none", "--submodule=short",
 		"--no-ext-diff", "--no-textconv", "--no-color", "--text"}, args...)...)
 	return string(out), err
+}
+
+// Patch is the diff from commit base to commit head, to be read as text. Every
+// changed file is named in it, and a text file's changed lines are all there,
+// whatever .gitattributes calls the file. hidden names, once each and from the
+// repository root, every changed file that cannot be read in full from patch: one
+// whose diff is not readable text, which keeps its header lines and has one line
+// stand for its contents, and a submodule or a Git LFS pointer, whose diff is in
+// patch but holds only the commits or the pointer.
+func (r Repo) Patch(base, head string) (patch string, hidden []string, err error) {
+	// The prefixes are fixed so that a header can be read for its file's name,
+	// whatever the reader's configuration.
+	out, err := r.diff("--src-prefix=a/", "--dst-prefix=b/", "--end-of-options", base, head)
+	if err != nil {
+		return "", nil, err
+	}
+	var b strings.Builder
+	// diff shows every line of content behind +, - or a space, so a line that
+	// starts with the header is always the next file's.
+	for _, file := range strings.Split("\n"+strings.TrimSuffix(out, "\n"), "\ndiff --git ")[1:] {
+		section := "diff --git " + file + "\n"
+		header, hunks, _ := strings.Cut(section, "\n@@")
+		readable := readableText(hunks)
+		// A file's own lines can spell a submodule's header, so only the header is asked.
+		// A text file that holds an LFS oid line rates high too, which only raises the level.
+		if !readable || gitlink.MatchString(header) || lfsOID.MatchString(hunks) {
+			// A file that changes type has two sections.
+			if name := headerName(section); !slices.Contains(hidden, name) {
+				hidden = append(hidden, name)
+			}
+		}
+		if !readable {
+			section = fmt.Sprintf("%s\nBinary file: its contents are not shown (%d bytes of diff left out).\n", header, len("@@"+hunks))
+		}
+		b.WriteString(section)
+	}
+	return b.String(), hidden, nil
+}
+
+// readableText reports whether contents is valid UTF-8 with no NUL byte. In any
+// other encoding, or a compressed payload, a model is given garbled characters.
+func readableText(contents string) bool {
+	return utf8.ValidString(contents) && !strings.ContainsRune(contents, 0)
+}
+
+// gitlink is the header line that gives a file of a diff the mode of a submodule:
+// one moved, added or removed.
+var gitlink = regexp.MustCompile(`(?m)^(?:index [0-9a-f]+\.\.[0-9a-f]+|new file mode|deleted file mode) 160000$`)
+
+// lfsOID is a changed line of a Git LFS pointer, which names the content the
+// repository does not hold.
+var lfsOID = regexp.MustCompile(`(?m)^[-+]oid sha256:`)
+
+// headerName is the file a section of a diff without renames is of. Its first
+// line names the file twice, as `a/name b/name`, both quoted when the name
+// needs it, so the second half is one whole name whatever spaces it holds.
+func headerName(section string) string {
+	line, _, _ := strings.Cut(section, "\n")
+	names := strings.TrimPrefix(line, "diff --git ")
+	name := names[len(names)/2+1:]
+	if unquoted, err := strconv.Unquote(name); err == nil {
+		name = unquoted
+	}
+	return strings.TrimPrefix(name, "b/")
 }
 
 // Hunk is one changed region of a file: Added lines from line First at HEAD, in

@@ -257,21 +257,10 @@ to be one of these documents.
 `, m.Root.BaseDocs)
 }
 
-// rootClause tells the run where the code is and what is missing from it.
+// rootClause tells a review's run where the code is and what is missing from it.
 func (m Material) rootClause() string {
 	var b strings.Builder
-	b.WriteString("\n---\n\n# The code\n\n")
-	fmt.Fprintf(&b, "A complete copy of the tree under review is at:\n\n    %s\n\n", m.Root.Code)
-	b.WriteString("Every path in the diff is relative to that directory. Read, search and glob " +
-		"under it by absolute path — it is the whole tree, so you can follow a call into a file " +
-		"the change did not touch.\n\n")
-	b.WriteString("Your working directory is elsewhere and is empty. That is deliberate and is " +
-		"not a fault to report.\n")
-
-	if len(m.Root.Skipped) > 0 {
-		writeFenced(&b, "\nThese paths are absent from that copy, so you cannot read them. "+
-			"Do not file findings about their contents:\n\n", "", bulleted(summariseSkipped(m.Root.Skipped)))
-	}
+	b.WriteString(codeClause(m.Root, "Do not file findings about their contents"))
 
 	if m.Root.BaseDocs != "" {
 		fmt.Fprintf(&b, "\n## Base documents\n\nThe repository's Markdown documents as they stand at the "+
@@ -279,6 +268,25 @@ func (m Material) rootClause() string {
 		b.WriteString("Where a review note names a document of the repository, open it there by its path " +
 			"from the repo root, never in the copy under review, which the change's author can edit. " +
 			"Every finding is still about the copy under review: cite and quote that.\n")
+	}
+	return b.String()
+}
+
+// codeClause tells a run where the code is and which paths are missing from it.
+// absent is the sentence on what to make of those.
+func codeClause(root *Root, absent string) string {
+	var b strings.Builder
+	b.WriteString("\n---\n\n# The code\n\n")
+	fmt.Fprintf(&b, "A complete copy of the tree under review is at:\n\n    %s\n\n", root.Code)
+	b.WriteString("Every path in the diff is relative to that directory. Read, search and glob " +
+		"under it by absolute path — it is the whole tree, so you can follow a call into a file " +
+		"the change did not touch.\n\n")
+	b.WriteString("Your working directory is elsewhere and is empty. That is deliberate and is " +
+		"not a fault to report.\n")
+
+	if len(root.Skipped) > 0 {
+		writeFenced(&b, "\nThese paths are absent from that copy, so you cannot read them. "+
+			absent+":\n\n", "", bulleted(summariseSkipped(root.Skipped)))
 	}
 	return b.String()
 }

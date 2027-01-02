@@ -573,17 +573,29 @@ Without an answer the finding keeps blocking, even with its thread resolved. Ful
 ## 3h. Rate a pull request's risk
 
 `agtk pr assess owner/repo#N` prints `{version, repo, number, head, base, level, reasons,
-referral_pending}`; `level` is `low`, `medium` or `high`. No model runs and nothing is written to GitHub.
+referral_pending, model_level, model_reasons, model_error}`; `level` is `low`, `medium` or `high`, the
+higher of what the facts force and what a model rates. Nothing is written to GitHub.
 It exits 0 with a rating whatever the level, 1 when it cannot determine one, and 2 for a flag or
 argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with a token that also has
 `actions: read`. Run inside a CI job of the same pull request, its own check is still running, so it
 rates `high`.
 
-The level is `high` when a check is not green or there is none (`lydite/referral`
+The model is Claude Sonnet through the `claude` CLI unless `merge.assessment` (`provider`, `model`,
+`prompt`, a file under `.agentic-toolkit/`) says otherwise. `codex` is refused as `provider`, as a failed
+run: it takes no per-tool grant, so its run could read any file the user can. The model runs even when the facts force `high`. A
+run that fails, is blocked or gives no usable answer exits 1, except where the facts force `high`: the
+rating is then printed with the failure in `model_error`. A diff over 256 KiB is not cut and rates `high`.
+A binary file, one whose diff is not valid UTF-8 or holds a NUL byte, is named in the diff without its
+contents, and each such file rates `high` under `hidden_contents`, a real image or Latin-1 text included. So does an added, moved or removed
+submodule, which is in the diff as its commit ids, without its code, and an added, changed or removed
+Git LFS pointer, which is in the diff without the file it stands for.
+
+The facts force `high` when a check is not green or there is none (`lydite/referral`
 and skipped checks alone are none), a check of a `pull_request` workflow run created before the base
 branch was last changed or force-pushed still counts (a re-run keeps that time: close and reopen the
 pull request, or push a commit), a thread is unresolved, the review App
-has not approved the head since the base branch was last changed or force-pushed, a dangerous path changed, or there is no `merge:` block. A thread wholly by
+has not approved the head since the base branch was last changed or force-pushed, a dangerous path changed, a changed
+file's contents are left out of the model's diff, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 
 A stacked pull request's changed files include those of the unmerged pull requests below it. Approval,

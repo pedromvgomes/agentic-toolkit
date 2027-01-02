@@ -46,8 +46,8 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
 | `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
-| `riskassess` | rates a pull request's risk from facts `cli` gathers for `pr assess`; reads nothing (ADR 0080) | `review` (globs), `stack`, result types of library `github` and `prwait` |
-| `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
+| `riskassess` | rates a pull request's risk from the facts and the model's rating `cli` gathers for `pr assess`; reads nothing (ADR 0080) | `review` (globs), `stack`, result types of library `github` and `prwait` |
+| `reviewrun` | builds the review root, runs the panel and has a model rate a change's risk | `review`, `provider`, `usagetoken` |
 | `reviewpost`, `reviewapprove` | post a review and the loop's owner questions, and approve, as the App; `reviewpost` also applies the owner's answers to the ledger | `githubapp`, library `github` and `reviewanswers`, `reviewrun`; `reviewpost` also library `reviewloop` and `posttext`; `reviewapprove` also `review` |
 | `reviewloop`, `triagecheck` | keep the review loop's ledger, and check each triage step before recording it | library `reviewloop` and `ledgerdoc`, `reviewgit`; `reviewloop` also `loopstate`, `termsafe`; `triagecheck` also `reviewloop`, `gitremote` |
 | `loopstate` | carries the `pr` phase's ledger to and from the `agtk-state` branch through git | `reviewgit`, library `reviewloop` (where the ledger is kept) |
@@ -81,7 +81,7 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   cannot reach it at all. (`TestThePRWaitNamesNothingFromTheClientPackageButReadResults`,
   `TestTheGitHubHistoryNamesNothingFromTheClientPackageButReads`,
   `TestTheReviewAnswersNameNothingFromTheClientPackageButReadResults`)
-- **Invariant:** only `curator` and `reviewrun` start a model. Every other command works with no model
+- **Invariant:** only `curator` and `reviewrun` start a model. Every other command, `pr assess` apart, works with no model
   provider installed. (ADR 0002, `TestADriverIsConstructedOnlyWhereAModelIsInvoked`)
 - **Invariant:** a package that starts a model cannot import `githubapp` or the library's `github`. A
   model proposes and `agtk` posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)

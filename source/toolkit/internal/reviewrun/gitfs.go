@@ -2,6 +2,7 @@ package reviewrun
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -38,7 +39,7 @@ func NewNamedBaseFS(repo, base, at string) (fs.FS, error) {
 	if strings.HasPrefix(base, "-") {
 		return nil, fmt.Errorf("read the %s %s: a ref cannot begin with a dash", at, base)
 	}
-	tree, err := resolveTree(repo, base)
+	tree, err := resolveTree(context.Background(), repo, base)
 	if err != nil {
 		return nil, err
 	}

@@ -10,9 +10,10 @@ import (
 // schema nothing below checks.
 func providerSchemas() map[string]json.RawMessage {
 	return map[string]json.RawMessage{
-		"findingSchema":   findingSchema,
-		"validatorSchema": validatorSchema,
-		"judgeSchema":     judgeSchema,
+		"findingSchema":    findingSchema,
+		"validatorSchema":  validatorSchema,
+		"judgeSchema":      judgeSchema,
+		"assessmentSchema": assessmentSchema,
 	}
 }
 

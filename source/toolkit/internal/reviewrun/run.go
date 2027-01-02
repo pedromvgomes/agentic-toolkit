@@ -206,7 +206,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 	if opts.Preview {
 		build = PlanRoot
 	}
-	root, err := build(opts.Dir, opts.Head)
+	root, err := build(context.Background(), opts.Dir, opts.Head)
 	if err != nil {
 		return nil, err
 	}

@@ -694,7 +694,7 @@ func TestAWorkingTreeReviewRefusesAnUntrackedSymlink(t *testing.T) {
 		t.Skipf("this filesystem does not do symlinks: %v", err)
 	}
 
-	root, err := BuildRoot(r.dir, "")
+	root, err := BuildRoot(context.Background(), r.dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,7 +721,7 @@ func TestBuildingTheRootRefusesATreeThatCannotBeListed(t *testing.T) {
 	r.write("a.go", "package main\n")
 	r.commit("base")
 
-	if _, err := BuildRoot(r.dir, "0000000000000000000000000000000000000000"); err == nil {
+	if _, err := BuildRoot(context.Background(), r.dir, "0000000000000000000000000000000000000000"); err == nil {
 		t.Fatal("an unlistable tree produced a review root")
 	}
 }

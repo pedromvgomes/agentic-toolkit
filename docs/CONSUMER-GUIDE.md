@@ -856,8 +856,9 @@ it did not end clean, is in
 ## Rating a pull request's risk
 
 `agtk pr assess owner/repo#N` rates an open pull request `low`, `medium` or
-`high` from facts about it, and prints one JSON object. No model runs and nothing
-is written to GitHub (ADR 0080).
+`high`, from facts about it and from a model's reading of the change, and prints
+one JSON object. The level is the higher of the two. Nothing is written to GitHub
+(ADR 0080).
 
 ```json
 {
@@ -868,11 +869,14 @@ is written to GitHub (ADR 0080).
   "base": "main",
   "level": "high",
   "reasons": [{"rule": "dangerous_path", "level": "high", "detail": ".lydite/components.yml"}],
-  "referral_pending": false
+  "referral_pending": false,
+  "model_level": "medium",
+  "model_reasons": [".lydite/components.yml: a wrong entry leaves a component unchecked"]
 }
 ```
 
-The level is `high` when any of these holds, and `low` otherwise:
+`reasons` holds what the facts forced. The facts rate the pull request `high` when
+any of these holds, and `low` otherwise:
 
 | `rule` | Holds when |
 |---|---|
@@ -881,6 +885,27 @@ The level is `high` when any of these holds, and `low` otherwise:
 | `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` and skipped checks alone are none). A check of an older run of a workflow is left out only when a newer run of it for the pull request has a check of the same name that is not skipped. Also when a check that is not left out or skipped belongs to a `pull_request` workflow run created before the base branch was last changed or force-pushed |
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
+| `diff_size` | the diff is over 256 KiB, too large to give the model whole. No run is made, and nothing is cut |
+| `hidden_contents` | the model is not given a changed file's contents: its diff is not valid UTF-8 or holds a NUL byte, it is an added, moved or removed submodule, or its diff adds or removes a line starting `oid sha256:`, as a Git LFS pointer does. One reason per file, a real binary file or text in another encoding included |
+
+A model also rates the change, and may raise the level the facts give, never
+lower it: `model_level` and `model_reasons` are its answer. It is Claude Sonnet
+through the `claude` CLI, which must be installed and signed in, unless
+`merge.assessment` says otherwise. It reads the title, the description, the whole
+diff and a copy of the code at the head, with no credential and no write access.
+A binary file, one whose diff is not valid UTF-8 or holds a NUL byte, is named in the
+diff without its contents, and rates the pull request `high` under `hidden_contents`.
+The author of a change can put such bytes in any text file, so a real image, and text in
+another encoding such as Latin-1, rates `high` too. Non-ASCII text in UTF-8 is given in full. Those bytes do not count towards the 256 KiB of `diff_size`.
+An added, moved or removed submodule is in the diff as its commit ids, without the
+code they hold, and rates `high` under `hidden_contents` as well. So does an
+added, changed or removed Git LFS pointer, which is in the diff without the file it
+stands for. A text file with a changed line starting `oid sha256:` is taken for one.
+It runs even when the facts already rate `high`, for its reasons.
+
+A run that fails, is blocked or gives no usable answer leaves no rating. Where the
+facts already rate `high`, the rating is printed without `model_level`, with the
+failure in `model_error`.
 
 A re-run keeps the creation time of its workflow run, so re-running checks after the
 base branch changed does not lower the level. Close and reopen the pull request, or
@@ -892,7 +917,7 @@ anybody else wrote in counts. A pending `lydite/referral` sets `referral_pending
 leaves the level alone, unless the head has no check or status beside it.
 
 The command exits 0 with a rating whatever the level, 1 when it cannot determine
-one (it then prints none), and 2 for a flag or argument-count error. A pull
+one (it then prints none), a failed model run included, and 2 for a flag or argument-count error. A pull
 request that is not open, or that moves or is retargeted while it is read, gets no
 rating.
 
@@ -900,8 +925,8 @@ Run it in a checkout whose `origin` is `owner/repo`: it reads the changed files
 with git, fetching the commits it lacks. Both names of a renamed file and every
 deleted file count.
 
-For a stacked pull request the changed files are those between where the head
-left the stack's base branch and the head, so they include the files of the
+For a stacked pull request the changed files and the diff are those between where
+the head left the stack's base branch and the head, so they include the work of the
 unmerged pull requests below it. Approval, checks and threads are only the named
 pull request's, so rate each lower one on its own.
 
@@ -932,8 +957,14 @@ only once every `agtk` that reads it is a release that carries it. The same hold
 for each key added inside the block.
 
 `ceiling` is the highest level at which a pull request may be merged. `assessment`
-(`provider`, `model`, `prompt`) configures a model run that `pr assess` does not
-make.
+configures the model run: `provider` (`claudecode`, the default), `model`
+(`sonnet` by default) and `prompt`, a file under `.agentic-toolkit/` that replaces the built-in prompt. The
+prompt is read at the same commit as the block, and one that is missing or empty
+fails the run.
+
+`codex` is refused as `provider`, and counts as a failed run. Codex takes no
+per-tool grant, so its run could read any file you can, and text in the pull
+request could have it print a secret in `model_reasons`.
 
 These paths are dangerous in every repository: `.github/workflows/**`,
 `.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the
