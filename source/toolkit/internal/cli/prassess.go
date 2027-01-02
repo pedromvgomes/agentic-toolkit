@@ -126,14 +126,6 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	if err != nil {
 		return fmt.Errorf("read pull request %d: %w", number, err)
 	}
-	reviews, err := reader.ReadSubmittedReviews(ctx, number)
-	if err != nil {
-		return fmt.Errorf("read the reviews of pull request %d: %w", number, err)
-	}
-	baseChangedAt, err := reader.ReadLatestBaseChange(ctx, number)
-	if err != nil {
-		return fmt.Errorf("read when the base branch of pull request %d last changed: %w", number, err)
-	}
 	landing := cmp.Or(pr.StackBaseRef, pr.BaseRef)
 	gitCtx, cancel := context.WithTimeout(ctx, prAssessGitTimeout)
 	defer cancel()
@@ -151,6 +143,16 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	files, err := pullRequestFiles(git, number, tip, head.HeadSHA)
 	if err != nil {
 		return err
+	}
+	// Read after the git reads, so approval is judged on facts at least as new as
+	// the tip the files were measured from.
+	reviews, err := reader.ReadSubmittedReviews(ctx, number)
+	if err != nil {
+		return fmt.Errorf("read the reviews of pull request %d: %w", number, err)
+	}
+	baseChangedAt, err := reader.ReadLatestBaseChange(ctx, number)
+	if err != nil {
+		return fmt.Errorf("read when the base branch of pull request %d last changed: %w", number, err)
 	}
 
 	after, err := reader.ReadPullRequest(ctx, number)

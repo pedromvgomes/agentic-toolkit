@@ -55,6 +55,19 @@ type assessPR struct {
 	// failPullRead answers 500 to that read of the pull request, counting from
 	// one, and zero fails none.
 	failPullRead, pullReads int
+	// gitRan names a file that exists once git has reached a point of the rating,
+	// and from then on GitHub reports lateEvents and the approval as lateState,
+	// where each is not empty.
+	gitRan, lateEvents, lateState string
+}
+
+// late reports that the file gitRan names exists.
+func (g *assessPR) late() bool {
+	if g.gitRan == "" {
+		return false
+	}
+	_, err := os.Stat(g.gitRan)
+	return err == nil
 }
 
 // newAssessPR builds the checkout. main holds manifest, when it is not empty, and
@@ -118,7 +131,11 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r","owner":{"login":"o"}}}` + stack + `}`
 	case "/repos/o/r/issues/7/events":
 		g.eventsRead = true
-		return 200, "[" + g.events + "]"
+		events := g.events
+		if g.late() && g.lateEvents != "" {
+			events = g.lateEvents
+		}
+		return 200, "[" + events + "]"
 	case "/repos/o/r/pulls":
 		return 200, `[{"number":7,"head":{"sha":"` + g.head + `"}}]`
 	case "/repos/o/r/actions/runs":
@@ -136,8 +153,12 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 				return 500, `{"message":"Server Error"}`
 			}
 		}
+		state := "APPROVED"
+		if g.late() && g.lateState != "" {
+			state = g.lateState
+		}
 		review := `{"databaseId":1,"author":{"__typename":"` + g.reviewerType + `","login":"` + strings.TrimSuffix(g.reviewer, "[bot]") + `"},` +
-			`"state":"APPROVED","submittedAt":"2026-01-01T00:00:00Z","body":"","commit":{"oid":"` + g.head + `"},"viewerDidAuthor":false}`
+			`"state":"` + state + `","submittedAt":"2026-01-01T00:00:00Z","body":"","commit":{"oid":"` + g.head + `"},"viewerDidAuthor":false}`
 		thread := ""
 		if g.comment != "" {
 			body, _ := json.Marshal(g.comment)
@@ -228,6 +249,33 @@ func TestPRAssessCountsAnApprovalOnlyAfterTheBaseLastChanged(t *testing.T) {
 			}
 			if got := pr.rating(t); got.Level != tc.level || !slices.Equal(got.rules(), want) {
 				t.Errorf("level %s, reasons %q, want %s with %q", got.Level, got.rules(), tc.level, want)
+			}
+		})
+	}
+}
+
+// The git reads can run for a long time, and approval is judged on what GitHub
+// says after them.
+func TestPRAssessCountsWhatHappensToTheApprovalWhileGitRuns(t *testing.T) {
+	for name, tc := range map[string]struct{ events, state, want string }{
+		"the base is force-pushed": {
+			events: `{"id":1,"event":"base_ref_force_pushed","created_at":"2026-01-01T00:00:01Z"}`,
+			want:   "approval the review App reviewer approved before the base branch was changed",
+		},
+		"the approval is dismissed": {
+			state: "DISMISSED",
+			want:  "approval the latest deciding review of the review App reviewer is DISMISSED",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+			pr.gitRan = filepath.Join(t.TempDir(), "ran")
+			pr.lateEvents, pr.lateState = tc.events, tc.state
+			// diff-tree lists the changed files, the last of the git reads.
+			gitShim(t, `[ "$1" = diff-tree ] && : >`+pr.gitRan)
+			got := pr.rating(t)
+			if want := []string{tc.want}; got.Level != "high" || !slices.Equal(got.rules(), want) {
+				t.Errorf("level %s, reasons %q, want high with %q", got.Level, got.rules(), want)
 			}
 		})
 	}
