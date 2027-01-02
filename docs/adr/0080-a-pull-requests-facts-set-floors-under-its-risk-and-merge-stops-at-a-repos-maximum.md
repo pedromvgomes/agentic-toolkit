@@ -23,6 +23,9 @@ because an identity allowed to bypass branch protection can merge past it.
 **A pending lydite referral is not a failing check.** It leaves the level alone and is reported
 beside it: a referral is a question lydite puts to a person, which a rating does not answer.
 
+**`agtk pr merge` refuses while a referral is pending**, whatever the level. `agtk` never answers
+one.
+
 **Mergeability is not a risk.** It is a rule of the repository that some identities may bypass, and
 it says nothing about the change.
 
