@@ -586,7 +586,8 @@ run: it takes no per-tool grant, so its run could read any file the user can. Th
 run that fails, is blocked or gives no usable answer exits 1, except where the facts force `high`: the
 rating is then printed with the failure in `model_error`. A diff over 256 KiB is not cut and rates `high`.
 A binary file, one whose diff holds a NUL byte, is named in the diff without its contents, and each such
-file rates `high` under `hidden_contents`, a real image or other binary file included.
+file rates `high` under `hidden_contents`, a real image or other binary file included. So does an added, moved or removed
+submodule, which is in the diff as its commit ids, without its code.
 
 The facts force `high` when a check is not green or there is none (`lydite/referral`
 and skipped checks alone are none), a check of a `pull_request` workflow run created before the base

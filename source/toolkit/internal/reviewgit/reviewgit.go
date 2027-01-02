@@ -276,9 +276,10 @@ func (r Repo) diff(args ...string) (string, error) {
 // Patch is the diff from commit base to commit head, to be read as text. Every
 // changed file is named in it, and a text file's changed lines are all there,
 // whatever .gitattributes calls the file. A file whose diff holds a NUL byte is
-// binary: it keeps its header lines, and one line stands for its contents.
-// hidden names those files, from the repository root: what changed in them is
-// not in patch.
+// binary: it keeps its header lines, and one line stands for its contents. An
+// added, moved or removed submodule is in patch as the commits it names, without
+// the code they hold. hidden names the binary files and the submodules, from the
+// repository root: what changed in them is not in patch.
 func (r Repo) Patch(base, head string) (patch string, hidden []string, err error) {
 	// The prefixes are fixed so that a header can be read for its file's name,
 	// whatever the reader's configuration.
@@ -295,16 +296,25 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 			section = out[:next+1]
 		}
 		out = out[len(section):]
-		if at := strings.Index(section, "\n@@"); at >= 0 && strings.IndexByte(section, 0) >= 0 {
+		at := strings.Index(section, "\n@@")
+		if at >= 0 && strings.IndexByte(section, 0) >= 0 {
 			fmt.Fprintf(&b, "%sBinary file: its contents are not shown (%d bytes of diff left out).\n",
 				section[:at+1], len(section)-at-1)
 			hidden = append(hidden, headerName(section))
 			continue
 		}
+		// A file's own lines can spell a submodule's header, and follow the first @@.
+		if at >= 0 && gitlink.MatchString(section[:at]) {
+			hidden = append(hidden, headerName(section))
+		}
 		b.WriteString(section)
 	}
 	return b.String(), hidden, nil
 }
+
+// gitlink is the header line that gives a file of a diff the mode of a submodule:
+// one moved, added or removed.
+var gitlink = regexp.MustCompile(`(?m)^(?:index [0-9a-f]+\.\.[0-9a-f]+|new file mode|deleted file mode) 160000$`)
 
 // headerName is the file a section of a diff without renames is of. Its first
 // line names the file twice, as `a/name b/name`, both quoted when the name

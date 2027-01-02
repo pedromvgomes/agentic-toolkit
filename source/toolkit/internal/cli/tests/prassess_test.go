@@ -866,6 +866,29 @@ func TestPRAssessRatesAFileWhoseContentsTheModelIsNotGivenHigh(t *testing.T) {
 	}
 }
 
+// The model is given the commits a submodule moves between, never the code they hold.
+func TestPRAssessRatesAMovedSubmoduleHigh(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	pin := func(digit string) {
+		runGit(t, pr.work, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat(digit, 40)+",vendor/dep")
+		runGit(t, pr.work, "commit", "-m", "pin")
+	}
+	runGit(t, pr.work, "checkout", "main")
+	pin("1")
+	runGit(t, pr.work, "push", "origin", "main")
+	runGit(t, pr.work, "checkout", "feat")
+	runGit(t, pr.work, "merge", "-m", "merge", "main")
+	pin("2")
+	pr.commitOnHead(t, "app/note.txt", "a note\n")
+	got := pr.rating(t)
+	if got.Level != "high" || got.ModelLevel != "low" || !slices.Equal(got.rules(), []string{"hidden_contents vendor/dep"}) {
+		t.Errorf("level %s over the model's %s, reasons %q, want high over low for the submodule", got.Level, got.ModelLevel, got.rules())
+	}
+	if stdin := pr.model.Stdin(t); !strings.Contains(stdin, "-Subproject commit 1111") || !strings.Contains(stdin, "+Subproject commit 2222") {
+		t.Errorf("the prompt lacks the commits the submodule moves between:\n%s", stdin)
+	}
+}
+
 func TestPRAssessPrintsHiddenContentsHighWhenTheModelGivesNoRating(t *testing.T) {
 	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
 	pr.commitOnHead(t, "app/logo.png", "PNG\x00\n")

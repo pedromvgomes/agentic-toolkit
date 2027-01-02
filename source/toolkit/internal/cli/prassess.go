@@ -52,7 +52,8 @@ const (
 		"The model is Claude Sonnet through the claude CLI, which must be installed and\n" +
 		"signed in. It reads the title, description, whole diff and a copy of the code,\n" +
 		"with no credential and no write access. The diff names a binary file, one\n" +
-		"holding a NUL byte, without its contents, and each one rates the pull request\n" +
+		"holding a NUL byte, without its contents, and an added, moved or removed\n" +
+		"submodule by its commit ids, without its code. Each one rates the pull request\n" +
 		"high, a real image or other binary file included. A provider that cannot be granted\n" +
 		"tools one by one, codex among them, is refused as a failed run is: it could\n" +
 		"read any file you can. A diff too large to give the model whole is not cut:\n" +
