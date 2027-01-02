@@ -300,12 +300,13 @@ func TestLoopRunAnchorsALaterPassAtTheWholeBranchWhenTheLedgerHoldsNoOriginBase(
 	}
 }
 
-// The default branch merged into the branch between passes must not move the
-// origin base past the narrowed range's base.
-func TestLoopRunKeepsTheOriginBaseBehindTheRangeWhenTheDefaultBranchIsMergedIn(t *testing.T) {
+// The default branch merged into the branch between passes widens the pass to
+// the whole branch, read from what was merged, and leaves the origin base behind
+// that range.
+func TestLoopRunReviewsTheWholeBranchWhenTheDefaultBranchIsMergedIn(t *testing.T) {
 	t.Parallel()
 	work, baseSHA, _ := loopRepo(t, "feature/x")
-	first := localChange(t, work)
+	localChange(t, work)
 	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
 		t.Fatalf("the first review failed: %v\n%s", err, stderr)
 	}
@@ -317,6 +318,7 @@ func TestLoopRunKeepsTheOriginBaseBehindTheRangeWhenTheDefaultBranchIsMergedIn(t
 	loopGit(t, work, "checkout", "--quiet", "main")
 	commit("upstream.go", "package a\n\nfunc upstream() {}\n", "upstream")
 	loopGit(t, work, "update-ref", "refs/remotes/origin/main", "main")
+	upstream := loopGit(t, work, "rev-parse", "HEAD")
 	loopGit(t, work, "checkout", "--quiet", "feature/x")
 	loopGit(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "merge", "--quiet", "--no-ff", "-m", "merge default", "main")
 	commit("c.go", "package a\n\nfunc four() {}\n", "fix")
@@ -330,12 +332,43 @@ func TestLoopRunKeepsTheOriginBaseBehindTheRangeWhenTheDefaultBranchIsMergedIn(t
 		t.Fatalf("the engine ran %d times, want 1", len(engine.calls))
 	}
 	got := engine.calls[0]
-	if got.Base != first || got.OriginBase != baseSHA {
+	if got.Base != upstream || got.OriginBase != baseSHA {
 		t.Errorf("the second pass reviewed base %s against origin %s, want base %s against origin %s",
-			got.Base, got.OriginBase, first, baseSHA)
+			got.Base, got.OriginBase, upstream, baseSHA)
 	}
 	if !review.IsAncestor(work, got.OriginBase, got.Base) {
 		t.Errorf("origin base %s is not an ancestor of the pass's base %s", got.OriginBase, got.Base)
+	}
+}
+
+// With no default branch to compare against there is nothing to have merged, and
+// a base git cannot resolve fails the pass rather than narrowing it unnoticed.
+func TestMergedSinceBaseFailsOnWhatGitCannotResolve(t *testing.T) {
+	t.Parallel()
+	work, baseSHA, _ := loopRepo(t, "feature/x")
+	head := localChange(t, work)
+	unknown := strings.Repeat("0", 40)
+	for _, c := range []struct{ name, dir, whole, reviewBase, head string }{
+		{"not a repository", t.TempDir(), "", baseSHA, head},
+		{"an unknown whole branch", work, "no-such-branch", baseSHA, head},
+		{"an unknown head", work, "", baseSHA, unknown},
+	} {
+		if base, err := mergedSinceBase(c.dir, c.whole, c.reviewBase, c.head); err == nil || base != "" {
+			t.Errorf("%s: mergedSinceBase = %q (%v), want no base and an error", c.name, base, err)
+		}
+	}
+
+	env := &Env{WorkDir: work, Stdout: io.Discard, Stderr: io.Discard}
+	pass := reviewloop.Pass{ReviewBase: unknown, OriginBase: baseSHA, Head: head}
+	engine := &cannedEngine{review: reviewFor(true)}
+	if _, err := reviewLoopPass(context.Background(), env, loopRunArgs{}, pass, "local", clientSeam{}, engine.run); err == nil || len(engine.calls) != 0 {
+		t.Errorf("a pass whose review base is unknown ran %d reviews with error %v, want none and an error", len(engine.calls), err)
+	}
+
+	loopGit(t, work, "update-ref", "-d", "refs/remotes/origin/main")
+	loopGit(t, work, "branch", "--quiet", "-D", "main")
+	if base, err := mergedSinceBase(work, "", baseSHA, head); err != nil || base != "" {
+		t.Errorf("with no default branch mergedSinceBase = %q (%v), want nothing merged", base, err)
 	}
 }
 

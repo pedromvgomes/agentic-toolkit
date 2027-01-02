@@ -63,7 +63,7 @@ through `ExitPlanMode` opens with a summary of what it covers too.
      ├─ progress comment             → fresh start (new branch + worktree from Source:) or restart
      ├─ task 1 → task-implementer    → diff + verify → commit → progress comment
      ├─ task 2 → task-implementer    → diff + verify → commit → progress comment
-     ├─ rebase onto Source: if moved → every test suite
+     ├─ merge Source in: if moved → every test suite
      ├─ review-implementation        → review → triage → fix → review the fixes   (local, ≤5 passes by default)
      │    └─ Dismissal check         → every dismissal re-read once, before the loop ends
      ├─ open-pr                      → docs, candidates, PR (Closes #42), posted review = pass 1
@@ -77,7 +77,7 @@ through `ExitPlanMode` opens with a summary of what it covers too.
 
 | Where | Model | Set by |
 |---|---|---|
-| Session default | sonnet | `settings/feature-flow-model`, in the `default.yaml` stack |
+| Session default | sonnet | `settings/feature-flow-model`, in the `feature-flow.yaml` stack |
 | `/plan-initiative`, `/detail-feature` | opus | each command's own `model:` frontmatter |
 | `plan-reviewer` | fable | the agent definition |
 | A `routine` task | sonnet | `task-implementer`'s definition |
@@ -278,7 +278,7 @@ restart. A fresh start names its own branch, creates it from the source's head i
 its own (unless the checkout is already on that head), and writes the comment: the branch, and a
 table of the tasks with their status and commits. A restart takes the branch and what is done and
 left from the comment, checking each claim against git. The comment also records the hash of the body the work was last reconciled with: a different verified hash means the body was edited and re-queued, so the task table is rebuilt against the new body, and the existing work reviewed against it, before anything else runs. After the last task, and before the
-review, it rebases the branch onto the source if the source has moved, and runs every test suite
+review, it merges the source into the branch if the source has moved, and runs every test suite
 the repository defines.
 
 `implement-backlog-item` coordinates **from the main session**. Subagent nesting is allowed three
@@ -549,7 +549,8 @@ records where the item's commits start, not which pull request to build on.
 
 ## Where it ships, and the model it sets
 
-The flow is in the `default.yaml` stack. Extending that stack is all that is needed:
+The flow is in the `feature-flow.yaml` stack, which `default.yaml` extends. Extending `default.yaml` brings
+it; extending `feature-flow.yaml` brings the flow alone:
 
 ```yaml
 extends:

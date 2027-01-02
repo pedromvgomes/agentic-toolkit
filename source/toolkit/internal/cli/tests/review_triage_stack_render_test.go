@@ -275,7 +275,7 @@ func TestImplementBacklogItemOpensThePullRequestHoweverTheLocalReviewEnded(t *te
 
 	// A refused push, a failing suite and an unmet predecessor still stop.
 	stopping := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")), " ")
-	for _, want := range []string{"| 7 | a test suite fails again", "the remote refuses its `--force-with-lease` push", "| 3 |"} {
+	for _, want := range []string{"| 7 | a test suite fails again", "the remote refuses the push of the updated branch", "| 3 |"} {
 		if !strings.Contains(stopping, want) {
 			t.Errorf("stopping.md does not hold the stop %q", want)
 		}

@@ -116,7 +116,9 @@ the install fails:
   categories the schema defines and this repo currently ships none of; a workflow definition
   is validated through the hatua SDK and rendered by no adapter (ADR 0031). See
   [`docs/SCHEMA.md`](docs/SCHEMA.md) for the shape each category's files must take.
-- `.agentic-toolkit/catalog/stacks/` — shareable manifests consumer repos `extends:`: `default.yaml` (the feature flow,
+- `.agentic-toolkit/catalog/stacks/` — shareable manifests consumer repos `extends:`: `feature-flow.yaml` (the feature flow,
+  extending `memory.yaml`, with the `cloud-push-branches` instruction that permits a cloud session to push to the branches
+  the flow writes, and the sonnet default model; adoptable on its own), `default.yaml` (extending `feature-flow.yaml`,
   workflow-agnostic skills, the plan-approval instruction, the `caller-named-tools` instruction
   (questions, plans and the final report go through the tools `AGTK_ASK_TOOL` and
   `AGTK_FINISH_TOOL` name) and a session-start hook that runs

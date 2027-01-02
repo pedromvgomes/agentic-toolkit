@@ -1951,36 +1951,35 @@ func TestImplementBacklogItemReconcilesAChangedBody(t *testing.T) {
 	}
 }
 
-// Before the review the branch is rebased onto its source if the source moved,
-// and every test suite runs. The rebase rewrites commits the remote may hold,
-// so it is pushed only to the session's own branch, with a lease.
-func TestImplementBacklogItemRebasesAndRunsEverySuiteBeforeReview(t *testing.T) {
+// Before the review a source that moved is merged into the branch, which keeps
+// every pushed commit and needs no force push, and every test suite runs.
+func TestImplementBacklogItemMergesItsSourceAndRunsEverySuiteBeforeReview(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
 	seven := strings.Join(strings.Fields(section(t, item, "## 7 — Review the branch", "## 8 — Ship it")), " ")
-	rebaseText := flatReference(t, apply, "implement-backlog-item", "rebase.md")
-	rebase := strings.Index(seven, "### Bring the branch up to its source")
+	updateText := flatReference(t, apply, "implement-backlog-item", "update.md")
+	update := strings.Index(seven, "### Bring the branch up to its source")
 	suites := strings.Index(seven, "### Run every test suite")
 	review := strings.Index(seven, "### Review")
-	if rebase < 0 || suites < rebase || review < suites {
-		t.Fatalf("implement-backlog-item does not rebase, then run the suites, then review:\n%s", seven)
+	if update < 0 || suites < update || review < suites {
+		t.Fatalf("implement-backlog-item does not update the branch, then run the suites, then review:\n%s", seven)
 	}
 	for _, want := range []string{
-		`git rebase --onto "origin/$source" "$based" "$branch"`,
-		`git push --force-with-lease="$branch:$pushed" origin "$branch"`,
-		"Every commit id in the progress comment's table has changed.",
+		`git merge --no-edit "origin/$source"`,
+		`git push -u origin "$branch"`,
+		"every listed commit keeps its id",
 		"Run **every** test suite the repository defines",
 		"is never run, however the repository names it",
 		"A suite that did not run is not a suite that passed.",
 	} {
-		if !strings.Contains(seven+" "+rebaseText, want) {
+		if !strings.Contains(seven+" "+updateText, want) {
 			t.Errorf("implement-backlog-item's step 7 lacks %q", want)
 		}
 	}
 	stops := stopTable(t, apply)
 	for _, want := range []string{
-		"| 7 | the rebase onto the source needs a judgement",
+		"| 7 | bringing the branch up to its source, or the stacked move, needs a judgement",
 		"| 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here |",
 	} {
 		if !strings.Contains(stops, want) {
@@ -2058,7 +2057,7 @@ func TestImplementBacklogItemKnowsTheStackedRun(t *testing.T) {
 			t.Errorf("%q does not say that a stacked run differs there", at)
 		}
 	}
-	for _, name := range []string{"restart.md", "rebase.md", "pr-wait.md", "review.md"} {
+	for _, name := range []string{"restart.md", "update.md", "pr-wait.md", "review.md"} {
 		if !strings.Contains(flatReference(t, apply, "implement-backlog-item", name), "`references/stacked.md`") {
 			t.Errorf("%s does not point to the stacked run where its rule differs", name)
 		}
