@@ -3,7 +3,12 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
+
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // repliedThreadNode renders one thread with its replies, as the approval query
@@ -106,5 +111,52 @@ func TestSubmittedReviewsCarryTheirCommitAndBody(t *testing.T) {
 	}
 	if reviews[1].ByViewer {
 		t.Error("a review somebody else posted reads back as this installation's")
+	}
+}
+
+// Who approved is decided from a review's author, account type, state and time.
+// A person holding the App's bare slug as their login is told apart by the type
+// alone, and a token client never reads any of them as the viewer's.
+func TestSubmittedReviewsCarryTheirAuthorStateAndTime(t *testing.T) {
+	graphQL := query(`{"data":{"repository":{"pullRequest":{"reviews":{` +
+		`"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":[` +
+		`{"commit":{"oid":"abc"},"viewerDidAuthor":true,"state":"APPROVED","submittedAt":"2026-01-02T03:04:05Z","author":{"login":"reviewer","__typename":"Bot"}},` +
+		`{"commit":{"oid":"abc"},"state":"CHANGES_REQUESTED","submittedAt":"2026-01-02T03:05:05Z","author":{"login":"reviewer","__typename":"User"}},` +
+		`{"commit":{"oid":"abc"},"state":"DISMISSED","submittedAt":"2026-01-02T03:06:05Z","author":null},` +
+		`{"commit":{"oid":"abc"},"state":"PENDING","submittedAt":null,"author":{"login":"alice","__typename":"User"}}` +
+		`]}}}}}`)
+	rest := exchange{method: http.MethodGet, path: reviewsPath, status: 200, body: `[` +
+		`{"commit_id":"abc","state":"APPROVED","submitted_at":"2026-01-02T03:04:05Z","user":{"login":"reviewer[bot]","type":"Bot"}},` +
+		`{"commit_id":"abc","state":"CHANGES_REQUESTED","submitted_at":"2026-01-02T03:05:05Z","user":{"login":"reviewer","type":"User"}},` +
+		`{"commit_id":"abc","state":"DISMISSED","submitted_at":"2026-01-02T03:06:05Z","user":null},` +
+		`{"commit_id":"abc","state":"PENDING","user":{"login":"alice","type":"User"}}]`}
+
+	for name, tc := range map[string]struct {
+		exchanges []exchange
+		app       string
+	}{
+		"GraphQL": {[]exchange{graphQL}, "reviewer"},
+		"REST":    {[]exchange{blockedByProxy(), rest}, "reviewer[bot]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, net := readClient(t, tc.exchanges...)
+			got, err := c.ReadSubmittedReviews(context.Background(), 7)
+			if err != nil {
+				t.Fatalf("read the reviews: %v", err)
+			}
+			net.done()
+			want := []github.SubmittedReview{
+				{CommitSHA: "abc", Author: tc.app, Bot: true, State: "APPROVED", SubmittedAt: "2026-01-02T03:04:05Z"},
+				{CommitSHA: "abc", Author: "reviewer", State: "CHANGES_REQUESTED", SubmittedAt: "2026-01-02T03:05:05Z"},
+				{CommitSHA: "abc", State: "DISMISSED", SubmittedAt: "2026-01-02T03:06:05Z"},
+				{CommitSHA: "abc", Author: "alice", State: "PENDING"},
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("the reviews read as\n%+v\nwant\n%+v", got, want)
+			}
+			if sent := net.bodies[0]; !strings.Contains(sent, "state submittedAt author{login __typename}") {
+				t.Errorf("the query does not ask for the author, state and time: %s", sent)
+			}
+		})
 	}
 }

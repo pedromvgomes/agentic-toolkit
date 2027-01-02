@@ -8,7 +8,7 @@ GraphQL names a bot by its bare `<slug>` and REST by `<slug>[bot]`, and a user c
 
 ## Applies to
 
-Every comparison of a GitHub author or viewer login with an App's account under `source/toolkit/internal` and `source/agentic-toolkit`. Read the account type (`RootBot`, `LastBot`, `ThreadReply.Bot`, `CommentThread.Bot`, `Actor.Type`) beside the login; `github.SameLogin` alone does not tell the two apart. `ThreadComment` carries no type, only the REST login, so compare it with the full `<slug>[bot]`. The App's login a caller passes in, such as the one the ledger holds for `reviewanswers.ReadAnswer`, is compared the same way.
+Every comparison of a GitHub author or viewer login with an App's account under `source/toolkit/internal` and `source/agentic-toolkit`. Read the account type (`RootBot`, `LastBot`, `ThreadReply.Bot`, `CommentThread.Bot`, `SubmittedReview.Bot`, `Actor.Type`) beside the login; `github.SameLogin` alone does not tell the two apart. `ThreadComment` carries no type, only the REST login, so compare it with the full `<slug>[bot]`. The App's login a caller passes in, such as the one the ledger holds for `reviewanswers.ReadAnswer`, is compared the same way.
 
 ## Example
 
