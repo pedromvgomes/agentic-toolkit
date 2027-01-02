@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
@@ -170,7 +171,9 @@ func mergeSettings(root, tip, branch string) (*stack.MergeConfig, error) {
 }
 
 // pullRequestFiles is every path the pull request changes between where it left
-// base and head.
+// base and head, sorted. Branches merged into each other can have several merge
+// bases, and a path counts when it differs from any of them: one merge base alone
+// can hold the same file as head and hide a change to what base holds.
 func pullRequestFiles(root string, number int, base, head string) ([]string, error) {
 	if _, err := review.FetchPullRequest(root, number, head); err != nil {
 		return nil, err
@@ -179,13 +182,22 @@ func pullRequestFiles(root string, number int, base, head string) ([]string, err
 		return nil, err
 	}
 	repo := reviewgit.Repo{Dir: root}
-	// A shallow clone lacks the history the merge base is found in.
+	// A shallow clone lacks the history the merge bases are found in.
 	if err := repo.CompleteHistory(gitremote.DefaultRemote); err != nil {
 		return nil, err
 	}
-	mergeBase, err := review.MergeBase(root, base, head)
+	mergeBases, err := repo.Git("merge-base", "--all", base, head)
 	if err != nil {
 		return nil, fmt.Errorf("find where pull request %d left its base: %w", number, err)
 	}
-	return repo.ChangedBetween(mergeBase, head)
+	var files []string
+	for _, mergeBase := range strings.Fields(mergeBases) {
+		changed, err := repo.ChangedBetween(mergeBase, head)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, changed...)
+	}
+	slices.Sort(files)
+	return slices.Compact(files), nil
 }

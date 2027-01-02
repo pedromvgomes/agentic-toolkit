@@ -221,6 +221,47 @@ func TestPRAssessCountsTheCommitsARewoundBaseBranchDropped(t *testing.T) {
 	}
 }
 
+// main and the branch have each merged a commit of the other's, so they have two
+// merge bases, and the branch has the workflow as one of them has it. Merging it
+// can still undo the workflow main holds.
+func TestPRAssessCountsAChangeFromAnyOfSeveralMergeBases(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	const workflow = ".github/workflows/ci.yml"
+	// git merge-base prints the newest of several merge bases.
+	commit := func(date, message string) string {
+		t.Setenv("GIT_COMMITTER_DATE", date)
+		runGit(t, pr.work, "add", "-A")
+		runGit(t, pr.work, "commit", "-m", message)
+		return revParse(t, pr.work, "HEAD")
+	}
+	runGit(t, pr.work, "checkout", "main")
+	writeIn(t, pr.work, workflow, "on: push\n")
+	commit("2030-01-01T00:00:00Z", "workflow")
+	runGit(t, pr.work, "rebase", "main", "feat")
+	writeIn(t, pr.work, workflow, "on: pull_request\n")
+	changed := commit("2030-01-02T00:00:00Z", "change the workflow")
+	runGit(t, pr.work, "checkout", "main")
+	writeIn(t, pr.work, "app/other.sh", "other\n")
+	hiding := commit("2030-01-03T00:00:00Z", "main moves on")
+
+	t.Setenv("GIT_COMMITTER_DATE", "2030-01-04T00:00:00Z")
+	runGit(t, pr.work, "merge", "--no-edit", changed)
+	pr.base = revParse(t, pr.work, "HEAD")
+	runGit(t, pr.work, "checkout", "feat")
+	runGit(t, pr.work, "merge", "--no-edit", hiding)
+	writeIn(t, pr.work, workflow, "on: push\n")
+	pr.head = commit("2030-01-05T00:00:00Z", "put the workflow back")
+	runGit(t, pr.work, "push", "--force", "origin", "main", "feat", "feat:refs/pull/7/head")
+	if got := gitOut(t, pr.work, "merge-base", pr.base, pr.head); got != hiding {
+		t.Fatalf("git merge-base picks %s, want %s, the one that hides the change", got, hiding)
+	}
+
+	got := pr.rating(t)
+	if want := []string{"dangerous_path " + workflow}; got.Level != "high" || !slices.Equal(got.rules(), want) {
+		t.Errorf("level %s, reasons %q, want high with %q", got.Level, got.rules(), want)
+	}
+}
+
 func TestPRAssessDoesNotTakeAUserHoldingTheAppsSlugForTheReviewApp(t *testing.T) {
 	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
 	pr.reviewer, pr.reviewerType = "reviewer", "User"
