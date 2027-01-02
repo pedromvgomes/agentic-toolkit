@@ -386,16 +386,220 @@
       "path": "source/agentic-toolkit/github/replies.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "274f4e9e92e7188bbaae83a292aa9ec5f153d7ea",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/github/checks.go:219",
+        "source/agentic-toolkit/prwait/prwait.go:769-804"
+      ],
+      "finding": {
+        "category": "correctness",
+        "fingerprint": "6b729e491607",
+        "issue": "**AMBER \u2014 correctness**\n\nReadHead judges the head's workflow runs through current(), which decides that one run supersedes another by workflow id and event alone. Runs are listed by head SHA for the whole repository, so a run that belongs to another pull request or branch sharing that SHA can supersede this pull request's failed run. The failure is then dropped and `agtk pr assess` can print `low` for a pull request whose own CI is red, although ADR 0080 says any check that is not green forces `high`. An approval by the review App is still required.\n\n**Fails when:** Pull request 7 (feat -> main) has a failing `pull_request` run of the CI workflow, tested against its merge with main. Its author, who needs no write access when the head is a fork branch, opens pull request 8 from the same head commit against another base branch where CI passes. ReadWorkflowRuns queries `/actions/runs?head_sha=<sha>` and returns both runs with the same workflow_id and event `pull_request`. current() (prwait.go:779-804) keeps the newer green run and marks the check suite of 7's failed run superseded, so its failed check run is skipped. `agtk pr assess o/r#7` (prassess.go) gets an empty Failing list and, with an approval on the head, rates 7 `low`. The same happens for `push` runs on two branches at one commit.\n\nFor ReadHead, let a run supersede another only when both belong to the same pull request or head branch: read the run's `pull_requests`/`head_branch` into WorkflowRun and add it to the key. When that cannot be told, keep both runs so a failure stays visible.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 6b729e491607 -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "271ceadae294d2c0bb599caba658e217f4fbf823",
+        "roots": [
+          5120632967
+        ],
+        "severity": "AMBER",
+        "start_line": 77
+      },
+      "fingerprint": "6b729e491607",
+      "fix_files": [
+        "source/agentic-toolkit/github/checks.go",
+        "source/agentic-toolkit/github/pulls.go",
+        "source/agentic-toolkit/github/tests/checks_test.go",
+        "source/agentic-toolkit/github/tests/pulls_test.go",
+        "source/agentic-toolkit/prwait/head.go",
+        "source/agentic-toolkit/prwait/prwait.go",
+        "source/agentic-toolkit/prwait/tests/fake_test.go",
+        "source/agentic-toolkit/prwait/tests/head_test.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ca7bd74933371d92450f57bcb3e5fb9639c105e6",
+        "fingerprints": [
+          "24de74addba7"
+        ]
+      },
+      "line": 77,
+      "loses": "The checks floor: a red pull request rates low.",
+      "needs": [
+        {
+          "condition": "another pull request or branch has the same head commit with a newer passing run",
+          "line": "source/agentic-toolkit/github/checks.go:219"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:116",
+      "reason": "Another pull request's newer run hid this head's failed run.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAPullRequestIsReadWithTheRepositoryOfItsHead",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "c7a2c50d376917327c2ccb694acd0c5772c53348",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:129",
+        "source/toolkit/internal/reviewgit/reviewgit.go:106-108"
+      ],
+      "finding": {
+        "category": "performance",
+        "fingerprint": "bdbd28d3f7ee",
+        "issue": "**AMBER \u2014 performance**\n\nThe git network calls of `pr assess` have no deadline and do not receive the command's context. runPRAssess has ctx, but baseTip and pullRequestFiles take none, and the helpers they call run git with plain exec.Command. A remote that accepts the connection and goes silent holds the command for ever, with no rating and no exit code for the unattended caller it is meant for.\n\n**Fails when:** An unattended caller runs `agtk pr assess o/r#7`. The GitHub API reads succeed, then `git ls-remote` in baseTip or `git fetch` in FetchPullRequest or CompleteHistory connects to a remote or proxy that stops answering. reviewgit.Repo.Run uses exec.Command with no context (reviewgit.go:60), and its Network comment says a silent remote holds it. Cancelling the command's ctx does not stop the git child, so the process never returns the documented exit 1.\n\nPass ctx through baseTip and pullRequestFiles to git with exec.CommandContext and a bounded timeout, as gitremote.git already does.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 bdbd28d3f7ee -->\n",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prassess.go",
+        "reviewed_head": "271ceadae294d2c0bb599caba658e217f4fbf823",
+        "roots": [
+          5120632969
+        ],
+        "severity": "AMBER",
+        "start_line": 181
+      },
+      "fingerprint": "bdbd28d3f7ee",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_pr.go",
+        "source/toolkit/internal/cli/codereview_result_test.go",
+        "source/toolkit/internal/cli/prassess.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go",
+        "source/toolkit/internal/review/git.go",
+        "source/toolkit/internal/review/pr.go",
+        "source/toolkit/internal/review/tests/pr_test.go",
+        "source/toolkit/internal/reviewgit/reviewgit.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 181,
+      "loses": "An unattended caller waits for ever.",
+      "needs": [
+        {
+          "condition": "the remote goes silent",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:107"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:129",
+      "reason": "The git calls had no deadline.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestPRAssessStopsAGitThatNeverAnswersWhenInterrupted",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security",
+      "commit": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/riskassess/riskassess.go:136-160",
+        "docs/THREAT_MODEL.md:41-44"
+      ],
+      "finding": {
+        "category": "security",
+        "fingerprint": "f15d60eacbda",
+        "issue": "**AMBER \u2014 security**\n\nThe approval rule compares only the approved commit with the head, not the base the approval was given against. Retargeting a pull request keeps its head and its reviews, so an approval of a small diff against one branch is accepted for the much larger diff the pull request has against main. Commits the review App never read can then be rated `low`. The consumer guide warns about unmerged lower pull requests only for a stack, and this case is not in one.\n\n**Fails when:** An author pushes unreviewed commits to branch `b` and opens a pull request from `feat`, one harmless commit above `b`, with base `b`. The review App reviews the diff against `b` and approves the head. The author then edits the pull request's base to `main`. The head SHA is unchanged and the review still reads APPROVED for that commit. `agtk pr assess` runs after the edit, so its before/after retarget check (prassess.go:148) sees `main` both times. approvalProblem returns \"\", and if no changed file is on a dangerous path the rating is `low`, although the commits of `b` now landing on main were never reviewed.\n\nHave the approval count only when it was given for the current base: for example read the pull request's base-change events and refuse an approval submitted before the last one. If this is accepted, state it in ADR 0080 and the consumer guide beside the note on stacked pull requests.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 f15d60eacbda -->\n",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/riskassess/riskassess.go",
+        "reviewed_head": "271ceadae294d2c0bb599caba658e217f4fbf823",
+        "roots": [
+          5120632972
+        ],
+        "severity": "AMBER",
+        "start_line": 158
+      },
+      "fingerprint": "f15d60eacbda",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/CONSUMER-GUIDE.md",
+        "docs/adr/0080-a-pull-requests-facts-set-floors-under-its-risk-and-merge-stops-at-a-repos-maximum.md",
+        "source/agentic-toolkit/github/issues.go",
+        "source/agentic-toolkit/github/tests/base_change_test.go",
+        "source/toolkit/internal/cli/prassess.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go",
+        "source/toolkit/internal/riskassess/riskassess.go",
+        "source/toolkit/internal/riskassess/tests/riskassess_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 158,
+      "loses": "The approval floor: unreviewed commits rate low.",
+      "needs": [
+        {
+          "condition": "the base is changed after approval with no new commit",
+          "line": "source/toolkit/internal/cli/prassess.go:148"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/toolkit/internal/riskassess/riskassess.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:124",
+      "reason": "An approval survived a change of base.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheLatestBaseChangeIsTheLastOneByHandOrByGitHub",
+      "tracked": null
+    },
+    {
+      "category": "correctness:test-coverage",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "778cc06bd997",
+      "fix_files": [],
+      "line": 148,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 4,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reason": "A missing test is a test change, which the sweep does not make.",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "271ceadae294d2c0bb599caba658e217f4fbf823",
-    "pass": 4,
-    "review_base": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
-    "started": "2027-01-02T04:28:18Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
   "steps": [
@@ -453,6 +657,25 @@
       "head_before": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
       "pass": 3,
       "recorded": "2027-01-02T04:24:52Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "274f4e9e92e7188bbaae83a292aa9ec5f153d7ea",
+        "c7a2c50d376917327c2ccb694acd0c5772c53348",
+        "8cbd02580a92d97c4311b8d809fcfa468d0801ec"
+      ],
+      "fingerprints": [
+        "6b729e491607",
+        "bdbd28d3f7ee",
+        "f15d60eacbda"
+      ],
+      "head_after": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+      "head_before": "271ceadae294d2c0bb599caba658e217f4fbf823",
+      "pass": 4,
+      "recorded": "2027-01-02T04:52:44Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
