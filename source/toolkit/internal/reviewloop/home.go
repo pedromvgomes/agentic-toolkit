@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
@@ -63,7 +65,7 @@ func homeHere(git reviewgit.Repo, phase string) (h home, branch string, err erro
 // fileHome is a ledger kept in a file of this repository, whose writers take
 // turns by its lock.
 type fileHome struct {
-	git  history
+	git  reviewgit.Repo
 	path string
 	// at is the commit the phase is read as of, and HEAD when it is empty.
 	at string
@@ -192,7 +194,7 @@ func (s *sharedHome) read() (data []byte, lost string, err error) {
 }
 
 func (s *sharedHome) save(ledger obj) error {
-	body, err := stored(ledger)
+	body, err := reviewloop.Encode(ledger)
 	if err != nil {
 		return err
 	}
@@ -239,5 +241,5 @@ func setAside(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	return os.Rename(path, path+".lost-"+strings.ReplaceAll(now(), ":", ""))
+	return os.Rename(path, path+".lost-"+strings.ReplaceAll(reviewloop.Now(), ":", ""))
 }

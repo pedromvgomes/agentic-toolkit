@@ -3,7 +3,8 @@ package triagecheck
 import (
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 

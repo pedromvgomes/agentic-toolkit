@@ -44,9 +44,10 @@ programs import is a second module, `go.pedromvgomes.dev/agentic-toolkit`, in `s
 go get go.pedromvgomes.dev/agentic-toolkit
 ```
 
-Its `github` package reads pull requests and issues and writes labels with a token you supply, and its
-`backlog` package lists, verifies and moves backlog items. It reads no environment variable or file of
-its own.
+Its `github` package reads pull requests, issues and commits and writes labels with a token you supply,
+its `backlog` package lists, verifies and moves backlog items, and its `githubhistory` package reads
+what the review loop of a pull request does next from GitHub alone. It reads no environment variable or
+file of its own.
 
 ## What you get
 

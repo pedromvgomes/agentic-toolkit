@@ -3,10 +3,12 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -43,7 +45,9 @@ const (
 		"kept for.\n" +
 		"\n" +
 		"Exit status: 0 every answer was read, 1 something could not be read or\n" +
-		"written, or there is no ledger, 2 a usage error."
+		"written, or there is no ledger, 2 a usage error. A question waits while the\n" +
+		"access of a reply's author, newer than any answer, could not be read. That\n" +
+		"exits 1 with the answers to the other questions applied: run it again."
 	codeReviewAnswersPRUsage    = "pull request whose owner was asked"
 	codeReviewAnswersApplyUsage = "write each answer's effect to the ledger; without it, only say what would be written"
 )
@@ -88,23 +92,23 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 		return err
 	}
 	defer ledger.Release()
-	waiting, err := applyAnswers(ctx, env, ledger, asking, apply, read)
-	if err != nil || !apply {
-		return err
+	waiting, unread, err := applyAnswers(ctx, env, ledger, asking, apply, read)
+	if err == nil && apply {
+		if err = ledger.Save(); err != nil {
+			err = fmt.Errorf("no answer was applied: %w", err)
+		}
 	}
-	if err := ledger.Save(); err != nil {
-		return fmt.Errorf("no answer was applied: %w", err)
-	}
-	if waiting || len(ledger.Questions()) == 0 {
-		return nil
+	if err != nil || !apply || waiting || len(ledger.Questions()) == 0 {
+		return errors.Join(err, unread)
 	}
 	return unlabelNeedsHuman(ctx, env, read, seam)
 }
 
 // applyAnswers says what the thread of each question decides, records it in ledger,
-// and reports whether a question still waits. The caller saves the ledger when the
-// answers are to be applied.
-func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking reviewpost.Asking, apply bool, read unanchoredRead) (waiting bool, err error) {
+// and reports whether a question still waits. unread is the failed reads of a
+// permission that leave a question waiting. The caller saves the ledger when the
+// answers are to be applied, whatever unread holds.
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking reviewanswers.Asking, apply bool, read unanchoredRead) (waiting bool, unread, err error) {
 	before := ledger.Answers()
 	for _, a := range before {
 		fmt.Fprintf(env.Stdout, "already applied: %s %s, by %s: %s\n", questionName(a.Question, cmp.Or(a.Finding, a.Step)), a.Option, a.By, a.URL)
@@ -113,19 +117,27 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		if len(before) == 0 {
 			fmt.Fprintln(env.Stdout, "Nothing to apply: the loop waits for no answer on this pull request.")
 		}
-		return false, nil
+		return false, nil, nil
 	}
 	threads, err := read.reader.ReadCommentThreads(ctx, read.pr.Number)
 	if err != nil {
-		return waiting, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
+		return waiting, nil, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
 	}
 	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
 	// What was decided before an error is printed all the same.
-	decisions, waiting, err := reviewpost.DecideAnswers(ctx, ledger, asking, threads, read.reader)
+	decisions, waiting, err := reviewpost.DecideAnswers(ctx, ledger.Ledger, asking, threads, read.reader)
 	for _, d := range decisions {
 		printDecision(env, d, verb, read.pr.Number)
+		if !waiting {
+			continue
+		}
+		for _, r := range d.Refused {
+			if r.Unreadable != nil {
+				unread = errors.Join(unread, fmt.Errorf("%s: %s: %w", questionName(d.ID, d.Subject), r.Reason, r.Unreadable))
+			}
+		}
 	}
-	return waiting, err
+	return waiting, unread, err
 }
 
 // printDecision says what the thread of one question decides.
@@ -147,11 +159,11 @@ func printDecision(env *Env, d reviewpost.Decision, verb string, number int) {
 	}
 	how := ""
 	if d.Answer.How != "" {
-		how = " " + reviewpost.QuoteAnswer(d.Answer.How)
+		how = " " + reviewanswers.QuoteAnswer(d.Answer.How)
 	}
 	reply := d.Answer.Reply
 	fmt.Fprintf(env.Stdout, "%s: %s %s%s, by %s at %s: %s\n", verb, name, d.Answer.Option, how, reply.Author, reply.CreatedAt, reply.URL)
-	if d.Answer.Option == reviewpost.OptionStop {
+	if d.Answer.Option == reviewanswers.OptionStop {
 		fmt.Fprintf(env.Stdout, "The owner stops the loop. Its backlog item, if it has one, is to be labelled %s; the pull request stays open.\n", backlog.LabelFailed)
 	}
 }

@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"

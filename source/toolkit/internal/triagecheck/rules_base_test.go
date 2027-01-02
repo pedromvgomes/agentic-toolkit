@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	library "go.pedromvgomes.dev/agentic-toolkit/reviewloop"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
@@ -216,7 +218,7 @@ func TestARulesBaseDoesNotStandInForAMissingOriginBase(t *testing.T) {
 func TestARefusedRulesBaseIsEmpty(t *testing.T) {
 	r := newRepo(t)
 	c := &checker{git: reviewgit.Repo{Dir: r.dir}}
-	base, err := c.rulesBase(&reviewloop.Ledger{}, obj{"rules_base": "nope"}, reviewloop.OpenStep{})
+	base, err := c.rulesBase(&reviewloop.Ledger{Ledger: library.New(obj{}, nil)}, obj{"rules_base": "nope"}, reviewloop.OpenStep{})
 	if err == nil || base != "" {
 		t.Errorf("a rules base naming no commit = %q, %v; want none and a refusal", base, err)
 	}

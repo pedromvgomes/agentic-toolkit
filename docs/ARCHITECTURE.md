@@ -18,7 +18,8 @@ There are two Go modules. `source/toolkit/` is `agtk`; packages below are in its
 `source/agentic-toolkit/` is the library, `go.pedromvgomes.dev/agentic-toolkit`: the Factory's rules that
 `agtk` and the Factory's server share, public because no other module can import an `internal/` package.
 The library's `github` package is the access to GitHub (a transport, a client that
-reads and one that writes labels), and its `backlog` package lists, verifies and moves backlog items.
+reads and one that writes labels). Its other packages hold the rules: backlog items, the review loop's
+next step and owner questions, and the wait on a pull request.
 `agtk` may depend on the library, never the reverse. The two are versioned and released apart, and build
 together through the committed `go.work`. (ADR 0078)
 
@@ -46,12 +47,17 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
-| `reviewpost`, `reviewapprove` | post a review and approve as the App; `reviewpost` also decides what the review loop asks its owner and reads the answers | `githubapp`, library `github`, `reviewrun`; `reviewpost` also `reviewloop`, `ledgerdoc`; `reviewapprove` also `review`, `reviewpost` |
-| `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |
+| `reviewpost`, `reviewapprove` | post a review and the loop's owner questions, and approve, as the App; `reviewpost` also applies the owner's answers to the ledger | `githubapp`, library `github` and `reviewanswers`, `reviewrun`; `reviewpost` also library `reviewloop` and `posttext`; `reviewapprove` also `review` |
+| `reviewloop`, `triagecheck` | keep the review loop's ledger, and check each triage step before recording it | library `reviewloop` and `ledgerdoc`, `reviewgit`; `reviewloop` also `loopstate`, `termsafe`; `triagecheck` also `reviewloop`, `gitremote` |
+| `loopstate` | carries the `pr` phase's ledger to and from the `agtk-state` branch through git | `reviewgit`, library `reviewloop` (where the ledger is kept) |
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
 | `githubapp` | GitHub as the App | `identity`, library `github` |
 | `backlog` | label sync, `Closes` lines and stacking of backlog items | library `backlog`, result types of library `github` |
-| `prwait` | judges a pull request from what GitHub says | result types of library `github` |
+| library `reviewloop`, `ledgerdoc` | decide what a phase does next from its ledger and a `History` of its branch; the ledger's JSON layer | `reviewloop` on `ledgerdoc`; neither on `github` |
+| library `githubhistory` | that `History`, and a pull request's loop state, from GitHub alone, for the Factory's server (ADR 0079) | library `github`, `reviewloop`, `ledgerdoc` |
+| library `reviewanswers` | what the loop asks its owner, and whose reply counts | library `github`, `reviewloop`, `ledgerdoc`, `posttext` |
+| library `posttext` | makes text somebody else wrote safe to quote | nothing internal |
+| library `prwait` | judges a pull request from what GitHub says | result types of library `github`, library `reviewloop` |
 | `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
 | `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp`; `monitor` also `provider` (the version of Claude Code) |
 | `sessioninit` | gives a session its id and resolves what its registration says | `sessionreg` (the registration body), `usageidentity` |
@@ -69,6 +75,11 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   starts no program and prints nothing; its caller gives it its access to GitHub. (ADR 0078,
   `TestTheLibraryReadsStartsAndPrintsNothing`, which judges the library's own files, not its
   dependencies)
+- **Invariant:** from the library's `github`, `prwait`, `githubhistory` and `reviewanswers` name only what
+  their reads take and return, none of which posts or writes, and `reviewloop`, `ledgerdoc` and `posttext`
+  cannot reach it at all. (`TestThePRWaitNamesNothingFromTheClientPackageButReadResults`,
+  `TestTheGitHubHistoryNamesNothingFromTheClientPackageButReads`,
+  `TestTheReviewAnswersNameNothingFromTheClientPackageButReadResults`)
 - **Invariant:** only `curator` and `reviewrun` start a model. Every other command works with no model
   provider installed. (ADR 0002, `TestADriverIsConstructedOnlyWhereAModelIsInvoked`)
 - **Invariant:** a package that starts a model cannot import `githubapp` or the library's `github`. A

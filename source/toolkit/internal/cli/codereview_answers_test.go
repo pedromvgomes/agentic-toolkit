@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -295,6 +300,39 @@ func TestAnAnswerTheQuestionDoesNotOfferHidesTheOlderOne(t *testing.T) {
 	a.wantUntouched("a newer answer not offered", a.apply())
 }
 
+// failsFirst answers 502 to the first request for path, and passes every other on.
+type failsFirst struct {
+	asked
+	path   string
+	failed *bool
+}
+
+func (f failsFirst) Do(req *http.Request) (*http.Response, error) {
+	if !*f.failed && strings.HasSuffix(req.URL.Path, f.path) {
+		*f.failed = true
+		return &http.Response{StatusCode: http.StatusBadGateway, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
+	}
+	return f.asked.Do(req)
+}
+
+// An older answer is one its writer replaced, so a read that fails for the newer
+// reply does not let a second read count the older. The command fails, so its
+// caller runs it again.
+func TestAWithdrawnAnswerIsNotAppliedWhenAPermissionReadFails(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, askedInjection)
+	a.reply("owner", "agtk: cleared", 1)
+	a.reply("owner", "agtk: stop", 2)
+	seam := a.seam()
+	failed := false
+	seam.doer = failsFirst{a, "/collaborators/owner/permission", &failed}
+	out, err := a.answersWith(true, seam)
+	if err == nil || !strings.Contains(err.Error(), a.id) || !failed || !strings.Contains(out, "no answer yet: "+a.id) {
+		t.Errorf("failed %v, %v:\n%s", failed, err, out)
+	}
+	a.wantUntouched("a failed permission read", out)
+}
+
 func TestATokenAloneAppliesAnAnswer(t *testing.T) {
 	t.Parallel()
 	a := askedBug(t)
@@ -509,24 +547,88 @@ func TestAnswersSaysWhatFailed(t *testing.T) {
 	}
 }
 
-// A reply whose author's access GitHub does not give is listed. It is no answer, and
-// neither hides an older one nor fails the command.
-func TestAReplyThatCannotBeConfirmedIsListedAndBlocksNothing(t *testing.T) {
+// A reply whose author's access GitHub does not give is listed, and may be the
+// owner's newest decision. Its question waits and the command fails until that access
+// is read or a newer reply decides.
+func TestAReplyThatCannotBeConfirmedKeepsItsQuestionWaiting(t *testing.T) {
 	t.Parallel()
 	a := askedBug(t)
 	a.unreadable = map[string]bool{"agent": true}
-	a.reply("agent", "agtk: stop", 1)
+	a.reply("owner", "agtk: defer", 1)
+	a.reply("agent", "agtk: stop", 2)
 	const listed = "whether agent can push to the repository could not be read: https://github.test/c/agent-"
-	if out := a.apply(); !strings.Contains(out, listed+"1") || !strings.Contains(out, "no answer yet: "+a.id) {
-		t.Errorf("answers says:\n%s", out)
+	for _, apply := range []bool{false, true} {
+		out, err := a.answersWith(apply, a.seam())
+		if err == nil || !strings.Contains(err.Error(), a.id) || !strings.Contains(out, listed+"2") || !strings.Contains(out, "no answer yet: "+a.id) {
+			t.Errorf("apply %v: answers says %v:\n%s", apply, err, out)
+		}
 	}
 	a.wantUntouched("an unconfirmed reply", "")
-	a.reply("owner", "agtk: defer", 2)
-	a.reply("agent", "agtk: stop", 3)
+	a.unreadable = nil
 	out := a.apply()
-	if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "defer" || !strings.Contains(out, listed+"3") {
-		t.Errorf("applied %+v:\n%s", answers, out)
+	if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "stop" || answers[0].By != "agent" {
+		t.Errorf("once the access is read, applied %+v:\n%s", answers, out)
 	}
+
+	b := askedBug(t)
+	b.unreadable = map[string]bool{"agent": true}
+	b.reply("agent", "agtk: stop", 1)
+	b.reply("owner", "agtk: defer", 2)
+	out = b.apply()
+	if _, answers := b.phase(); len(answers) != 1 || answers[0].Option != "defer" {
+		t.Errorf("a newer answer applied %+v:\n%s", answers, out)
+	}
+}
+
+// A question that cannot be judged does not hold back the answer to another.
+func TestAnAnswerIsAppliedBesideAReplyThatCannotBeConfirmed(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.unreadable = map[string]bool{"agent": true}
+	a.threads[1].replies = []askReply{{who: "owner", body: "agtk: defer", minute: 1}}
+	a.threads[2].replies = []askReply{{who: "agent", body: "agtk: defer", minute: 2}}
+	out, err := a.answersWith(true, a.seam())
+	if err == nil || !strings.Contains(err.Error(), a.questions()[1].ID) {
+		t.Errorf("answers gave %v:\n%s", err, out)
+	}
+	if _, answers := a.phase(); len(answers) != 1 || answers[0].Question != a.id || len(a.posts) != 0 {
+		t.Errorf("applied %+v and wrote %v:\n%s", answers, a.posts, out)
+	}
+}
+
+// A ledger that is not saved does not hide the access that could not be read, which
+// fails the next run as well.
+func TestALedgerThatIsNotSavedStillReportsTheUnreadAccess(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.unreadable = map[string]bool{"agent": true}
+	a.threads[1].replies = []askReply{{who: "owner", body: "agtk: defer", minute: 1}}
+	a.threads[2].replies = []askReply{{who: "agent", body: "agtk: defer", minute: 2}}
+	store := loopstate.Open(reviewgit.Repo{Dir: a.p.otherMachine()})
+	a.after = func(call string) {
+		if call != "GET /pulls/7/comments" {
+			return
+		}
+		a.after = nil
+		data, _, err := store.Read("feature/x")
+		if err == nil {
+			err = store.Write("feature/x", append(data, '\n'))
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	out, err := a.answersWith(true, a.seam())
+	if err == nil || !strings.Contains(err.Error(), "no answer was applied: ") || !strings.Contains(err.Error(), "whether agent can push") {
+		t.Errorf("answers gave %v:\n%s", err, out)
+	}
+	a.wantUntouched("a ledger that is not saved", out)
 }
 
 // Anybody can talk on a public pull request, so an answer may be far down its

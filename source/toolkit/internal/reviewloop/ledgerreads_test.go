@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
 )
 
 // wantNoLedgerAndNothingLost fails unless Load returned no ledger, an empty
@@ -129,7 +130,7 @@ func TestContinuableRefusesAnOpenStepAReviewCannotRunIn(t *testing.T) {
 		}
 	})
 	t.Run("a pass opened by loop run that HEAD moved past", func(t *testing.T) {
-		continued, err := continuable("local", obj{"step": "pass", "head": start, openedByKey: openedByRun}, moved)
+		continued, err := continuable("local", obj{"step": "pass", "head": start, reviewloop.OpenedByKey: reviewloop.OpenedByRun}, moved)
 		if !continued || err != nil {
 			t.Errorf("continuable = %v, %v; want true and no error", continued, err)
 		}

@@ -38,8 +38,9 @@ func walkShippedGo(repo string, fn filepath.WalkFunc) error {
 // imported. Adding one is a deliberate edit, and one holding functions that read
 // or print needs them listed in libraryBannedCalls.
 var libraryAllowedImports = []string{
-	"bytes", "context", "crypto/sha256", "encoding/hex", "encoding/json", "errors", "fmt", "io", "io/fs", "maps",
-	"net/http", "net/url", "path", "path/filepath", "regexp", "slices", "sort", "strconv", "strings", "time",
+	"bytes", "cmp", "context", "crypto/rand", "crypto/sha256", "encoding/hex", "encoding/json", "errors", "fmt", "io", "io/fs", "maps",
+	"math", "net/http", "net/url", "path", "path/filepath", "regexp", "slices", "sort", "strconv", "strings", "time",
+	"unicode", "unicode/utf16", "unicode/utf8",
 }
 
 // libraryBannedCalls are the names in allowed packages that print, or read the

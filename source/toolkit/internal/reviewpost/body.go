@@ -473,26 +473,6 @@ func writeGood(b *strings.Builder, good []string, c caps) {
 	writeOmitted(b, len(good)-c.list, "entry")
 }
 
-// clip cuts s to n characters, marking the cut. A negative n keeps s whole and
-// zero cuts s to nothing, which an empty s already is.
-// Cut after prose, which leaves nothing a cut could reopen as an HTML comment.
-//
-// A cut field is also put on one line with no backtick and no `<`: a cut can
-// fall inside a code fence or an HTML element the field opened, and one left
-// open swallows or mis-renders everything after it in the body.
-func clip(s string, n int) string {
-	if n < 0 {
-		return s
-	}
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	cut := strings.Join(strings.Fields(string(r[:n])), " ")
-	cut = strings.ReplaceAll(strings.ReplaceAll(cut, "`", "'"), "<", "&lt;")
-	return cut + "…"
-}
-
 // writeOmitted says how many entries of a capped list the body leaves out,
 // and where they are.
 func writeOmitted(b *strings.Builder, omitted int, what string) {
