@@ -835,9 +835,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:check-bypass",
+      "check_reason": "The cause is in code this change adds (ReadHead and the checks rule), so the fix belongs here; choosing where the required check names come from is the owner's call, not a ground for deferral.",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "docs/adr/0080-a-pull-requests-facts-set-floors-under-its-risk-and-merge-stops-at-a-repos-maximum.md:32"
@@ -874,7 +875,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 5,
       "path": "source/agentic-toolkit/prwait/head.go",
       "reachable_by": "source/toolkit/internal/cli/prassess.go:121",
@@ -886,13 +887,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "2a858952a2f9f946ac3fa79aaca48fafa2d4c921",
-    "pass": 5,
-    "review_base": null,
-    "started": "2027-01-02T05:12:15Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
   "steps": [
@@ -991,6 +986,21 @@
       "recorded": "2027-01-02T05:12:08Z",
       "step": "pass",
       "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "980c50b5d8a5"
+      ],
+      "head_after": "2a858952a2f9f946ac3fa79aaca48fafa2d4c921",
+      "head_before": "2a858952a2f9f946ac3fa79aaca48fafa2d4c921",
+      "pass": 5,
+      "recorded": "2027-01-02T05:13:06Z",
+      "step": "check",
+      "unfixed": [
+        "980c50b5d8a5"
+      ],
       "warnings": []
     }
   ],
