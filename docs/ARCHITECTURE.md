@@ -81,7 +81,7 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   cannot reach it at all. (`TestThePRWaitNamesNothingFromTheClientPackageButReadResults`,
   `TestTheGitHubHistoryNamesNothingFromTheClientPackageButReads`,
   `TestTheReviewAnswersNameNothingFromTheClientPackageButReadResults`)
-- **Invariant:** only `curator` and `reviewrun` start a model. Every other command works with no model
+- **Invariant:** only `curator` and `reviewrun` start a model. Every other command, `pr assess` apart, works with no model
   provider installed. (ADR 0002, `TestADriverIsConstructedOnlyWhereAModelIsInvoked`)
 - **Invariant:** a package that starts a model cannot import `githubapp` or the library's `github`. A
   model proposes and `agtk` posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)
