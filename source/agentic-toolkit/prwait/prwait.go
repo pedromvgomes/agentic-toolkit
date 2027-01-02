@@ -538,7 +538,8 @@ func (s *State) take(poll polled, now time.Time, opts Options) Verdict {
 	s.Failures = 0
 	s.Result.Err = nil
 	lyditeApp := cmp.Or(opts.LyditeApp, DefaultLyditeApp)
-	j := judge(poll, s.Result.Viewer, byWorkflowAndEvent, func(t github.ReviewThread) bool { return lyditeThread(t, lyditeApp) }, opts)
+	runs, bare := current(poll.runs, poll.workflows)
+	j := judge(poll, runs, bare, s.Result.Viewer, func(t github.ReviewThread) bool { return lyditeThread(t, lyditeApp) }, opts)
 	s.Result.Failing, s.Result.Pending, s.Result.WaitingThreads, s.Result.ReferralPending = j.failing, j.pending, j.waiting, j.referral
 	s.Result.AnsweredUnresolved, s.Result.Questions = j.answered, j.questions
 	if j.lyditeRunning {
@@ -658,11 +659,10 @@ type judgement struct {
 // passingConclusions are the check run conclusions a clean head may carry.
 var passingConclusions = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-// judge reads one poll. A workflow run supersedes the older ones keyOf gives its
-// key. A thread lyditeOwn accepts is neither waiting nor answered.
-func judge(p polled, viewer string, keyOf func(github.WorkflowRun) workflowKey, lyditeOwn func(github.ReviewThread) bool, opts Options) judgement {
+// judge reads one poll. runs and bare are the check runs and workflow runs of p to
+// judge. A thread lyditeOwn accepts is neither waiting nor answered.
+func judge(p polled, runs []github.CheckRun, bare []github.WorkflowRun, viewer string, lyditeOwn func(github.ReviewThread) bool, opts Options) judgement {
 	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}, questions: []Thread{}}
-	runs, bare := current(p.runs, p.workflows, keyOf)
 	for _, run := range runs {
 		url := run.HTMLURL
 		if url == "" {
@@ -784,10 +784,10 @@ func byWorkflowAndEvent(w github.WorkflowRun) workflowKey {
 // order GitHub listed them. bare is the newest runs whose suite holds no
 // check run on the head, in the order GitHub listed them; each is judged in
 // place of the check runs it has not created.
-func current(runs []github.CheckRun, workflows []github.WorkflowRun, keyOf func(github.WorkflowRun) workflowKey) (kept []github.CheckRun, bare []github.WorkflowRun) {
+func current(runs []github.CheckRun, workflows []github.WorkflowRun) (kept []github.CheckRun, bare []github.WorkflowRun) {
 	newest := map[workflowKey]github.WorkflowRun{}
 	for _, w := range workflows {
-		key := keyOf(w)
+		key := byWorkflowAndEvent(w)
 		if held, ok := newest[key]; !ok || newer(w, held) {
 			newest[key] = w
 		}
@@ -813,7 +813,7 @@ func current(runs []github.CheckRun, workflows []github.WorkflowRun, keyOf func(
 	}
 	bare = []github.WorkflowRun{}
 	for _, w := range workflows {
-		if newest[keyOf(w)].ID == w.ID && !holding[w.CheckSuiteID] {
+		if newest[byWorkflowAndEvent(w)].ID == w.ID && !holding[w.CheckSuiteID] {
 			bare = append(bare, w)
 		}
 	}

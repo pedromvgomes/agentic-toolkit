@@ -48,12 +48,9 @@ type HeadReader interface {
 // every failed read. That includes workflow runs GitHub forbids the token, which a
 // poll does without: a queued run with no check runs yet would go unseen.
 //
-// A wholly skipped workflow run ran nothing, so for this reading it supersedes
-// nothing: the newest run of its workflow and event that is not skipped is judged.
-//
-// GitHub lists the workflow runs of a commit for the whole repository, so a run
-// supersedes another only when both are known to be this pull request's: see
-// ownRuns. Every other run on the head is judged as it is.
+// A workflow run does not say which of its jobs ran, so a newer one hides an older
+// one's check runs name by name, and only when both runs are known to be this pull
+// request's: see standing and ownRuns. Every other check run is judged as it is.
 func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp string) (HeadReading, error) {
 	pr, err := reader.ReadPullRequest(ctx, number)
 	if err != nil {
@@ -66,7 +63,6 @@ func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp stri
 	if p.workflows, err = reader.ReadWorkflowRuns(ctx, pr.HeadSHA); err != nil {
 		return HeadReading{}, fmt.Errorf("read the GitHub Actions workflow runs on %s: %w", pr.HeadSHA, err)
 	}
-	p.workflows = slices.DeleteFunc(p.workflows, func(w github.WorkflowRun) bool { return w.Conclusion == "skipped" })
 	// Listed after the runs, so a pull request opened between the two reads is seen.
 	sole := false
 	if pr.HeadOwner != "" {
@@ -76,7 +72,6 @@ func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp stri
 		}
 		sole = slices.Equal(at, []int{number})
 	}
-	keyOf := ownRuns(pr, sole)
 	if p.runs, err = reader.ReadCheckRuns(ctx, pr.HeadSHA); err != nil {
 		return HeadReading{}, fmt.Errorf("read the check runs on %s: %w", pr.HeadSHA, err)
 	}
@@ -98,10 +93,10 @@ func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp stri
 	}
 	// An empty viewer answers no thread, so every unresolved one is waiting.
 	app := cmp.Or(lyditeApp, DefaultLyditeApp)
-	j := judge(p, "", keyOf, func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
+	runs, bare := standing(p.runs, p.workflows, ownRuns(pr, sole))
+	j := judge(p, runs, bare, "", func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
 	// A skipped check run and lydite/referral, which asks a person, run nothing, so
 	// they leave the head bare. A check run with no conclusion yet counts.
-	runs, bare := current(p.runs, p.workflows, keyOf)
 	other := func(s github.CommitStatus) bool { return s.Context != referralContext }
 	ran := func(r github.CheckRun) bool { return r.Conclusion != "skipped" }
 	if !j.empty && !slices.ContainsFunc(runs, ran) && len(bare) == 0 && !slices.ContainsFunc(p.statuses.Statuses, other) {
@@ -113,8 +108,39 @@ func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp stri
 	}, nil
 }
 
-// ownRuns is the key that lets a run supersede another only when both are for the
-// head branch of pr. A run names its branch and not its pull request, so unless
+// standing is the check runs and bare workflow runs a reading judges, in the order
+// GitHub listed them. A check run is left out only when a newer workflow run with the
+// same key holds one of the same name that is not skipped, still running or not.
+// bare is every workflow run that holds no check run on the head and is not skipped.
+//
+// Known limit: a cancelled check with no same-named successor fails the head until a re-run or a new commit.
+func standing(runs []github.CheckRun, workflows []github.WorkflowRun, keyOf func(github.WorkflowRun) workflowKey) (kept []github.CheckRun, bare []github.WorkflowRun) {
+	bySuite := map[int64]github.WorkflowRun{}
+	for _, w := range workflows {
+		bySuite[w.CheckSuiteID] = w
+	}
+	holding := map[int64]bool{}
+	for _, run := range runs {
+		holding[run.CheckSuiteID] = true
+		w, known := bySuite[run.CheckSuiteID]
+		replaced := known && slices.ContainsFunc(runs, func(other github.CheckRun) bool {
+			by, known := bySuite[other.CheckSuiteID]
+			return known && other.Name == run.Name && other.Conclusion != "skipped" && keyOf(by) == keyOf(w) && newer(by, w)
+		})
+		if !replaced {
+			kept = append(kept, run)
+		}
+	}
+	for _, w := range workflows {
+		if !holding[w.CheckSuiteID] && w.Conclusion != "skipped" {
+			bare = append(bare, w)
+		}
+	}
+	return kept, bare
+}
+
+// ownRuns is the key that lets a run's check runs hide another's only when both
+// runs are for the head branch of pr. A run names its branch and not its pull request, so unless
 // sole says pr is the only one from that branch at its head, a run a pull request
 // event triggered stands alone too. A push is the branch's, whoever shares it.
 func ownRuns(pr github.PullRequest, sole bool) func(github.WorkflowRun) workflowKey {

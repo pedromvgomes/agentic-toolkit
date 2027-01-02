@@ -43,7 +43,7 @@ func TestAReadingNamesWhatIsNotGreenOnTheHead(t *testing.T) {
 			workflowRun(3, 8, 300, "pull_request", 5, "queued", ""),
 		},
 		runs: []github.CheckRun{
-			inSuite(100, "superseded", "completed", "cancelled"),
+			inSuite(100, "test", "completed", "cancelled"),
 			inSuite(200, "test", "completed", "failure"),
 			inSuite(200, "build", "completed", "success"),
 			inSuite(200, "lint", "in_progress", ""),
@@ -70,7 +70,7 @@ func from(repo, branch string, w github.WorkflowRun) github.WorkflowRun {
 }
 
 // GitHub lists the runs of every branch and pull request at the head commit, so a
-// newer green run hides a failed one only when both are this pull request's.
+// newer run's green check hides a failed one only when both are this pull request's.
 func TestAReadingLetsOnlyThisPullRequestsRunsSupersedeEachOther(t *testing.T) {
 	gone := open(headA)
 	gone.HeadRepo, gone.HeadOwner = "", ""
@@ -118,12 +118,71 @@ func TestAReadingLetsOnlyThisPullRequestsRunsSupersedeEachOther(t *testing.T) {
 	}
 }
 
+// A run does not say which jobs it ran, so each check is hidden only by a newer one
+// of its own name that ran.
+func TestAReadingHidesACheckOnlyBehindANewerOneOfItsNameThatRan(t *testing.T) {
+	first := from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "failure"))
+	second := from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "completed", "success"))
+	third := from("o/r", "feat", workflowRun(3, 9, 300, "pull_request", 6, "completed", "skipped"))
+	running := from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "in_progress", ""))
+	for name, tc := range map[string]struct {
+		workflows        []github.WorkflowRun
+		runs             []github.CheckRun
+		failing, pending []string
+	}{
+		"the newer run skipped the job and ran another": {
+			[]github.WorkflowRun{first, second},
+			[]github.CheckRun{
+				inSuite(100, "test", "completed", "failure"),
+				inSuite(200, "test", "completed", "skipped"), inSuite(200, "title", "completed", "success"),
+			},
+			[]string{"check-run test failure"}, []string{},
+		},
+		"the newer run passed the job": {
+			[]github.WorkflowRun{first, second},
+			[]github.CheckRun{inSuite(100, "title", "completed", "failure"), inSuite(200, "title", "completed", "success")},
+			[]string{}, []string{},
+		},
+		"a run between passed the job and the newest skipped it": {
+			[]github.WorkflowRun{third, second, from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "cancelled"))},
+			[]github.CheckRun{
+				inSuite(300, "test", "completed", "skipped"), inSuite(200, "test", "completed", "success"),
+				inSuite(100, "test", "completed", "cancelled"),
+			},
+			[]string{}, []string{},
+		},
+		"the newer run is still on the job": {
+			[]github.WorkflowRun{first, running},
+			[]github.CheckRun{inSuite(100, "test", "completed", "failure"), inSuite(200, "test", "in_progress", "")},
+			[]string{}, []string{"check-run test in_progress"},
+		},
+		"a newer run without check runs hides nothing": {
+			[]github.WorkflowRun{first, running, third},
+			[]github.CheckRun{inSuite(100, "test", "completed", "failure")},
+			[]string{"check-run test failure"}, []string{"workflow-run CI in_progress"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &fakeReader{states: []state{{pr: open(headA), workflows: tc.workflows, runs: tc.runs}}}
+			got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			expect(t, "failing", names(got.Failing), tc.failing)
+			expect(t, "pending", names(got.Pending), tc.pending)
+			if got.NoChecks {
+				t.Error("NoChecks = true, want the head to have checks")
+			}
+		})
+	}
+}
+
 func TestAReadingNamesAFailureANewerSkippedRunDoesNotHide(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
 		workflows: []github.WorkflowRun{
-			workflowRun(1, 9, 100, "pull_request", 4, "completed", "failure"),
-			workflowRun(2, 9, 200, "pull_request", 5, "completed", "skipped"),
+			from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "failure")),
+			from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "completed", "skipped")),
 		},
 		runs: []github.CheckRun{
 			inSuite(100, "test", "completed", "failure"),
@@ -141,8 +200,8 @@ func TestAReadingOfAGreenRunUnderANewerSkippedOneIsGreen(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
 		workflows: []github.WorkflowRun{
-			workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"),
-			workflowRun(2, 9, 200, "pull_request", 5, "completed", "skipped"),
+			from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "success")),
+			from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "completed", "skipped")),
 		},
 		runs: []github.CheckRun{
 			inSuite(100, "test", "completed", "success"),
@@ -206,9 +265,10 @@ func TestAReadingOfAHeadWithOnlyAReferralHasNoChecks(t *testing.T) {
 func TestAReadingOfAHeadWithOnlySkippedChecksHasNoChecks(t *testing.T) {
 	for _, statuses := range [][]github.CommitStatus{nil, {status("lydite/referral", "pending")}} {
 		reader := &fakeReader{states: []state{{
-			pr:       open(headA),
-			runs:     []github.CheckRun{run("build", "completed", "skipped"), run("test", "completed", "skipped")},
-			statuses: statuses,
+			pr:        open(headA),
+			workflows: []github.WorkflowRun{workflowRun(1, 9, 100, "pull_request", 4, "completed", "skipped")},
+			runs:      []github.CheckRun{run("build", "completed", "skipped"), run("test", "completed", "skipped")},
+			statuses:  statuses,
 		}}}
 		got, err := prwait.ReadHead(context.Background(), reader, 7, "")
 		if err != nil || !got.NoChecks {

@@ -876,7 +876,7 @@ The level is `high` when any of these holds, and `low` otherwise:
 |---|---|
 | `merge_block` | the branch has no manifest, or no `merge:` block |
 | `approval` | the latest deciding review of the review App is not an approval of the head, or was not submitted after the base branch was last changed, by hand or by GitHub, or force-pushed |
-| `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` and skipped checks alone are none) |
+| `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` and skipped checks alone are none). A check of an older run of a workflow is left out only when a newer run of it for the pull request has a check of the same name that is not skipped |
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
 
