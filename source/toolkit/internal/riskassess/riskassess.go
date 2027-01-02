@@ -106,7 +106,7 @@ func Assess(f Facts) Assessment {
 	}
 	if f.Head.NoChecks {
 		// Pending holds only a placeholder here.
-		high(RuleChecks, "no check is registered on the head")
+		high(RuleChecks, "no check ran on the head")
 	} else {
 		for _, item := range f.Head.Pending {
 			high(RuleChecks, fmt.Sprintf("%s %s is %s", item.Kind, item.Name, item.State))

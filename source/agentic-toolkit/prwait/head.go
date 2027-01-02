@@ -19,8 +19,8 @@ type HeadReading struct {
 	// so a bare head never has two empty lists.
 	Failing []Item
 	Pending []Item
-	// NoChecks reports that no check run, workflow run or status other than
-	// lydite/referral is registered on the head.
+	// NoChecks reports that the head has no check run that is not skipped, no
+	// workflow run without check runs and no status other than lydite/referral.
 	NoChecks bool
 	// ReferralPending reports that lydite/referral is pending.
 	ReferralPending bool
@@ -75,10 +75,12 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 	// An empty viewer answers no thread, so every unresolved one is waiting.
 	app := cmp.Or(lyditeApp, DefaultLyditeApp)
 	j := judge(p, "", func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
-	// lydite/referral asks a person and runs nothing, so alone it leaves the head bare.
+	// A skipped check run and lydite/referral, which asks a person, run nothing, so
+	// they leave the head bare. A check run with no conclusion yet counts.
 	runs, bare := current(p.runs, p.workflows)
 	other := func(s github.CommitStatus) bool { return s.Context != referralContext }
-	if !j.empty && len(runs) == 0 && len(bare) == 0 && !slices.ContainsFunc(p.statuses.Statuses, other) {
+	ran := func(r github.CheckRun) bool { return r.Conclusion != "skipped" }
+	if !j.empty && !slices.ContainsFunc(runs, ran) && len(bare) == 0 && !slices.ContainsFunc(p.statuses.Statuses, other) {
 		j.markEmpty()
 	}
 	return HeadReading{

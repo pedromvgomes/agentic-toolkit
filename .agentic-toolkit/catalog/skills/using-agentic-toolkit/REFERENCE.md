@@ -579,7 +579,7 @@ argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with 
 rates `high`.
 
 The level is `high` when a check is not green or there is none (`lydite/referral`
-alone is none), a thread is unresolved, the review App
+and skipped checks alone are none), a thread is unresolved, the review App
 has not approved the head, a dangerous path changed, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 

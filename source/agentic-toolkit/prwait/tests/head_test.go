@@ -148,6 +148,35 @@ func TestAReadingOfAHeadWithOnlyAReferralHasNoChecks(t *testing.T) {
 	}
 }
 
+func TestAReadingOfAHeadWithOnlySkippedChecksHasNoChecks(t *testing.T) {
+	for _, statuses := range [][]github.CommitStatus{nil, {status("lydite/referral", "pending")}} {
+		reader := &fakeReader{states: []state{{
+			pr:       open(headA),
+			runs:     []github.CheckRun{run("build", "completed", "skipped"), run("test", "completed", "skipped")},
+			statuses: statuses,
+		}}}
+		got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+		if err != nil || !got.NoChecks {
+			t.Fatalf("%d statuses: read %+v, %v; want no checks", len(statuses), got, err)
+		}
+		expect(t, "failing", names(got.Failing), []string{})
+		expect(t, "pending", names(got.Pending), []string{"none no checks registered on the head pending"})
+	}
+}
+
+func TestAReadingOfASkippedCheckBesideASuccessfulOneIsGreen(t *testing.T) {
+	reader := &fakeReader{states: []state{{
+		pr:   open(headA),
+		runs: []github.CheckRun{run("docs", "completed", "skipped"), run("build", "completed", "success")},
+	}}}
+	got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+	if err != nil || got.NoChecks {
+		t.Fatalf("read %+v, %v; want the head to have checks", got, err)
+	}
+	expect(t, "failing", names(got.Failing), []string{})
+	expect(t, "pending", names(got.Pending), []string{})
+}
+
 func TestAReadingCountsEveryUnresolvedThreadButLyditesOwn(t *testing.T) {
 	userNamedLydite := mutantThread("lydite")
 	userNamedLydite.Path = "user.go"

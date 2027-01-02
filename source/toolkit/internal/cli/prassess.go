@@ -24,10 +24,11 @@ const (
 		"JSON object. No model runs and nothing is written to GitHub.\n" +
 		"\n" +
 		"The level is high when a check or status of the head is not green or there\n" +
-		"is none (lydite/referral alone is none), a review thread is unresolved, the review App has not approved the\n" +
-		"head, or a dangerous path changed, and low otherwise. A thread wholly\n" +
-		"by the --lydite-app App's bot is left out, and a pending lydite/referral is\n" +
-		"reported without raising the level.\n" +
+		"is none (lydite/referral and skipped checks alone are none), a review thread\n" +
+		"is unresolved, the review App has not approved the head, or a dangerous path\n" +
+		"changed, and low otherwise. A thread wholly by the --lydite-app App's bot is\n" +
+		"left out, and a pending lydite/referral is reported without raising the\n" +
+		"level.\n" +
 		"\n" +
 		"The review App and the repository's dangerous paths come from the merge:\n" +
 		"block of .agentic-toolkit/manifest.yaml at the tip of the branch the change\n" +

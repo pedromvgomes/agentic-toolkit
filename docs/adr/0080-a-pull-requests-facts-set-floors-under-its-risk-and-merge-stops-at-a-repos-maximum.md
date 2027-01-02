@@ -29,7 +29,8 @@ named, forces `high` too.
 
 **A check or status that is not green forces `high`, one still pending or running included, as does
 a commit with none**,
-because an identity allowed to bypass branch protection can merge past it.
+because an identity allowed to bypass branch protection can merge past it. A head whose only checks
+were skipped counts as having none, since nothing ran on it.
 
 **A pending lydite referral is not a failing check.** It leaves the level alone and is reported
 beside it: a referral is a question lydite puts to a person, which a rating does not answer.
