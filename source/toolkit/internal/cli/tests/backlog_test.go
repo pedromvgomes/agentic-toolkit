@@ -16,7 +16,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
@@ -366,18 +368,18 @@ func TestAnUnreadableItemExitsNonZeroAsCouldNotDetermine(t *testing.T) {
 func TestARefusalWithJSONIsMachineReadableOnStdout(t *testing.T) {
 	for name, tc := range map[string]struct {
 		handle func(r *http.Request) (int, string)
-		kind   backlog.Kind
-		reason backlog.Reason
+		kind   agtkbacklog.Kind
+		reason string
 	}{
 		"not trusted": {
 			handle: func(r *http.Request) (int, string) {
 				return 200, restIssue(7, "a title", "closed", "completed", backlog.LabelQueued)
 			},
-			kind: backlog.Untrusted, reason: backlog.ReasonClosed,
+			kind: agtkbacklog.Untrusted, reason: string(backlog.ReasonClosed),
 		},
 		"could not determine": {
 			handle: func(r *http.Request) (int, string) { return 500, `{"message":"boom"}` },
-			kind:   backlog.Undetermined, reason: backlog.ReasonIssueUnreadable,
+			kind:   agtkbacklog.Undetermined, reason: string(backlog.ReasonIssueUnreadable),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -732,7 +734,7 @@ func TestLabelsRetiredPrintsEachNameWithItsReplacement(t *testing.T) {
 		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
 	}
 	var want strings.Builder
-	for _, r := range backlog.Retired() {
+	for _, r := range agtkbacklog.Retired() {
 		if r.ReplacedBy != nil {
 			fmt.Fprintf(&want, "%s → %s\n", r.Name, *r.ReplacedBy)
 		} else {
@@ -752,15 +754,15 @@ func TestLabelsRetiredJSONIsAnArrayOfNameAndReplacement(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
 	}
-	var got []backlog.RetiredLabel
+	var got []agtkbacklog.RetiredLabel
 	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 		t.Fatalf("stdout is not a JSON array: %v\n%s", err, stdout)
 	}
-	if fmt.Sprint(len(got)) != fmt.Sprint(len(backlog.Retired())) || len(got) == 0 {
-		t.Fatalf("labels --retired --json has %d entries, want %d", len(got), len(backlog.Retired()))
+	if fmt.Sprint(len(got)) != fmt.Sprint(len(agtkbacklog.Retired())) || len(got) == 0 {
+		t.Fatalf("labels --retired --json has %d entries, want %d", len(got), len(agtkbacklog.Retired()))
 	}
-	if got[0].Name != backlog.Retired()[0].Name {
-		t.Errorf("first entry = %q, want %q", got[0].Name, backlog.Retired()[0].Name)
+	if got[0].Name != agtkbacklog.Retired()[0].Name {
+		t.Errorf("first entry = %q, want %q", got[0].Name, agtkbacklog.Retired()[0].Name)
 	}
 }
 

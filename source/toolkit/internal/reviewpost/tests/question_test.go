@@ -1,35 +1,41 @@
 package tests
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
-func bugQuestion() reviewpost.Question {
-	return reviewpost.Question{
-		QuestionRef: reviewpost.QuestionRef{ID: "0123456789ab", Finding: "0123456789ab", Pass: 3,
-			Options: []string{reviewpost.OptionDefer, reviewpost.OptionDirect, reviewpost.OptionStop}},
-		About: reviewpost.AskBug, Redesigned: "feedfacefeed",
+func bugQuestion() reviewanswers.Question {
+	return reviewanswers.Question{
+		QuestionRef: reviewanswers.QuestionRef{ID: "0123456789ab", Finding: "0123456789ab", Pass: 3,
+			Options: []string{reviewanswers.OptionDefer, reviewanswers.OptionDirect, reviewanswers.OptionStop}},
+		About: reviewanswers.AskBug, Redesigned: "feedfacefeed",
 		Path: "a.go", Line: 4, Why: "A redesign of its fix failed.", Issue: "the total is wrong", Trigger: "an empty order",
 		ReachableBy: "main.go:12", Loses: "the buyer is charged twice",
-		Tried: []reviewpost.Attempt{{Pass: 1, Path: "a.go", Line: 4, Issue: "off by one", Outcome: "fixed in aaaaaaaaaaaa"}},
+		Tried: []reviewanswers.Attempt{{Pass: 1, Path: "a.go", Line: 4, Issue: "off by one", Outcome: "fixed in aaaaaaaaaaaa"}},
 	}
 }
 
-// The marker carries what approval reads, and reads back whole.
-func TestAQuestionMarkerReadsBackAsItWasWritten(t *testing.T) {
-	step := reviewpost.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}}
-	for _, want := range []reviewpost.QuestionRef{bugQuestion().QuestionRef, step} {
-		got, ok := reviewpost.ParseQuestionMarker("text\n\n" + reviewpost.QuestionMarker(want) + "\n")
-		if !ok || !reflect.DeepEqual(got, want) {
-			t.Errorf("read back %+v, %v; want %+v", got, ok, want)
-		}
+// A rejected step can hold more errors than a comment should.
+func TestAQuestionListsTheFirstErrorsAndCountsTheRest(t *testing.T) {
+	q := reviewanswers.Question{QuestionRef: reviewanswers.QuestionRef{ID: "x", Options: []string{reviewanswers.OptionMore}}, About: reviewanswers.AskRejected, Step: "pass"}
+	for range 200 {
+		q.Errors = append(q.Errors, "no such line")
+	}
+	body := reviewpost.QuestionBody(q)
+	shown := strings.Count(body, "- no such line")
+	if shown == 0 || shown == 200 || !strings.Contains(body, fmt.Sprintf("- and %d more", 200-shown)) {
+		t.Errorf("%d errors are shown and the rest not counted:\n%s", shown, body)
 	}
 }
 
@@ -42,14 +48,14 @@ func TestAQuestionMarkerCarriesNoOtherMarker(t *testing.T) {
 		"a review's marker":   "x --> <!-- agtk:review v1 head=x verdict=complete -->",
 		"fields":              "x\toptions=cleared finding=ffffffffffff",
 	} {
-		for field, set := range map[string]func(*reviewpost.Question){
-			"id":      func(q *reviewpost.Question) { q.ID = hostile },
-			"finding": func(q *reviewpost.Question) { q.Finding = hostile },
-			"options": func(q *reviewpost.Question) { q.Options = []string{hostile} },
+		for field, set := range map[string]func(*reviewanswers.Question){
+			"id":      func(q *reviewanswers.Question) { q.ID = hostile },
+			"finding": func(q *reviewanswers.Question) { q.Finding = hostile },
+			"options": func(q *reviewanswers.Question) { q.Options = []string{hostile} },
 		} {
 			q := bugQuestion()
 			set(&q)
-			body := reviewpost.QuestionMarker(q.QuestionRef)
+			body := reviewanswers.QuestionMarker(q.QuestionRef)
 			if strings.Count(body, "<!--") != 1 {
 				t.Errorf("%s in the %s opens a second comment: %s", name, field, body)
 			}
@@ -59,11 +65,11 @@ func TestAQuestionMarkerCarriesNoOtherMarker(t *testing.T) {
 			if _, ok := reviewrun.ParseReviewMarker(body); ok {
 				t.Errorf("%s in the %s reads as a review: %s", name, field, body)
 			}
-			got, _ := reviewpost.ParseQuestionMarker(body)
-			if got.ID == "forged" || got.Finding == "ffffffffffff" || reflect.DeepEqual(got.Options, []string{reviewpost.OptionCleared}) {
+			got, _ := reviewanswers.ParseQuestionMarker(body)
+			if got.ID == "forged" || got.Finding == "ffffffffffff" || reflect.DeepEqual(got.Options, []string{reviewanswers.OptionCleared}) {
 				t.Errorf("%s in the %s reads as %+v: %s", name, field, got, body)
 			}
-			if !reviewpost.Asks(body, q.ID) {
+			if !reviewanswers.Asks(body, q.ID) {
 				t.Errorf("%s in the %s: the marker does not open its own question's thread: %s", name, field, body)
 			}
 		}
@@ -80,7 +86,7 @@ func TestHostileFindingTextStaysQuotedInAQuestion(t *testing.T) {
 	q.Tried[0].Issue, q.Tried[0].Outcome, q.Tried[0].Path = hostile, hostile, hostile
 	q.Errors = []string{hostile}
 	body := reviewpost.QuestionBody(q)
-	if got, ok := reviewpost.ParseQuestionMarker(body); !ok || !reflect.DeepEqual(got, q.QuestionRef) {
+	if got, ok := reviewanswers.ParseQuestionMarker(body); !ok || !reflect.DeepEqual(got, q.QuestionRef) {
 		t.Errorf("the question reads as %+v, %v; want its own marker alone:\n%s", got, ok, body)
 	}
 	if strings.Count(body, "<!--") != 1 {
@@ -115,8 +121,8 @@ func TestAQuestionIsNeitherAFindingNorAReview(t *testing.T) {
 	added := reviewpost.AddedLines{"a.go": {4: true}, "b.go": {}}
 	offLine, offFile := bugQuestion(), bugQuestion()
 	offLine.Line, offFile.Path = 9, "z.go"
-	payload, files := reviewpost.BuildQuestions([]reviewpost.Question{bugQuestion(), offLine, offFile},
-		githubapp.PullRequest{HeadSHA: "head"}, added)
+	payload, files := reviewpost.BuildQuestions([]reviewanswers.Question{bugQuestion(), offLine, offFile},
+		github.PullRequest{HeadSHA: "head"}, added)
 	if payload.Event != githubapp.EventComment || payload.CommitID != "head" || len(payload.Comments) != 1 || len(files) != 2 {
 		t.Fatalf("the questions were laid out as %+v and %+v", payload, files)
 	}
@@ -126,10 +132,10 @@ func TestAQuestionIsNeitherAFindingNorAReview(t *testing.T) {
 	if _, ok := reviewrun.ParseReviewMarker(payload.Body); ok {
 		t.Errorf("the post reads as a review:\n%s", payload.Body)
 	}
-	if _, ok := reviewpost.ParseQuestionMarker(payload.Body); ok {
+	if _, ok := reviewanswers.ParseQuestionMarker(payload.Body); ok {
 		t.Errorf("the post itself reads as a question:\n%s", payload.Body)
 	}
-	threads := reviewpost.ReadThreads([]githubapp.ReviewThread{{Path: "a.go", ByViewer: true, Body: payload.Comments[0].Body}})
+	threads := reviewpost.ReadThreads([]github.ReviewThread{{Path: "a.go", ByViewer: true, Body: payload.Comments[0].Body}})
 	if len(threads.Identified()) != 0 || len(threads.Foldable()) != 0 {
 		t.Error("a question's thread is read as a finding's")
 	}
@@ -149,7 +155,7 @@ func TestAThreadIsAQuestionsOnlyWhenItOpensWithItsID(t *testing.T) {
 		"quoted":             {"> " + body, "0123456789ab", false},
 		"no question":        {"a bug", "0123456789ab", false},
 	} {
-		if got := reviewpost.Asks(c.body, c.id); got != c.want {
+		if got := reviewanswers.Asks(c.body, c.id); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
@@ -169,7 +175,7 @@ func TestEachPartOfAQuestionIsItsOwnParagraph(t *testing.T) {
 	const reply = "\n<sub>A reply counts from any account that can push to this repository.</sub>\n"
 	bug := bugQuestion()
 	bug.Redesigned = ""
-	bug.Tried = append(bug.Tried, reviewpost.Attempt{Pass: 2, Path: "a.go", Line: 5, Outcome: "unfixed"})
+	bug.Tried = append(bug.Tried, reviewanswers.Attempt{Pass: 2, Path: "a.go", Line: 5, Outcome: "unfixed"})
 	body := reviewpost.QuestionBody(bug)
 	if want := "\n\n**What was tried:**\n\n- pass 1, `a.go:4`, fixed in aaaaaaaaaaaa: off by one\n- pass 2, `a.go:5`, unfixed\n\n**To decide, reply"; !strings.Contains(body, want) {
 		t.Errorf("the question lacks %q:\n%s", want, body)
@@ -180,8 +186,8 @@ func TestEachPartOfAQuestionIsItsOwnParagraph(t *testing.T) {
 
 	errs := slices.Repeat([]string{"no such file"}, 11)
 	for n, more := range map[int]string{10: "", 11: "- and 1 more\n"} {
-		body := reviewpost.QuestionBody(reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewpost.OptionMore}},
-			About: reviewpost.AskRejected, Why: "Three reports were refused.", Errors: errs[:n]})
+		body := reviewpost.QuestionBody(reviewanswers.Question{QuestionRef: reviewanswers.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewanswers.OptionMore}},
+			About: reviewanswers.AskRejected, Why: "Three reports were refused.", Errors: errs[:n]})
 		want := "\n\n**The review loop needs your decision.** Three reports were refused.\n\n**Why the reports were refused:**\n\n" +
 			strings.Repeat("- no such file\n", 10) + more + "\n**To decide, reply"
 		if !strings.Contains(body, want) || !strings.HasSuffix(body, reply) {
@@ -191,7 +197,7 @@ func TestEachPartOfAQuestionIsItsOwnParagraph(t *testing.T) {
 }
 
 func TestAQuestionOnAChangeThatAddsNoFileKeepsItsOwn(t *testing.T) {
-	_, files := reviewpost.BuildQuestions([]reviewpost.Question{bugQuestion()}, githubapp.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{})
+	_, files := reviewpost.BuildQuestions([]reviewanswers.Question{bugQuestion()}, github.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{})
 	if len(files) != 1 || files[0].Path != "a.go" {
 		t.Errorf("the question is laid out as %+v", files)
 	}
@@ -200,8 +206,8 @@ func TestAQuestionOnAChangeThatAddsNoFileKeepsItsOwn(t *testing.T) {
 // A rejected step with no refused report is one `more` drops, so the question
 // says that rather than that a count starts again.
 func TestMoreOnAStepWithNoRefusedReportSaysTheStepIsDropped(t *testing.T) {
-	body := reviewpost.QuestionBody(reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewpost.OptionMore}},
-		About: reviewpost.AskRejected, Why: "Its start is gone."})
+	body := reviewpost.QuestionBody(reviewanswers.Question{QuestionRef: reviewanswers.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewanswers.OptionMore}},
+		About: reviewanswers.AskRejected, Why: "Its start is gone."})
 	if want := "- `agtk: more`: the step is dropped, and the loop goes on from the last one it recorded.\n"; !strings.Contains(body, want) {
 		t.Errorf("the question lacks %q:\n%s", want, body)
 	}

@@ -13,9 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
@@ -29,7 +31,7 @@ import (
 // GitHub will accept an inline comment.
 type pullRequestTarget struct {
 	slug gitremote.Slug
-	pr   githubapp.PullRequest
+	pr   github.PullRequest
 	// reader is what the pull request's reviews and threads are read through.
 	reader pullRequestReader
 	// client is the App's, and is what posts. It is nil when the pull request
@@ -107,7 +109,7 @@ func (s reviewScope) kind() string {
 //     wrote;
 //   - the rules base must not have moved either, or the earlier review judged
 //     what it read by other rules than this one does.
-func chooseScope(root string, t *pullRequestTarget, reviews []githubapp.SubmittedReview, reviewsErr error, full bool) reviewScope {
+func chooseScope(root string, t *pullRequestTarget, reviews []github.SubmittedReview, reviewsErr error, full bool) reviewScope {
 	if full {
 		return reviewScope{reason: "--full was passed"}
 	}
@@ -179,7 +181,7 @@ type clientSeam struct {
 	// dir is the registration directory, or "" for this machine's own.
 	dir string
 	// doer is the transport, or nil for the network.
-	doer githubapp.Doer
+	doer github.Doer
 	// getenv reads the environment a token is looked for in, or is nil for
 	// this process's own.
 	getenv func(string) string
@@ -197,13 +199,13 @@ type clientSeam struct {
 }
 
 // pullRequestReader is what reading a pull request takes, and nothing that
-// writes. The App's client and a token's githubapp.ReadClient both satisfy it.
+// writes. The App's client and a token's github.ReadClient both satisfy it.
 type pullRequestReader interface {
-	ReadPullRequest(ctx context.Context, number int) (githubapp.PullRequest, error)
-	ReadReviewThreads(ctx context.Context, number int) ([]githubapp.ReviewThread, error)
-	ReadSubmittedReviews(ctx context.Context, number int) ([]githubapp.SubmittedReview, error)
-	ReadCommentThreads(ctx context.Context, number int) ([]githubapp.CommentThread, error)
-	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
+	ReadPullRequest(ctx context.Context, number int) (github.PullRequest, error)
+	ReadReviewThreads(ctx context.Context, number int) ([]github.ReviewThread, error)
+	ReadSubmittedReviews(ctx context.Context, number int) ([]github.SubmittedReview, error)
+	ReadCommentThreads(ctx context.Context, number int) ([]github.CommentThread, error)
+	ReadPermission(ctx context.Context, login string) (github.Permission, error)
 }
 
 // tokenVariables are where a token to read with is looked for, in order.
@@ -334,12 +336,12 @@ func (s clientSeam) relay() (repo, variable string) {
 	return "", ""
 }
 
-// relayDoer is the transport this seam names, for reaching the relay.
+// httpDoer is the transport this seam names, for reaching GitHub and the relay.
 //
-// With no transport named it is a client holding the same per-request bound
-// githubapp's own client does, so a relay that stops answering fails one
-// request rather than hanging the wait.
-func (s clientSeam) relayDoer() relay.Doer {
+// With no transport named it is a client that bounds each request, so a server
+// that stops answering fails one request rather than hanging the wait. It goes
+// through the proxy the environment names, which the library's own does not.
+func (s clientSeam) httpDoer() github.Doer {
 	if s.doer == nil {
 		return &http.Client{Timeout: 30 * time.Second}
 	}
@@ -347,11 +349,8 @@ func (s clientSeam) relayDoer() relay.Doer {
 }
 
 // options is the transport this seam names, for either kind of client.
-func (s clientSeam) options() []githubapp.Option {
-	if s.doer == nil {
-		return nil
-	}
-	return []githubapp.Option{githubapp.WithHTTP(s.doer)}
+func (s clientSeam) options() []github.Option {
+	return []github.Option{github.WithHTTP(s.httpDoer())}
 }
 
 // client builds the App's client from this machine's registration.
@@ -427,10 +426,10 @@ func readPullRequest(ctx context.Context, root string, number int, seam clientSe
 // local repository. It is for a check that needs only what GitHub says of the
 // pull request — its state, head branch and head commit — and would otherwise
 // pay for a fetch and a whole diff it never reads.
-func readPullRequestState(ctx context.Context, root string, number int, seam clientSeam) (githubapp.PullRequest, error) {
+func readPullRequestState(ctx context.Context, root string, number int, seam clientSeam) (github.PullRequest, error) {
 	r, err := readUnanchored(ctx, root, number, seam)
 	if err != nil {
-		return githubapp.PullRequest{}, err
+		return github.PullRequest{}, err
 	}
 	return r.pr, nil
 }
@@ -439,7 +438,7 @@ func readPullRequestState(ctx context.Context, root string, number int, seam cli
 // through.
 type unanchoredRead struct {
 	slug   gitremote.Slug
-	pr     githubapp.PullRequest
+	pr     github.PullRequest
 	reader pullRequestReader
 	// client is the App's, and is nil when the pull request was read with a
 	// token.
@@ -505,18 +504,15 @@ func readWithToken(ctx context.Context, root string, number int, slug gitremote.
 // an error to name.
 func readPullRequestWithToken(ctx context.Context, number int, slug gitremote.Slug, token, source string,
 	seam clientSeam,
-) (*githubapp.ReadClient, githubapp.PullRequest, error) {
-	reader, err := githubapp.NewReadClient(token, slug.String(), seam.options()...)
-	if err != nil {
-		return nil, githubapp.PullRequest{}, err
-	}
+) (*github.ReadClient, github.PullRequest, error) {
+	reader := github.NewReadClient(slug.String(), github.StaticToken(token), seam.options()...)
 	pr, err := reader.ReadPullRequest(ctx, number)
 	if err != nil {
 		// GitHub answers a token that cannot see a repository as though the
 		// repository were not there, so a missing pull request and a token
 		// without access read alike. Naming the token is what lets somebody
 		// tell them apart.
-		return nil, githubapp.PullRequest{}, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
+		return nil, github.PullRequest{}, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
 			slug, number, source, err)
 	}
 	return reader, pr, nil
@@ -584,7 +580,7 @@ func routeToRelay(root string, asJSON bool, seam clientSeam, refusal error) (*re
 	return &relayRoute{
 		slug: slug, repo: relayRepo, from: relayFrom,
 		token: token, tokenFrom: tokenFrom,
-		doer: seam.relayDoer(),
+		doer: seam.httpDoer(),
 	}, nil
 }
 
@@ -713,7 +709,7 @@ func resolveToPost(ctx context.Context, root string, number int, flags runFlags,
 // A pull request above the lowest of a stack is also anchored to the branch the
 // stack lands on. Failing to resolve it is fatal: the branch below is unmerged,
 // and a review that took its rules from there would look like any other.
-func anchorPullRequest(root string, number int, slug gitremote.Slug, pr githubapp.PullRequest) (*pullRequestTarget, error) {
+func anchorPullRequest(root string, number int, slug gitremote.Slug, pr github.PullRequest) (*pullRequestTarget, error) {
 	if _, err := review.FetchPullRequest(root, number, pr.HeadSHA); err != nil {
 		return nil, err
 	}
@@ -788,7 +784,7 @@ func priorThreads(ctx context.Context, t *pullRequestTarget, reviewsErr error) r
 // marker agtk cannot read is a review agtk cannot vouch for, and the cost of
 // being wrong is one panel re-run rather than a pull request that displays a
 // review nobody performed.
-func carriesAVerdictFor(reviews []githubapp.SubmittedReview, head string) bool {
+func carriesAVerdictFor(reviews []github.SubmittedReview, head string) bool {
 	marker, found := reviewapprove.LastReview(reviews, head)
 	return found && marker.Complete
 }

@@ -27,6 +27,10 @@ The owner can answer while the wait runs. So when the pull request holds a
 question's thread, run the two commands once more after a wait that exits 0 or 9. When an answer was
 applied, act on it as above.
 
+When `answers` exits 1 because whether an account can push could not be read, what it printed as
+`applied` is saved and that question still waits. Run it again. When it fails the same way, report the
+reply's link and the error, and go on with what `status` answers.
+
 On a pull request the phase never ran on, `answers` refuses, saying the phase has no ledger: nothing was
 asked, so go on to the wait.
 

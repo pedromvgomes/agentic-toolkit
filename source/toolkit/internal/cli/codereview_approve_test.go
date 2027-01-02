@@ -10,9 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -180,7 +181,7 @@ func TestApprovalOverABugItsOwnerDeferred(t *testing.T) {
 	marker := reviewrun.ReviewMarker{Complete: true, Findings: []reviewrun.MarkedFinding{answerable(fp, review.SeverityRed)}}
 	asked := func(who string) string {
 		return `{"path":"a.go","isResolved":true,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":false},"nodes":[` +
-			`{"body":` + quoted(reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: fp + ".3", Finding: fp, Pass: 3,
+			`{"body":` + quoted(reviewanswers.QuestionMarker(reviewanswers.QuestionRef{ID: fp + ".3", Finding: fp, Pass: 3,
 			Options: []string{"defer", "direct", "stop"}})) + `,"viewerDidAuthor":true},` +
 			`{"body":"agtk: defer","viewerDidAuthor":false,"authorAssociation":"MEMBER","author":{"login":"` + who + `","__typename":"User"}}]}}`
 	}

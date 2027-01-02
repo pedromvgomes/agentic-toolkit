@@ -7,20 +7,37 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+)
+
+// Kind separates the two answers a refusal can be.
+//
+// They lead to different actions — Undetermined means fix the reading,
+// Untrusted means a person has to look at the item — and an answer that
+// merged them would make an outage indistinguishable from an attack.
+type Kind string
+
+const (
+	// Undetermined is a refusal because a read failed: nothing about the
+	// item was learned.
+	Undetermined Kind = "could-not-determine"
+	// Untrusted is a refusal because GitHub's record shows the item fails a
+	// condition.
+	Untrusted Kind = "not-trusted"
 )
 
 // PullReader reads a pull request and the stack it is in.
 type PullReader interface {
-	ReadPullRequest(ctx context.Context, number int) (githubapp.PullRequest, error)
-	ReadStack(ctx context.Context, number int) (githubapp.Stack, error)
+	ReadPullRequest(ctx context.Context, number int) (github.PullRequest, error)
+	ReadStack(ctx context.Context, number int) (github.Stack, error)
 }
 
 // StackReader is what DecideStack reads through.
 type StackReader interface {
 	PullReader
-	ReadIssue(ctx context.Context, number int) (githubapp.Issue, error)
-	ReadPredecessors(ctx context.Context, number int) ([]githubapp.Issue, error)
+	ReadIssue(ctx context.Context, number int) (github.Issue, error)
+	ReadPredecessors(ctx context.Context, number int) ([]github.Issue, error)
 }
 
 // StackReason names why an item may not build on a pull request.
@@ -100,7 +117,7 @@ func DecideStack(ctx context.Context, reader StackReader, repo string, number, s
 	var names []string
 	for _, p := range predecessors {
 		// An item's own pull request never vouches for the item.
-		if done(p) || p.Number != number && at.holds(p) {
+		if backlog.Done(p) || p.Number != number && at.holds(p) {
 			continue
 		}
 		missing = append(missing, p.Number)
@@ -128,7 +145,7 @@ func DecideStack(ctx context.Context, reader StackReader, repo string, number, s
 // stackPlace is a pull request's place in its stack.
 type stackPlace struct {
 	repo    string
-	pull    githubapp.PullRequest
+	pull    github.PullRequest
 	landsOn string
 	above   []int
 	// items are the items whose pull request is at or below pull, each true
@@ -140,7 +157,7 @@ type stackPlace struct {
 // An issue number means something only in its own repository, so an issue from
 // another one, or from none GitHub named, is never held. An issue reopened
 // after its pull request merged has work left that the merged one does not hold.
-func (s stackPlace) holds(issue githubapp.Issue) bool {
+func (s stackPlace) holds(issue github.Issue) bool {
 	open, held := s.items[issue.Number]
 	reopened := issue.State == "open" && issue.StateReason == "reopened"
 	return strings.EqualFold(issue.Repository, s.repo) && held && (open || !reopened)
@@ -170,7 +187,7 @@ func readStackPlace(ctx context.Context, reader PullReader, repo string, stackOn
 	}
 
 	at := stackPlace{repo: repo, pull: pull, landsOn: pull.BaseRef, above: []int{}, items: map[int]bool{}}
-	stacked := []githubapp.StackedPullRequest{{Number: stackOn, State: pull.State, Merged: pull.Merged, HeadRef: pull.HeadRef}}
+	stacked := []github.StackedPullRequest{{Number: stackOn, State: pull.State, Merged: pull.Merged, HeadRef: pull.HeadRef}}
 	if pull.StackNumber != 0 {
 		stack, err := reader.ReadStack(ctx, pull.StackNumber)
 		if err != nil {

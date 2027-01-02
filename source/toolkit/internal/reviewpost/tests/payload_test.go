@@ -8,6 +8,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -16,7 +18,7 @@ import (
 func at(n int) *int { return &n }
 
 // pr is the pull request every payload here is built against.
-var pr = githubapp.PullRequest{
+var pr = github.PullRequest{
 	Number: 7, BaseRef: "main", HeadRef: "feature/x",
 	BaseSHA: strings.Repeat("1", 40), HeadSHA: strings.Repeat("2", 40),
 }
@@ -1013,7 +1015,7 @@ func TestACarriedFindingShowsItsHistoryWhereverItIsPosted(t *testing.T) {
 	inline, unplaced := finding("a.go", at(4), at(4), "correctness"), finding("", nil, nil, "correctness")
 	inline.Carried = &reviewrun.Carried{Outcome: "unfixed", Reason: "the suite failed"}
 	unplaced.Carried = inline.Carried
-	payload, _ := reviewpost.Build(reviewWith(inline, unplaced), githubapp.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{"a.go": {4: true}})
+	payload, _ := reviewpost.Build(reviewWith(inline, unplaced), github.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{"a.go": {4: true}})
 	if len(payload.Comments) != 1 {
 		t.Fatalf("the findings were laid out as %+v", payload)
 	}

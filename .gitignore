@@ -26,5 +26,4 @@
 /.agentic-toolkit/lock.yaml
 
 # Go workspace files, written by toleo init
-/go.work
 /go.work.sum

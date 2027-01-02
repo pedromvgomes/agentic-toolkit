@@ -6,7 +6,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -380,7 +381,7 @@ func TestAReducedBodyAtTheLimitRecordsEveryFinding(t *testing.T) {
 // The marker's head is written whole, even when it alone passes the limit and
 // no body can fit.
 func TestTheMarkerKeepsAHeadTooLongForAnyBody(t *testing.T) {
-	long := githubapp.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", bodyLimit+1)}
+	long := github.PullRequest{Number: 7, HeadSHA: strings.Repeat("2", bodyLimit+1)}
 	body := reviewpost.Body(reviewWith(), long, reviewpost.Placement{})
 	if !strings.Contains(body, "head="+long.HeadSHA+" ") {
 		t.Errorf("the marker does not carry the head whole")

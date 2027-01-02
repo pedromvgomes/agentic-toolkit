@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+
+	agtkbacklog "github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 )
 
 // fakeLabelStore answers the read from fields, refuses the writes named in
@@ -98,7 +100,7 @@ func (f *fakeLabelStore) with(name string, edit func(*backlog.Label)) *fakeLabel
 
 func TestAMatchingLabelSetCostsOneReadAndNoWrite(t *testing.T) {
 	store := matching(nil)
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestAMatchingLabelSetCostsOneReadAndNoWrite(t *testing.T) {
 
 func TestAMissingLabelIsCreated(t *testing.T) {
 	store := matching(nil).without(backlog.LabelInProgress)
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func TestAMissingLabelIsCreated(t *testing.T) {
 
 func TestEveryLabelIsCreatedOnARepositoryWithNone(t *testing.T) {
 	store := &fakeLabelStore{}
-	if _, err := backlog.Sync(context.Background(), store); err != nil {
+	if _, err := agtkbacklog.Sync(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(store.created, backlog.Labels()) {
@@ -139,7 +141,7 @@ func TestADifferingColourIsUpdatedWhateverFormItIsWrittenIn(t *testing.T) {
 	for _, colour := range []string{"ededed", "EDEDED", "#ededed", "#EDEDED"} {
 		t.Run(colour, func(t *testing.T) {
 			store := matching(nil).with(backlog.LabelQueued, func(l *backlog.Label) { l.Color = colour })
-			res, err := backlog.Sync(context.Background(), store)
+			res, err := agtkbacklog.Sync(context.Background(), store)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +164,7 @@ func TestAnEqualColourInAnotherCaseOrWithAHashIsNotWritten(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := matching(func(l *backlog.Label) { l.Color = edit(l.Color) })
-			if _, err := backlog.Sync(context.Background(), store); err != nil {
+			if _, err := agtkbacklog.Sync(context.Background(), store); err != nil {
 				t.Fatal(err)
 			}
 			if store.writes() != 0 {
@@ -175,7 +177,7 @@ func TestAnEqualColourInAnotherCaseOrWithAHashIsNotWritten(t *testing.T) {
 func TestADescriptionOnlyDifferenceIsUpdated(t *testing.T) {
 	for _, desc := range []string{"Something else", "", canonical(t, backlog.LabelFailed).Description + " "} {
 		store := matching(nil).with(backlog.LabelFailed, func(l *backlog.Label) { l.Description = desc })
-		if _, err := backlog.Sync(context.Background(), store); err != nil {
+		if _, err := agtkbacklog.Sync(context.Background(), store); err != nil {
 			t.Fatal(err)
 		}
 		want := []labelUpdate{{backlog.LabelFailed, canonical(t, backlog.LabelFailed)}}
@@ -187,7 +189,7 @@ func TestADescriptionOnlyDifferenceIsUpdated(t *testing.T) {
 
 func TestANameDifferingOnlyInCaseIsRenamed(t *testing.T) {
 	store := matching(nil).with(backlog.LabelNeedsHuman, func(l *backlog.Label) { l.Name = "AGTK:Needs-Human" })
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +209,7 @@ func TestLabelsOutsideTheCanonicalSetAreLeftAlone(t *testing.T) {
 		backlog.Label{Name: "agtk:running", Color: "000000", Description: "retired"},
 		backlog.Label{Name: "agtk:from-a-newer-release", Color: "ffffff"},
 	)
-	if _, err := backlog.Sync(context.Background(), store); err != nil {
+	if _, err := agtkbacklog.Sync(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	if store.writes() != 0 {
@@ -217,8 +219,8 @@ func TestLabelsOutsideTheCanonicalSetAreLeftAlone(t *testing.T) {
 
 func TestACreateRefusedAsExistingIsRetriedAsAnUpdate(t *testing.T) {
 	store := matching(nil).without(backlog.LabelInReview)
-	store.createErr = map[string]error{backlog.LabelInReview: fmt.Errorf("422: %w", backlog.ErrLabelExists)}
-	res, err := backlog.Sync(context.Background(), store)
+	store.createErr = map[string]error{backlog.LabelInReview: fmt.Errorf("422: %w", agtkbacklog.ErrLabelExists)}
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,9 +236,9 @@ func TestACreateRefusedAsExistingIsRetriedAsAnUpdate(t *testing.T) {
 func TestAFailedCreateThenAFailedUpdateReportsBothErrors(t *testing.T) {
 	updateErr := errors.New("update refused")
 	store := matching(nil).without(backlog.LabelInReview)
-	store.createErr = map[string]error{backlog.LabelInReview: backlog.ErrLabelExists}
+	store.createErr = map[string]error{backlog.LabelInReview: agtkbacklog.ErrLabelExists}
 	store.updateErr = map[string]error{backlog.LabelInReview: updateErr}
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if err == nil {
 		t.Fatal("Sync succeeded with a label unwritten")
 	}
@@ -247,7 +249,7 @@ func TestAFailedCreateThenAFailedUpdateReportsBothErrors(t *testing.T) {
 		t.Errorf("result = %+v, want the label neither created nor updated", res)
 	}
 	for _, e := range []error{res.Failed[0].Err, err} {
-		if !errors.Is(e, backlog.ErrLabelExists) || !errors.Is(e, updateErr) {
+		if !errors.Is(e, agtkbacklog.ErrLabelExists) || !errors.Is(e, updateErr) {
 			t.Errorf("%v does not carry both the create's and the update's error", e)
 		}
 	}
@@ -257,7 +259,7 @@ func TestACreateRefusedForAnotherReasonIsFailedAndNotCountedAsUpdated(t *testing
 	createErr := errors.New("create refused")
 	store := matching(nil).without(backlog.LabelInReview)
 	store.createErr = map[string]error{backlog.LabelInReview: createErr}
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if !errors.Is(err, createErr) {
 		t.Fatalf("err = %v, want the create's error", err)
 	}
@@ -283,7 +285,7 @@ func TestEveryFailureIsReportedAndTheRestAreStillWritten(t *testing.T) {
 	store.createErr = map[string]error{backlog.LabelStub: createErr}
 	store.updateErr = map[string]error{backlog.LabelQueued: updateErr}
 
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if err == nil {
 		t.Fatal("Sync succeeded with two labels unwritten")
 	}
@@ -311,7 +313,7 @@ func TestEveryFailureIsReportedAndTheRestAreStillWritten(t *testing.T) {
 func TestAFailedReadWritesNothing(t *testing.T) {
 	readErr := errors.New("read refused")
 	store := &fakeLabelStore{readErr: readErr}
-	res, err := backlog.Sync(context.Background(), store)
+	res, err := agtkbacklog.Sync(context.Background(), store)
 	if !errors.Is(err, readErr) {
 		t.Fatalf("err = %v, want the read's", err)
 	}

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -227,6 +227,15 @@ func reviewLoopPass(ctx context.Context, env *Env, a loopRunArgs, p reviewloop.P
 		}
 		flags.originBase, flags.originBaseNamed = origin, true
 	}
+	if phase == "local" && p.ReviewBase != "" {
+		base, err := mergedSinceBase(env.WorkDir, a.base, p.ReviewBase, p.Head)
+		if err != nil {
+			return reviewRunResult{}, err
+		}
+		if base != "" {
+			target.base = base
+		}
+	}
 	res, runErr := reviewChange(ctx, env, target, flags, seam, engine)
 	if runErr != nil {
 		if code, err := ledgerdoc.Finish(env.Stderr, runErr); err == nil && code != 0 {
@@ -266,6 +275,35 @@ func wholeBranchOrigin(dir, whole, reviewBase string) (string, error) {
 		return "", fmt.Errorf("anchor the whole branch's base to the pass's review base: %w", err)
 	}
 	return origin, nil
+}
+
+// mergedSinceBase is the base a later local pass reads from when the branch
+// merged whole (the ref --base named, and empty for the default branch) since
+// the pass's review base: the narrowed range would hold that ref's changes as
+// the branch's own. It is empty when nothing was merged. A source that is
+// neither of the two goes unnoticed.
+func mergedSinceBase(dir, whole, reviewBase, head string) (string, error) {
+	root, err := review.RepoRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("locate the repository: %w", err)
+	}
+	if whole == "" {
+		if whole, err = review.DetectBase(root); err != nil {
+			return "", nil
+		}
+	}
+	before, err := review.MergeBase(root, whole, reviewBase)
+	if err != nil {
+		return "", fmt.Errorf("find where the pass's review base left %s: %w", whole, err)
+	}
+	now, err := review.MergeBase(root, whole, head)
+	if err != nil {
+		return "", fmt.Errorf("find where the head left %s: %w", whole, err)
+	}
+	if before == now {
+		return "", nil
+	}
+	return now, nil
 }
 
 // recordLoopPass records res in pass p and says what was recorded.

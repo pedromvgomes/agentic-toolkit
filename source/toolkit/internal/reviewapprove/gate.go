@@ -5,9 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -38,9 +39,9 @@ type Inputs struct {
 	// Floor is the severity at or above which a finding obliges an answer.
 	Floor review.Severity
 	// Reviews are every review on the pull request, oldest first.
-	Reviews []githubapp.SubmittedReview
+	Reviews []github.SubmittedReview
 	// Threads are every comment thread on it, with the replies on each.
-	Threads []githubapp.AnsweredThread
+	Threads []github.AnsweredThread
 	// Owner is what the newest Owner question about each finding came to, by
 	// fingerprint. A finding no question names is absent.
 	Owner map[string]OwnerAnswer
@@ -120,7 +121,7 @@ func rerunRemedy(number int, complete bool) string {
 // checked against the commit as well as GitHub's: a body can be edited after
 // it is posted, and a marker describing another commit is not a review of this
 // one whatever the review is attached to.
-func LastReview(reviews []githubapp.SubmittedReview, head string) (reviewrun.ReviewMarker, bool) {
+func LastReview(reviews []github.SubmittedReview, head string) (reviewrun.ReviewMarker, bool) {
 	var (
 		found  reviewrun.ReviewMarker
 		anyYet bool
@@ -146,7 +147,7 @@ func LastReview(reviews []githubapp.SubmittedReview, head string) (reviewrun.Rev
 // a marker naming the commit GitHub attached the review to — because a review
 // read on from is one whose findings the next review does not repeat, and a
 // review somebody else wrote must not be able to take findings off the table.
-func LastCompleteReview(reviews []githubapp.SubmittedReview) (reviewrun.ReviewMarker, bool) {
+func LastCompleteReview(reviews []github.SubmittedReview) (reviewrun.ReviewMarker, bool) {
 	var (
 		found  reviewrun.ReviewMarker
 		anyYet bool
@@ -176,7 +177,7 @@ func LastCompleteReview(reviews []githubapp.SubmittedReview) (reviewrun.ReviewMa
 //
 // The chain is returned newest first, the review of head included. It is
 // intact only when it ends at a review with no Since.
-func ReviewChain(reviews []githubapp.SubmittedReview, head string) ([]reviewrun.ReviewMarker, bool) {
+func ReviewChain(reviews []github.SubmittedReview, head string) ([]reviewrun.ReviewMarker, bool) {
 	marker, found := LastReview(reviews, head)
 	if !found {
 		return nil, false
@@ -269,7 +270,7 @@ func carried(in Inputs, head reviewrun.ReviewMarker) []Refusal {
 			if owner.clears(thread) {
 				continue
 			}
-			if asked && owner.Option != reviewpost.OptionDirect {
+			if asked && owner.Option != reviewanswers.OptionDirect {
 				refusals = append(refusals, owner.refusal(in.Number, fmt.Sprintf("%s %s on %s, carried from the review of %s",
 					f.Severity, f.Fingerprint, threadLocation(thread), earlier.Head)))
 				continue
@@ -289,7 +290,7 @@ func carried(in Inputs, head reviewrun.ReviewMarker) []Refusal {
 }
 
 // answeredByWriter reports whether anybody who can push replied on a thread.
-func answeredByWriter(thread githubapp.AnsweredThread) bool {
+func answeredByWriter(thread github.AnsweredThread) bool {
 	for _, reply := range thread.Replies {
 		if reply.CanWrite() {
 			return true
@@ -378,8 +379,8 @@ func unanswered(in Inputs, marker reviewrun.ReviewMarker) []Refusal {
 // assert that a finding is wrong and may never assert which finding it is —
 // and a fingerprint marker in a comment somebody else wrote is a claim about
 // identity from an author who does not hold it.
-func agtkThreads(threads []githubapp.AnsweredThread) map[string]githubapp.AnsweredThread {
-	out := map[string]githubapp.AnsweredThread{}
+func agtkThreads(threads []github.AnsweredThread) map[string]github.AnsweredThread {
+	out := map[string]github.AnsweredThread{}
 	for _, thread := range threads {
 		if !thread.ByViewer {
 			continue
@@ -398,7 +399,7 @@ func agtkThreads(threads []githubapp.AnsweredThread) map[string]githubapp.Answer
 // Every thread, not only the ones agtk opened. A question a reviewer asked and
 // nobody answered is an open conversation about this change, and approving
 // over it is the thing an approval is supposed to mean did not happen.
-func unresolved(threads []githubapp.AnsweredThread) []Refusal {
+func unresolved(threads []github.AnsweredThread) []Refusal {
 	var open []string
 	for _, thread := range threads {
 		if !thread.Resolved {
@@ -417,7 +418,7 @@ func unresolved(threads []githubapp.AnsweredThread) []Refusal {
 
 // threadLocation names where a thread hangs, for a refusal somebody has to act
 // on.
-func threadLocation(thread githubapp.AnsweredThread) string {
+func threadLocation(thread github.AnsweredThread) string {
 	if thread.Path == "" {
 		return "this pull request"
 	}

@@ -35,11 +35,11 @@ before writing about any of those concepts. Terms there are precise and words li
 - **Full check** (fmt + vet + test + gofmt cleanliness): `make check`
 
 Requires Go 1.26+. There are two Go modules, `source/toolkit` (`agtk`) and `source/agentic-toolkit`
-(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`. The
-Makefile needs `toleo` to write `go.work`: when the file is missing, every target that depends on it
-runs `toleo init`. `make install` does not depend on it and needs only Go and make. Without the
-workspace, `agtk` builds against the released library its `go.mod` requires, not the one in the tree.
-`go.work` is never committed.
+(the library), and neither is at the repo root — use the Makefile, or `go -C <module dir>`.
+`go.work` joins them, so `agtk` builds against the library in the tree. This repository commits it,
+which is an exception to toleo's default of never committing it; `go.work.sum` stays ignored. A new
+Go module, or a newer `go` version in either `go.mod`, is added to `go.work` by hand, since
+`toleo init` leaves a tracked one alone. A release pull request adds versioned `replace` lines to it.
 
 lydite (`.lydite/components.yml`) has three components: the two Go modules and the Worker.
 
@@ -59,7 +59,17 @@ the install fails:
   cannot fetch this module — `go install` is not an install path, and release tags stay plain
   semver rather than carrying a `source/toolkit/` prefix.
 - `source/agentic-toolkit/` — the library module, `go.pedromvgomes.dev/agentic-toolkit`: the Factory's
-  rules, public so that another module can import them. It imports nothing of `agtk`'s module, reads
+  rules, public so that another module can import them: `github` (the transport, the `ReadClient` and the `LabelClient`, which
+  writes labels only and refuses `agtk:queued`; only `internal/githubapp` names the transport), `backlog` (listing,
+  ADR-0028 trust, state labels and the canonical label set, read and written through what the caller passes in),
+  `reviewloop` (reads the review loop's ledger from bytes and decides from it and a `History` of the branch what a phase
+  does next; opens no repository, saves nothing), `ledgerdoc` (the untyped JSON layer ledger documents are read and
+  written through), `githubhistory` (that `History`, and a pull request's loop state, read from GitHub alone, for a
+  caller with no clone; an error is never an answer; ADR 0079), `reviewanswers` (what the loop asks its owner, the
+  question marker and whose reply counts), `posttext` (makes text somebody else wrote safe to quote: `Prose`, `Label`,
+  `Clip`, `OneLine`) and `prwait` (`agtk pr wait`'s rules: one pull request's checks, statuses and threads until one
+  verdict, with an exit code per verdict; judges a failure or waiting thread only once no check is still running
+  unless failing fast; writes nothing; ADR-0029). It imports nothing of `agtk`'s module, reads
   no environment variable or file, starts no program and prints nothing (ADR 0078)
 - `source/toolkit/cmd/agtk/` — CLI entrypoint
 - `source/toolkit/internal/cli/` — every command is a `go.vipengele.org/cli` library command, not cobra.
@@ -70,17 +80,13 @@ the install fails:
   `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `gitenv` (the variables that name a repository to git; `sourcestore` runs git without them, and every test package that runs git unsets them in `TestMain`), `review`/`reviewrun`/`reviewpost`/
   `reviewapprove` (code-review flow; a review reads the review notes of the stacks the base manifest
   names, remote stack content from the source cache through a provider that never fetches and
-  refuses symlinks, ADR 0050; a pull request's Markdown documents, at the tip of the branch it lands on, are written beside the copy under review, ADR 0066; a stacked change's rules are read where it left the branch its stack lands on, ADR 0069), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
+  refuses symlinks, ADR 0050; a pull request's Markdown documents, at the tip of the branch it lands on, are written beside the copy under review, ADR 0066; a stacked change's rules are read where it left the branch its stack lands on, ADR 0069), `curator`, `memory`, `githubapp` (the App's credential, and what it reads and posts as the App), `backlog` (`agtk backlog
   list|verify|labels|state|closes|stack`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
   `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
-  `agtk:*` state label; `closes` prints an item's `Closes` lines; `stack` decides whether an item may build on another item's pull request, and on which branch (ADR 0069); decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
-  threads until one verdict, with an exit code per verdict; judges a failure or waiting thread
-  only once no check is still running unless `--fail-fast`; reads the API with a token only, the
-  review loop's open questions on `agtk-state` included, so it needs no checkout; writes
-  nothing; ADR-0029; `agtk pr threads` lists the threads with each comment's author and never its text), `loopstate` (the `pr` phase's ledger as `loops/<branch>/pr.json` on the branch
+  `agtk:*` state label; `closes` prints an item's `Closes` lines; `stack` decides whether an item may build on another item's pull request, and on which branch (ADR 0069); decides under ADR-0028 whether an issue may be acted on, with a token only; `list`, `verify`, `state` and the label set are the library's `backlog`, and this package holds `labels sync`, `closes` and `stack`), `agtk pr wait` and `agtk pr threads` (`cli` commands that read with a token only and write nothing; `pr wait` runs the library's `prwait`, the review loop's open questions on `agtk-state` included, so it needs no checkout; `pr threads` lists the threads with each comment's author and never its text), `loopstate` (the `pr` phase's ledger as `loops/<branch>/pr.json` on the branch
   `agtk-state` of `origin`: reads and pushes it through git with the user's own credential, never
   touching the worktree, index or branches; a stale write is refused; carries bytes and knows no ledger
-  field; ADR 0067), `reviewloop` (behind `agtk code-review loop begin|status|path|raise|run|report`: the review loop's ledger per branch and phase (`local` a file in the git directory, `pr` through `loopstate`), its pass cap (five by default, ten at most, ADR 0052) and the next-step state machine (a phase that would end capped or stalled first runs the Dismissal check, ADR 0061; the ledger records GREEN remarks, and read-only `loop report --phase <local|pr> [--json]` prints the account the skills post as one PR comment); every writer of the `local` ledger holds a flock on `local.json.lock` from read to save, apart from `loop run`'s `<phase>.review.lock` held across a panel; `loop run` gates a review on the ledger and records the reviewed head; `loop raise` lifts a phase's cap, run by a person or by an agent on their word, ADR 0076), `triagecheck` (the triage contract's checker behind `agtk code-review triage`: the checks a triage step must pass before it is recorded in the ledger, and the owner acceptance `agtk code-review accept` records in it (trust-based, ADR 0051); shells out to git and gh), `reviewgit` (reads git for the loop and the checker) and `ledgerdoc` (the untyped JSON layer both read and write their documents through), `relay` (dispatches a registered repository's own GitHub Actions workflow to
+  field; ADR 0067), `reviewloop` (behind `agtk code-review loop begin|status|path|raise|run|report`: keeps the review loop's ledger per branch and phase, from which the library's `reviewloop` decides the next step (`local` a file in the git directory, `pr` through `loopstate`), with its pass cap (five by default, ten at most, ADR 0052; a phase that would end capped or stalled first runs the Dismissal check, ADR 0061; the ledger records GREEN remarks, and read-only `loop report --phase <local|pr> [--json]` prints the account the skills post as one PR comment); every writer of the `local` ledger holds a flock on `local.json.lock` from read to save, apart from `loop run`'s `<phase>.review.lock` held across a panel; `loop run` gates a review on the ledger and records the reviewed head; `loop raise` lifts a phase's cap, run by a person or by an agent on their word, ADR 0076), `triagecheck` (the triage contract's checker behind `agtk code-review triage`: the checks a triage step must pass before it is recorded in the ledger, and the owner acceptance `agtk code-review accept` records in it (trust-based, ADR 0051); shells out to git and gh), `reviewgit` (reads git for the loop and the checker), `relay` (dispatches a registered repository's own GitHub Actions workflow to
   post or approve on behalf of a machine holding no App registration; never imports `githubapp`),
   `cloudinit` (`agtk cloud init`: git identity and the user's own SSH signing key from `AGTK_*`
   environment variables), `usagerow` (the ingest row, one model request keyed by `request_id`), `usageidentity` (resolves
@@ -110,7 +116,9 @@ the install fails:
   categories the schema defines and this repo currently ships none of; a workflow definition
   is validated through the hatua SDK and rendered by no adapter (ADR 0031). See
   [`docs/SCHEMA.md`](docs/SCHEMA.md) for the shape each category's files must take.
-- `.agentic-toolkit/catalog/stacks/` — shareable manifests consumer repos `extends:`: `default.yaml` (the feature flow,
+- `.agentic-toolkit/catalog/stacks/` — shareable manifests consumer repos `extends:`: `feature-flow.yaml` (the feature flow,
+  extending `memory.yaml`, with the `cloud-push-branches` instruction that permits a cloud session to push to the branches
+  the flow writes, and the sonnet default model; adoptable on its own), `default.yaml` (extending `feature-flow.yaml`,
   workflow-agnostic skills, the plan-approval instruction, the `caller-named-tools` instruction
   (questions, plans and the final report go through the tools `AGTK_ASK_TOOL` and
   `AGTK_FINISH_TOOL` name) and a session-start hook that runs

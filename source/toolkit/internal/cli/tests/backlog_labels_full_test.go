@@ -10,7 +10,8 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 

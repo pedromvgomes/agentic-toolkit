@@ -17,24 +17,14 @@ BIN ?= $(CURDIR)/bin/agtk
 
 .PHONY: build install test fmt vet check generate logo
 
-# toleo writes the workspace, which git ignores. Without it agtk builds against
-# the released library its go.mod requires, not the one in this tree.
-go.work:
-	@command -v toleo >/dev/null 2>&1 || { \
-	  echo "go.work is missing: install toleo (https://github.com/pedromvgomes/toleo) and run make again" >&2; exit 1; \
-	}
-	toleo init
-
-build: go.work
+build:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/agtk
 
-# No go.work: agtk builds from its go.mod alone, so a clone with only Go and
-# make can install it.
 install:
 	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/agtk
 
 # -count=1: tests read files outside the module, which Go's test cache does not track.
-test: go.work
+test:
 	$(GO) test -count=1 ./...
 	$(LIB) test -count=1 ./...
 
@@ -45,10 +35,10 @@ fmt:
 
 # The generated schema docs land in docs/, outside the module, so the
 # generator finds the repo root by .git rather than by go.mod.
-generate: go.work
+generate:
 	$(GO) generate ./...
 
-vet: go.work
+vet:
 	$(GO) vet ./...
 	$(LIB) vet ./...
 

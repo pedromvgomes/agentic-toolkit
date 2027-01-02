@@ -12,8 +12,10 @@ comments read as the App's markers — silencing a finding on the author's own s
 
 ## Applies to
 
-`internal/githubapp.ReadClient.ReadReviewThreads` and `ReadSubmittedReviews`, and any future
-read path that can run under a credential other than the App's installation token.
+`ReadClient.ReadReviewThreads` and `ReadSubmittedReviews` in `source/agentic-toolkit/github`, and
+any future read path that can run under a credential other than the App's installation token. The
+`…AsViewer` functions report `ByViewer` as GitHub gives it, and only `internal/githubapp` names them
+(`TestOnlyTheAppsPackageNamesTheTransport`).
 
 ## Example
 

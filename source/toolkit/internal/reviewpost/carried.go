@@ -73,7 +73,3 @@ func writeCarried(b *strings.Builder, f reviewrun.Finding, field int) {
 		fmt.Fprintf(b, "- pass %d, `%s:%d`, %s: %s\n", t.Pass, clip(label(t.Path), nameCap), t.Line, how, oneLine(t.Issue, field))
 	}
 }
-
-func oneLine(s string, n int) string {
-	return clip(prose(strings.Join(strings.Fields(s), " ")), n)
-}

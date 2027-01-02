@@ -11,8 +11,9 @@ import (
 	"strconv"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 

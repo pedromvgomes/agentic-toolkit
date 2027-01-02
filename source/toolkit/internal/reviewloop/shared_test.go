@@ -3,12 +3,14 @@ package reviewloop
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
@@ -172,6 +174,75 @@ func TestAPullRequestStepBeginsOnlyAtTheHeadOnGitHub(t *testing.T) {
 		"refused: pull first: feat is at "+unpushed[:12]+" on GitHub, and HEAD is "+own[:12]+"\n")
 	if got := r.git("ls-remote", "origin", loopstate.Branch); got != "" {
 		t.Errorf("a refused step wrote state: %s", got)
+	}
+}
+
+// A clone that pushes and records a step while another begins one keeps its
+// ledger: the one beginning is told to pull, and replaces nothing.
+func TestAStepRecordedWhileAnotherCloneBeginsIsKept(t *testing.T) {
+	r := newRepo(t)
+	remote := r.share()
+	other := r.clone(remote)
+	other.mustBeginPR()
+	other.recordPR()
+	refs := func() string {
+		return "update refs/heads/feat " + r.git("-C", remote, "rev-parse", "feat") +
+			"\nupdate refs/heads/" + loopstate.Branch + " " + r.git("-C", remote, "rev-parse", loopstate.Branch) + "\n"
+	}
+	before := refs()
+	pushed := other.commit("a.go", 1)
+	other.push()
+	other.mustBeginPR()
+	other.recordPR()
+	after, recorded := refs(), other.state()
+
+	// This git applies the moves of the remote's refs once, after the first read
+	// of either branch has been answered.
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if real, err = filepath.EvalSymlinks(real); err != nil {
+		t.Fatal(err)
+	}
+	bin, moves := t.TempDir(), filepath.Join(t.TempDir(), "moves")
+	script := `#!/bin/sh
+"` + real + `" "$@"
+code=$?
+case "$*" in
+*ls-remote*refs/heads/feat*|*fetch*` + loopstate.Branch + `*)
+	if [ ! -e "` + moves + `.done" ]; then
+		: >"` + moves + `.done"
+		"` + real + `" -C "` + remote + `" update-ref --stdin <"` + moves + `"
+	fi ;;
+esac
+exit $code
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { // #nosec G306 -- the test runs it
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	onNextRead := func(refs string) {
+		if err := os.WriteFile(moves, []byte(refs), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(moves + ".done"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, begin := range map[string]func() result{
+		"begin":  func() result { return r.onPR(DefaultMax) },
+		"review": func() result { _, res := r.openPR(nil); return res },
+	} {
+		onNextRead(before)
+		r.git("ls-remote", "origin", "refs/heads/feat")
+		onNextRead(after)
+		wantFailure(t, name, begin(),
+			"refused: pull first: feat is at "+pushed[:12]+" on GitHub, and HEAD is "+r.head()[:12]+"\n")
+		if got := r.state(); !bytes.Equal(got, recorded) {
+			t.Errorf("%s replaced the other clone's ledger with\n%s", name, got)
+		}
 	}
 }
 

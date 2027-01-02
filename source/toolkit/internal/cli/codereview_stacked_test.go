@@ -12,7 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -312,12 +313,12 @@ func TestAReReviewReadsTheWholeChangeWhenTheRulesBaseMoved(t *testing.T) {
 	r := buildScopeRepo(t)
 	target := func(landingTip, rulesBase string) *pullRequestTarget {
 		return &pullRequestTarget{
-			pr:         githubapp.PullRequest{Number: 7, HeadSHA: r.merged, BaseSHA: r.base, BaseRef: "lower", StackBaseRef: "main"},
+			pr:         github.PullRequest{Number: 7, HeadSHA: r.merged, BaseSHA: r.base, BaseRef: "lower", StackBaseRef: "main"},
 			mergeBase:  r.base,
 			landingTip: landingTip, rulesBase: rulesBase,
 		}
 	}
-	reviews := []githubapp.SubmittedReview{completeReviewOf(r.reviewed)}
+	reviews := []github.SubmittedReview{completeReviewOf(r.reviewed)}
 
 	moved := chooseScope(r.dir, target(r.newerBase, r.newerBase), reviews, nil, false)
 	if moved.since != "" || !strings.Contains(moved.reason, "main, the branch the stack lands on, was merged in") {

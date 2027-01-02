@@ -30,7 +30,7 @@ const (
 	baseURL = "https://api.github.com"
 
 	// apiVersion is the REST API version every call pins. It matches
-	// githubapp.APIVersion, so the relay is read against the same schema the
+	// github.APIVersion, so the relay is read against the same schema the
 	// rest of the binary is.
 	apiVersion = "2022-11-28"
 
@@ -64,7 +64,7 @@ const DefaultTimeout = 20 * time.Minute
 
 // Doer is the seam the network is reached through, satisfied by *http.Client.
 //
-// The same shape as githubapp.Doer, declared here so a package that carries a
+// The same shape as github.Doer, declared here so a package that carries a
 // caller's token does not import the package that holds the App's key.
 type Doer interface {
 	Do(req *http.Request) (*http.Response, error)
@@ -148,7 +148,7 @@ type Result struct {
 
 // Error is a refusal GitHub made, carrying enough to say which one.
 //
-// Separate from githubapp.Error because the two answer different questions: a
+// Separate from github.Error because the two answer different questions: a
 // refusal here is about the caller's token on the relay repository, never
 // about the App.
 type Error struct {

@@ -6,11 +6,11 @@ import (
 	"io"
 	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/prwait"
 	"go.vipengele.org/cli/core/buildinfo"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/monitor"
-	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 

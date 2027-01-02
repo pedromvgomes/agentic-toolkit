@@ -1,0 +1,149 @@
+package tests
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
+	"go.pedromvgomes.dev/agentic-toolkit/github"
+)
+
+// The token client is what the command layer hands this package, so it has
+// to satisfy Reader.
+var _ backlog.Reader = (*github.ReadClient)(nil)
+
+// fakeReader answers every read from fields, and records what was read.
+type fakeReader struct {
+	issue    github.Issue
+	issueErr error
+
+	trust    github.IssueTrust
+	trustErr error
+
+	// labelEvents is what REST answers, apart from trust.LabelEvents, which
+	// is what GraphQL does.
+	labelEvents    []github.LabelEvent
+	labelEventsErr error
+
+	perms   map[string]github.Permission
+	permErr map[string]error
+
+	labelled    map[string][]github.Issue
+	labelledErr error
+
+	predecessors    map[int][]github.Issue
+	predecessorsErr error
+	parents         map[int]github.Issue
+	parentErr       error
+
+	permReads     []string
+	trustReads    int
+	eventReads    int
+	labelledReads []string
+	issueReads    []int
+	parentReads   []int
+}
+
+func (f *fakeReader) ReadIssue(_ context.Context, number int) (github.Issue, error) {
+	f.issueReads = append(f.issueReads, number)
+	if f.issueErr != nil {
+		return github.Issue{}, f.issueErr
+	}
+	out := f.issue
+	out.Number = number
+	return out, nil
+}
+
+func (f *fakeReader) ReadPermission(_ context.Context, login string) (github.Permission, error) {
+	f.permReads = append(f.permReads, login)
+	if err := f.permErr[login]; err != nil {
+		return github.Permission{}, err
+	}
+	if perm, ok := f.perms[login]; ok {
+		return perm, nil
+	}
+	return github.Permission{Permission: "none", RoleName: "none"}, nil
+}
+
+func (f *fakeReader) ReadIssueTrust(_ context.Context, number int) (github.IssueTrust, error) {
+	f.trustReads++
+	if f.trustErr != nil {
+		return github.IssueTrust{}, f.trustErr
+	}
+	out := f.trust
+	out.Number = number
+	return out, nil
+}
+
+func (f *fakeReader) ReadLabelEvents(context.Context, int) ([]github.LabelEvent, error) {
+	f.eventReads++
+	return f.labelEvents, f.labelEventsErr
+}
+
+func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]github.Issue, error) {
+	f.labelledReads = append(f.labelledReads, label)
+	if f.labelledErr != nil {
+		return nil, f.labelledErr
+	}
+	return f.labelled[label], nil
+}
+
+func (f *fakeReader) ReadPredecessors(_ context.Context, number int) ([]github.Issue, error) {
+	return f.predecessors[number], f.predecessorsErr
+}
+
+func (f *fakeReader) ReadParentOfVisibleIssue(_ context.Context, number int) (github.Issue, bool, error) {
+	f.parentReads = append(f.parentReads, number)
+	if f.parentErr != nil {
+		return github.Issue{}, false, f.parentErr
+	}
+	parent, ok := f.parents[number]
+	return parent, ok, nil
+}
+
+// errRead stands for any read GitHub did not answer.
+var errRead = errors.New("connection reset")
+
+var (
+	created = time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	edited  = created.Add(time.Hour)
+	queued  = created.Add(2 * time.Hour)
+)
+
+func user(login string) *github.Actor { return &github.Actor{Login: login, Type: "User"} }
+
+func bot(slug string) *github.Actor { return &github.Actor{Login: slug, Type: "Bot"} }
+
+var (
+	writePerm    = github.Permission{Permission: "write", RoleName: "write"}
+	maintainPerm = github.Permission{Permission: "write", RoleName: "maintain"}
+	adminPerm    = github.Permission{Permission: "admin", RoleName: "admin"}
+	triagePerm   = github.Permission{Permission: "read", RoleName: "triage"}
+)
+
+// trustedBody carries the bytes a hash is most easily wrong about: a CRLF,
+// trailing whitespace and a multibyte character.
+const trustedBody = "## Goal\r\nShip it — carefully.  \n"
+
+// trustedItem is an open, queued issue that alice wrote, bob edited before
+// alice queued it, with both holding write access.
+func trustedItem() *fakeReader {
+	return &fakeReader{
+		issue: github.Issue{Title: "Do the work", State: "open", Author: "alice",
+			Labels: []string{"enhancement", backlog.LabelQueued}},
+		trust: github.IssueTrust{
+			Body:   trustedBody,
+			Author: user("alice"),
+			Edits: []github.BodyEdit{
+				{Editor: user("alice"), EditedAt: created},
+				{Editor: user("bob"), EditedAt: edited},
+			},
+			LabelEvents: []github.LabelEvent{
+				{Label: "enhancement", Added: true, Actor: user("carol"), CreatedAt: created},
+				{Label: backlog.LabelQueued, Added: true, Actor: user("alice"), CreatedAt: queued},
+			},
+		},
+		perms: map[string]github.Permission{"alice": adminPerm, "bob": maintainPerm},
+	}
+}
