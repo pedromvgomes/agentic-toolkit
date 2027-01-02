@@ -38,8 +38,8 @@ func TestAReadingNamesWhatIsNotGreenOnTheHead(t *testing.T) {
 	reader := &fakeReader{states: []state{{
 		pr: open(headA),
 		workflows: []github.WorkflowRun{
-			workflowRun(1, 9, 100, "pull_request", 4, "completed", "cancelled"),
-			workflowRun(2, 9, 200, "pull_request", 5, "completed", "failure"),
+			from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "cancelled")),
+			from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "completed", "failure")),
 			workflowRun(3, 8, 300, "pull_request", 5, "queued", ""),
 		},
 		runs: []github.CheckRun{
@@ -60,6 +60,61 @@ func TestAReadingNamesWhatIsNotGreenOnTheHead(t *testing.T) {
 	expect(t, "pending", names(got.Pending), []string{"check-run lint in_progress", "workflow-run CI queued", "status ci/slow pending"})
 	if got.HeadSHA != headA || got.NoChecks || !got.ReferralPending || len(got.UnresolvedThreads) != 0 {
 		t.Errorf("read %+v, want head A with checks, a pending referral and no thread", got)
+	}
+}
+
+// from is w as a run for branch of repo.
+func from(repo, branch string, w github.WorkflowRun) github.WorkflowRun {
+	w.HeadRepo, w.HeadBranch = repo, branch
+	return w
+}
+
+// GitHub lists the runs of every branch and pull request at the head commit, so a
+// newer green run hides a failed one only when both are this pull request's.
+func TestAReadingLetsOnlyThisPullRequestsRunsSupersedeEachOther(t *testing.T) {
+	gone := open(headA)
+	gone.HeadRepo, gone.HeadOwner = "", ""
+	for name, tc := range map[string]struct {
+		pr           github.PullRequest
+		event        string
+		repo, branch string
+		atHead       []int
+		hidden       bool
+	}{
+		"the only pull request":               {open(headA), "pull_request", "o/r", "feat", []int{7}, true},
+		"another branch":                      {open(headA), "pull_request", "o/r", "other", []int{7}, false},
+		"another repository":                  {open(headA), "pull_request", "fork/r", "feat", []int{7}, false},
+		"a second pull request":               {open(headA), "pull_request", "o/r", "feat", []int{7, 8}, false},
+		"a second pull request, target":       {open(headA), "pull_request_target", "o/r", "feat", []int{7, 8}, false},
+		"a list without this pull request":    {open(headA), "pull_request", "o/r", "feat", []int{8}, false},
+		"a deleted head repository":           {gone, "pull_request", "", "feat", nil, false},
+		"a push to the branch":                {open(headA), "push", "o/r", "feat", []int{7}, true},
+		"a push to a branch two requests use": {open(headA), "push", "o/r", "feat", []int{7, 8}, true},
+		"a push to another branch":            {open(headA), "push", "o/r", "other", []int{7}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &fakeReader{states: []state{{
+				pr:     tc.pr,
+				atHead: tc.atHead,
+				workflows: []github.WorkflowRun{
+					from(tc.pr.HeadRepo, "feat", workflowRun(1, 9, 100, tc.event, 4, "completed", "failure")),
+					from(tc.repo, tc.branch, workflowRun(2, 9, 200, tc.event, 5, "completed", "success")),
+				},
+				runs: []github.CheckRun{
+					inSuite(100, "test", "completed", "failure"),
+					inSuite(200, "test", "completed", "success"),
+				},
+			}}}
+			got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"check-run test failure"}
+			if tc.hidden {
+				want = []string{}
+			}
+			expect(t, "failing", names(got.Failing), want)
+		})
 	}
 }
 
@@ -226,6 +281,13 @@ func (r rereadFails) ReadPullRequest(ctx context.Context, n int) (github.PullReq
 	return pr, err
 }
 
+// listFails is a reader that cannot list the pull requests at the head.
+type listFails struct{ *fakeReader }
+
+func (listFails) ReadPullRequestsAtHead(context.Context, string, string, string) ([]int, error) {
+	return nil, errTransient
+}
+
 // An empty reading says the head is green, so a read that fails is an error that
 // names it.
 func TestAReadingThatCannotMakeOneReadIsAnError(t *testing.T) {
@@ -236,12 +298,13 @@ func TestAReadingThatCannotMakeOneReadIsAnError(t *testing.T) {
 	with := func(s state) *fakeReader { return &fakeReader{states: []state{s}} }
 	for _, tc := range []struct {
 		names  string
-		reader prwait.Reader
+		reader prwait.HeadReader
 		want   error
 	}{
 		{"read pull request 7:", failing{with(green), "pull request"}, errTransient},
 		{"workflow runs", failing{with(green), "workflow runs"}, errTransient},
 		{"workflow runs", with(forbidden), github.ErrForbidden},
+		{"pull requests from o:feat", listFails{with(green)}, errTransient},
 		{"check runs", with(noRuns), errTransient},
 		{"commit statuses", failing{with(green), "commit statuses"}, errTransient},
 		{"review threads", failing{with(green), "review threads"}, errTransient},

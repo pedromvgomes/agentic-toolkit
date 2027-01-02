@@ -89,7 +89,9 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 			ref, stack = g.below, `,"stack":{"number":3,"base":{"ref":"main"}}`
 		}
 		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + g.base + `","ref":"` + ref + `","repo":{"full_name":"o/r"}},` +
-			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r"}}` + stack + `}`
+			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r","owner":{"login":"o"}}}` + stack + `}`
+	case "/repos/o/r/pulls":
+		return 200, `[{"number":7,"head":{"sha":"` + g.head + `"}}]`
 	case "/repos/o/r/actions/runs":
 		return 200, `{"total_count":0,"workflow_runs":[]}`
 	case "/repos/o/r/commits/" + g.head + "/check-runs":
@@ -334,7 +336,8 @@ func TestPRAssessPrintsNoRatingWhenItCannotBeDetermined(t *testing.T) {
 		"failed read": {assessManifest, func(_ *testing.T, pr *assessPR) {
 			pr.fail = "/repos/o/r/commits/" + pr.head + "/check-runs"
 		}, "check runs"},
-		"failed review read": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failReviews = true }, "read the reviews"},
+		"failed pull request list": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.fail = "/repos/o/r/pulls" }, "read the pull requests from o:feat"},
+		"failed review read":       {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failReviews = true }, "read the reviews"},
 		"head moved": {assessManifest, func(_ *testing.T, pr *assessPR) {
 			pr.pushed = strings.Repeat("3", 40)
 		}, "changed while it was read"},

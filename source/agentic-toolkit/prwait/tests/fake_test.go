@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ type state struct {
 	threads   []github.ReviewThread
 	// err fails the poll's check run read.
 	err error
+	// atHead are the pull requests at the head, and number 7 alone when nil.
+	atHead []int
 	// workflowsErr fails the poll's GitHub Actions workflow run read.
 	workflowsErr error
 }
@@ -58,6 +61,17 @@ func (f *fakeReader) ReadPullRequest(context.Context, int) (github.PullRequest, 
 func (f *fakeReader) ReadWorkflowRuns(context.Context, string) ([]github.WorkflowRun, error) {
 	s := f.current()
 	return s.workflows, s.workflowsErr
+}
+
+func (f *fakeReader) ReadPullRequestsAtHead(_ context.Context, owner, headRef, sha string) ([]int, error) {
+	s := f.current()
+	if owner != s.pr.HeadOwner || headRef != s.pr.HeadRef || sha != s.pr.HeadSHA {
+		return nil, fmt.Errorf("asked for %s:%s at %s", owner, headRef, sha)
+	}
+	if s.atHead == nil {
+		return []int{7}, nil
+	}
+	return s.atHead, nil
 }
 
 func (f *fakeReader) ReadCheckRuns(_ context.Context, sha string) ([]github.CheckRun, error) {
@@ -105,7 +119,10 @@ func (c *fakeClock) Sleep(_ context.Context, d time.Duration) error {
 }
 
 func open(head string) github.PullRequest {
-	return github.PullRequest{Number: 7, State: "open", HeadSHA: head, BaseSHA: strings.Repeat("c", 40)}
+	return github.PullRequest{
+		Number: 7, State: "open", HeadSHA: head, BaseSHA: strings.Repeat("c", 40),
+		HeadRef: "feat", HeadRepo: "o/r", HeadOwner: "o",
+	}
 }
 
 func run(name, status, conclusion string) github.CheckRun {

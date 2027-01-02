@@ -152,10 +152,10 @@ func TestACheckRunReadThatDoesNotMatchItsCountIsRefused(t *testing.T) {
 func TestWorkflowRunsAreReadForTheHeadWithTheirWorkflowAndSuite(t *testing.T) {
 	c, net := readClient(t, get(workflowRunsPath, 200, `{"total_count":2,"workflow_runs":[`+
 		`{"id":44020563390,"name":"CI","workflow_id":9,"path":".github/workflows/ci.yml","event":"pull_request",`+
-		`"check_suite_id":200,"run_attempt":2,"status":"completed","conclusion":"success",`+
+		`"head_branch":"feat","head_repository":{"full_name":"fork/widgets"},"check_suite_id":200,"run_attempt":2,"status":"completed","conclusion":"success",`+
 		`"html_url":"https://github.test/actions/runs/44020563390","created_at":"2026-11-01T10:05:00Z"},`+
 		`{"id":44020526981,"name":"CI","workflow_id":9,"path":".github/workflows/ci.yml","event":"pull_request",`+
-		`"check_suite_id":100,"run_attempt":1,"status":"in_progress","conclusion":null,`+
+		`"head_branch":null,"head_repository":null,"check_suite_id":100,"run_attempt":1,"status":"in_progress","conclusion":null,`+
 		`"html_url":"https://github.test/actions/runs/44020526981","created_at":"2026-11-01T10:04:00Z"}]}`))
 	runs, err := c.ReadWorkflowRuns(context.Background(), headSHA)
 	if err != nil {
@@ -164,7 +164,7 @@ func TestWorkflowRunsAreReadForTheHeadWithTheirWorkflowAndSuite(t *testing.T) {
 	net.done()
 	want := []github.WorkflowRun{
 		{ID: 44020563390, Name: "CI", WorkflowID: 9, Path: ".github/workflows/ci.yml", Event: "pull_request",
-			CheckSuiteID: 200, RunAttempt: 2, Status: "completed", Conclusion: "success",
+			HeadBranch: "feat", HeadRepo: "fork/widgets", CheckSuiteID: 200, RunAttempt: 2, Status: "completed", Conclusion: "success",
 			HTMLURL: "https://github.test/actions/runs/44020563390", CreatedAt: time.Date(2026, 11, 1, 10, 5, 0, 0, time.UTC)},
 		{ID: 44020526981, Name: "CI", WorkflowID: 9, Path: ".github/workflows/ci.yml", Event: "pull_request",
 			CheckSuiteID: 100, RunAttempt: 1, Status: "in_progress",

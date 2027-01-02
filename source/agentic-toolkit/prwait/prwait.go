@@ -538,7 +538,7 @@ func (s *State) take(poll polled, now time.Time, opts Options) Verdict {
 	s.Failures = 0
 	s.Result.Err = nil
 	lyditeApp := cmp.Or(opts.LyditeApp, DefaultLyditeApp)
-	j := judge(poll, s.Result.Viewer, func(t github.ReviewThread) bool { return lyditeThread(t, lyditeApp) }, opts)
+	j := judge(poll, s.Result.Viewer, byWorkflowAndEvent, func(t github.ReviewThread) bool { return lyditeThread(t, lyditeApp) }, opts)
 	s.Result.Failing, s.Result.Pending, s.Result.WaitingThreads, s.Result.ReferralPending = j.failing, j.pending, j.waiting, j.referral
 	s.Result.AnsweredUnresolved, s.Result.Questions = j.answered, j.questions
 	if j.lyditeRunning {
@@ -658,10 +658,11 @@ type judgement struct {
 // passingConclusions are the check run conclusions a clean head may carry.
 var passingConclusions = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-// judge reads one poll. A thread lyditeOwn accepts is neither waiting nor answered.
-func judge(p polled, viewer string, lyditeOwn func(github.ReviewThread) bool, opts Options) judgement {
+// judge reads one poll. A workflow run supersedes the older ones keyOf gives its
+// key. A thread lyditeOwn accepts is neither waiting nor answered.
+func judge(p polled, viewer string, keyOf func(github.WorkflowRun) workflowKey, lyditeOwn func(github.ReviewThread) bool, opts Options) judgement {
 	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}, questions: []Thread{}}
-	runs, bare := current(p.runs, p.workflows)
+	runs, bare := current(p.runs, p.workflows, keyOf)
 	for _, run := range runs {
 		url := run.HTMLURL
 		if url == "" {
@@ -765,21 +766,28 @@ func (j *judgement) judgeRun(kind, name, status, conclusion, url string) {
 }
 
 // workflowKey is what makes one GitHub Actions workflow run supersede
-// another: the same workflow, triggered by the same event.
+// another: the same workflow, triggered by the same event. alone is the ID of a
+// run that neither supersedes another nor is superseded, and 0 for any other.
 type workflowKey struct {
 	workflow int64
 	event    string
+	alone    int64
+}
+
+// byWorkflowAndEvent is the key a wait judges by.
+func byWorkflowAndEvent(w github.WorkflowRun) workflowKey {
+	return workflowKey{workflow: w.WorkflowID, event: w.Event}
 }
 
 // current is the check runs a poll judges: every check run but those of a
-// GitHub Actions workflow run superseded by a newer run of its workflow and event, in the
+// GitHub Actions workflow run superseded by a newer run with the same key, in the
 // order GitHub listed them. bare is the newest runs whose suite holds no
 // check run on the head, in the order GitHub listed them; each is judged in
 // place of the check runs it has not created.
-func current(runs []github.CheckRun, workflows []github.WorkflowRun) (kept []github.CheckRun, bare []github.WorkflowRun) {
+func current(runs []github.CheckRun, workflows []github.WorkflowRun, keyOf func(github.WorkflowRun) workflowKey) (kept []github.CheckRun, bare []github.WorkflowRun) {
 	newest := map[workflowKey]github.WorkflowRun{}
 	for _, w := range workflows {
-		key := workflowKey{w.WorkflowID, w.Event}
+		key := keyOf(w)
 		if held, ok := newest[key]; !ok || newer(w, held) {
 			newest[key] = w
 		}
@@ -805,7 +813,7 @@ func current(runs []github.CheckRun, workflows []github.WorkflowRun) (kept []git
 	}
 	bare = []github.WorkflowRun{}
 	for _, w := range workflows {
-		if newest[workflowKey{w.WorkflowID, w.Event}].ID == w.ID && !holding[w.CheckSuiteID] {
+		if newest[keyOf(w)].ID == w.ID && !holding[w.CheckSuiteID] {
 			bare = append(bare, w)
 		}
 	}

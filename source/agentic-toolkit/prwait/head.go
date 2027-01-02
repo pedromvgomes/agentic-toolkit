@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
@@ -30,6 +31,15 @@ type HeadReading struct {
 	UnresolvedThreads []Thread
 }
 
+// HeadReader is every read ReadHead makes. A token's github.ReadClient satisfies
+// it, and nothing in it writes.
+type HeadReader interface {
+	Reader
+	// ReadPullRequestsAtHead is the number of every pull request, open or closed,
+	// from owner's branch headRef whose head is sha.
+	ReadPullRequestsAtHead(ctx context.Context, owner, headRef, sha string) ([]int, error)
+}
+
 // ReadHead reads the checks and review threads of an open pull request's head once,
 // without waiting for anything still running. lyditeApp is Options.LyditeApp.
 //
@@ -40,7 +50,11 @@ type HeadReading struct {
 //
 // A wholly skipped workflow run ran nothing, so for this reading it supersedes
 // nothing: the newest run of its workflow and event that is not skipped is judged.
-func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) (HeadReading, error) {
+//
+// GitHub lists the workflow runs of a commit for the whole repository, so a run
+// supersedes another only when both are known to be this pull request's: see
+// ownRuns. Every other run on the head is judged as it is.
+func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp string) (HeadReading, error) {
 	pr, err := reader.ReadPullRequest(ctx, number)
 	if err != nil {
 		return HeadReading{}, fmt.Errorf("read pull request %d: %w", number, err)
@@ -53,6 +67,16 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 		return HeadReading{}, fmt.Errorf("read the GitHub Actions workflow runs on %s: %w", pr.HeadSHA, err)
 	}
 	p.workflows = slices.DeleteFunc(p.workflows, func(w github.WorkflowRun) bool { return w.Conclusion == "skipped" })
+	// Listed after the runs, so a pull request opened between the two reads is seen.
+	sole := false
+	if pr.HeadOwner != "" {
+		at, err := reader.ReadPullRequestsAtHead(ctx, pr.HeadOwner, pr.HeadRef, pr.HeadSHA)
+		if err != nil {
+			return HeadReading{}, fmt.Errorf("read the pull requests from %s:%s: %w", pr.HeadOwner, pr.HeadRef, err)
+		}
+		sole = slices.Equal(at, []int{number})
+	}
+	keyOf := ownRuns(pr, sole)
 	if p.runs, err = reader.ReadCheckRuns(ctx, pr.HeadSHA); err != nil {
 		return HeadReading{}, fmt.Errorf("read the check runs on %s: %w", pr.HeadSHA, err)
 	}
@@ -74,10 +98,10 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 	}
 	// An empty viewer answers no thread, so every unresolved one is waiting.
 	app := cmp.Or(lyditeApp, DefaultLyditeApp)
-	j := judge(p, "", func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
+	j := judge(p, "", keyOf, func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
 	// A skipped check run and lydite/referral, which asks a person, run nothing, so
 	// they leave the head bare. A check run with no conclusion yet counts.
-	runs, bare := current(p.runs, p.workflows)
+	runs, bare := current(p.runs, p.workflows, keyOf)
 	other := func(s github.CommitStatus) bool { return s.Context != referralContext }
 	ran := func(r github.CheckRun) bool { return r.Conclusion != "skipped" }
 	if !j.empty && !slices.ContainsFunc(runs, ran) && len(bare) == 0 && !slices.ContainsFunc(p.statuses.Statuses, other) {
@@ -87,4 +111,19 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 		HeadSHA: pr.HeadSHA, Failing: j.failing, Pending: j.pending, NoChecks: j.empty,
 		ReferralPending: j.referral, UnresolvedThreads: j.waiting,
 	}, nil
+}
+
+// ownRuns is the key that lets a run supersede another only when both are for the
+// head branch of pr. A run names its branch and not its pull request, so unless
+// sole says pr is the only one from that branch at its head, a run a pull request
+// event triggered stands alone too. A push is the branch's, whoever shares it.
+func ownRuns(pr github.PullRequest, sole bool) func(github.WorkflowRun) workflowKey {
+	return func(w github.WorkflowRun) workflowKey {
+		key := byWorkflowAndEvent(w)
+		own := pr.HeadRepo != "" && w.HeadRepo == pr.HeadRepo && w.HeadBranch == pr.HeadRef
+		if !own || (!sole && strings.HasPrefix(w.Event, "pull_request")) {
+			key.alone = w.ID
+		}
+		return key
+	}
 }
