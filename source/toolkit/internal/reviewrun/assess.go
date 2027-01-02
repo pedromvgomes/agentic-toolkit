@@ -31,6 +31,9 @@ type AssessOptions struct {
 	// Head is the commit the code is copied from. It is never empty: BuildRoot
 	// reads that as the working tree.
 	Head string
+	// GitDeadline ends the git calls that copy the code, and not the run. Zero
+	// sets no deadline beyond the context's.
+	GitDeadline time.Time
 	// Title, Description and Diff are the change as its author wrote it. Diff is
 	// whole, and the caller cuts nothing from it.
 	Title, Description, Diff string
@@ -103,7 +106,13 @@ func Assess(ctx context.Context, opts AssessOptions) (*Assessment, error) {
 		body = string(builtin)
 	}
 
-	root, err := BuildRoot(opts.Dir, opts.Head)
+	copyCtx := ctx
+	if !opts.GitDeadline.IsZero() {
+		var cancel context.CancelFunc
+		copyCtx, cancel = context.WithDeadline(ctx, opts.GitDeadline)
+		defer cancel()
+	}
+	root, err := BuildRoot(copyCtx, opts.Dir, opts.Head)
 	if err != nil {
 		return nil, err
 	}

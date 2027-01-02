@@ -1,12 +1,14 @@
 package reviewrun
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -55,11 +57,11 @@ func (r *Root) Close() error {
 //
 // A clean tree makes `stash create` print nothing, which is not a failure: it
 // means the working tree is HEAD, so HEAD is the answer.
-func resolveTree(dir, head string) (string, error) {
+func resolveTree(ctx context.Context, dir, head string) (string, error) {
 	if head != "" {
 		return head + "^{tree}", nil
 	}
-	out, err := git(dir, "stash", "create")
+	out, err := gitContext(ctx, dir, "stash", "create")
 	if err != nil {
 		return "", fmt.Errorf("capture the working tree: %w", err)
 	}
@@ -79,8 +81,11 @@ func resolveTree(dir, head string) (string, error) {
 // `.gitattributes`, so `export-ignore` lets a branch hide files from the
 // review and `export-subst` lets it rewrite them. Writing the files ourselves
 // means our code is the only thing that decides what lands.
-func BuildRoot(dir, head string) (*Root, error) {
-	return buildRoot(dir, head, true)
+//
+// ctx ends the git calls: a partial clone fetches the blobs it lacks from a
+// remote that can stall.
+func BuildRoot(ctx context.Context, dir, head string) (*Root, error) {
+	return buildRoot(ctx, dir, head, true)
 }
 
 // PlanRoot resolves the tree and classifies it without writing a single blob.
@@ -89,12 +94,12 @@ func BuildRoot(dir, head string) (*Root, error) {
 // hold, both of which come from the tree listing. Writing the bytes as well
 // would put an entire source tree on disk for a run that starts no process and
 // reads none of it.
-func PlanRoot(dir, head string) (*Root, error) {
-	return buildRoot(dir, head, false)
+func PlanRoot(ctx context.Context, dir, head string) (*Root, error) {
+	return buildRoot(ctx, dir, head, false)
 }
 
-func buildRoot(dir, head string, materialise bool) (*Root, error) {
-	tree, err := resolveTree(dir, head)
+func buildRoot(ctx context.Context, dir, head string, materialise bool) (*Root, error) {
+	tree, err := resolveTree(ctx, dir, head)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +120,7 @@ func buildRoot(dir, head string, materialise bool) (*Root, error) {
 		}
 	}
 
-	out, err := git(dir, "ls-tree", "-r", "-z", tree)
+	out, err := gitContext(ctx, dir, "ls-tree", "-r", "-z", tree)
 	if err != nil {
 		_ = root.Close()
 		return nil, fmt.Errorf("list the reviewed tree: %w", err)
@@ -125,7 +130,7 @@ func buildRoot(dir, head string, materialise bool) (*Root, error) {
 	root.Files = len(write)
 
 	if materialise {
-		if err := writeBlobs(dir, root.Code, write); err != nil {
+		if err := writeBlobs(ctx, dir, root.Code, write); err != nil {
 			_ = root.Close()
 			return nil, err
 		}
@@ -170,7 +175,7 @@ func (r *Root) addBaseDocs(dir, base string, materialise bool) error {
 	if !materialise {
 		return nil
 	}
-	return writeBlobs(dir, r.BaseDocs, docs)
+	return writeBlobs(context.Background(), dir, r.BaseDocs, docs)
 }
 
 // copyUntracked adds the reviewable untracked files to the review root.
@@ -232,11 +237,18 @@ func copyUntracked(dir string, root *Root, materialise bool) error {
 // `--` ends option parsing but not pathspec magic, and under a PR review the
 // paths come from a branch somebody else wrote.
 func git(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- arguments are built here, never interpolated from a diff
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_LITERAL_PATHSPECS=1")
+	return gitContext(context.Background(), dir, args...)
+}
+
+// gitContext is git for a command that ends with ctx.
+func gitContext(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := gitCommand(ctx, dir, args...)
 	out, err := cmd.Output()
 	if err != nil {
+		// git's own complaint names only the signal that killed it.
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), ctx.Err())
+		}
 		msg := err.Error()
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
@@ -247,4 +259,17 @@ func git(dir string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 	}
 	return out, nil
+}
+
+// gitCommand is the git command gitContext and writeBlobs run.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- arguments are built here, never interpolated from a diff
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_LITERAL_PATHSPECS=1")
+	// A child of a killed git holds the output pipes open, and without this Run
+	// waits for that child however long it lives.
+	if ctx.Done() != nil {
+		cmd.WaitDelay = time.Second
+	}
+	return cmd
 }

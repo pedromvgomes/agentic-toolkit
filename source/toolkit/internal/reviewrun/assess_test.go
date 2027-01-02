@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
 	"go.pedromvgomes.dev/agentic-driver/agentictest"
@@ -134,6 +135,54 @@ func TestAnAssessmentWithholdsTheTokensOnlyOnceTheCodeIsCopied(t *testing.T) {
 	}
 	if _, ok := os.LookupEnv("GH_TOKEN"); ok {
 		t.Error("a refused assessment leaves GH_TOKEN set")
+	}
+}
+
+// A partial clone's fetch can stall inside cat-file, and the shim's child keeps
+// the output pipe open after git is killed.
+func TestAnAssessmentStopsCopyingCodeItCannotRead(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, end := range map[string]func(*AssessOptions) (context.Context, context.CancelFunc){
+		"the git deadline passes": func(opts *AssessOptions) (context.Context, context.CancelFunc) {
+			opts.GitDeadline = time.Now().Add(2 * time.Second)
+			return context.WithCancel(context.Background())
+		},
+		"the context is cancelled": func(*AssessOptions) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(2*time.Second, cancel)
+			return ctx, cancel
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inv := answering(mediumAnswer)
+			opts := assessedRepo(t, inv)
+			shims := t.TempDir()
+			reached := filepath.Join(shims, "reached")
+			shim := "#!/bin/sh\ncase \"$*\" in *cat-file*) : >'" + reached + "'; sleep 20; exit 1;; esac\nexec '" + git + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(shims, "git"), []byte(shim), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", shims+string(os.PathListSeparator)+os.Getenv("PATH"))
+			ctx, cancel := end(&opts)
+			defer cancel()
+			started := time.Now()
+			got, err := Assess(ctx, opts)
+			if got != nil || err == nil || !strings.Contains(err.Error(), "read the tree's blobs") {
+				t.Errorf("Assess = %+v, %v; want the copy to fail", got, err)
+			}
+			if took := time.Since(started); took > 10*time.Second {
+				t.Errorf("Assess took %s", took)
+			}
+			if _, err := os.Stat(reached); err != nil {
+				t.Errorf("cat-file was not reached: %v", err)
+			}
+			if len(inv.seen) != 0 {
+				t.Error("a run was made")
+			}
+		})
 	}
 }
 

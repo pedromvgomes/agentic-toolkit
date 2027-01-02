@@ -187,11 +187,13 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 		return err
 	}
 
+	gitDeadline, _ := gitCtx.Deadline()
+
 	// The run copies the code, fetching any blob the clone lacks, and then
 	// withholds the GitHub tokens from this process's environment. So the token
 	// is resolved before it, and no git call after it reaches a remote.
 	rated, modelErr := assessWithModel(ctx, env, settings, tip, landing, reviewrun.AssessOptions{
-		Dir: root, Head: pr.HeadSHA, Title: pr.Title, Description: issue.Body, Diff: diff,
+		Dir: root, Head: pr.HeadSHA, GitDeadline: gitDeadline, Title: pr.Title, Description: issue.Body, Diff: diff,
 	})
 	if err := ctx.Err(); err != nil {
 		return err

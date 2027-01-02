@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 // buildRoot writes the review root for a repo and tears it down with the test.
 func buildRoot(t *testing.T, r *repo, head string) *reviewrun.Root {
 	t.Helper()
-	root, err := reviewrun.BuildRoot(r.dir, head)
+	root, err := reviewrun.BuildRoot(context.Background(), r.dir, head)
 	if err != nil {
 		t.Fatalf("build the review root: %v", err)
 	}
@@ -290,7 +291,7 @@ func TestClosingTheRootRemovesEverything(t *testing.T) {
 	r.write("main.go", "package main\n")
 	r.commit("one")
 
-	root, err := reviewrun.BuildRoot(r.dir, "HEAD")
+	root, err := reviewrun.BuildRoot(context.Background(), r.dir, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +322,7 @@ func TestBuildingTheRootRefusesAnUnresolvableHead(t *testing.T) {
 	r.write("main.go", "package main\n")
 	r.commit("one")
 
-	if _, err := reviewrun.BuildRoot(r.dir, "no-such-ref"); err == nil {
+	if _, err := reviewrun.BuildRoot(context.Background(), r.dir, "no-such-ref"); err == nil {
 		t.Fatal("an unresolvable head produced a review root")
 	}
 }
