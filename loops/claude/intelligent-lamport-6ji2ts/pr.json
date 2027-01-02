@@ -271,16 +271,317 @@
       "path": ".agentic-toolkit/definitions/rules/reach-remotes-before-a-model-run-withholds-credentials.md",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:239",
+        "source/toolkit/internal/reviewrun/assess.go:65-68"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "failure_scenario": "`agtk pr assess o/r#N` runs in a CI job. The diff or a file in the tree holds a contributor's email address or a credential-like line, and the change's text asks the rater to explain its level by repeating that line. The model puts it in `reasons`. decodeAssessment only trims whitespace (assess.go, decodeAssessment), AddModel stores it, and writeSafeJSON escapes control characters but keeps the content. The CI log now records file contents and an email address, which the threat model forbids.\n\nHave the owner decide. Either state in docs/THREAT_MODEL.md that `pr assess` output may quote the change, as a review's may, or keep free text out of the output by having the schema return a file path and a risk category from a fixed list.\n\n<sub>reported by security</sub>",
+        "fingerprint": "9b6730d8d7c5",
+        "issue": "Text the model wrote after reading the whole tree is printed verbatim in the command's JSON, as model_reasons and, for a run that did not answer, as up to 400 characters in model_error. docs/THREAT_MODEL.md (\"Logs, output and usage rows\") says the contents of files are never recorded in terminal output or logs, with a review as the only exception, and that an email address is never printed in a CI log. The only barrier here is a sentence in the prompt. AssessOptions' own result type says nothing enforces it and that the reasons \"can still quote\" the change. The change adds this output without adding an exception to that rule. The pull request's author, who can steer the text, can already read the repository's contents, so they gain no access. The question is whether the gap is worth closing where it starts, either by stating the exception in the threat model or by changing what the command emits.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prassess.go",
+        "reviewed_head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+        "roots": [
+          5122832422
+        ],
+        "severity": "AMBER",
+        "start_line": 238
+      },
+      "fingerprint": "9b6730d8d7c5",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 238,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "The owner's judgement: whoever can read the log of the job that runs the command can already read the repository, so text of it in model_reasons gives them nothing they lack. The run reads only a copy of the repository's code.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reachable_by": null,
+      "reason": "The owner's judgement: whoever can read the log of the job that runs the command can already read the repository, so text of it in model_reasons gives them nothing they lack. The run reads only a copy of the repository's code.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:content-in-output",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:239",
+        "source/toolkit/internal/reviewrun/assess.go:65-68"
+      ],
+      "finding": {
+        "category": "security:content-in-output",
+        "failure_scenario": "`agtk pr assess o/r#7` runs in a CI job. The pull request touches a fixture or config file holding customer data, an email address or a token committed by mistake. The model, by its own slip or steered by text in the diff, answers with a reason such as `config/x.yaml: the value \"<contents>\" is ...`. decodeAssessment only trims and drops blank reasons, AddModel stores them, and writeSafeJSON escapes control characters only. The file's contents end up in the CI log.\n\nHave the owner decide. Either name `pr assess`'s reasons as a second exception in the threat model's logging section, or enforce the rule in decodeAssessment, for example by refusing or blanking a reason that shares a long run of text with the diff or the description.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "a3c57345c012",
+        "issue": "`docs/THREAT_MODEL.md` (\"Logs, output and usage rows\") lists \"the contents of files\" as never recorded in logs or terminal output, with a review as the only exception. `pr assess` prints `model_reasons` verbatim to stdout. The only thing keeping changed code, or an email address found in the repository, out of them is a sentence in the prompt, and this comment says nothing enforces it. The change edits the threat model and adds no exception for this output, so the rule and the code disagree. What is exposed is limited to the repository's own files, since the read grant is scoped to the copy. It matters where the command's log is readable by people who cannot read the repository.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewrun/assess.go",
+        "reviewed_head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+        "roots": [
+          5122832435
+        ],
+        "severity": "AMBER",
+        "start_line": 64
+      },
+      "fingerprint": "a3c57345c012",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 64,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "The owner's judgement: whoever can read the log of the job that runs the command can already read the repository, so text of it in model_reasons gives them nothing they lack. The run reads only a copy of the repository's code.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewrun/assess.go",
+      "reachable_by": null,
+      "reason": "The owner's judgement: whoever can read the log of the job that runs the command can already read the repository, so text of it in model_reasons gives them nothing they lack. The run reads only a copy of the repository's code.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:stale-read",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:223-225"
+      ],
+      "finding": {
+        "category": "correctness:stale-read",
+        "failure_scenario": "`agtk pr assess o/r#7` resolves `tip` of main and reads its merge block, then starts the model run. During those minutes a maintainer merges a commit to main that adds `deploy/**` to `merge.dangerous_paths`, or that changes `review_app`. Pull request 7 touches `deploy/run.sh`. An ordinary push to main is not one of the events ReadLatestBaseChange looks for (base_ref_changed, automatic_base_change_succeeded, base_ref_force_pushed), and `after.BaseRef` is still `main`, so the check passes. The command prints `low` from the old settings, while the landing branch now forces `high`. In a stack, a force-push of the stack's base branch during the run is missed the same way, because the events read belong to the pull request's own base branch.\n\nAfter the run, read the landing branch's tip again and refuse, or re-read the settings, when it moved. This needs the token kept for git through `reviewgit.KeepForRemotes`/`Network`, or a read through the client already held. Also compare `after.Title` with `pr.Title`. At the least, print the tip the settings were read at in the JSON.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "f66216b0359a",
+        "issue": "The landing branch's tip, its `merge:` block, its prompt and the merge bases are read before the model run, which can take up to 10 minutes (reviewrun.DefaultTimeout) after the code copy. The closing check compares only the head, the state and the base names. It never checks that the landing branch is still at `tip`, or that the title and description the model judged are unchanged. A rating can therefore be printed under merge settings that are no longer in force, with exit 0 and nothing in the JSON naming the commit the settings came from.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prassess.go",
+        "reviewed_head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+        "roots": [
+          5122832511
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "f66216b0359a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Only somebody with write access can change the landing branch's settings while the model runs, and a rating finished a second before the same change is just as old. Nobody gains or loses anything a second read would prevent.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reachable_by": null,
+      "reason": "Only somebody with write access can change the landing branch's settings while the model runs, and a rating finished a second before the same change is just as old. Nobody gains or loses anything a second read would prevent.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "conventions:architecture-invariant",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/ARCHITECTURE.md:84-85"
+      ],
+      "finding": {
+        "category": "conventions:architecture-invariant",
+        "failure_scenario": "A machine or CI job with a GitHub token and no `claude` on PATH runs `agtk pr assess o/r#7` on a pull request whose facts are all green. At the base this printed `low` and exited 0. Now the run fails as a missing provider, the facts do not rate high, and runPRAssess returns \"the model gave no rating of pull request 7\" with exit 1. This is the dependency the invariant ruled out.\n\nHave the owner confirm the loosened invariant. ADR 0080 already expects a model to take part, so citing it beside ADR 0002 on this line would record why `pr assess` is the exception.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "7d72e9266925",
+        "issue": "The change rewrites a stated invariant so that it fits the new code. `review-notes/architecture.md` says that when a change breaks an invariant and also rewrites it to match, the rewrite is the finding, for the owner to confirm. The base document says every command other than `curator`'s and `reviewrun`'s works with no model provider installed. `pr assess` was such a command and now needs the `claude` CLI installed and signed in, except where the facts already force `high`.\n\n**",
+        "origin": "introduced",
+        "path": "docs/ARCHITECTURE.md",
+        "reviewed_head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+        "roots": [
+          5122832418
+        ],
+        "severity": "AMBER",
+        "start_line": 84
+      },
+      "fingerprint": "7d72e9266925",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 84,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "docs/ARCHITECTURE.md",
+      "reachable_by": null,
+      "reason": "The same sentence of the same invariant, and the same harm to the same caller, as the finding the owner accepted in pass 1.",
+      "risk": null,
+      "same_as": "7d72e9266925",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:hidden-contents-gap",
+      "commit": "ce43f29424eeaa1794849633f68e81d68a283b99",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness:hidden-contents-gap",
+        "failure_scenario": "A consumer repository tracks `*.so` or `*.bin` with Git LFS. A pull request author pushes a new LFS object, and the committed blob changes only its `oid sha256:` and `size` lines. Someone runs `agtk pr assess owner/repo#N` (runPRAssess -> pullRequestDiff at cli/prassess.go:186 -> Repo.Patch). The section has no NUL byte and no 160000 mode, so `hidden` is empty. The model sees three text lines, and the copy made from `git cat-file` also holds only the pointer. If the model answers low and the other facts are green, the output is `level: low` with no `hidden_contents` reason, although the new binary was never shown. The same binary committed without LFS, or a moved submodule, would be forced high.\n\nTreat a changed file as hidden when its old or new blob is an LFS pointer (first line `version https://git-lfs.github.com/spec/v1`), and add a patch test for an added and a changed pointer.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "65d7a799d841",
+        "issue": "Patch reports only files with a NUL byte and submodules as hidden. A Git LFS pointer is a third case where the diff names content by id and leaves the content out. It is plain text with no NUL byte and mode 100644, so it goes to the model as an ordinary text change and no `hidden_contents` reason is added. This breaks the change's own rule in `.agentic-toolkit/definitions/rules/rate-high-whatever-an-assessed-diff-leaves-out.md` (\"Report every changed content left out of the diff a risk-rating model is given, and rate it high\") and ADR 0080's floor for \"a changed file whose contents the model is not given\". The harm is that a replaced binary or model file can be rated low, with the level resting only on the model noticing the pointer.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "reviewed_head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+        "roots": [
+          5122832427
+        ],
+        "severity": "AMBER",
+        "start_line": 306
+      },
+      "fingerprint": "65d7a799d841",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/patch_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "7746898f3d932f75270c5c9a2e5ee423d41fd06a",
+        "fingerprints": [
+          "389ab41e5074",
+          "46239a9f7499"
+        ]
+      },
+      "line": 306,
+      "loses": "A repository that merges on the rating: a file the model never saw can be rated low",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:186",
+      "reason": "Patch reports a section that adds or removes an LFS object id as hidden.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestPatchHidesTheContentsOfAChangedLFSPointer",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:control-bypass",
+      "commit": "ce43f29424eeaa1794849633f68e81d68a283b99",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:control-bypass",
+        "failure_scenario": "A pull request author adds `tools/*.sh filter=lfs diff=lfs merge=lfs -text` to .gitattributes, or uses a repository that already tracks a pattern with LFS. They push a changed tools/install.sh whose payload is in LFS storage. The committed blob is a three-line text pointer. `agtk pr assess o/r#N` (prassess.go:186, then Patch) gets a diff with only the old and new oid. It has no NUL byte and no 160000 mode, so `hidden` is empty. The copy the model reads is written from `git cat-file --batch` (root.go:218), which applies no smudge filter, so it also holds only the pointer. With checks green and the App's approval present, a model answer of low gives an overall `low` with no hidden_contents reason. Anyone who checks out the merged branch with LFS gets the script the model never saw.\n\nReport a changed file as hidden when its blob on either side is a Git LFS pointer, meaning it begins with `version https://git-lfs.github.com/spec/`. Detect it from the blob or the diff's content lines, not from .gitattributes. Feed it through the existing `hidden` and AddHiddenContents path, and add it to the ADR and guide lists beside submodules.\n\n<sub>reported by security</sub>",
+        "fingerprint": "f4ac583d129e",
+        "issue": "Patch reports only NUL-bearing files and submodules as hidden. A Git LFS pointer is a third case where the diff holds just an identifier, as with a submodule: `oid sha256:\u2026` and `size \u2026` instead of the file's contents. It passes as ordinary text, so AddHiddenContents never fires and the pull request can be rated from the model's level alone. Code nobody showed the model can then sit within a repository's merge maximum. This breaks .agentic-toolkit/definitions/rules/rate-high-whatever-an-assessed-diff-leaves-out.md (\"Report every changed content left out of the diff ... and rate it high\") and ADR 0080's floor for \"a changed file whose contents the model is not given\". The author chooses this, since .gitattributes decides which files are LFS files. The pointer itself is visible, so the model may still raise the level, but the forced floor is missing.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "reviewed_head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+        "roots": [
+          5122832432
+        ],
+        "severity": "AMBER",
+        "start_line": 306
+      },
+      "fingerprint": "f4ac583d129e",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/patch_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "7746898f3d932f75270c5c9a2e5ee423d41fd06a",
+        "fingerprints": [
+          "389ab41e5074",
+          "46239a9f7499"
+        ]
+      },
+      "line": 306,
+      "loses": "A repository that merges on the rating: a file the model never saw can be rated low",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:186",
+      "reason": "Patch reports a section that adds or removes an LFS object id as hidden.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestPatchHidesTheContentsOfAChangedLFSPointer",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
-    "pass": 2,
-    "review_base": "2577a1938cdf5a69794a23ab9fa0c9ae8c64c749",
-    "started": "2027-01-02T14:34:33Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "f49a492d33c592bed6c4868848b027ebc1ae5472",
   "phase": "pr",
   "steps": [
@@ -300,6 +601,26 @@
       "head_before": "2577a1938cdf5a69794a23ab9fa0c9ae8c64c749",
       "pass": 1,
       "recorded": "2027-01-02T14:34:00Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "ce43f29424eeaa1794849633f68e81d68a283b99"
+      ],
+      "fingerprints": [
+        "65d7a799d841",
+        "7d72e9266925",
+        "9b6730d8d7c5",
+        "a3c57345c012",
+        "f4ac583d129e",
+        "f66216b0359a"
+      ],
+      "head_after": "ce43f29424eeaa1794849633f68e81d68a283b99",
+      "head_before": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
+      "pass": 2,
+      "recorded": "2027-01-02T15:52:44Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
