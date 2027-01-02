@@ -162,7 +162,8 @@ func approvalProblem(reviews []github.SubmittedReview, slug, head string) string
 const namespaceDir = ".agentic-toolkit"
 
 // dangerousPatterns is the globs dangerous in every repository and the
-// repository's own. problems names each setting that cannot match what it is
+// repository's own, where one whose last segment has no wildcard also covers
+// everything below it. problems names each setting that cannot match what it is
 // meant to protect, so a broken protection forces a level instead of passing
 // unseen.
 func dangerousPatterns(settings *stack.MergeConfig) (patterns, problems []string) {
@@ -181,6 +182,9 @@ func dangerousPatterns(settings *stack.MergeConfig) (patterns, problems []string
 			continue
 		}
 		patterns = append(patterns, p)
+		if !strings.ContainsAny(path.Base(p), "*?") {
+			patterns = append(patterns, p+"/**")
+		}
 	}
 	if a := settings.Assessment; a != nil && a.Prompt != "" && promptPath(settings) == "" {
 		problems = append(problems, fmt.Sprintf("merge.assessment.prompt is %q, which is not a file under %s/", a.Prompt, namespaceDir))

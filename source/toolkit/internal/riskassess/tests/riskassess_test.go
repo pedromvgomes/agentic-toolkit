@@ -110,6 +110,18 @@ func TestAssess(t *testing.T) {
 		"entry manifest":    {changed(".agentic-toolkit/manifest.yaml"), riskassess.RuleDangerousPath, ".agentic-toolkit/manifest.yaml"},
 		"assessment prompt": {changed(".agentic-toolkit/prompts/merge[1].md"), riskassess.RuleDangerousPath, "merge[1].md"},
 		"repository's own":  {changed("release/notes/v1.md"), riskassess.RuleDangerousPath, "release/notes/v1.md"},
+		"file below a plain directory": {func(f *facts) {
+			f.Settings.DangerousPaths = []string{"release"}
+			f.ChangedFiles = []string{"release/notes/v1.md"}
+		}, riskassess.RuleDangerousPath, "release/notes/v1.md"},
+		"sibling sharing a plain path's prefix": {change: func(f *facts) {
+			f.Settings.DangerousPaths = []string{"release"}
+			f.ChangedFiles = []string{"release-notes.md"}
+		}},
+		"file two levels below a single star": {change: func(f *facts) {
+			f.Settings.DangerousPaths = []string{"release/*"}
+			f.ChangedFiles = []string{"release/notes/v1.md"}
+		}},
 		"built-in beside the repository's own": {func(f *facts) {
 			f.Settings.DangerousPaths = nil
 			f.ChangedFiles = []string{".lydite/components.yml"}
