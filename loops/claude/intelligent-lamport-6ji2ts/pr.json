@@ -1,0 +1,17 @@
+{
+  "branch": "claude/intelligent-lamport-6ji2ts",
+  "created": "2027-01-02T14:19:14Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "2577a1938cdf5a69794a23ab9fa0c9ae8c64c749",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-02T14:19:14Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
