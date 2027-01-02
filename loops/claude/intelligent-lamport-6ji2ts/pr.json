@@ -578,16 +578,295 @@
       "severity": "AMBER",
       "test": "TestPatchHidesTheContentsOfAChangedLFSPointer",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:logging",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:197-199",
+        "source/toolkit/internal/reviewrun/assess.go:93-121"
+      ],
+      "finding": {
+        "category": "security:logging",
+        "failure_scenario": "A fork contributor writes a pull request description that steers the model into citing a passage of an unrelated file in the review root. The run has Read, Grep and Glob over the whole copied tree. The model answers with that passage in a reason, decodeAssessment only trims blanks, and writeSafeJSON prints it. When the command runs in a CI job, repository file contents land in the job log, which the threat model says must not hold them.\n\nAsk the owner to decide. Either extend the review exception in docs/THREAT_MODEL.md to `pr assess` explicitly, or make the answer structured (a file path that must be in the tree plus a risk category from a closed list) so that no free text is printed.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "07097cc5d63e",
+        "issue": "Free text written by the model is printed to stdout as `model_reasons`, and a failed run's own text as `model_error`. docs/THREAT_MODEL.md, \"Logs, output and usage rows\", says the contents of files are never recorded and makes an exception only for a review. Nothing enforces the rule here: the Assessment type's comment admits the reasons \"can still quote\" the change, and the only control is a sentence in the prompt. The threat model edit in this change adds the input row but does not extend the exception to `pr assess`. The pull request's author already holds the text of their own change, but not necessarily what else the model can read in the copy, and the output may reach a log read by others.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prassess.go",
+        "reviewed_head": "ce43f29424eeaa1794849633f68e81d68a283b99",
+        "roots": [
+          5123144793
+        ],
+        "severity": "AMBER",
+        "start_line": 239
+      },
+      "fingerprint": "07097cc5d63e",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 239,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything: the run reads only a copy of the pull request's head, and whoever reads the output or the job log can already read the repository. No workflow in the tree runs pr assess.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reachable_by": null,
+      "reason": "Nobody loses anything: the run reads only a copy of the pull request's head, and whoever reads the output or the job log can already read the repository. No workflow in the tree runs pr assess.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewrun/assess.go:93-121",
+        "source/toolkit/internal/cli/prassess.go:248-250"
+      ],
+      "finding": {
+        "category": "security:data-exposure",
+        "failure_scenario": "A pull request's description or a file in its head (read at source/toolkit/internal/cli/prassess.go:165 and copied by `BuildRoot`) tells the model to justify its level by quoting a given file, such as a fixture holding customer email addresses. The model complies in a reason. `decodeAssessment` only trims whitespace, `AddModel` stores the text, and `writeSafeJSON` escapes control characters only. The file's text and the addresses then appear on stdout, and in the job log when the command runs in CI.\n\nHave the owner decide. Either state in docs/THREAT_MODEL.md, beside the review exception, that `pr assess` prints model-written reasons that can quote the change, or limit what is printed.\n\n<sub>reported by security</sub>",
+        "fingerprint": "e6c8d7e7c16f",
+        "issue": "The model's reasons are printed unfiltered in `model_reasons`, and only a sentence in the prompt asks the model not to copy file contents. docs/THREAT_MODEL.md, \"Logs, output and usage rows\", says the contents of files are never recorded in terminal output or logs, with a review as the only exception, and that an email address is never printed in a CI log. `pr assess` is not a review. The change adds a threat-model row for this run but neither lists it as an exception nor says that the reasons can quote the change. The pull request author can already read the repository's files, so they gain no access. The harm is that repository text lands in logs, which may be kept longer or read more widely than the repository. The question for the owner is whether to close that gap or accept it in the document.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewrun/assess.go",
+        "reviewed_head": "ce43f29424eeaa1794849633f68e81d68a283b99",
+        "roots": [
+          5123144802
+        ],
+        "severity": "AMBER",
+        "start_line": 66
+      },
+      "fingerprint": "e6c8d7e7c16f",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "11eb567afa944c89072bee34e2165688d4e34bef",
+        "fingerprints": [
+          "f43a7a421490",
+          "4aa44d83c6da"
+        ]
+      },
+      "line": 66,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything: a reason can quote only the repository's or the pull request's content, which each reader of the output can already read.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewrun/assess.go",
+      "reachable_by": null,
+      "reason": "Nobody loses anything: a reason can quote only the repository's or the pull request's content, which each reader of the output can already read.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "conventions:architecture-invariant",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/adr/0055-the-factory-finishes-a-pull-request-apart-from-the-session-that-wrote-it.md:18-19",
+        "source/toolkit/internal/cli/prassess.go:244-246"
+      ],
+      "finding": {
+        "category": "conventions:architecture-invariant",
+        "failure_scenario": "A CI job or Factory machine without the `claude` CLI runs `agtk pr assess owner/repo#N` on a pull request whose facts are all green. At the base it printed `low` and exited 0. Now reviewrun.Assess fails because the provider is missing, runPRAssess takes its default branch (source/toolkit/internal/cli/prassess.go:244-246), and the command exits 1 with no rating.\n\nHave the owner confirm the narrowed invariant. If it stands, state it by rule, for example that commands which do not call `curator` or `reviewrun` work with no provider installed, rather than by a named exception.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "7d72e9266925",
+        "issue": "The change breaks a stated invariant and rewrites it in the same diff. The base document says \"Every other command works with no model provider installed\", and this diff adds an exception for `pr assess`. review-notes/architecture.md says that when a change rewrites an invariant to match itself, the rewrite is the finding, for the owner to confirm. The cost is that `pr assess`, which used to rate from facts alone, now needs an installed and signed-in `claude` CLI for any pull request the facts do not already rate high.\n\n**",
+        "origin": "introduced",
+        "path": "docs/ARCHITECTURE.md",
+        "reviewed_head": "ce43f29424eeaa1794849633f68e81d68a283b99",
+        "roots": [
+          5123144919
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "7d72e9266925",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything: running a model is the decided and documented behaviour of pr assess (ADRs 0053 and 0055), and a missing provider is a reported failure, not a wrong rating.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "docs/ARCHITECTURE.md",
+      "reachable_by": null,
+      "reason": "Nobody loses anything: running a model is the decided and documented behaviour of pr assess (ADRs 0053 and 0055), and a missing provider is a reported failure, not a wrong rating.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:race",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:173",
+        "source/toolkit/internal/cli/prassess.go:206-217"
+      ],
+      "finding": {
+        "category": "correctness:race",
+        "failure_scenario": "`agtk pr assess o/r#7` (entry point runPRAssess) resolves main's tip T1 and computes files and diff from merge-base(T1, head). While the model runs, somebody force-pushes main back to T0, dropping a commit that changed `.github/workflows/x.yml` and that the pull request's head still contains. The pull request now introduces that workflow change. Before the model run ends, the pull request is closed and reopened, so new checks go green, and the review App approves again. ReadHead and ReadSubmittedReviews run after the model, so both the checks and the approval are later than BaseChangedAt and pass. BaseRef and HeadSHA are unchanged, so the guard passes. The workflow file is in neither `files` nor `diff`, and the command prints `low`. Before this change, ReadHead ran before the tip was read, so checks created after the force-push could not be counted. Likewise, a `dangerous_paths` entry merged to the landing branch during the run is not applied.\n\nRead ReadLatestBaseChange once before the tip is resolved and again after the run, and refuse with the existing \"changed while it was read\" error when the two differ. To cover changed settings and stacked landing branches too, re-read the landing branch's tip after the run through a client that already holds the token, and refuse when it is no longer `tip` or a descendant with the same merge block.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "042519b54b16",
+        "issue": "The landing branch's tip, its merge block, the changed files and the diff are all read before the model run, which may take up to 10 minutes. The checks, reviews and base-change time are read after it. The final check compares only the head SHA, state and ref names, so a landing branch that was rewound or force-pushed during the run goes unnoticed. Fresh approval and checks are then combined with files, a diff and settings taken from the old tip. The result can be a `low` rating that never covered what would be merged, which is the input a merge decision relies on.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prassess.go",
+        "reviewed_head": "ce43f29424eeaa1794849633f68e81d68a283b99",
+        "roots": [
+          5123144971
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "042519b54b16",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "Somebody with write access rewinds the landing branch while the model runs",
+          "line": "source/toolkit/internal/cli/prassess.go:173"
+        },
+        {
+          "condition": "The checks are then created anew and go green and the review App approves the same head again before the run ends",
+          "line": "source/toolkit/internal/riskassess/riskassess.go:221"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reachable_by": null,
+      "reason": "A wrong low needs both events below inside one model run.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:trust-boundary",
+      "commit": "deab2a012a4732213eb9eb0737142668397e0c3a",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:trust-boundary",
+        "failure_scenario": "The author of a pull request controls its file bytes, which enter through `pullRequestDiff` (source/toolkit/internal/cli/prassess.go:187). They commit a small compressed payload (for example a bzip2 stream, regenerated until it holds no 0x00), or change one high byte in a Latin-1 encoded script or data file. `strings.IndexByte(section, 0)` returns -1, so `hidden` stays empty and the section goes into the prompt as it is. Once the CLI decodes stdin as UTF-8, each invalid byte becomes a replacement character: the payload is unreadable, and two different Latin-1 bytes look the same on the - and + lines. With green checks and an approval the facts give `low`, and a model told in the description that the file is a harmless fixture can leave it there. The unconfirmed step is how the claude CLI decodes invalid UTF-8 on stdin.\n\nExtend the existing hidden-contents branch to sections that are not valid UTF-8: `if at >= 0 && (strings.IndexByte(section, 0) >= 0 || !utf8.ValidString(section))`. Adjust the documented definition of a binary file to match.\n\n<sub>reported by security</sub>",
+        "fingerprint": "252940f67c97",
+        "issue": "Only a NUL byte makes a file count as hidden. The patch is raw bytes handed to the model as text, so a changed file that is not valid UTF-8 and holds no NUL is treated as fully shown, although its non-UTF-8 bytes cannot survive being decoded as text. `hidden_contents` does not fire, so the level rests on the model's reading of bytes it never got. That breaks the repository's own rule in .agentic-toolkit/definitions/rules/rate-high-whatever-an-assessed-diff-leaves-out.md: `high` for any changed content the model is not given. The harm is a `low` or `medium` rating, which the merge ceiling is meant to act on, for a change nobody could read.\n\n**",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "reviewed_head": "ce43f29424eeaa1794849633f68e81d68a283b99",
+        "roots": [
+          5123144798
+        ],
+        "severity": "AMBER",
+        "start_line": 309
+      },
+      "fingerprint": "252940f67c97",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "7746898f3d932f75270c5c9a2e5ee423d41fd06a",
+        "fingerprints": [
+          "389ab41e5074",
+          "46239a9f7499"
+        ]
+      },
+      "line": 309,
+      "loses": "A repository that relies on the rating: content the model could not read can be rated low",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:187",
+      "reason": "One positive test decides what the model can read in full; everything else is hidden.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestPRAssessRatesAFileWhoseContentsTheModelIsNotGivenHigh",
+      "tracked": null
+    },
+    {
+      "category": "correctness:documentation",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "78e5b845f447",
+      "fix_files": [],
+      "line": 8,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": ".agentic-toolkit/memory/candidates/20270102-blob-returns-a-symlinks-target.md",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ce43f29424eeaa1794849633f68e81d68a283b99",
-    "pass": 3,
-    "review_base": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
-    "started": "2027-01-02T15:53:01Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "f49a492d33c592bed6c4868848b027ebc1ae5472",
   "phase": "pr",
   "steps": [
@@ -627,6 +906,25 @@
       "head_before": "34f5975cbe1dc31d11d9adc76a1f78a48982167f",
       "pass": 2,
       "recorded": "2027-01-02T15:52:44Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "deab2a012a4732213eb9eb0737142668397e0c3a"
+      ],
+      "fingerprints": [
+        "042519b54b16",
+        "07097cc5d63e",
+        "252940f67c97",
+        "7d72e9266925",
+        "e6c8d7e7c16f"
+      ],
+      "head_after": "deab2a012a4732213eb9eb0737142668397e0c3a",
+      "head_before": "ce43f29424eeaa1794849633f68e81d68a283b99",
+      "pass": 3,
+      "recorded": "2027-01-02T16:07:50Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
