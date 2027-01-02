@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Repo is the repository git runs in.
@@ -276,13 +277,11 @@ func (r Repo) diff(args ...string) (string, error) {
 
 // Patch is the diff from commit base to commit head, to be read as text. Every
 // changed file is named in it, and a text file's changed lines are all there,
-// whatever .gitattributes calls the file. A file whose diff holds a NUL byte is
-// binary: it keeps its header lines, and one line stands for its contents. An
-// added, moved or removed submodule is in patch as the commits it names, without
-// the code they hold, and an added, changed or removed Git LFS pointer is in patch as
-// the pointer, without the file it stands for. hidden names the binary files, the
-// submodules and the LFS pointers, each once, from the repository root: what
-// changed in them is not in patch.
+// whatever .gitattributes calls the file. hidden names, once each and from the
+// repository root, every changed file that cannot be read in full from patch: one
+// whose diff is not readable text, which keeps its header lines and has one line
+// stand for its contents, and a submodule or a Git LFS pointer, whose diff is in
+// patch but holds only the commits or the pointer.
 func (r Repo) Patch(base, head string) (patch string, hidden []string, err error) {
 	// The prefixes are fixed so that a header can be read for its file's name,
 	// whatever the reader's configuration.
@@ -291,12 +290,6 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 		return "", nil, err
 	}
 	var b strings.Builder
-	// A file that changes type has two sections.
-	hide := func(section string) {
-		if name := headerName(section); !slices.Contains(hidden, name) {
-			hidden = append(hidden, name)
-		}
-	}
 	for out != "" {
 		// diff shows every line of content behind +, - or a space, so a line
 		// that starts with the header is always the next file's.
@@ -305,21 +298,31 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 			section = out[:next+1]
 		}
 		out = out[len(section):]
-		at := strings.Index(section, "\n@@")
-		if at >= 0 && strings.IndexByte(section, 0) >= 0 {
-			fmt.Fprintf(&b, "%sBinary file: its contents are not shown (%d bytes of diff left out).\n",
-				section[:at+1], len(section)-at-1)
-			hide(section)
-			continue
+		header, contents := section, ""
+		if at := strings.Index(section, "\n@@"); at >= 0 {
+			header, contents = section[:at+1], section[at+1:]
 		}
-		// A file's own lines can spell a submodule's header, and follow the first @@.
+		readable := readableText(contents)
+		// A file's own lines can spell a submodule's header, so only the header is asked.
 		// A text file that holds an LFS oid line rates high too, which only raises the level.
-		if at >= 0 && (gitlink.MatchString(section[:at]) || lfsOID.MatchString(section[at:])) {
-			hide(section)
+		if !readable || gitlink.MatchString(header) || lfsOID.MatchString(contents) {
+			// A file that changes type has two sections.
+			if name := headerName(section); !slices.Contains(hidden, name) {
+				hidden = append(hidden, name)
+			}
+		}
+		if !readable {
+			section = fmt.Sprintf("%sBinary file: its contents are not shown (%d bytes of diff left out).\n", header, len(contents))
 		}
 		b.WriteString(section)
 	}
 	return b.String(), hidden, nil
+}
+
+// readableText reports whether contents is valid UTF-8 with no NUL byte. In any
+// other encoding, or a compressed payload, a model is given garbled characters.
+func readableText(contents string) bool {
+	return utf8.ValidString(contents) && strings.IndexByte(contents, 0) < 0
 }
 
 // gitlink is the header line that gives a file of a diff the mode of a submodule:

@@ -585,8 +585,8 @@ The model is Claude Sonnet through the `claude` CLI unless `merge.assessment` (`
 run: it takes no per-tool grant, so its run could read any file the user can. The model runs even when the facts force `high`. A
 run that fails, is blocked or gives no usable answer exits 1, except where the facts force `high`: the
 rating is then printed with the failure in `model_error`. A diff over 256 KiB is not cut and rates `high`.
-A binary file, one whose diff holds a NUL byte, is named in the diff without its contents, and each such
-file rates `high` under `hidden_contents`, a real image or other binary file included. So does an added, moved or removed
+A binary file, one whose diff is not valid UTF-8 or holds a NUL byte, is named in the diff without its
+contents, and each such file rates `high` under `hidden_contents`, a real image or Latin-1 text included. So does an added, moved or removed
 submodule, which is in the diff as its commit ids, without its code, and an added, changed or removed
 Git LFS pointer, which is in the diff without the file it stands for.
 

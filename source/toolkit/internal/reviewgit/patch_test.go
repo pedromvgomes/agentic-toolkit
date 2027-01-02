@@ -91,3 +91,26 @@ func TestPatchHidesTheContentsOfAChangedLFSPointer(t *testing.T) {
 		t.Errorf("the patch lacks the changed pointer:\n%s", patch)
 	}
 }
+
+// A file's name can hold bytes its contents do not, and says nothing about whether they can be read.
+func TestPatchShowsTextWhoseNameIsNotUTF8(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "--quiet")
+	gitIn(t, dir, "config", "user.email", "t@example.com")
+	gitIn(t, dir, "config", "user.name", "t")
+	gitIn(t, dir, "config", "core.quotePath", "false")
+	gitIn(t, dir, "commit", "--quiet", "--allow-empty", "-m", "c")
+	base := gitIn(t, dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(dir, "text"), []byte("a line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Written to the index alone, since not every filesystem takes the name.
+	blob := gitIn(t, dir, "hash-object", "-w", "text")
+	gitIn(t, dir, "update-index", "--add", "--cacheinfo", "100644,"+blob+",caf\xe9")
+	gitIn(t, dir, "commit", "--quiet", "-m", "c")
+
+	patch, hidden, err := Repo{Dir: dir}.Patch(base, gitIn(t, dir, "rev-parse", "HEAD"))
+	if err != nil || len(hidden) != 0 || !strings.Contains(patch, "b/caf\xe9\n") || !strings.Contains(patch, "+a line\n") {
+		t.Errorf("hidden = %q (%v), want none and the line shown:\n%q", hidden, err, patch)
+	}
+}

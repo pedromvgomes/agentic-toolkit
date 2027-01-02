@@ -886,17 +886,17 @@ any of these holds, and `low` otherwise:
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
 | `diff_size` | the diff is over 256 KiB, too large to give the model whole. No run is made, and nothing is cut |
-| `hidden_contents` | the model is not given a changed file's contents: its diff holds a NUL byte, it is an added, moved or removed submodule, or its diff adds or removes a line starting `oid sha256:`, as a Git LFS pointer does. One reason per file, a real binary file included |
+| `hidden_contents` | the model is not given a changed file's contents: its diff is not valid UTF-8 or holds a NUL byte, it is an added, moved or removed submodule, or its diff adds or removes a line starting `oid sha256:`, as a Git LFS pointer does. One reason per file, a real binary file or text in another encoding included |
 
 A model also rates the change, and may raise the level the facts give, never
 lower it: `model_level` and `model_reasons` are its answer. It is Claude Sonnet
 through the `claude` CLI, which must be installed and signed in, unless
 `merge.assessment` says otherwise. It reads the title, the description, the whole
 diff and a copy of the code at the head, with no credential and no write access.
-A binary file, one whose diff holds a NUL byte, is named in the diff without its
-contents, and rates the pull request `high` under `hidden_contents`. The author of a
-change can put that byte in any text file, so a real image or other binary file rates
-`high` too. Those bytes do not count towards the 256 KiB of `diff_size`.
+A binary file, one whose diff is not valid UTF-8 or holds a NUL byte, is named in the
+diff without its contents, and rates the pull request `high` under `hidden_contents`.
+The author of a change can put such bytes in any text file, so a real image, and text in
+another encoding such as Latin-1, rates `high` too. Non-ASCII text in UTF-8 is given in full. Those bytes do not count towards the 256 KiB of `diff_size`.
 An added, moved or removed submodule is in the diff as its commit ids, without the
 code they hold, and rates `high` under `hidden_contents` as well. So does an
 added, changed or removed Git LFS pointer, which is in the diff without the file it

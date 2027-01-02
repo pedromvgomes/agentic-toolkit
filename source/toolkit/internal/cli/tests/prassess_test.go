@@ -841,8 +841,8 @@ func TestAssessGivesTheModelTextInFullAndNoBinaryContent(t *testing.T) {
 	}
 }
 
-// A NUL byte leaves a file's changed lines out of the model's diff, and the
-// change's author chooses the bytes.
+// A NUL byte or invalid UTF-8 leaves a file's changed lines out of the model's
+// diff, and the change's author chooses the bytes.
 func TestPRAssessRatesAFileWhoseContentsTheModelIsNotGivenHigh(t *testing.T) {
 	for name, tc := range map[string]struct{ path, body string }{
 		"a script with a removed line": {"app/start.sh", "# \x00\none\nthree\n"},
@@ -850,6 +850,8 @@ func TestPRAssessRatesAFileWhoseContentsTheModelIsNotGivenHigh(t *testing.T) {
 		"text too large to give whole": {"app/big.txt", "\x00\n" + strings.Repeat("a line of text\n", 20000)},
 		"a name with a space":          {"app/a b.bin", "\x00\n"},
 		"a name git quotes":            {"app/caf\u00e9\t\".bin", "\x00\n"},
+		"Latin-1 text":                 {"app/menu.txt", "caf\xe9 payload\n"},
+		"a payload with no NUL":        {"app/data.gz", "\x1f\x8b\x08\xff\xfe payload\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
@@ -862,7 +864,22 @@ func TestPRAssessRatesAFileWhoseContentsTheModelIsNotGivenHigh(t *testing.T) {
 				t.Errorf("level %s over the model's %s, reasons %q, want high over low with %q",
 					got.Level, got.ModelLevel, got.rules(), want)
 			}
+			if stdin := pr.model.Stdin(t); !strings.Contains(stdin, "its contents are not shown") || strings.Contains(stdin, "payload") {
+				t.Errorf("the prompt does not replace the file's contents:\n%s", stdin)
+			}
 		})
+	}
+}
+
+func TestPRAssessGivesTheModelNonASCIITextInFull(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	pr.commitOnHead(t, "app/menu.txt", "caf\u00e9 \u65e5\u672c \U0001f600\n")
+	got := pr.rating(t)
+	if got.Level != "low" || len(got.rules()) != 0 {
+		t.Errorf("level %s, reasons %q, want low with none", got.Level, got.rules())
+	}
+	if stdin := pr.model.Stdin(t); !strings.Contains(stdin, "+caf\u00e9 \u65e5\u672c \U0001f600\n") {
+		t.Errorf("the model was not given the file's line:\n%s", stdin)
 	}
 }
 

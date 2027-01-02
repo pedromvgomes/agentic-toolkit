@@ -52,15 +52,15 @@ const (
 		"The model is Claude Sonnet through the claude CLI, which must be installed and\n" +
 		"signed in. It reads the title, description, whole diff and a copy of the code,\n" +
 		"with no credential and no write access. The diff names a binary file, one\n" +
-		"holding a NUL byte, without its contents, an added, moved or removed\n" +
-		"submodule by its commit ids, without its code, and an added, changed or\n" +
-		"removed Git LFS pointer without the file it stands for. Each one rates the\n" +
-		"pull request high, a real image or other binary file included. A provider that cannot be granted\n" +
-		"tools one by one, codex among them, is refused as a failed run is: it could\n" +
-		"read any file you can. A diff too large to give the model whole is not cut:\n" +
-		"the level is high. A run that fails, is blocked or gives no usable\n" +
-		"answer is no rating, except where the facts already rate high: the rating is\n" +
-		"then printed, with the failure in model_error.\n" +
+		"whose diff is not valid UTF-8 or holds a NUL byte, without its contents, an\n" +
+		"added, moved or removed submodule by its commit ids, without its code, and an\n" +
+		"added, changed or removed Git LFS pointer without the file it stands for. Each\n" +
+		"one rates the pull request high, a real image or Latin-1 text included. A\n" +
+		"provider that cannot be granted tools one by one, codex among them, is refused\n" +
+		"as a failed run is: it could read any file you can. A diff too large to give\n" +
+		"the model whole is not cut: the level is high. A run that fails, is blocked or\n" +
+		"gives no usable answer is no rating, except where the facts already rate high:\n" +
+		"the rating is then printed, with the failure in model_error.\n" +
 		"\n" +
 		"A re-run keeps its run's creation time. After a change of base, close and\n" +
 		"reopen the pull request or push a commit to run its checks again.\n" +
