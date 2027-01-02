@@ -565,7 +565,8 @@ pushes to that branch with the user's own git credential; never edit, protect or
 can read the repository can read it, and `agtk code-review approve` never does.
 
 After `defer` or `cleared` the owner resolves the finding's thread and the question's, and
-`agtk code-review approve --pr N` passes over that finding; the head still needs a complete review.
+`agtk code-review approve --pr N` passes over that finding; the head still needs a complete review,
+submitted after the base branch was last changed or force-pushed (`agtk code-review run --pr N --force` posts one).
 Without an answer the finding keeps blocking, even with its thread resolved. Fuller reference:
 `docs/FEATURE-FLOW.md`, "When the loop asks you".
 
@@ -592,8 +593,16 @@ checks and threads are only the named pull request's, so rate each lower one on 
 merge:                         # .agentic-toolkit/manifest.yaml
   ceiling: low                 # required: low or medium
   review_app: my-review-app    # required
-  dangerous_paths: [deploy/**] # globs; a plain path covers all below it
+  dangerous_paths:             # globs; a plain path covers all below it
+    - deploy/**
+    - .agentic-toolkit/code-review
+    - .agentic-toolkit/lock.yaml
 ```
+
+The last two are not among the paths dangerous in every repository (`.github/workflows/**`,
+`.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the `assessment.prompt` file).
+The first decides how later pull requests are reviewed, and the second pins the stacks whose hooks and MCP
+servers are rendered, so list both in a repository that merges on the rating.
 
 The block is read from the tip of the branch the change lands on, never from the pull request. An older
 `agtk` rejects a manifest carrying `merge:`, so add it only once a release carries it, and the same for

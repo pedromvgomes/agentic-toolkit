@@ -844,7 +844,9 @@ reasons included; `agtk code-review approve` never does.
 
 A finding answered `agtk: defer` or `agtk: cleared` stops blocking
 `agtk code-review approve` once its own thread and the question's are both
-resolved. The head still needs a complete review. A finding you were asked about
+resolved. The head still needs a complete review, submitted after the base branch
+was last changed or force-pushed; after such a change, run
+`agtk code-review run --pr <N> --force`. A finding you were asked about
 and did not answer keeps blocking, even with its thread resolved.
 
 What each reply does, and why a pull request opens even when the review before
@@ -916,6 +918,8 @@ merge:
   review_app: my-review-app  # required: slug of the GitHub App that approves
   dangerous_paths:
     - deploy/**
+    - .agentic-toolkit/code-review
+    - .agentic-toolkit/lock.yaml
 ```
 
 The block is read from `.agentic-toolkit/manifest.yaml` at the tip of the branch
@@ -933,7 +937,12 @@ make.
 
 These paths are dangerous in every repository: `.github/workflows/**`,
 `.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the
-`assessment.prompt` file. `dangerous_paths` adds globs: `*` stays within one path
+`assessment.prompt` file. `.agentic-toolkit/code-review` and
+`.agentic-toolkit/lock.yaml` are not built in. The first decides how later pull
+requests are reviewed, and the second pins the stacks whose hooks and MCP servers
+are rendered, so list both in a repository that merges on the rating.
+
+`dangerous_paths` adds globs: `*` stays within one path
 segment and `**` crosses them. A pattern whose last segment has no `*` or `?`
 covers that path and everything below it, so `deploy` covers the directory's
 files. `**` must be a whole path segment (`dir/**/*.sh`). A pattern that uses
