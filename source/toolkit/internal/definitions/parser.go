@@ -358,17 +358,20 @@ func parseWorkflow(path, derivedName string, raw []byte, strictName bool) (Defin
 
 // ===== frontmatter =====
 
-var frontmatterDelim = regexp.MustCompile(`(?m)^---[[:space:]]*\r?\n`)
+var (
+	frontmatterOpen  = regexp.MustCompile(`^---[[:space:]]*\r?\n`)
+	frontmatterClose = regexp.MustCompile(`(?m)^---(?:[[:space:]]*\r?\n|[ \t]*\z)`)
+)
 
 func splitFrontmatter(path string, raw []byte) (yaml, body []byte, err error) {
-	// Must start with "---\n" (allowing optional CRLF and trailing whitespace).
-	first := frontmatterDelim.FindIndex(raw)
-	if first == nil || first[0] != 0 {
+	// Only the closing delimiter can end the file without a newline.
+	first := frontmatterOpen.FindIndex(raw)
+	if first == nil {
 		return nil, nil, newErr(path, ErrFrontmatterMissing,
 			"file must begin with a YAML frontmatter block delimited by ---")
 	}
 	rest := raw[first[1]:]
-	close := frontmatterDelim.FindIndex(rest)
+	close := frontmatterClose.FindIndex(rest)
 	if close == nil {
 		return nil, nil, newErr(path, ErrFrontmatterUnclosed,
 			"frontmatter opening --- is not followed by a closing ---")

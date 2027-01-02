@@ -77,6 +77,45 @@ func TestAReviewNoteWithoutFrontMatterIsAllBody(t *testing.T) {
 	}
 }
 
+func TestAReviewNoteCanEndAtTheClosingDelimiter(t *testing.T) {
+	for _, tc := range []struct{ name, text, body string }{
+		{"EOF", "---\ninclude:\n  - instructions/git\n---", ""},
+		{"CRLF and trailing spaces", "---\r\ninclude: [instructions/git]\r\n--- \t", ""},
+		{"body", "---\ninclude: [instructions/git]\n---\n\nfirst\n\nlast\n---", "first\n\nlast\n---"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, err := parseReviewNote(t, "git", tc.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(n.Include, []string{"instructions/git"}) || n.Body != tc.body {
+				t.Errorf("include = %q, body = %q, want [instructions/git] and %q", n.Include, n.Body, tc.body)
+			}
+		})
+	}
+}
+
+func TestAReviewNoteNeedsAWholeClosingDelimiterLine(t *testing.T) {
+	for _, end := range []string{"", "----", "---extra", " ---", "--- body"} {
+		_, err := parseReviewNote(t, "git", "---\ninclude: [instructions/git]\n"+end)
+		if !definitions.IsKind(err, definitions.ErrFrontmatterUnclosed) {
+			t.Errorf("ending %q: got %v, want %s", end, err, definitions.ErrFrontmatterUnclosed)
+		}
+	}
+}
+
+func TestOnlyTheClosingDelimiterCanOmitTheNewline(t *testing.T) {
+	for _, tc := range []struct{ text, body string }{{"---", "---"}, {"---\n---", ""}} {
+		n, err := parseReviewNote(t, "plain", tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n.Body != tc.body {
+			t.Errorf("%q: body = %q, want %q", tc.text, n.Body, tc.body)
+		}
+	}
+}
+
 func TestAReviewNoteParsesThroughParseFile(t *testing.T) {
 	fsys := fstest.MapFS{"comments.md": &fstest.MapFile{Data: []byte("---\ninclude: [instructions/comments]\n---\nbody\n")}}
 	def, err := definitions.ParseFile(fsys, definitions.CategoryReviewNote, "comments.md")

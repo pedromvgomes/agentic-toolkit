@@ -8,8 +8,11 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// frontmatterDelim matches a `---` line, optionally padded and CRLF-ended.
-var frontmatterDelim = regexp.MustCompile(`(?m)^---[ \t]*\r?\n`)
+// Only the closing delimiter can end the file without a newline.
+var (
+	frontmatterOpen  = regexp.MustCompile(`^---[ \t]*\r?\n`)
+	frontmatterClose = regexp.MustCompile(`(?m)^---[ \t]*(?:\r?\n|\z)`)
+)
 
 // ParseNote decodes one note file. file is recorded on the note and used in
 // error messages; it is not read from.
@@ -35,12 +38,12 @@ func ParseNote(file string, raw []byte) (*Note, error) {
 
 // splitFrontmatter returns the YAML block and the body that follows it.
 func splitFrontmatter(file string, raw []byte) (fm, body []byte, err error) {
-	open := frontmatterDelim.FindIndex(raw)
-	if open == nil || open[0] != 0 {
+	open := frontmatterOpen.FindIndex(raw)
+	if open == nil {
 		return nil, nil, fmt.Errorf("%s: must begin with a YAML frontmatter block delimited by ---", file)
 	}
 	rest := raw[open[1]:]
-	closing := frontmatterDelim.FindIndex(rest)
+	closing := frontmatterClose.FindIndex(rest)
 	if closing == nil {
 		return nil, nil, fmt.Errorf("%s: frontmatter opening --- is not followed by a closing ---", file)
 	}

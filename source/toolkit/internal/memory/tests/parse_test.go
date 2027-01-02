@@ -26,6 +26,24 @@ func TestParseNote(t *testing.T) {
 	}
 }
 
+func TestParseNoteClosingDelimiter(t *testing.T) {
+	for _, tc := range []struct{ name, raw, body string }{
+		{"EOF", "---\nname: n\n---", ""},
+		{"CRLF and padding", "---\r\nname: n\r\n--- \t", ""},
+		{"body", "---\r\nname: n\r\n--- \t\r\n\r\nfirst\n\nlast\r\n---", "\r\nfirst\n\nlast\r\n---"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, err := memory.ParseNote("n.md", []byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n.Name != "n" || n.Body != tc.body {
+				t.Errorf("name = %q, body = %q, want n and %q", n.Name, n.Body, tc.body)
+			}
+		})
+	}
+}
+
 // TestParseNoteRejectsUnknownField: a typo'd key must not decode into a
 // note that merely looks anchored — such a note would never be checked.
 func TestParseNoteRejectsUnknownField(t *testing.T) {
@@ -41,6 +59,9 @@ func TestParseNoteRequiresFrontmatter(t *testing.T) {
 	for name, raw := range map[string]string{
 		"no frontmatter": "just a body\n",
 		"unclosed":       "---\nname: n\n\nbody\n",
+		"four dashes":    "---\nname: n\n----",
+		"indented":       "---\nname: n\n ---",
+		"trailing text":  "---\nname: n\n--- text",
 	} {
 		if _, err := memory.ParseNote("n.md", []byte(raw)); err == nil {
 			t.Errorf("%s: expected an error", name)
