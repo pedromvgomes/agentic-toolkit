@@ -5,6 +5,6 @@ saw:
   - source/toolkit/internal/cli/prassess.go
 ---
 
-`Repo.Blob` (`reviewgit/reviewgit.go:397`) runs `cat-file blob` on whatever `ls-tree` lists, so for a symlink
+`Repo.Blob` (`reviewgit/reviewgit.go`) runs `cat-file blob` on whatever `ls-tree` lists, so for a symlink
 it returns the path the link points at. `assessmentPrompt` (`cli/prassess.go`) checks for mode `120000`
 for that reason.
