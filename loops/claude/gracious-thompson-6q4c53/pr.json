@@ -890,6 +890,19 @@
   "open": null,
   "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
+  "questions": [
+    {
+      "closed": false,
+      "finding": "980c50b5d8a5",
+      "id": "3r52azfzkvux",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    }
+  ],
   "steps": [
     {
       "commits": [
