@@ -37,6 +37,9 @@ type HeadReading struct {
 // request that is not open, or whose head moved during the reads, is an error, and so is
 // every failed read. That includes workflow runs GitHub forbids the token, which a
 // poll does without: a queued run with no check runs yet would go unseen.
+//
+// A wholly skipped workflow run ran nothing, so for this reading it supersedes
+// nothing: the newest run of its workflow and event that is not skipped is judged.
 func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) (HeadReading, error) {
 	pr, err := reader.ReadPullRequest(ctx, number)
 	if err != nil {
@@ -49,6 +52,7 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 	if p.workflows, err = reader.ReadWorkflowRuns(ctx, pr.HeadSHA); err != nil {
 		return HeadReading{}, fmt.Errorf("read the GitHub Actions workflow runs on %s: %w", pr.HeadSHA, err)
 	}
+	p.workflows = slices.DeleteFunc(p.workflows, func(w github.WorkflowRun) bool { return w.Conclusion == "skipped" })
 	if p.runs, err = reader.ReadCheckRuns(ctx, pr.HeadSHA); err != nil {
 		return HeadReading{}, fmt.Errorf("read the check runs on %s: %w", pr.HeadSHA, err)
 	}

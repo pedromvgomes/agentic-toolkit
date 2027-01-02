@@ -46,8 +46,7 @@ the head beside the newer run's, often under other names (a matrix job cancelled
 expanded carries the unexpanded expression). Check runs are deduplicated by name only within a
 suite, so the poll also reads the head's workflow runs and judges only the check runs of the
 newest run of each workflow and triggering event: the latest created, the higher run ID breaking
-a tie, except that a run concluded `skipped` ran no job and ranks below every run that did not, so
-it hides no failure. A newest run with no check runs on the head, still queued or failed before any job
+a tie. A newest run with no check runs on the head, still queued or failed before any job
 started, is judged by its own status and conclusion. A check run in a suite no workflow run owns,
 from any App other than GitHub Actions, is judged as it is. A token GitHub refuses the
 workflow runs, one without `actions: read`, reads no runs, so every check run is judged as it is

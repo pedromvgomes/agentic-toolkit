@@ -82,6 +82,29 @@ func TestAReadingNamesAFailureANewerSkippedRunDoesNotHide(t *testing.T) {
 	expect(t, "failing", names(got.Failing), []string{"check-run test failure"})
 }
 
+func TestAReadingOfAGreenRunUnderANewerSkippedOneIsGreen(t *testing.T) {
+	reader := &fakeReader{states: []state{{
+		pr: open(headA),
+		workflows: []github.WorkflowRun{
+			workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"),
+			workflowRun(2, 9, 200, "pull_request", 5, "completed", "skipped"),
+		},
+		runs: []github.CheckRun{
+			inSuite(100, "test", "completed", "success"),
+			inSuite(200, "test", "completed", "skipped"),
+		},
+	}}}
+	got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "failing", names(got.Failing), []string{})
+	expect(t, "pending", names(got.Pending), []string{})
+	if got.NoChecks {
+		t.Error("NoChecks = true, want the head to have checks")
+	}
+}
+
 // A referral excuses its own pending status and nothing else of lydite's.
 func TestAPendingReferralExcusesNoOtherLyditeCheck(t *testing.T) {
 	reader := &fakeReader{states: []state{{

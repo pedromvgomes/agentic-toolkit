@@ -74,10 +74,10 @@ func TestANewerRunThatFailsStillNeedsActionOverAnOlderGreenOne(t *testing.T) {
 	}
 }
 
-// A run whose jobs were all skipped ran nothing, so it stands in for no older
-// run of its workflow: the older run's result is the one judged.
-func TestANewerWhollySkippedRunSupersedesNothing(t *testing.T) {
-	for conclusion, want := range map[string]prwait.Verdict{"failure": prwait.ActionNeeded, "success": prwait.Clean} {
+// A wait judges the newest run of a workflow even when all its jobs were
+// skipped, so the run it supersedes is left out.
+func TestANewerWhollySkippedRunSupersedesAnOlderOne(t *testing.T) {
+	for _, conclusion := range []string{"failure", "cancelled"} {
 		reader := &fakeReader{states: []state{{
 			pr: open(headA),
 			workflows: []github.WorkflowRun{
@@ -89,15 +89,9 @@ func TestANewerWhollySkippedRunSupersedesNothing(t *testing.T) {
 				inSuite(100, "test", "completed", conclusion),
 			},
 		}}}
-		res := wait(t, reader, newClock())
-		if res.Verdict != want {
-			t.Errorf("older %s: verdict %q, want %q", conclusion, res.Verdict, want)
+		if res := wait(t, reader, newClock()); res.Verdict != prwait.Clean {
+			t.Errorf("older %s: verdict %q, want clean: failing %+v", conclusion, res.Verdict, res.Failing)
 		}
-		failing := []string{}
-		if want == prwait.ActionNeeded {
-			failing = []string{"check-run test failure"}
-		}
-		expect(t, "failing over an older "+conclusion, names(res.Failing), failing)
 	}
 }
 

@@ -33,13 +33,11 @@
 // other names: a matrix job cancelled before it expanded is named with its
 // unexpanded expression. So only the newest run of each workflow, per
 // triggering event, is judged; the check runs of every other run of it are
-// left out. A run that concluded skipped ran no job, so it ranks below every run
-// that did not: it is the newest only when every run of that workflow and event
-// concluded skipped. Among the rest, newest is the latest CreatedAt, and the
-// higher run ID between two created in the same second. A re-run attempt keeps
-// its run's CreatedAt, so re-running an older run does not make it the newest.
-// A push and a pull_request run of one workflow are both judged: neither
-// supersedes the other. A check run in a suite no workflow run owns, from any App other than
+// left out. Newest is the latest CreatedAt, and the higher run ID between two
+// created in the same second. A re-run attempt keeps its run's CreatedAt, so
+// re-running an older run does not make it the newest. A push and a
+// pull_request run of one workflow are both judged: neither supersedes the
+// other. A check run in a suite no workflow run owns, from any App other than
 // GitHub Actions, is judged as it is.
 //
 // The GitHub Actions workflow runs are read before the check runs. A run that starts
@@ -814,14 +812,9 @@ func current(runs []github.CheckRun, workflows []github.WorkflowRun) (kept []git
 	return kept, bare
 }
 
-// newer reports whether a supersedes b. A run that concluded skipped ran
-// nothing, so it never supersedes one that did not. Otherwise a supersedes b
-// when created after it: the later CreatedAt, or the higher run ID between two
-// created at the same time.
+// newer reports whether a was created after b: the later CreatedAt, or the
+// higher run ID between two created at the same time.
 func newer(a, b github.WorkflowRun) bool {
-	if skipped := a.Conclusion == "skipped"; skipped != (b.Conclusion == "skipped") {
-		return !skipped
-	}
 	if !a.CreatedAt.Equal(b.CreatedAt) {
 		return a.CreatedAt.After(b.CreatedAt)
 	}
