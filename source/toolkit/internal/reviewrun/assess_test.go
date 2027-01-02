@@ -325,6 +325,26 @@ func TestACallersPromptReplacesTheBuiltInBodyAndNothingElse(t *testing.T) {
 	}
 }
 
+// The reasons are printed to logs, which must not hold a file's contents.
+func TestAnAssessmentPromptForbidsCopyingTheChangeIntoAReason(t *testing.T) {
+	for name, body := range map[string]string{"built-in": "", "custom": "Rate it as this repository does."} {
+		inv := answering(mediumAnswer)
+		opts := assessedRepo(t, inv)
+		opts.Prompt = body
+		if _, err := Assess(context.Background(), opts); err != nil {
+			t.Fatal(err)
+		}
+		prompt := strings.Join(strings.Fields(inv.seen[0].Prompt), " ")
+		want := "No reason may copy text from the change, its title, its description or the code."
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the %s prompt does not forbid copying into a reason:\n%s", name, prompt)
+		}
+		if strings.Contains(prompt, "quoting it") {
+			t.Errorf("the %s prompt orders the run to quote:\n%s", name, prompt)
+		}
+	}
+}
+
 func TestAnAssessmentOnNoProviderIsRefused(t *testing.T) {
 	inv := answering(mediumAnswer)
 	opts := assessedRepo(t, inv)
