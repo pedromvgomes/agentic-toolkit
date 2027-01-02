@@ -273,6 +273,12 @@ func (r Repo) diff(args ...string) (string, error) {
 	return string(out), err
 }
 
+// Patch is the whole diff from commit base to commit head. Every changed file's
+// lines are in it, whatever .gitattributes calls the file.
+func (r Repo) Patch(base, head string) (string, error) {
+	return r.diff("--end-of-options", base, head)
+}
+
 // Hunk is one changed region of a file: Added lines from line First at HEAD, in
 // place of Removed ones. With none added, the removed ones followed line First.
 type Hunk struct{ First, Added, Removed int64 }

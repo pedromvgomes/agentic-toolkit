@@ -1,5 +1,6 @@
 // Package riskassess rates the risk of merging a pull request from facts already
-// gathered about it (ADR 0080). It reads nothing itself.
+// gathered about it and a model's rating of it (ADR 0080). It reads nothing
+// itself.
 package riskassess
 
 import (
@@ -37,6 +38,17 @@ func (l Level) String() string {
 	return fmt.Sprintf("Level(%d)", int(l))
 }
 
+// ParseLevel is the level s names, as String writes it, and false when s names
+// none.
+func ParseLevel(s string) (Level, bool) {
+	for l := Low; l <= High; l++ {
+		if l.String() == s {
+			return l, true
+		}
+	}
+	return 0, false
+}
+
 // MarshalText refuses a value that is not a level.
 func (l Level) MarshalText() ([]byte, error) {
 	if l < Low || l > High {
@@ -54,6 +66,8 @@ const (
 	RuleThreads       Rule = "threads"
 	RuleApproval      Rule = "approval"
 	RuleDangerousPath Rule = "dangerous_path"
+	// RuleDiffSize is a diff too large for the model to be given whole.
+	RuleDiffSize Rule = "diff_size"
 )
 
 // Reason is one rule that fired and the lowest level it forces.
@@ -88,9 +102,29 @@ type Assessment struct {
 	// ReferralPending reports a pending lydite/referral, which does not bear on
 	// Level.
 	ReferralPending bool `json:"referral_pending"`
+	// ModelLevel is the model's own rating, and zero when it gave none.
+	ModelLevel Level `json:"model_level,omitempty"`
+	// ModelReasons is text a model wrote, and empty when it gave no rating.
+	ModelReasons []string `json:"model_reasons,omitempty"`
+	// ModelError says why the model gave no rating of a pull request the facts
+	// rate High. It can hold text a model's CLI wrote.
+	ModelError string `json:"model_error,omitempty"`
 }
 
-// Assess rates a pull request. The level is the highest any rule forces, and Low
+// AddModel records a model's rating, which raises Level and never lowers it.
+func (a *Assessment) AddModel(level Level, reasons []string) {
+	a.ModelLevel, a.ModelReasons = level, reasons
+	a.Level = max(a.Level, level)
+}
+
+// AddDiffTooLarge records that the model could not be given the diff, which
+// rates High.
+func (a *Assessment) AddDiffTooLarge(detail string) {
+	a.Level = High
+	a.Reasons = append(a.Reasons, Reason{Rule: RuleDiffSize, Level: High, Detail: detail})
+}
+
+// Assess rates a pull request from its facts. The level is the highest any rule forces, and Low
 // when none fires.
 func Assess(f Facts) Assessment {
 	a := Assessment{Level: Low, Reasons: []Reason{}, ReferralPending: f.Head.ReferralPending}
@@ -131,7 +165,7 @@ func Assess(f Facts) Assessment {
 	for _, problem := range problems {
 		high(RuleDangerousPath, problem)
 	}
-	prompt := promptPath(f.Settings)
+	prompt := PromptPath(f.Settings)
 	for _, file := range f.ChangedFiles {
 		// The prompt is a file name, so glob characters in it are literal.
 		if (prompt != "" && file == prompt) || review.MatchAnyGlob(patterns, file) {
@@ -205,7 +239,7 @@ func dangerousPatterns(settings *stack.MergeConfig) (patterns, problems []string
 			patterns = append(patterns, p+"/**")
 		}
 	}
-	if a := settings.Assessment; a != nil && a.Prompt != "" && promptPath(settings) == "" {
+	if a := settings.Assessment; a != nil && a.Prompt != "" && PromptPath(settings) == "" {
 		problems = append(problems, fmt.Sprintf("merge.assessment.prompt is %q, which is not a file under %s/", a.Prompt, namespaceDir))
 	}
 	return patterns, problems
@@ -229,9 +263,9 @@ func malformed(pattern string) bool {
 	return false
 }
 
-// promptPath is the configured assessment prompt relative to the repository
+// PromptPath is the configured assessment prompt relative to the repository
 // root, and empty when none is set or it is not a file under the namespace.
-func promptPath(settings *stack.MergeConfig) string {
+func PromptPath(settings *stack.MergeConfig) string {
 	if settings == nil || settings.Assessment == nil || settings.Assessment.Prompt == "" {
 		return ""
 	}
