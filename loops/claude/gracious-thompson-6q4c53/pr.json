@@ -1,17 +1,160 @@
 {
   "branch": "claude/gracious-thompson-6q4c53",
   "created": "2027-01-02T03:22:38Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "ca7bd74933371d92450f57bcb3e5fb9639c105e6",
+      "decision": "escalate",
+      "dismissal_check": null,
+      "escalation": "reproduced",
+      "evidence": [
+        "source/agentic-toolkit/prwait/lydite.go:86-91"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "lydite's bot opens a mutant thread, a reviewer replies 'this is a real bug, do not merge', and lydite's bot then comments again on the same thread. ReviewThread carries RootAuthor=lydite[bot] and LastAuthor=lydite[bot], so lyditeThread (source/agentic-toolkit/prwait/lydite.go:86) returns true and judge skips the unresolved thread. With a green, approved head, `agtk pr assess` prints level low with no threads reason, although ADR 0080 says an unresolved thread somebody else answered forces high.",
+        "fingerprint": "24de74addba7",
+        "issue": "ReadHead reuses judge's lydite exclusion, which looks only at a thread's first and last authors. An unresolved thread in which a person wrote between two lydite comments is dropped from UnresolvedThreads, so the rating omits a human objection. ADR 0080 excludes only 'a lydite thread nobody else answered', and the flag help and REFERENCE.md describe the excluded threads as 'wholly by' lydite's bot; the code does not check either condition. The change's own memory candidate records the limitation. The gap in this diagnosis is that I did not confirm lydite ever posts a second comment on a thread.",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "41327f4a9dec6884d85f3835d304b71a2a709c7b",
+        "roots": [
+          5120395764
+        ],
+        "severity": "AMBER",
+        "start_line": 71
+      },
+      "fingerprint": "24de74addba7",
+      "fix_files": [
+        "source/agentic-toolkit/github/threads.go",
+        "source/agentic-toolkit/prwait/head.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 71,
+      "loses": "Whoever acts on the rating loses a thread a person wrote in, and may get low.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:118",
+      "reason": "A thread somebody else wrote in was dropped when lydite spoke last.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAPersonsReplyBetweenTwoLyditeCommentsKeepsTheThreadUnresolved",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "71cfd38292a1690c903ec90471b93c0d3d482ccc",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/review/glob.go:43-48"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The landing branch's manifest has `merge: {ceiling: low, review_app: reviewer, dangerous_paths: [deploy]}`. A pull request edits deploy/run.sh, is approved and is green. runPRAssess (source/toolkit/internal/cli/prassess.go) passes ChangedFiles=[deploy/run.sh]. malformed(\"deploy\") is false, so the pattern is kept. MatchGlob(\"deploy\", \"deploy/run.sh\") consumes the single segment and returns len(name)==0, which is false. No rule fires and the output is level low with no reasons, so a caller honouring ceiling low would merge the change.",
+        "fingerprint": "96ca08a7c335",
+        "issue": "A dangerous_paths entry that names a directory without `/**` (`deploy`, `infra/prod`) is accepted as a valid glob and never matches any file below that directory. dangerousPatterns promises that a setting which cannot match what it is meant to protect forces a level 'instead of passing unseen', and `deploy/` is reported, but the same mistake without the slash is silent. The repository's own protection then fails open: a change under the directory rates low. The value is written by someone with write access to the landing branch, so this is a silent misconfiguration, not a privilege gain. The question is whether the gap is worth closing where the setting is read.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/riskassess/riskassess.go",
+        "reviewed_head": "41327f4a9dec6884d85f3835d304b71a2a709c7b",
+        "roots": [
+          5120395770
+        ],
+        "severity": "AMBER",
+        "start_line": 204
+      },
+      "fingerprint": "96ca08a7c335",
+      "fix_files": [
+        "source/toolkit/internal/riskassess/riskassess.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 204,
+      "loses": "The maintainers: a change under a listed directory rates low.",
+      "needs": [
+        {
+          "condition": "a directory is named without /**",
+          "line": "docs/CONSUMER-GUIDE.md:900"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/riskassess/riskassess.go",
+      "reachable_by": "docs/CONFIG-SCHEMA.md:72",
+      "reason": "A directory named without /** never matched.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAssess",
+      "tracked": null
+    },
+    {
+      "category": "conventions:architecture-doc",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "51a2c2867c25",
+      "fix_files": [],
+      "line": 101,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/toolkit/internal/stack/entrymanifest.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "41327f4a9dec6884d85f3835d304b71a2a709c7b",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-02T03:22:38Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "ca7bd74933371d92450f57bcb3e5fb9639c105e6",
+        "71cfd38292a1690c903ec90471b93c0d3d482ccc",
+        "63c4b5a511d6881d1968ad641404635817c66eac"
+      ],
+      "fingerprints": [
+        "24de74addba7",
+        "96ca08a7c335"
+      ],
+      "head_after": "63c4b5a511d6881d1968ad641404635817c66eac",
+      "head_before": "41327f4a9dec6884d85f3835d304b71a2a709c7b",
+      "other_commits": [
+        {
+          "commit": "63c4b5a511d6881d1968ad641404635817c66eac",
+          "reason": "two further fail-open defects seen in an unposted run of the review: a referral-only head and a rewound base branch"
+        }
+      ],
+      "pass": 1,
+      "recorded": "2027-01-02T03:47:51Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
