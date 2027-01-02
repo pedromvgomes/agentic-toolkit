@@ -49,6 +49,12 @@ type assessPR struct {
 	retargeted string
 	// eventsRead is set by the events read.
 	eventsRead bool
+	// restacked is the base branch of a stack GitHub reports the pull request
+	// in once the events have been read, when it is not empty.
+	restacked string
+	// failPullRead answers 500 to that read of the pull request, counting from
+	// one, and zero fails none.
+	failPullRead, pullReads int
 }
 
 // newAssessPR builds the checkout. main holds manifest, when it is not empty, and
@@ -90,6 +96,10 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 	}
 	switch r.URL.Path {
 	case "/repos/o/r/pulls/7":
+		g.pullReads++
+		if g.pullReads == g.failPullRead {
+			return 500, `{"message":"Server Error"}`
+		}
 		head := g.head
 		if g.reviewsRead && g.pushed != "" {
 			head = g.pushed
@@ -100,6 +110,9 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 		}
 		if g.eventsRead && g.retargeted != "" {
 			ref = g.retargeted
+		}
+		if g.eventsRead && g.restacked != "" {
+			stack = `,"stack":{"number":3,"base":{"ref":"` + g.restacked + `"}}`
 		}
 		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + g.base + `","ref":"` + ref + `","repo":{"full_name":"o/r"}},` +
 			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r","owner":{"login":"o"}}}` + stack + `}`
@@ -366,22 +379,35 @@ func TestPRAssessRatesABranchWithNoMergeBlockHigh(t *testing.T) {
 	}
 }
 
+// gitShim puts a git ahead of the real one on PATH for the life of the test. It
+// runs script, and then the real git unless script has exited.
+func gitShim(t *testing.T, script string) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	shim := "#!/bin/sh\n" + script + "\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o700); err != nil { // #nosec G306 -- an executable shim in a temp dir
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// failGit makes every git whose arguments match the shell pattern fail.
+func failGit(t *testing.T, pattern string) {
+	t.Helper()
+	gitShim(t, `case "$*" in `+pattern+`) echo broken >&2; exit 128 ;; esac`)
+}
+
 // A remote that goes silent holds git for as long as it stays connected.
 func TestPRAssessStopsAGitThatNeverAnswersWhenInterrupted(t *testing.T) {
 	for _, command := range []string{"ls-remote", "fetch"} {
 		t.Run(command, func(t *testing.T) {
 			pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
-			real, err := exec.LookPath("git")
-			if err != nil {
-				t.Fatal(err)
-			}
-			dir := t.TempDir()
-			asked := filepath.Join(dir, "asked")
-			shim := "#!/bin/sh\nif [ \"$1\" = " + command + " ]; then : >" + asked + "; exec sleep 60; fi\nexec " + real + " \"$@\"\n"
-			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o700); err != nil { // #nosec G306 -- an executable shim in a temp dir
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			asked := filepath.Join(t.TempDir(), "asked")
+			gitShim(t, "if [ \"$1\" = "+command+" ]; then : >"+asked+"; exec sleep 60; fi")
 
 			useGitHub(t, pr.handle)
 			var out, errOut bytes.Buffer
@@ -434,6 +460,40 @@ func TestPRAssessPrintsNoRatingWhenItCannotBeDetermined(t *testing.T) {
 		"failed review read":                    {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failReviews = true }, "read the reviews"},
 		"failed events read":                    {assessManifest, func(_ *testing.T, pr *assessPR) { pr.fail = "/repos/o/r/issues/7/events" }, "read when the base branch"},
 		"retargeted after the events were read": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.retargeted = "other" }, "changed while it was read"},
+		"stacked after the events were read":    {assessManifest, func(_ *testing.T, pr *assessPR) { pr.restacked = "other" }, "changed while it was read"},
+		// The first two reads of the pull request are the head reading's.
+		"failed read of the pull request":       {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failPullRead = 3 }, "read pull request 7\n"},
+		"failed read of the pull request again": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failPullRead = 4 }, "read pull request 7 again"},
+		"not a repository": {assessManifest, func(t *testing.T, pr *assessPR) {
+			pr.work = t.TempDir()
+		}, "locate the repository"},
+		"no origin": {assessManifest, func(t *testing.T, pr *assessPR) {
+			runGit(t, pr.work, "remote", "remove", "origin")
+		}, "origin"},
+		"no token": {assessManifest, func(t *testing.T, _ *assessPR) {
+			t.Setenv("GH_TOKEN", "")
+		}, "no GitHub token to read o/r#7"},
+		"unreadable manifest": {assessManifest, func(t *testing.T, _ *assessPR) {
+			failGit(t, `"ls-tree "*`)
+		}, "read .agentic-toolkit/manifest.yaml on main"},
+		"unreadable shallowness": {assessManifest, func(t *testing.T, _ *assessPR) {
+			failGit(t, `"rev-parse --is-shallow-repository"`)
+		}, "--is-shallow-repository"},
+		"no merge base": {assessManifest, func(t *testing.T, _ *assessPR) {
+			failGit(t, `"merge-base "*`)
+		}, "find where pull request 7 left its base"},
+		"unreadable changed files": {assessManifest, func(t *testing.T, _ *assessPR) {
+			failGit(t, `"diff-tree "*`)
+		}, "git diff-tree"},
+		"base commit gone after its rules were read": {assessManifest, func(t *testing.T, pr *assessPR) {
+			// The base is there for the first look and gone, from the clone and
+			// from origin, for the next.
+			seen := filepath.Join(t.TempDir(), "seen")
+			gitShim(t, `case "$*" in
+"rev-parse --verify --quiet `+pr.base+`^{commit}") [ -e `+seen+` ] && exit 1; : >`+seen+` ;;
+"fetch --quiet --no-tags origin `+pr.base+`") exit 128 ;;
+esac`)
+		}, "fetch "},
 		"head moved": {assessManifest, func(_ *testing.T, pr *assessPR) {
 			pr.pushed = strings.Repeat("3", 40)
 		}, "changed while it was read"},

@@ -38,6 +38,7 @@ func TestMergeBlock(t *testing.T) {
 		"merge:\n  ceiling: high\n  review_app: a\n":     stack.ErrInvalidEntry,
 		"merge:\n  ceiling: low\n  review_app: a[bot]\n": stack.ErrInvalidEntry,
 		"merge: 3\n":                                     stack.ErrYAMLSyntax,
+		"merge: [\n":                                     stack.ErrYAMLSyntax,
 	} {
 		if _, err := stack.ParseEntryManifestBytes("t.yaml", []byte(body)); err == nil {
 			t.Errorf("%q: entry manifest accepted", body)

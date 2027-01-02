@@ -193,6 +193,13 @@ func TestAssessReportsEveryRuleThatFires(t *testing.T) {
 	}
 }
 
+func TestLevelsAreWrittenByName(t *testing.T) {
+	got, err := json.Marshal([]riskassess.Level{riskassess.Low, riskassess.Medium, riskassess.High})
+	if want := `["low","medium","high"]`; err != nil || string(got) != want {
+		t.Errorf("got %s, %v; want %s", got, err, want)
+	}
+}
+
 func TestAssessmentJSON(t *testing.T) {
 	f := clean()
 	f.Head.ReferralPending = true
