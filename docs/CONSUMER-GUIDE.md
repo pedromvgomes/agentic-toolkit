@@ -876,13 +876,13 @@ The level is `high` when any of these holds, and `low` otherwise:
 |---|---|
 | `merge_block` | the branch has no manifest, or no `merge:` block |
 | `approval` | the latest deciding review of the review App is not an approval of the head |
-| `checks` | a check run, status or workflow run of the head is not green, or the head has none |
+| `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` alone is none) |
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
 
 A thread wholly by the bot of lydite's App (`--lydite-app`) is left out; one that
 anybody else wrote in counts. A pending `lydite/referral` sets `referral_pending` and
-leaves the level alone.
+leaves the level alone, unless it is all the head has.
 
 The command exits 0 with a rating whatever the level, 1 when it cannot determine
 one (it then prints none), and 2 for a flag or argument-count error. A pull

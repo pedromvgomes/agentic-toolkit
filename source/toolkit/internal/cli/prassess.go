@@ -23,7 +23,7 @@ const (
 		"JSON object. No model runs and nothing is written to GitHub.\n" +
 		"\n" +
 		"The level is high when a check or status of the head is not green or there\n" +
-		"is none, a review thread is unresolved, the review App has not approved the\n" +
+		"is none (lydite/referral alone is none), a review thread is unresolved, the review App has not approved the\n" +
 		"head, or a dangerous path changed, and low otherwise. A thread wholly\n" +
 		"by the --lydite-app App's bot is left out, and a pending lydite/referral is\n" +
 		"reported without raising the level.\n" +
@@ -132,13 +132,9 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	if err != nil {
 		return err
 	}
-	// Above the lowest of a stack, the pull request's base is an unmerged branch,
-	// and merging lands what that branch changes too.
-	base := pr.BaseSHA
-	if landing != pr.BaseRef {
-		base = tip
-	}
-	files, err := pullRequestFiles(root, number, base, head.HeadSHA)
+	// Measured from the landing branch as it is now: GitHub's stored base stays put
+	// when that branch is rewound, and in a stack it is an unmerged branch.
+	files, err := pullRequestFiles(root, number, tip, head.HeadSHA)
 	if err != nil {
 		return err
 	}

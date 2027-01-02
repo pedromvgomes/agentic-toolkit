@@ -691,8 +691,7 @@ func judge(p polled, viewer string, lyditeOwn func(github.ReviewThread) bool, op
 		}
 	}
 	if len(runs) == 0 && len(bare) == 0 && len(p.statuses.Statuses) == 0 {
-		j.empty = true
-		j.pending = append(j.pending, Item{Kind: "none", Name: "no checks registered on the head", State: "pending"})
+		j.markEmpty()
 	}
 	asks := map[int64]Question{}
 	for _, q := range p.questions {
@@ -722,6 +721,13 @@ func judge(p polled, viewer string, lyditeOwn func(github.ReviewThread) bool, op
 		}
 	}
 	return j
+}
+
+// markEmpty records that nothing is registered on the head, with the placeholder
+// that stands for it in pending.
+func (j *judgement) markEmpty() {
+	j.empty = true
+	j.pending = append(j.pending, Item{Kind: "none", Name: "no checks registered on the head", State: "pending"})
 }
 
 // unposted stands for a question that has no thread: it was never posted, or its

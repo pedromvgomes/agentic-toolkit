@@ -202,6 +202,25 @@ func TestPRAssessCountsTheFilesOfTheBranchesBelowAStackedPullRequest(t *testing.
 	}
 }
 
+// GitHub's stored base stays put when the branch is rewound, and merging brings
+// back what the rewind dropped.
+func TestPRAssessCountsTheCommitsARewoundBaseBranchDropped(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	runGit(t, pr.work, "checkout", "-b", "dropped", "main")
+	writeIn(t, pr.work, "deploy/run.sh", "dropped\n")
+	runGit(t, pr.work, "add", "-A")
+	runGit(t, pr.work, "commit", "-m", "dropped from main")
+	pr.base = revParse(t, pr.work, "HEAD")
+	runGit(t, pr.work, "rebase", "dropped", "feat")
+	pr.head = revParse(t, pr.work, "HEAD")
+	runGit(t, pr.work, "push", "--force", "origin", "feat", "feat:refs/pull/7/head")
+
+	got := pr.rating(t)
+	if want := []string{"dangerous_path deploy/run.sh"}; got.Level != "high" || !slices.Equal(got.rules(), want) {
+		t.Errorf("level %s, reasons %q, want high with %q", got.Level, got.rules(), want)
+	}
+}
+
 func TestPRAssessDoesNotTakeAUserHoldingTheAppsSlugForTheReviewApp(t *testing.T) {
 	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
 	pr.reviewer, pr.reviewerType = "reviewer", "User"

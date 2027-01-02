@@ -578,7 +578,8 @@ argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with 
 `actions: read`. Run inside a CI job of the same pull request, its own check is still running, so it
 rates `high`.
 
-The level is `high` when a check is not green or there is none, a thread is unresolved, the review App
+The level is `high` when a check is not green or there is none (`lydite/referral`
+alone is none), a thread is unresolved, the review App
 has not approved the head, a dangerous path changed, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 

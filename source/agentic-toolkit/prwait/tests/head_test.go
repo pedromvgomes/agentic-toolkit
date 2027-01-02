@@ -94,6 +94,18 @@ func TestAReadingOfABareHeadSaysSoAndIsNotEmpty(t *testing.T) {
 	}
 }
 
+func TestAReadingOfAHeadWithOnlyAReferralHasNoChecks(t *testing.T) {
+	for _, referral := range []string{"pending", "success"} {
+		reader := &fakeReader{states: []state{{pr: open(headA), statuses: []github.CommitStatus{status("lydite/referral", referral)}}}}
+		got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+		if err != nil || !got.NoChecks || got.ReferralPending != (referral == "pending") {
+			t.Fatalf("%s referral: read %+v, %v; want no checks", referral, got, err)
+		}
+		expect(t, "failing", names(got.Failing), []string{})
+		expect(t, "pending", names(got.Pending), []string{"none no checks registered on the head pending"})
+	}
+}
+
 func TestAReadingCountsEveryUnresolvedThreadButLyditesOwn(t *testing.T) {
 	userNamedLydite := mutantThread("lydite")
 	userNamedLydite.Path = "user.go"

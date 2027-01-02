@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
@@ -18,7 +19,8 @@ type HeadReading struct {
 	// so a bare head never has two empty lists.
 	Failing []Item
 	Pending []Item
-	// NoChecks reports that nothing is registered on the head.
+	// NoChecks reports that no check run, workflow run or status other than
+	// lydite/referral is registered on the head.
 	NoChecks bool
 	// ReferralPending reports that lydite/referral is pending.
 	ReferralPending bool
@@ -69,6 +71,12 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 	// An empty viewer answers no thread, so every unresolved one is waiting.
 	app := cmp.Or(lyditeApp, DefaultLyditeApp)
 	j := judge(p, "", func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
+	// lydite/referral asks a person and runs nothing, so alone it leaves the head bare.
+	runs, bare := current(p.runs, p.workflows)
+	other := func(s github.CommitStatus) bool { return s.Context != referralContext }
+	if !j.empty && len(runs) == 0 && len(bare) == 0 && !slices.ContainsFunc(p.statuses.Statuses, other) {
+		j.markEmpty()
+	}
 	return HeadReading{
 		HeadSHA: pr.HeadSHA, Failing: j.failing, Pending: j.pending, NoChecks: j.empty,
 		ReferralPending: j.referral, UnresolvedThreads: j.waiting,
