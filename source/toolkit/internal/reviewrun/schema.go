@@ -115,6 +115,18 @@ var judgeSchema = json.RawMessage(`{
   }
 }`)
 
+// assessmentSchema is what an assessment answers with. The levels are described
+// here because a repository's own prompt need not define them.
+var assessmentSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["level", "reasons"],
+  "properties": {
+    "level":   {"type": "string", "enum": ["low", "medium", "high"], "description": "The risk of merging the change: low when a mistake in it would do little harm and is easy to undo, medium when a person should know what could go wrong, high when a person should decide on the merge."},
+    "reasons": {"type": "array", "items": {"type": "string"}, "description": "Why the level is what it is, one sentence each, naming the file it is about. At least one, for low as well."}
+  }
+}`)
+
 // reviewerAnswer is the decoded shape of findingSchema.
 type reviewerAnswer struct {
 	Attacks  []string `json:"attacks"`
