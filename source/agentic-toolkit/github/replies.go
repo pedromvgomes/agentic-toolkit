@@ -99,7 +99,8 @@ type AnsweredThread struct {
 // replies.
 //
 // Its own query rather than more fields on the one a review run makes. That
-// one asks for a single comment per thread and is read under a size cap; a
+// one reads one comment's text per thread, beside the authors' logins without
+// their text, and is read under a size cap; a
 // pull request argued over for a week carries more comment text than the
 // change, and enlarging every run's read to serve a command nobody has typed
 // is how a review starts failing on a busy pull request.
