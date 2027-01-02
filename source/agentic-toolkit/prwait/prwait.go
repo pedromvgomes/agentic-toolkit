@@ -12,6 +12,9 @@
 // Poll instead, which makes one poll and never sleeps, and keeps the State it
 // returns, as JSON when it has to, for the next one.
 //
+// ReadHead is no part of a wait: it reads the head's checks and threads once, reaches no
+// verdict, and returns an error wherever it could not read them all.
+//
 // # What one poll reads
 //
 // The pull request (its head commit and state), the GitHub Actions workflow
