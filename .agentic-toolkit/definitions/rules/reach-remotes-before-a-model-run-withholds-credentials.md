@@ -8,7 +8,7 @@ description: Resolve GitHub tokens and do every git fetch before a model run, wh
 
 ## Applies to
 
-Every command under `source/toolkit/internal/cli` that calls `curator` or `reviewrun`. After the run, git reads only local objects, and GitHub is read with a token already held.
+Every command under `source/toolkit/internal/cli` that calls `curator` or `reviewrun`. After the run, git reads only local objects, and GitHub is read with a token already held. The exception is `reviewgit.Repo.Network`, which passes git the tokens that `reviewgit.KeepForRemotes` kept before the run (`keepTokensForRemotes`).
 
 ## Example
 
