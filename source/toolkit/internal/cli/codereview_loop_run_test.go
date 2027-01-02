@@ -353,8 +353,8 @@ func TestMergedSinceBaseFailsOnWhatGitCannotResolve(t *testing.T) {
 		{"an unknown whole branch", work, "no-such-branch", baseSHA, head},
 		{"an unknown head", work, "", baseSHA, unknown},
 	} {
-		if base, err := mergedSinceBase(c.dir, c.whole, c.reviewBase, c.head); err == nil {
-			t.Errorf("%s: mergedSinceBase = %q, want an error", c.name, base)
+		if base, err := mergedSinceBase(c.dir, c.whole, c.reviewBase, c.head); err == nil || base != "" {
+			t.Errorf("%s: mergedSinceBase = %q (%v), want no base and an error", c.name, base, err)
 		}
 	}
 
