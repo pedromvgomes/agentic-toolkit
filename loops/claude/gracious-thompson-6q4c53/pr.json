@@ -255,16 +255,141 @@
       "path": "source/toolkit/internal/cli/prassess.go",
       "reason": "A missing test is a test change, which the sweep does not make.",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e5843ebaaba3b861d157f97207b4ea73df76eef2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/prwait/prwait.go:821-829",
+        "source/agentic-toolkit/prwait/prwait.go:781-798"
+      ],
+      "finding": {
+        "category": "correctness",
+        "fingerprint": "245132644380",
+        "issue": "**AMBER \u2014 correctness**\n\nA workflow run that concluded `skipped` now never supersedes an older run of the same workflow and event, whatever that older run concluded. When the later event legitimately turned the job off, or the older run was only cancelled by concurrency, the stale failed or cancelled run is judged forever on that head. `agtk pr wait` then reports action needed (exit 8) and `agtk pr assess` rates high, although nothing on the branch can be fixed. The same head was clean under `pr wait` before this change.\n\n**Fails when:** A repository has a `pull_request` workflow with types [labeled, unlabeled] and a job `if: contains(labels, 'do-not-merge')` that runs `exit 1`. Adding the label creates run 1, which concludes failure. Removing it creates run 2 on the same head, whose only job is skipped, so the run concludes skipped. `current` calls `newer(run2, run1)`, which returns false, so run 1 stays newest and run 2's suite is superseded. `judge` puts run 1's failed check in failing, and `take` returns ActionNeeded. Re-running run 1 replays its original labeled event and fails again, so only a new head clears it. The same happens when run 2 cancels an in-progress run 1 through `concurrency` and then concludes skipped: run 1's `cancelled` is not in passingConclusions and is reported as failing. Entry points are `agtk pr wait` (source/toolkit/internal/cli/prwait.go) and `agtk pr assess` (source/toolkit/internal/cli/prassess.go).\n\nDecide explicitly what a skipped newest run means when the older run was cancelled or failed. One option is to keep the rule for `pr assess` only, where a conservative high is acceptable, and leave `pr wait`'s supersession by creation time as it was. Otherwise, report the item as a superseded failure so a session does not try to fix it, and document the label-gate case in ADR 0029.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 245132644380 -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/prwait.go",
+        "reviewed_head": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
+        "roots": [
+          5120557953
+        ],
+        "severity": "AMBER",
+        "start_line": 821
+      },
+      "fingerprint": "245132644380",
+      "fix_files": [
+        "source/agentic-toolkit/prwait/prwait.go",
+        "source/agentic-toolkit/prwait/head.go",
+        "source/agentic-toolkit/prwait/tests/superseded_test.go",
+        "source/agentic-toolkit/prwait/tests/head_test.go",
+        "docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 821,
+      "loses": "Whoever waits on a pull request with an event-gated workflow gets action needed for a cleared failure.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/agentic-toolkit/prwait/prwait.go",
+      "reachable_by": "source/toolkit/internal/cli/prwait.go:257",
+      "reason": "The skipped-run rank left stale failures judged forever under pr wait.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestANewerWhollySkippedRunSupersedesAnOlderOne",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "a1803ca5c2d0caa726da502c3dd27085daefbc4e",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/prwait/head.go:73-79",
+        "source/agentic-toolkit/prwait/prwait.go:661"
+      ],
+      "finding": {
+        "category": "correctness",
+        "fingerprint": "b6bdd43fa8ce",
+        "issue": "**AMBER \u2014 correctness**\n\nA head whose every check was skipped is read as having green checks, so `pr assess` can rate it low although nothing ran. The change itself states that a run concluded `skipped` \"ran nothing\", and ADR 0080 makes a commit with no checks high, but NoChecks is set only when no run is registered at all. The harm is a low rating, the one a merge ceiling admits, on a change no CI ever tested.\n\n**Fails when:** CI jobs carry `if: github.event.pull_request.draft == false` and the workflow does not list the `ready_for_review` type. A pull request is opened as a draft, so its only workflow run and check run conclude skipped. It is then marked ready, no new run starts, and the review App approves the head. `agtk pr assess owner/repo#N` calls ReadHead: `current` keeps the skipped check run, `judgeRun` accepts it through passingConclusions, and `len(runs)` is 1, so markEmpty is not called. Failing and Pending are empty and NoChecks is false. With no dangerous path changed and no open thread, riskassess.Assess returns low with no reasons.\n\nIn ReadHead, treat the head as having no checks when every kept check run and bare workflow run concluded `skipped` and no status other than lydite/referral exists, and add a test for a head with only skipped runs. If skipped-only heads are meant to count as green, state that in ADR 0080 and the consumer guide's `checks` row.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 b6bdd43fa8ce -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
+        "roots": [
+          5120557949
+        ],
+        "severity": "AMBER",
+        "start_line": 79
+      },
+      "fingerprint": "b6bdd43fa8ce",
+      "fix_files": [
+        "source/agentic-toolkit/prwait/head.go",
+        "source/agentic-toolkit/prwait/tests/head_test.go",
+        "source/toolkit/internal/riskassess/riskassess.go",
+        "source/toolkit/internal/cli/prassess.go",
+        "docs/adr/0080-a-pull-requests-facts-set-floors-under-its-risk-and-merge-stops-at-a-repos-maximum.md",
+        "docs/CONSUMER-GUIDE.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 79,
+      "loses": "Whoever relies on the rating is told low for a commit on which nothing ran.",
+      "needs": [
+        {
+          "condition": "every check on the head concluded skipped",
+          "line": "source/agentic-toolkit/prwait/prwait.go:661"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:115",
+      "reason": "A head where every check was skipped read as green.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAReadingOfAHeadWithOnlySkippedChecksHasNoChecks",
+      "tracked": null
+    },
+    {
+      "category": "performance",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "90749a7a0587",
+      "fix_files": [],
+      "line": 101,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/agentic-toolkit/github/replies.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
-    "pass": 3,
-    "review_base": "d64a3042aae76ba03259276a8de9377305c44460",
-    "started": "2027-01-02T04:09:40Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
   "steps": [
@@ -305,6 +430,23 @@
       "head_before": "d64a3042aae76ba03259276a8de9377305c44460",
       "pass": 2,
       "recorded": "2027-01-02T04:04:27Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "e5843ebaaba3b861d157f97207b4ea73df76eef2",
+        "a1803ca5c2d0caa726da502c3dd27085daefbc4e"
+      ],
+      "fingerprints": [
+        "245132644380",
+        "b6bdd43fa8ce"
+      ],
+      "head_after": "a1803ca5c2d0caa726da502c3dd27085daefbc4e",
+      "head_before": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
+      "pass": 3,
+      "recorded": "2027-01-02T04:24:52Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
