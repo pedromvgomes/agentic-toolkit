@@ -398,8 +398,8 @@ func TestPRAssessCountsTheCommitsARewoundBaseBranchDropped(t *testing.T) {
 
 // main and the branch have each merged a commit of the other's, so they have two
 // merge bases, and the branch has the workflow as one of them has it. Merging it
-// can still undo the workflow main holds. A path that differs from both is named
-// once.
+// can still undo the workflow main holds. A path that differs from both, or whose
+// contents are hidden in both diffs, is named once.
 func TestPRAssessCountsAChangeFromAnyOfSeveralMergeBases(t *testing.T) {
 	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
 	const workflow = ".github/workflows/ci.yml"
@@ -428,6 +428,8 @@ func TestPRAssessCountsAChangeFromAnyOfSeveralMergeBases(t *testing.T) {
 	writeIn(t, pr.work, workflow, "on: push\n")
 	writeIn(t, pr.work, "deploy/a.sh", "a\n")
 	writeIn(t, pr.work, "deploy/b.sh", "b\n")
+	writeIn(t, pr.work, "app/a.png", "a\x00\n")
+	writeIn(t, pr.work, "app/b.png", "b\x00\n")
 	pr.head = commit("2030-01-05T00:00:00Z", "put the workflow back")
 	runGit(t, pr.work, "push", "--force", "origin", "main", "feat", "feat:refs/pull/7/head")
 	if got := gitOut(t, pr.work, "merge-base", pr.base, pr.head); got != hiding {
@@ -435,7 +437,8 @@ func TestPRAssessCountsAChangeFromAnyOfSeveralMergeBases(t *testing.T) {
 	}
 
 	got := pr.rating(t)
-	want := []string{"dangerous_path " + workflow, "dangerous_path deploy/a.sh", "dangerous_path deploy/b.sh"}
+	want := []string{"dangerous_path " + workflow, "dangerous_path deploy/a.sh", "dangerous_path deploy/b.sh",
+		"hidden_contents app/a.png", "hidden_contents app/b.png"}
 	if got.Level != "high" || !slices.Equal(got.rules(), want) {
 		t.Errorf("level %s, reasons %q, want high with %q", got.Level, got.rules(), want)
 	}

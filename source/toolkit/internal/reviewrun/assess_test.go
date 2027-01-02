@@ -314,8 +314,8 @@ func TestACallersPromptReplacesTheBuiltInBodyAndNothingElse(t *testing.T) {
 		t.Error("with no prompt given, the run does not start from the built-in one")
 	}
 	given := inv.seen[1].Prompt
-	if !strings.HasPrefix(given, opts.Prompt) || strings.Contains(given, string(builtin)) {
-		t.Errorf("the given prompt is not the body: %s", given)
+	if !strings.HasPrefix(given, opts.Prompt+"\n\n---\n\n# The change\n\nTitle: ") || strings.Contains(given, string(builtin)) {
+		t.Errorf("the given prompt is not the body, set apart from the change: %s", given)
 	}
 	if !strings.Contains(given, opts.Diff) || !strings.HasSuffix(given, assessmentInjectionClause) {
 		t.Error("a given prompt drops the change or the injection clause")

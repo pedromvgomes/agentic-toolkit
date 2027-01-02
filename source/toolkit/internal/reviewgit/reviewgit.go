@@ -290,29 +290,22 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 		return "", nil, err
 	}
 	var b strings.Builder
-	for out != "" {
-		// diff shows every line of content behind +, - or a space, so a line
-		// that starts with the header is always the next file's.
-		section := out
-		if next := strings.Index(out, "\ndiff --git "); next >= 0 {
-			section = out[:next+1]
-		}
-		out = out[len(section):]
-		header, contents := section, ""
-		if at := strings.Index(section, "\n@@"); at >= 0 {
-			header, contents = section[:at+1], section[at+1:]
-		}
-		readable := readableText(contents)
+	// diff shows every line of content behind +, - or a space, so a line that
+	// starts with the header is always the next file's.
+	for _, file := range strings.Split("\n"+strings.TrimSuffix(out, "\n"), "\ndiff --git ")[1:] {
+		section := "diff --git " + file + "\n"
+		header, hunks, _ := strings.Cut(section, "\n@@")
+		readable := readableText(hunks)
 		// A file's own lines can spell a submodule's header, so only the header is asked.
 		// A text file that holds an LFS oid line rates high too, which only raises the level.
-		if !readable || gitlink.MatchString(header) || lfsOID.MatchString(contents) {
+		if !readable || gitlink.MatchString(header) || lfsOID.MatchString(hunks) {
 			// A file that changes type has two sections.
 			if name := headerName(section); !slices.Contains(hidden, name) {
 				hidden = append(hidden, name)
 			}
 		}
 		if !readable {
-			section = fmt.Sprintf("%sBinary file: its contents are not shown (%d bytes of diff left out).\n", header, len(contents))
+			section = fmt.Sprintf("%s\nBinary file: its contents are not shown (%d bytes of diff left out).\n", header, len("@@"+hunks))
 		}
 		b.WriteString(section)
 	}
@@ -322,7 +315,7 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 // readableText reports whether contents is valid UTF-8 with no NUL byte. In any
 // other encoding, or a compressed payload, a model is given garbled characters.
 func readableText(contents string) bool {
-	return utf8.ValidString(contents) && strings.IndexByte(contents, 0) < 0
+	return utf8.ValidString(contents) && !strings.ContainsRune(contents, 0)
 }
 
 // gitlink is the header line that gives a file of a diff the mode of a submodule:

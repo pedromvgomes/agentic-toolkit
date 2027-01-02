@@ -114,3 +114,45 @@ func TestPatchShowsTextWhoseNameIsNotUTF8(t *testing.T) {
 		t.Errorf("hidden = %q (%v), want none and the line shown:\n%q", hidden, err, patch)
 	}
 }
+
+// A file that is not readable text keeps its whole header, and the files around it
+// are shown as git writes them.
+func TestPatchPutsOneLineInPlaceOfContentsThatAreNotText(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "--quiet")
+	gitIn(t, dir, "config", "user.email", "t@example.com")
+	gitIn(t, dir, "config", "user.name", "t")
+	gitIn(t, dir, "commit", "--quiet", "--allow-empty", "-m", "c")
+	base := gitIn(t, dir, "rev-parse", "HEAD")
+	blobs := map[string]string{}
+	for name, body := range map[string]string{"a": "first\n", "b": "\x00\n", "c": "last"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "add", "--", name)
+		blobs[name] = gitIn(t, dir, "rev-parse", "--short", ":"+name)
+	}
+	gitIn(t, dir, "commit", "--quiet", "-m", "c")
+	header := func(name string) string {
+		return "diff --git a/" + name + " b/" + name + "\nnew file mode 100644\nindex 0000000.." + blobs[name] +
+			"\n--- /dev/null\n+++ b/" + name + "\n"
+	}
+	// The bytes left out are "@@ -0,0 +1 @@\n+\x00\n".
+	want := header("a") + "@@ -0,0 +1 @@\n+first\n" +
+		header("b") + "Binary file: its contents are not shown (17 bytes of diff left out).\n" +
+		header("c") + "@@ -0,0 +1 @@\n+last\n\\ No newline at end of file\n"
+
+	patch, hidden, err := Repo{Dir: dir}.Patch(base, gitIn(t, dir, "rev-parse", "HEAD"))
+	if err != nil || patch != want || !slices.Equal(hidden, []string{"b"}) {
+		t.Errorf("hidden = %q (%v), want b alone, and the patch\n%q\nwant\n%q", hidden, err, patch, want)
+	}
+}
+
+func TestPatchOfACommitNobodyHoldsIsAnErrorWithNoPatch(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "--quiet")
+	gone := strings.Repeat("1", 40)
+	if patch, hidden, err := (Repo{Dir: dir}).Patch(gone, gone); err == nil || patch != "" || hidden != nil {
+		t.Errorf("patch = %q, hidden = %q, err = %v, want an error alone", patch, hidden, err)
+	}
+}

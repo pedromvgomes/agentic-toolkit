@@ -195,7 +195,7 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	// withholds the GitHub tokens from this process's environment. So the token
 	// is resolved before it, and no git call after it reaches a remote.
 	rated, modelErr := assessWithModel(ctx, env, git, settings, tip, landing, reviewrun.AssessOptions{
-		Dir: root, Head: pr.HeadSHA, GitDeadline: gitDeadline, Title: pr.Title, Description: issue.Body, Diff: diff,
+		Dir: root, Head: pr.HeadSHA, GitDeadline: gitDeadline, Title: pr.Title, Description: issue.Body, Diff: string(diff),
 	})
 	if err := ctx.Err(); err != nil {
 		return err
@@ -267,7 +267,7 @@ func assessWithModel(ctx context.Context, env *Env, git reviewgit.Repo, settings
 		if err != nil {
 			return nil, err
 		}
-		opts.Prompt = prompt
+		opts.Prompt = string(prompt)
 	}
 	opts.Monitor = sessionMonitor(ctx, env)
 	return reviewrun.Assess(ctx, opts)
@@ -276,10 +276,10 @@ func assessWithModel(ctx context.Context, env *Env, git reviewgit.Repo, settings
 // assessmentPrompt is the body of the prompt the merge block names, at tip. An
 // empty file is an error, since a run with no prompt takes the built-in one. A
 // symlink counts as missing: its blob is the path it points at, not a prompt.
-func assessmentPrompt(repo reviewgit.Repo, tip, landing string, settings *stack.MergeConfig) (string, error) {
+func assessmentPrompt(repo reviewgit.Repo, tip, landing string, settings *stack.MergeConfig) ([]byte, error) {
 	file := riskassess.PromptPath(settings)
 	if file == "" {
-		return "", fmt.Errorf("merge.assessment.prompt %q is not a file under .agentic-toolkit/", settings.Assessment.Prompt)
+		return nil, fmt.Errorf("merge.assessment.prompt %q is not a file under .agentic-toolkit/", settings.Assessment.Prompt)
 	}
 	raw, found, err := repo.Blob(tip, file)
 	if found {
@@ -291,12 +291,12 @@ func assessmentPrompt(repo reviewgit.Repo, tip, landing string, settings *stack.
 		err = fs.ErrNotExist
 	}
 	if err != nil {
-		return "", fmt.Errorf("read the assessment prompt %s on %s: %w", file, landing, err)
+		return nil, fmt.Errorf("read the assessment prompt %s on %s: %w", file, landing, err)
 	}
 	if strings.TrimSpace(string(raw)) == "" {
-		return "", fmt.Errorf("the assessment prompt %s on %s is empty", file, landing)
+		return nil, fmt.Errorf("the assessment prompt %s on %s is empty", file, landing)
 	}
-	return string(raw), nil
+	return raw, nil
 }
 
 // mergeSettings is the merge block of the entry manifest at tip, the commit
@@ -347,16 +347,15 @@ func pullRequestChanges(repo reviewgit.Repo, number int, base, head string) (mer
 // pullRequestDiff is the diff to head from each of mergeBases in turn, so a
 // change measured from any of them is in it. hidden names, sorted and once each,
 // the files whose contents it leaves out.
-func pullRequestDiff(repo reviewgit.Repo, mergeBases []string, head string) (diff string, hidden []string, err error) {
-	var b strings.Builder
+func pullRequestDiff(repo reviewgit.Repo, mergeBases []string, head string) (diff []byte, hidden []string, err error) {
 	for _, mergeBase := range mergeBases {
 		patch, left, err := repo.Patch(mergeBase, head)
 		if err != nil {
-			return "", nil, err
+			return nil, nil, err
 		}
-		b.WriteString(patch)
+		diff = append(diff, patch...)
 		hidden = append(hidden, left...)
 	}
 	slices.Sort(hidden)
-	return b.String(), slices.Compact(hidden), nil
+	return diff, slices.Compact(hidden), nil
 }
