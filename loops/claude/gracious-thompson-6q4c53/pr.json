@@ -596,16 +596,297 @@
       "path": "source/toolkit/internal/cli/prassess.go",
       "reason": "A missing test is a test change, which the sweep does not make.",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security",
+      "commit": "23f41502eb08a59d8b451e750b09006046c02ef2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/github/issues.go:230",
+        "source/toolkit/internal/riskassess/riskassess.go:169"
+      ],
+      "finding": {
+        "category": "security",
+        "fingerprint": "7dcc301501f1",
+        "issue": "**RED \u2014 security**\n\nReadLatestBaseChange ignores `base_ref_force_pushed`, so an approval given before the base branch was rewound still counts. Force-pushing the base branch has the effect the approval rule guards against: head and reviews stay, but the pull request now has a different diff that the review App never saw. Commits dropped from the base become part of this pull request, and can land on a `low` rating without a review that covers them. The new test lists the event among those to ignore, so the gap is pinned as correct. The person who force-pushes needs write access, but the threat model treats a change's content as untrusted whoever wrote it. What is gained is unreviewed code rated mergeable without a person.\n\n**Fails when:** Pull request 2 (branch `upper`) is stacked on pull request 1 (branch `lower`), which contains commit X. The review App approves pull request 2's head, having been shown only the diff above `lower`, so without X. X is then flagged on pull request 1, and its author force-pushes `lower` without X, so pull request 1 reads clean. Pull request 2's head still contains X, and its base ref name is unchanged, so GitHub records only `base_ref_force_pushed`. `agtk pr assess o/r#2` calls ReadLatestBaseChange, which skips that event and returns the zero time. approvalProblem accepts the old approval because the head SHA matches. X touches no dangerous path, so the level is `low` although no approval covers X. The same happens to an unstacked pull request whose base branch is rewound below commits its head contains.\n\nInclude `base_ref_force_pushed` among the events that invalidate an earlier approval, move it out of the ignored events in base_change_test.go, and say so in ADR 0080 and the consumer guide. If the exclusion is deliberate, have the owner record it as an accepted risk.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 7dcc301501f1 -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/github/issues.go",
+        "reviewed_head": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "roots": [
+          5120731388
+        ],
+        "severity": "RED",
+        "start_line": 230
+      },
+      "fingerprint": "7dcc301501f1",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/CONSUMER-GUIDE.md",
+        "docs/adr/0080-a-pull-requests-facts-set-floors-under-its-risk-and-merge-stops-at-a-repos-maximum.md",
+        "source/agentic-toolkit/github/issues.go",
+        "source/agentic-toolkit/github/tests/base_change_test.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "fingerprints": [
+          "f15d60eacbda"
+        ]
+      },
+      "line": 230,
+      "loses": "Unreviewed code rates low.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/agentic-toolkit/github/issues.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:133",
+      "reason": "An approval survived a force push of the base.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestTheLatestBaseChangeIsTheLastRetargetOrForcePush",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:approval-bypass",
+      "commit": "23f41502eb08a59d8b451e750b09006046c02ef2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/github/issues.go:230",
+        "source/toolkit/internal/riskassess/riskassess.go:169"
+      ],
+      "finding": {
+        "category": "security:approval-bypass",
+        "fingerprint": "d3e25c4d8aab",
+        "issue": "**RED \u2014 security:approval-bypass**\n\nAn approval is voided only when the pull request's base is retargeted, not when the base branch is rewound by a force push. Rewinding keeps the head SHA, the base name and the App's review, yet gives the pull request a larger diff the App never saw. That is the exact condition ADR 0080 and approvalProblem's comment say must void an approval. GitHub records it as base_ref_force_pushed, which this read leaves out and base_change_test.go pins as not a base change. Unreviewed code is therefore rated `low`, the level meant to be merged without a person. This breaks the threat model's protected item 5, that an approval came from a review that ran. Medium confidence because I did not confirm on a live repository that GitHub leaves the review APPROVED after the base is force-pushed.\n\n**Fails when:** Entry point: `agtk pr assess owner/repo#N` (source/toolkit/internal/cli/prassess.go:133). The actor is whoever can push the unprotected lower branch of a stack, such as an agent session or a collaborator, whose change content the threat model treats as untrusted. (1) Branch `lower` holds commit M, which changes ordinary source outside any dangerous path. PR2 has base `lower` and a head of M plus a trivial commit T. (2) The review App reviews PR2, whose diff is T only, and approves that head. (3) The actor force-pushes `lower` to a harmless commit, and PR1 is reviewed and approved on that. (4) PR2's head still contains M and its diff now includes it, but its base name and head SHA are unchanged. Its events hold only base_ref_force_pushed, so ReadLatestBaseChange returns the zero time. approvalProblem sees APPROVED on the current head after the zero time and returns no problem. M is not in a dangerous path, so PR2 is rated `low`, and so is PR1. No approval ever covered M. An unstacked pull request whose base branch is rewound fails the same way.\n\nInclude \"base_ref_force_pushed\" in the names read here, update the doc comment and the two tests that pin it as ignored, and add a pr assess case where the base is force-pushed after the approval and the rating is high.\n\n<sub>reported by security</sub>\n\n<!-- agtk:finding v1 d3e25c4d8aab -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/github/issues.go",
+        "reviewed_head": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "roots": [
+          5120731392
+        ],
+        "severity": "RED",
+        "start_line": 230
+      },
+      "fingerprint": "d3e25c4d8aab",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/CONSUMER-GUIDE.md",
+        "docs/adr/0080-a-pull-requests-facts-set-floors-under-its-risk-and-merge-stops-at-a-repos-maximum.md",
+        "source/agentic-toolkit/github/issues.go",
+        "source/agentic-toolkit/github/tests/base_change_test.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "fingerprints": [
+          "f15d60eacbda"
+        ]
+      },
+      "line": 230,
+      "loses": "Unreviewed code rates low.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/agentic-toolkit/github/issues.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:133",
+      "reason": "An approval survived a force push of the base.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestTheLatestBaseChangeIsTheLastRetargetOrForcePush",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "2a858952a2f9f946ac3fa79aaca48fafa2d4c921",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/prwait/head.go:69",
+        "source/agentic-toolkit/prwait/prwait.go:808"
+      ],
+      "finding": {
+        "category": "correctness",
+        "fingerprint": "af472ede8c1d",
+        "issue": "**RED \u2014 correctness**\n\nReadHead stops a newer workflow run from hiding an older failure only when the whole newer run concluded `skipped`. A newer run of the same workflow and event that skipped the failing job but ran any other job concludes `success`, so it still supersedes the older run. `current` then drops all of the older run's check runs, and the failed job vanishes from Failing. The skipped copy of that job passes, because `skipped` is in passingConclusions. `agtk pr assess` can therefore rate `low` a head whose only real run of a test failed. That breaks ADR 0080's rule that a check that is not green forces `high`, and the rating is what decides whether a merge needs a person.\n\n**Fails when:** A repository's workflow triggers on `pull_request: types: [opened, synchronize, labeled]`. Its `test` job has `if: github.event.action != 'labeled'`, and its `label-check` job always runs. The push run fails `test`. Somebody then adds a label, and a second run on the same head has `test` skipped and `label-check` successful, so its conclusion is `success`. `agtk pr assess o/r#N` (source/toolkit/internal/cli/prassess.go, prwait.ReadHead call) reads both runs. The DeleteFunc keeps the second because its conclusion is not `skipped`. The two share workflow, event, head branch and a sole pull request, so ownRuns gives them one key. `current` marks the first run's suite superseded and drops its failed `test` check run. Failing is empty and NoChecks is false because `label-check` ran. With an approval and no dangerous path, the level is `low`. The tests cover only a newer run that is wholly skipped.\n\nFor this reading, decide supersession per check run. Drop an older run's check run only when the newer run has a check run of the same name that is not skipped, and keep judging older failed or pending check runs whose job the newer run skipped or lacks. Add a test with a newer run that concludes `success` while its `test` job is skipped.\n\n<sub>reported by unified</sub>\n\n<!-- agtk:finding v1 af472ede8c1d -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "roots": [
+          5120731395
+        ],
+        "severity": "RED",
+        "start_line": 66
+      },
+      "fingerprint": "af472ede8c1d",
+      "fix_files": [
+        "docs/CONSUMER-GUIDE.md",
+        "source/agentic-toolkit/prwait/head.go",
+        "source/agentic-toolkit/prwait/prwait.go",
+        "source/agentic-toolkit/prwait/tests/head_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 66,
+      "loses": "A failed head rates low.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:121",
+      "reason": "A newer run that skipped the failing job hid its failure.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestAReadingHidesACheckOnlyBehindANewerOneOfItsNameThatRan",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:check-bypass",
+      "commit": "2a858952a2f9f946ac3fa79aaca48fafa2d4c921",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/prwait/head.go:69",
+        "source/agentic-toolkit/prwait/prwait.go:808"
+      ],
+      "finding": {
+        "category": "security:check-bypass",
+        "fingerprint": "d3b71207d6f2",
+        "issue": "**RED \u2014 security:check-bypass**\n\nA newer workflow run hides an older failed one unless the newer run was skipped as a whole. A newer run in which the failing job was skipped but any other job succeeded has conclusion `success`, so it is kept and supersedes the failed run. All of the failed run's check runs are then dropped by `current`. The author of an untrusted pull request can trigger such a run without pushing, and a head whose tests failed is rated `low`. That breaks the documented `checks` rule, which says a check run that is not green forces `high`. Overlaps with the correctness axis.\n\n**Fails when:** Entry point: `agtk pr assess` calls ReadHead (source/toolkit/internal/cli/prassess.go:121). The repository has one workflow on `pull_request` with types [opened, synchronize, edited]. Its `title-lint` job always runs and its `test` job has `if: github.event.action != 'edited'`. I found no workflow of this shape in this repository, whose own ci-orchestration.yml:23 does listen for `edited` but does not skip tests by action; agtk ships to other repositories. (1) The author pushes a head and run 1 finishes with `test` failed. (2) The author edits the pull request title, which needs no write access. Run 2 has the same workflow, event, branch and head SHA, with `title-lint` success and `test` skipped, so its conclusion is `success`. (3) Line 69 removes only runs whose own conclusion is `skipped`, so run 2 stays. ownRuns gives both runs the same key because this is the only pull request at that head. `current` marks run 1's suite superseded and drops its failed `test` check. `skipped` is a passing conclusion, so Failing and Pending are empty and NoChecks is false because title-lint ran. The checks rule does not fire on a commit whose tests failed.\n\nJudge supersession per check name for this reading: let a newer run hide an older run's check run only when the newer run holds a check run of the same name that was not skipped. Otherwise keep the older check run and judge it.\n\n<sub>reported by security</sub>\n\n<!-- agtk:finding v1 d3b71207d6f2 -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "roots": [
+          5120731396
+        ],
+        "severity": "RED",
+        "start_line": 69
+      },
+      "fingerprint": "d3b71207d6f2",
+      "fix_files": [
+        "docs/CONSUMER-GUIDE.md",
+        "source/agentic-toolkit/prwait/head.go",
+        "source/agentic-toolkit/prwait/prwait.go",
+        "source/agentic-toolkit/prwait/tests/head_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "e5843ebaaba3b861d157f97207b4ea73df76eef2",
+        "fingerprints": [
+          "245132644380"
+        ]
+      },
+      "line": 69,
+      "loses": "A failed head rates low.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:121",
+      "reason": "A newer run that skipped the failing job hid its failure.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestAReadingHidesACheckOnlyBehindANewerOneOfItsNameThatRan",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:check-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "docs/adr/0080-a-pull-requests-facts-set-floors-under-its-risk-and-merge-stops-at-a-repos-maximum.md:32"
+      ],
+      "finding": {
+        "category": "security:check-bypass",
+        "fingerprint": "980c50b5d8a5",
+        "issue": "**AMBER \u2014 security:check-bypass**\n\nThe bare-head floor is lifted by any single check that ran, whatever it is, and nothing notices that the repository's CI did not run. A pull request author can suppress `push` and `pull_request` workflows with `[skip ci]` in the head commit message, while `pull_request_target` workflows and third-party App checks still report. The head then reads as green with no build or test run on it. ADR 0080 says this floor exists because an identity allowed to bypass branch protection can merge past missing checks, and a missing required check is exactly what goes unseen here. Medium confidence because the skip behaviour is GitHub's and was not run.\n\n**Fails when:** Entry point: `agtk pr assess` calls ReadHead (source/toolkit/internal/cli/prassess.go:121) on a repository that has a `pull_request` test workflow plus a `pull_request_target` labeler or an App check such as a DCO or preview-deploy check. The author, who controls the commit message and may be on a fork, pushes a head whose message contains `[skip ci]`. GitHub creates no run for the test workflow, and the other check completes with `success`. `runs` holds one check that is not skipped, so markEmpty is not called, Failing and Pending are empty, and the checks rule does not fire. Once the review App approves the head, the rating is `low` with no test ever run. The same reading occurs if pr assess runs after a fast check finishes and before the slower workflows register.\n\nCompare the head's checks with the ones the landing branch requires, from its branch rules or from a list of required check names in the `merge:` block, and force `high` naming each one that is missing.\n\n<sub>reported by security</sub>\n\n<!-- agtk:finding v1 980c50b5d8a5 -->\n",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+        "roots": [
+          5120731399
+        ],
+        "severity": "AMBER",
+        "start_line": 107
+      },
+      "fingerprint": "980c50b5d8a5",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/pedromvgomes/agentic-toolkit/issues/805",
+      "lands_on": {
+        "commit": "a1803ca5c2d0caa726da502c3dd27085daefbc4e",
+        "fingerprints": [
+          "b6bdd43fa8ce"
+        ]
+      },
+      "line": 107,
+      "loses": "A head on which no build ran rates low.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 5,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:121",
+      "reason": "Requiring named checks is a design decision ADR 0080 does not settle.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
-    "pass": 5,
-    "review_base": "271ceadae294d2c0bb599caba658e217f4fbf823",
-    "started": "2027-01-02T04:55:42Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
   "steps": [
@@ -682,6 +963,26 @@
       "head_before": "271ceadae294d2c0bb599caba658e217f4fbf823",
       "pass": 4,
       "recorded": "2027-01-02T04:52:44Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "23f41502eb08a59d8b451e750b09006046c02ef2",
+        "2a858952a2f9f946ac3fa79aaca48fafa2d4c921"
+      ],
+      "fingerprints": [
+        "7dcc301501f1",
+        "980c50b5d8a5",
+        "af472ede8c1d",
+        "d3b71207d6f2",
+        "d3e25c4d8aab"
+      ],
+      "head_after": "2a858952a2f9f946ac3fa79aaca48fafa2d4c921",
+      "head_before": "8cbd02580a92d97c4311b8d809fcfa468d0801ec",
+      "pass": 5,
+      "recorded": "2027-01-02T05:12:08Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
