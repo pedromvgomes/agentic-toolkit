@@ -123,16 +123,142 @@
       "path": "source/toolkit/internal/stack/entrymanifest.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "dc86dc99e8b5a82cd9ea1f56f764abcec7656afd",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prassess.go:186-190",
+        "source/toolkit/internal/review/git.go:295"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Entry point: `agtk pr assess owner/repo#N`, through runPRAssess to pullRequestFiles. Commit M0 on main has `.github/workflows/ci.yml` = v1. Feature commit M2 (parent M0) sets it to v2, for example hardening the workflow. Main gets M1 (parent M0), which touches another file and is newer than M2. Main then merges M2 with a merge commit T, so main has v2. The author continues the feature branch with H, a merge of M2 and M1 resolved by hand to put ci.yml back to v1, and opens a pull request for H. The merge bases of T and H are both M1 and M2, and neither is an ancestor of the other. `git merge-base T H` prints one, normally the newer, M1. `diff-tree M1 H` does not list ci.yml because both have v1. Merging H into T uses a virtual base holding v2, T holds v2 and H holds v1, so the merge writes v1 and reverts the workflow on main. With the App's approval and green checks the rating is `low` with no reasons.",
+        "fingerprint": "6fd509647ea1",
+        "issue": "pullRequestFiles diffs the head against one merge base only. review.MergeBase runs `git merge-base` without `--all`, which prints a single commit even when the landing branch and the head have several best common ancestors. A dangerous file that has the same content in the chosen merge base and in the head is left out of ChangedFiles, even though merging the pull request changes that file on the landing branch. The dangerous_path rule then does not fire and the rating can be `low`. The command documents that a changed dangerous path always forces `high`, and unattended merging is meant to rely on that. Whoever writes the pull request's commits controls this history, and the threat model treats that content as untrusted.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prassess.go",
+        "reviewed_head": "d64a3042aae76ba03259276a8de9377305c44460",
+        "roots": [
+          5120496996
+        ],
+        "severity": "RED",
+        "start_line": 190
+      },
+      "fingerprint": "6fd509647ea1",
+      "fix_files": [
+        "source/toolkit/internal/cli/prassess.go",
+        "source/toolkit/internal/cli/tests/prassess_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 190,
+      "loses": "The repository relying on the rating: a change to a dangerous path rates low.",
+      "needs": [
+        {
+          "condition": "the head and landing tip have several merge bases",
+          "line": "source/toolkit/internal/review/git.go:295"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reachable_by": "source/toolkit/internal/cli/prassess.go:137",
+      "reason": "One merge base of several can hide a change to what the landing branch holds.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestPRAssessCountsAChangeFromAnyOfSeveralMergeBases",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/agentic-toolkit/prwait/prwait.go:779-813",
+        "source/agentic-toolkit/prwait/prwait.go:659"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A repository has a workflow on `pull_request` with `types: [opened, synchronize, labeled]` whose jobs carry `if: github.event.action != 'labeled'`. The push run fails its `test` job on head A. Somebody then adds a label, and GitHub starts a second run of the same workflow with the same event `pull_request` on head A, whose jobs all conclude `skipped`. In `current`, the newer run wins the {workflow, event} key and the failed run's check suite is superseded. judgeRun then accepts `skipped`. HeadReading.Failing and Pending are empty and NoChecks is false, so `agtk pr assess` prints `low` if the other facts are clean, although the tests failed on that commit and never passed.",
+        "fingerprint": "1644a241dfdb",
+        "issue": "ReadHead reuses judge/current. That code drops every check run of a GitHub Actions workflow run once a newer run of the same workflow and event exists on the head, and it counts `skipped` as passing. A newer run whose jobs were all skipped therefore erases an earlier real failure on the same commit, and the rating reports no check problem. ADR 0080 says a check that is not green forces `high`, precisely because the merging identity may bypass branch protection. `pr wait` already had this supersession rule, but this change makes it the basis of a merge-risk rating.",
+        "origin": "introduced",
+        "path": "source/agentic-toolkit/prwait/head.go",
+        "reviewed_head": "d64a3042aae76ba03259276a8de9377305c44460",
+        "roots": [
+          5120497000
+        ],
+        "severity": "AMBER",
+        "start_line": 76
+      },
+      "fingerprint": "1644a241dfdb",
+      "fix_files": [
+        "source/agentic-toolkit/prwait/prwait.go",
+        "source/agentic-toolkit/prwait/tests/superseded_test.go",
+        "source/agentic-toolkit/prwait/tests/head_test.go",
+        "docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 76,
+      "loses": "A repository whose workflow skips its jobs on a second event: a failed head rates low and pr wait reads clean.",
+      "needs": [
+        {
+          "condition": "a newer run of the same workflow and event skips every job",
+          "line": "source/agentic-toolkit/prwait/prwait.go:783"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/agentic-toolkit/prwait/head.go",
+      "reachable_by": "docs/CONSUMER-GUIDE.md:856",
+      "reason": "A newer all-skipped run hid an older failed run.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestANewerWhollySkippedRunSupersedesNothing",
+      "tracked": null
+    },
+    {
+      "category": "correctness:test-coverage",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "778cc06bd997",
+      "fix_files": [],
+      "line": 148,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/prassess.go",
+      "reason": "A missing test is a test change, which the sweep does not make.",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "d64a3042aae76ba03259276a8de9377305c44460",
-    "pass": 2,
-    "review_base": "41327f4a9dec6884d85f3835d304b71a2a709c7b",
-    "started": "2027-01-02T03:51:51Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "c59e45aa1df44d195a86d1179a8f69834163a71a",
   "phase": "pr",
   "steps": [
@@ -156,6 +282,23 @@
       ],
       "pass": 1,
       "recorded": "2027-01-02T03:47:51Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "dc86dc99e8b5a82cd9ea1f56f764abcec7656afd",
+        "3d9e895e9d8e0223c3ea088e667e49b9eb347c82"
+      ],
+      "fingerprints": [
+        "1644a241dfdb",
+        "6fd509647ea1"
+      ],
+      "head_after": "3d9e895e9d8e0223c3ea088e667e49b9eb347c82",
+      "head_before": "d64a3042aae76ba03259276a8de9377305c44460",
+      "pass": 2,
+      "recorded": "2027-01-02T04:04:27Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
