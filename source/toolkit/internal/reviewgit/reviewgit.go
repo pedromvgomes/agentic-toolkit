@@ -277,10 +277,14 @@ func (r Repo) diff(args ...string) (string, error) {
 // changed file is named in it, and a text file's changed lines are all there,
 // whatever .gitattributes calls the file. A file whose diff holds a NUL byte is
 // binary: it keeps its header lines, and one line stands for its contents.
-func (r Repo) Patch(base, head string) (string, error) {
-	out, err := r.diff("--end-of-options", base, head)
+// hidden names those files, from the repository root: what changed in them is
+// not in patch.
+func (r Repo) Patch(base, head string) (patch string, hidden []string, err error) {
+	// The prefixes are fixed so that a header can be read for its file's name,
+	// whatever the reader's configuration.
+	out, err := r.diff("--src-prefix=a/", "--dst-prefix=b/", "--end-of-options", base, head)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var b strings.Builder
 	for out != "" {
@@ -294,11 +298,25 @@ func (r Repo) Patch(base, head string) (string, error) {
 		if at := strings.Index(section, "\n@@"); at >= 0 && strings.IndexByte(section, 0) >= 0 {
 			fmt.Fprintf(&b, "%sBinary file: its contents are not shown (%d bytes of diff left out).\n",
 				section[:at+1], len(section)-at-1)
+			hidden = append(hidden, headerName(section))
 			continue
 		}
 		b.WriteString(section)
 	}
-	return b.String(), nil
+	return b.String(), hidden, nil
+}
+
+// headerName is the file a section of a diff without renames is of. Its first
+// line names the file twice, as `a/name b/name`, both quoted when the name
+// needs it, so the second half is one whole name whatever spaces it holds.
+func headerName(section string) string {
+	line, _, _ := strings.Cut(section, "\n")
+	names := strings.TrimPrefix(line, "diff --git ")
+	name := names[len(names)/2+1:]
+	if unquoted, err := strconv.Unquote(name); err == nil {
+		name = unquoted
+	}
+	return strings.TrimPrefix(name, "b/")
 }
 
 // Hunk is one changed region of a file: Added lines from line First at HEAD, in

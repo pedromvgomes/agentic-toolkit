@@ -44,14 +44,16 @@ const (
 		"is none (lydite/referral and skipped checks alone are none), a check of a\n" +
 		"pull_request workflow run created before the base branch last changed still\n" +
 		"counts, a review thread is unresolved, the review App has not approved the\n" +
-		"head since the base branch last changed, or a dangerous path changed, and low\n" +
-		"otherwise. A thread wholly by the --lydite-app App's bot is left out, and a\n" +
+		"head since the base branch last changed, a dangerous path changed, or a\n" +
+		"changed file's contents are left out of the model's diff, and low otherwise.\n" +
+		"A thread wholly by the --lydite-app App's bot is left out, and a\n" +
 		"pending lydite/referral is reported without raising the level.\n" +
 		"\n" +
 		"The model is Claude Sonnet through the claude CLI, which must be installed and\n" +
 		"signed in. It reads the title, description, whole diff and a copy of the code,\n" +
 		"with no credential and no write access. The diff names a binary file, one\n" +
-		"holding a NUL byte, without its contents. A provider that cannot be granted\n" +
+		"holding a NUL byte, without its contents, and each one rates the pull request\n" +
+		"high, a real image or other binary file included. A provider that cannot be granted\n" +
 		"tools one by one, codex among them, is refused as a failed run is: it could\n" +
 		"read any file you can. A diff too large to give the model whole is not cut:\n" +
 		"the level is high. A run that fails, is blocked or gives no usable\n" +
@@ -180,7 +182,7 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	if err != nil {
 		return err
 	}
-	diff, err := pullRequestDiff(git, mergeBases, pr.HeadSHA)
+	diff, hidden, err := pullRequestDiff(git, mergeBases, pr.HeadSHA)
 	if err != nil {
 		return err
 	}
@@ -222,6 +224,8 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	assessment := riskassess.Assess(riskassess.Facts{
 		Settings: settings, Head: head, Reviews: reviews, BaseChangedAt: baseChangedAt, ChangedFiles: files,
 	})
+	// Before the switch, so a run that fails still prints a rating these force.
+	assessment.AddHiddenContents(hidden)
 	switch {
 	case modelErr == nil:
 		level, ok := riskassess.ParseLevel(rated.Level)
@@ -332,15 +336,18 @@ func pullRequestChanges(repo reviewgit.Repo, number int, base, head string) (mer
 }
 
 // pullRequestDiff is the diff to head from each of mergeBases in turn, so a
-// change measured from any of them is in it.
-func pullRequestDiff(repo reviewgit.Repo, mergeBases []string, head string) (string, error) {
+// change measured from any of them is in it. hidden names, sorted and once each,
+// the files whose contents it leaves out.
+func pullRequestDiff(repo reviewgit.Repo, mergeBases []string, head string) (diff string, hidden []string, err error) {
 	var b strings.Builder
 	for _, mergeBase := range mergeBases {
-		patch, err := repo.Patch(mergeBase, head)
+		patch, left, err := repo.Patch(mergeBase, head)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		b.WriteString(patch)
+		hidden = append(hidden, left...)
 	}
-	return b.String(), nil
+	slices.Sort(hidden)
+	return b.String(), slices.Compact(hidden), nil
 }

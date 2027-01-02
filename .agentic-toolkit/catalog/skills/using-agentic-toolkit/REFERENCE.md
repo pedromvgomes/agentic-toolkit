@@ -585,13 +585,15 @@ The model is Claude Sonnet through the `claude` CLI unless `merge.assessment` (`
 run: it takes no per-tool grant, so its run could read any file the user can. The model runs even when the facts force `high`. A
 run that fails, is blocked or gives no usable answer exits 1, except where the facts force `high`: the
 rating is then printed with the failure in `model_error`. A diff over 256 KiB is not cut and rates `high`.
-A binary file, one whose diff holds a NUL byte, is named in the diff without its contents.
+A binary file, one whose diff holds a NUL byte, is named in the diff without its contents, and each such
+file rates `high` under `hidden_contents`, a real image or other binary file included.
 
 The facts force `high` when a check is not green or there is none (`lydite/referral`
 and skipped checks alone are none), a check of a `pull_request` workflow run created before the base
 branch was last changed or force-pushed still counts (a re-run keeps that time: close and reopen the
 pull request, or push a commit), a thread is unresolved, the review App
-has not approved the head since the base branch was last changed or force-pushed, a dangerous path changed, or there is no `merge:` block. A thread wholly by
+has not approved the head since the base branch was last changed or force-pushed, a dangerous path changed, a changed
+file's contents are left out of the model's diff, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 
 A stacked pull request's changed files include those of the unmerged pull requests below it. Approval,

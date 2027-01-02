@@ -68,6 +68,8 @@ const (
 	RuleDangerousPath Rule = "dangerous_path"
 	// RuleDiffSize is a diff too large for the model to be given whole.
 	RuleDiffSize Rule = "diff_size"
+	// RuleHiddenContents is a changed file whose contents the model is not given.
+	RuleHiddenContents Rule = "hidden_contents"
 )
 
 // Reason is one rule that fired and the lowest level it forces.
@@ -122,6 +124,16 @@ func (a *Assessment) AddModel(level Level, reasons []string) {
 func (a *Assessment) AddDiffTooLarge(detail string) {
 	a.Level = High
 	a.Reasons = append(a.Reasons, Reason{Rule: RuleDiffSize, Level: High, Detail: detail})
+}
+
+// AddHiddenContents records each file whose contents the model is not given,
+// which rates High. The change's author decides what makes a file one, so no
+// model's rating covers it.
+func (a *Assessment) AddHiddenContents(files []string) {
+	for _, file := range files {
+		a.Level = High
+		a.Reasons = append(a.Reasons, Reason{Rule: RuleHiddenContents, Level: High, Detail: file})
+	}
 }
 
 // Assess rates a pull request from its facts. The level is the highest any rule forces, and Low
