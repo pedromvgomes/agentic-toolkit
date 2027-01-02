@@ -1,0 +1,238 @@
+package tests
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+)
+
+const assessManifest = "merge:\n  ceiling: low\n  review_app: reviewer\n  dangerous_paths:\n    - deploy/**\n"
+
+// assessPR is a checkout of o/r whose pull request 7 renames app/run.sh to
+// app/start.sh and deletes nothing else, and what GitHub answers about it.
+type assessPR struct {
+	work, base, head string
+	// reviewer is the account that approved the head, as the reviews API names it.
+	reviewer, reviewerType string
+	// fail is the path GitHub answers 500 for.
+	fail string
+	// state is the pull request's state.
+	state string
+	// failReviews answers 500 to the reviews query alone.
+	failReviews bool
+	// pushed is the head GitHub reports once the reviews have been read, when
+	// it is not empty.
+	pushed string
+	// reviewsRead is set by the reviews query.
+	reviewsRead bool
+}
+
+// newAssessPR builds the checkout. main holds manifest, when it is not empty, and
+// moved is renamed on the head branch.
+func newAssessPR(t *testing.T, manifest, moved, to string) *assessPR {
+	t.Helper()
+	withToken(t)
+	work := gitProject(t, nil)
+	if manifest != "" {
+		writeIn(t, work, ".agentic-toolkit/manifest.yaml", manifest)
+	}
+	writeIn(t, work, moved, "one\ntwo\nthree\n")
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-m", "main")
+	base := revParse(t, work, "HEAD")
+
+	runGit(t, work, "checkout", "-b", "feat")
+	writeIn(t, work, filepath.Join(filepath.Dir(to), ".keep"), "")
+	runGit(t, work, "mv", moved, to)
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-m", "move")
+	head := revParse(t, work, "HEAD")
+
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, work, "clone", "--bare", work, remote)
+	runGit(t, remote, "update-ref", "refs/pull/7/head", head)
+	// The configured URL names o/r, and the bytes come from the local clone.
+	runGit(t, work, "remote", "add", "origin", "https://github.com/o/r.git")
+	runGit(t, work, "config", "url."+remote+".insteadOf", "https://github.com/o/r.git")
+	// A reader's configuration that folds a rename into its new name.
+	runGit(t, work, "config", "diff.renames", "true")
+
+	return &assessPR{work: work, base: base, head: head, reviewer: "reviewer[bot]", reviewerType: "Bot", state: "open"}
+}
+
+func (g *assessPR) handle(r *http.Request) (int, string) {
+	if g.fail != "" && r.URL.Path == g.fail {
+		return 500, `{"message":"Server Error"}`
+	}
+	switch r.URL.Path {
+	case "/repos/o/r/pulls/7":
+		head := g.head
+		if g.reviewsRead && g.pushed != "" {
+			head = g.pushed
+		}
+		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + g.base + `","ref":"main","repo":{"full_name":"o/r"}},` +
+			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r"}}}`
+	case "/repos/o/r/actions/runs":
+		return 200, `{"total_count":0,"workflow_runs":[]}`
+	case "/repos/o/r/commits/" + g.head + "/check-runs":
+		return 200, `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`
+	case "/repos/o/r/commits/" + g.head + "/status":
+		return 200, `{"state":"success","total_count":0,"statuses":[]}`
+	case "/graphql":
+		// Both queries read one page of pull request 7.
+		query, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(query), "reviews(") {
+			g.reviewsRead = true
+			if g.failReviews {
+				return 500, `{"message":"Server Error"}`
+			}
+		}
+		review := `{"databaseId":1,"author":{"__typename":"` + g.reviewerType + `","login":"` + strings.TrimSuffix(g.reviewer, "[bot]") + `"},` +
+			`"state":"APPROVED","submittedAt":"2026-01-01T00:00:00Z","body":"","commit":{"oid":"` + g.head + `"},"viewerDidAuthor":false}`
+		page := `{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":`
+		return 200, `{"data":{"repository":{"pullRequest":{"reviewThreads":` + page + `[]},"reviews":` + page + `[` + review + `]}}}}}`
+	}
+	return 404, `{"message":"Not Found"}`
+}
+
+// assess runs agtk pr assess in the checkout.
+func (g *assessPR) assess(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	useGitHub(t, g.handle)
+	var out, errOut bytes.Buffer
+	env := isolatedEnv(t, g.work, strings.NewReader(""), &out, &errOut)
+	code = cli.ExecuteApp(cli.Options{Env: env}, append([]string{"pr", "assess"}, args...))
+	return code, out.String(), errOut.String()
+}
+
+type assessment struct {
+	Version         int    `json:"version"`
+	Repo            string `json:"repo"`
+	Number          int    `json:"number"`
+	Head            string `json:"head"`
+	Base            string `json:"base"`
+	Level           string `json:"level"`
+	ReferralPending bool   `json:"referral_pending"`
+	Reasons         []struct {
+		Rule   string `json:"rule"`
+		Level  string `json:"level"`
+		Detail string `json:"detail"`
+	} `json:"reasons"`
+}
+
+func (g *assessPR) rating(t *testing.T) assessment {
+	t.Helper()
+	code, stdout, stderr := g.assess(t, "o/r#7")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	var got assessment
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, stdout)
+	}
+	return got
+}
+
+// rules is the reasons of a rating as "rule detail" lines.
+func (a assessment) rules() []string {
+	out := []string{}
+	for _, reason := range a.Reasons {
+		out = append(out, reason.Rule+" "+reason.Detail)
+	}
+	return out
+}
+
+func TestPRAssessRatesAnApprovedGreenChangeLow(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	got := pr.rating(t)
+	if got.Version != 1 || got.Repo != "o/r" || got.Number != 7 || got.Head != pr.head || got.Base != "main" ||
+		got.Level != "low" || got.Reasons == nil || len(got.Reasons) != 0 || got.ReferralPending {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPRAssessCountsBothNamesOfARenamedDangerousFile(t *testing.T) {
+	got := newAssessPR(t, assessManifest, "deploy/run.sh", "app/run.sh").rating(t)
+	if want := []string{"dangerous_path deploy/run.sh"}; got.Level != "high" || !slices.Equal(got.rules(), want) {
+		t.Errorf("level %s, reasons %q, want high with %q", got.Level, got.rules(), want)
+	}
+}
+
+func TestPRAssessDoesNotTakeAUserHoldingTheAppsSlugForTheReviewApp(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	pr.reviewer, pr.reviewerType = "reviewer", "User"
+	got := pr.rating(t)
+	if got.Level != "high" || len(got.Reasons) != 1 || got.Reasons[0].Rule != "approval" {
+		t.Errorf("level %s, reasons %q, want high for want of an approval", got.Level, got.rules())
+	}
+}
+
+func TestPRAssessRatesABranchWithNoMergeBlockHigh(t *testing.T) {
+	for name, manifest := range map[string]string{"no manifest": "", "no block": "stacks: []\n"} {
+		t.Run(name, func(t *testing.T) {
+			got := newAssessPR(t, manifest, "app/run.sh", "app/start.sh").rating(t)
+			if got.Level != "high" || len(got.Reasons) != 1 || got.Reasons[0].Rule != "merge_block" {
+				t.Errorf("level %s, reasons %q", got.Level, got.rules())
+			}
+		})
+	}
+}
+
+// A rating that could not be determined exits 1 and prints none, so a caller
+// never reads a partial one.
+func TestPRAssessPrintsNoRatingWhenItCannotBeDetermined(t *testing.T) {
+	for name, tc := range map[string]struct {
+		manifest string
+		edit     func(t *testing.T, pr *assessPR)
+		want     string
+	}{
+		"failed read": {assessManifest, func(_ *testing.T, pr *assessPR) {
+			pr.fail = "/repos/o/r/commits/" + pr.head + "/check-runs"
+		}, "check runs"},
+		"failed review read": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failReviews = true }, "read the reviews"},
+		"head moved": {assessManifest, func(_ *testing.T, pr *assessPR) {
+			pr.pushed = strings.Repeat("3", 40)
+		}, "changed while it was read"},
+		"closed":        {assessManifest, func(_ *testing.T, pr *assessPR) { pr.state = "closed" }, "not open"},
+		"invalid block": {"merge:\n  ceiling: high\n  review_app: reviewer\n", nil, "merge.ceiling"},
+		"another repository": {assessManifest, func(t *testing.T, pr *assessPR) {
+			runGit(t, pr.work, "config", "remote.origin.url", "https://github.com/o/other.git")
+		}, "o/other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pr := newAssessPR(t, tc.manifest, "app/run.sh", "app/start.sh")
+			if tc.edit != nil {
+				tc.edit(t, pr)
+			}
+			code, stdout, stderr := pr.assess(t, "o/r#7")
+			if code != 1 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 1 naming %q", code, stdout, stderr, tc.want)
+			}
+		})
+	}
+}
+
+func TestPRAssessExitsTwoForAUsageErrorAndOneForAMalformedReference(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{nil, 2},
+		{[]string{"o/r#7", "--config", "x"}, 2},
+		{[]string{"o/r"}, 1},
+		{[]string{"o/r#7", "--lydite-app", " "}, 1},
+	} {
+		code, stdout, stderr := pr.assess(t, tc.args...)
+		if code != tc.code || stdout != "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, want %d", tc.args, code, stdout, stderr, tc.code)
+		}
+	}
+}

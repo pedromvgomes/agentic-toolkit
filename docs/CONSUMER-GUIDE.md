@@ -71,6 +71,10 @@ memory:                        # optional, defaults shown
 bump:                          # optional, default shown
   cooldown_days: 7
   catalog: source/catalog      # optional, no default
+
+merge:                         # optional, no default
+  ceiling: low                 # low or medium
+  review_app: my-review-app
 ```
 
 | Field | Required | Meaning |
@@ -82,6 +86,7 @@ bump:                          # optional, default shown
 | `platforms` | no | Rendering targets. Defaults to `[claude]`. See **Rendering targets** below. |
 | `memory` | no | Where the repo-resident memory store lives and which agent curates it. See **Memory store** below. |
 | `bump` | no | Dependency-bump settings. See **Bump cooldown** below. |
+| `merge` | no | Settings that rate this repo's pull requests. See **Rating a pull request's risk** below. |
 
 There is no per-category list (`skills:`, `instructions:`, …) here — content
 you own is found by convention scanning instead.
@@ -845,6 +850,80 @@ and did not answer keeps blocking, even with its thread resolved.
 What each reply does, and why a pull request opens even when the review before
 it did not end clean, is in
 [FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0068).
+
+## Rating a pull request's risk
+
+`agtk pr assess owner/repo#N` rates an open pull request `low`, `medium` or
+`high` from facts about it, and prints one JSON object. No model runs and nothing
+is written to GitHub (ADR 0080).
+
+```json
+{
+  "version": 1,
+  "repo": "owner/repo",
+  "number": 7,
+  "head": "<the rated commit>",
+  "base": "main",
+  "level": "high",
+  "reasons": [{"rule": "dangerous_path", "level": "high", "detail": ".lydite/components.yml"}],
+  "referral_pending": false
+}
+```
+
+The level is `high` when any of these holds, and `low` otherwise:
+
+| `rule` | Holds when |
+|---|---|
+| `merge_block` | the branch has no manifest, or no `merge:` block |
+| `approval` | the latest deciding review of the review App is not an approval of the head |
+| `checks` | a check run, status or workflow run of the head is not green, or the head has none |
+| `threads` | a review thread is unresolved |
+| `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
+
+A thread that the bot of lydite's App (`--lydite-app`) both opened and spoke last
+on is left out. A pending `lydite/referral` sets `referral_pending` and leaves the
+level alone.
+
+The command exits 0 with a rating whatever the level, 1 when it cannot determine
+one (it then prints none), and 2 for a flag or argument-count error. A pull
+request that is not open, or that moves or is retargeted while it is read, gets no
+rating.
+
+Run it in a checkout whose `origin` is `owner/repo`: it reads the changed files
+with git, fetching the commits it lacks. Both names of a renamed file and every
+deleted file count. It reads GitHub with `GH_TOKEN`, then `GITHUB_TOKEN`, then
+`gh auth token`; the token needs read access to contents, pull requests, checks,
+commit statuses and actions (`actions: read`). Inside a CI job of the same pull
+request, that job's own check is still running, so the rating is `high`.
+
+### The `merge:` block
+
+```yaml
+merge:
+  ceiling: low               # required: low or medium
+  review_app: my-review-app  # required: slug of the GitHub App that approves
+  dangerous_paths:
+    - deploy/**
+```
+
+The block is read from `.agentic-toolkit/manifest.yaml` at the tip of the branch
+the change lands on, which for a stacked pull request is the stack's base branch.
+A pull request cannot change the rules that rate it, and no flag chooses another
+manifest. An invalid block is an error.
+
+An `agtk` that does not know `merge:` rejects the whole manifest, so add the block
+only once every `agtk` that reads it is a release that carries it. The same holds
+for each key added inside the block.
+
+`ceiling` is the highest level at which a pull request may be merged. `assessment`
+(`provider`, `model`, `prompt`) configures a model run that `pr assess` does not
+make.
+
+These paths are dangerous in every repository: `.github/workflows/**`,
+`.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the
+`assessment.prompt` file. `dangerous_paths` adds globs: `*` stays within one path
+segment and `**` crosses them, so a directory needs `dir/**`. A pattern with
+brackets, braces, a backslash or a leading `!` rates every pull request `high`.
 
 ## Memory store
 

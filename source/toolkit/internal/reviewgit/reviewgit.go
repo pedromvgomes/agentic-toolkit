@@ -314,6 +314,32 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 	return files, nil
 }
 
+// ChangedBetween is every path that differs between the trees of commits base
+// and head, read from the repository root: a deleted file and both names of a
+// renamed one included. It is plumbing with rename detection off, so no diff
+// configuration or .gitmodules setting leaves a path out.
+func (r Repo) ChangedBetween(base, head string) ([]string, error) {
+	out, err := r.Run(nil, nil, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none",
+		"--end-of-options", base, head)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(string(out), func(c rune) bool { return c == 0 }), nil
+}
+
+// Blob is what the file at path, read from the repository root, holds at commit.
+// found is false only when the commit's tree has no such path, so a git that
+// cannot read it is an error and never an absent file.
+func (r Repo) Blob(commit, path string) (content []byte, found bool, err error) {
+	entry, err := r.Git("ls-tree", "--full-tree", "--end-of-options", commit, "--", path)
+	if err != nil || entry == "" {
+		return nil, false, err
+	}
+	fields := strings.Fields(entry)
+	content, err = r.Run(nil, nil, "cat-file", "blob", fields[2])
+	return content, err == nil, err
+}
+
 // Unchanged reports whether lines start to end of path are, at HEAD, what they were
 // at base: none was written since, and no line between two of them or directly beside
 // them was taken out, whether or not another took its place. path is read from the repository root. It

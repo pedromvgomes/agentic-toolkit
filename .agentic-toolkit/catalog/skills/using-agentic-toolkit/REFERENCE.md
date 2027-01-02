@@ -569,6 +569,31 @@ After `defer` or `cleared` the owner resolves the finding's thread and the quest
 Without an answer the finding keeps blocking, even with its thread resolved. Fuller reference:
 `docs/FEATURE-FLOW.md`, "When the loop asks you".
 
+## 3h. Rate a pull request's risk
+
+`agtk pr assess owner/repo#N` prints `{version, repo, number, head, base, level, reasons,
+referral_pending}`; `level` is `low`, `medium` or `high`. No model runs and nothing is written to GitHub.
+It exits 0 with a rating whatever the level, 1 when it cannot determine one, and 2 for a flag or
+argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with a token that also has
+`actions: read`. Run inside a CI job of the same pull request, its own check is still running, so it
+rates `high`.
+
+The level is `high` when a check is not green or there is none, a thread is unresolved, the review App
+has not approved the head, a dangerous path changed, or there is no `merge:` block. A thread wholly by
+lydite's bot (`--lydite-app`) is left out.
+
+```yaml
+merge:                         # .agentic-toolkit/manifest.yaml
+  ceiling: low                 # required: low or medium
+  review_app: my-review-app    # required
+  dangerous_paths: [deploy/**] # globs; a directory needs dir/**
+```
+
+The block is read from the tip of the branch the change lands on, never from the pull request. An older
+`agtk` rejects a manifest carrying `merge:`, so add it only once a release carries it, and the same for
+later keys inside it. A glob with brackets, braces, a backslash or a leading `!` rates every pull request
+`high`. Fuller reference: `docs/CONSUMER-GUIDE.md`, "Rating a pull request's risk".
+
 ## 4. Gotchas
 
 **Your own scanned content wins every collision.** The entry manifest's `stacks:` are walked
