@@ -1059,54 +1059,34 @@ _Avoid_: finish tool, output, callback
 
 ### Merge
 
-**Merge gate**:
-The decision whether a pull request may be merged without a person: every **Hard stop** holds, and
-the **Risk level** does not exceed the repo's **Merge ceiling**. It prints each reason, writes
-nothing, and is not an **Approval**: it grants nothing on GitHub and counts toward no required
-review.
-_Avoid_: auto-merge check, merge bot
-
-**Hard stop**:
-A condition of the **Merge gate** that fails the verdict whatever the **Risk level** — a failing
-check, a pending lydite referral, no **Approval** on the head, an unresolved **Comment thread**, a
-release the merge would trigger.
-_Avoid_: blocker, precondition
-
 **Risk level**:
-`low`, `medium` or `high`: how dangerous a pull request's change is, the higher of its **Risk
-floor** and its **Risk assessment**'s rating. A level that cannot be determined is `high`.
+`low`, `medium` or `high`: how dangerous merging a pull request would be, the higher of its **Risk
+floor** and its **Risk assessment**'s rating.
 _Avoid_: score, risk severity, priority
 
 **Risk floor**:
-The lowest **Risk level** a deterministic rule over the change's facts allows — a sensitive path
-touched, a change to the **Merge manifest**, a **Finding** at or above the **Severity** floor. A
-**Risk assessment** may raise the level above its floor and never lowers it.
-_Avoid_: minimum risk, baseline
+The lowest **Risk level** a deterministic rule over the pull request's facts allows — a check that
+is not green, an unresolved **Comment thread**, no **Approval** on the head, a dangerous path
+touched. A **Risk assessment** may raise the level above its floor and never lowers it.
+_Avoid_: minimum risk, baseline, hard stop
 
 **Risk assessment**:
-A model's reading of a pull request at one head commit, posted on it by the App as a comment that
-carries a rating and its reasons. Missing, malformed, or made for another head, it reads as `high`.
+The **Risk level** of a pull request at one head commit, with its reasons, as `agtk` determines it.
+It grants nothing on GitHub, and a comment the App posts records it. Only a level within the
+**Merge ceiling** is merged.
 _Avoid_: risk review, risk score
+
+**Merge ceiling**:
+The highest **Risk level** at which a pull request is merged without a person, set per repo.
+_Avoid_: risk threshold, risk tolerance, maximum risk
 
 **Finishing step**:
 The **Factory**'s process that takes an open pull request to its merge, apart from the session
 that wrote the change: a fresh whole-change **Review** of the head, resolution of the App's
-**Comment thread**s, **Approval**, a **Risk assessment**, the **Merge gate**, then the merge. It runs
-as script **Step**s and holds the Relay dispatch credential that the implementing session does not.
-When the **Risk level** exceeds the **Merge ceiling** it stops and the item is left for a person.
+**Comment thread**s, **Approval**, a **Risk assessment**, then the merge, which the
+**Merge ceiling** may refuse. It runs as script **Step**s and holds the Relay dispatch credential that the
+implementing session does not.
 _Avoid_: merger, closer, post-processing
-
-**Merge ceiling**:
-The highest **Risk level** at which the **Factory** may merge a pull request without a person,
-set per repo in its **Merge manifest**.
-_Avoid_: risk threshold, risk tolerance
-
-**Merge manifest**:
-A repo's merge policy, `.agentic-toolkit/merge/manifest.yaml`: its **Merge ceiling**, **Risk
-floor** rules, the paths whose change triggers a release, the hold label, the review App's slug
-and the **Risk assessment**'s runner and prompt. Read from the pull request's base ref and never
-its head, and absent in a repo that has not opted in to merging without a person.
-_Avoid_: merge config, merge policy file
 
 ### Workflows
 
@@ -1332,11 +1312,8 @@ is never a "review thread" for the same reason, even though that is GitHub's own
 the wire type in `source/agentic-toolkit/github` keeps GitHub's spelling because it is what GitHub
 answers with, and nothing else does.
 
-**"Gate"** — **Approval** and **Predecessor** list it as a word to avoid, and the **Merge gate**
-keeps it. The two senses differ in what they do: an approval is a control no model may reach, and
-a **Predecessor** is a fact about ordering, while the **Merge gate** is a decision the **Factory**
-takes from facts and a graded **Risk assessment**, granting nothing on GitHub. Resolution: say
-**Merge gate** in full, and never "gate" for an approval or a predecessor.
+**"Gate"** — **Approval** and **Predecessor** list it as a word to avoid. An approval is a control
+no model may reach and a predecessor is a fact about ordering; neither is called a gate.
 
 **"Judge" vs "Curator"** — both are single model runs holding final authority over what
 survives, and neither performs the act its judgment authorises. Deliberately parallel; they
