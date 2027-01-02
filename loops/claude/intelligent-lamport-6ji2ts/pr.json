@@ -276,9 +276,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
+      "check_reason": "The run reads only the committed head; log readers already read the repository.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prassess.go:239",
@@ -325,9 +326,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:content-in-output",
+      "check_reason": "Same reach as 9b6730d8d7c5.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prassess.go:239",
@@ -374,9 +376,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:stale-read",
+      "check_reason": "A second read leaves the same window, and only a writer of the landing branch can use it.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prassess.go:223-225"
@@ -422,9 +425,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "conventions:architecture-invariant",
+      "check_reason": "The sentence the owner accepted, unchanged; ADR 0055 places a model run inside pr assess.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "docs/ARCHITECTURE.md:84-85"
@@ -583,9 +587,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:logging",
+      "check_reason": "Only files of the same repository can be quoted.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prassess.go:197-199",
@@ -632,9 +637,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:data-exposure",
+      "check_reason": "Only the title, description, diff and committed head can be quoted.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/assess.go:93-121",
@@ -688,9 +694,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "conventions:architecture-invariant",
+      "check_reason": "The sentence the owner accepted, unchanged; ADR 0055 places a model run inside pr assess.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "docs/adr/0055-the-factory-finishes-a-pull-request-apart-from-the-session-that-wrote-it.md:18-19",
@@ -737,9 +744,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:race",
+      "check_reason": "The wrong rating needs both listed events.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prassess.go:173",
@@ -868,9 +876,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:logged-content",
+      "check_reason": "The output holds at most text its readers can already read.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/invoke.go:136-152",
@@ -918,9 +927,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:information-disclosure",
+      "check_reason": "Both channels come from the same confined run.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewrun/invoke.go:136-152",
@@ -969,9 +979,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness:architecture-invariant",
+      "check_reason": "The owner confirmed the narrowed invariant.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "docs/adr/0055-the-factory-finishes-a-pull-request-apart-from-the-session-that-wrote-it.md:18-19",
@@ -1016,13 +1027,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "40f4954ebae73a9532b35d21162e6cbf9a429ceb",
-    "pass": 4,
-    "review_base": null,
-    "started": "2027-01-02T16:13:43Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "f49a492d33c592bed6c4868848b027ebc1ae5472",
   "phase": "pr",
   "steps": [
@@ -1097,6 +1102,28 @@
       "pass": 4,
       "recorded": "2027-01-02T16:12:06Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "042519b54b16",
+        "07097cc5d63e",
+        "7d72e9266925",
+        "9b6730d8d7c5",
+        "a3c57345c012",
+        "d0b4fd800f6e",
+        "e1ae7b642e84",
+        "e6c8d7e7c16f",
+        "eb5fb84d195e",
+        "f66216b0359a"
+      ],
+      "head_after": "40f4954ebae73a9532b35d21162e6cbf9a429ceb",
+      "head_before": "40f4954ebae73a9532b35d21162e6cbf9a429ceb",
+      "pass": 4,
+      "recorded": "2027-01-02T16:13:45Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
