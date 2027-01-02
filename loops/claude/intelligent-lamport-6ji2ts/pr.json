@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "7d72e9266925",
+      "head": "7746898f3d932f75270c5c9a2e5ee423d41fd06a",
+      "pass": 1,
+      "step": "pass",
+      "time": "2027-01-02T14:33:40Z"
+    }
+  ],
   "branch": "claude/intelligent-lamport-6ji2ts",
   "created": "2027-01-02T14:19:14Z",
   "entries": [],
