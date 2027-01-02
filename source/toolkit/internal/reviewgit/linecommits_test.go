@@ -124,31 +124,3 @@ func TestLineCommitsIgnoresTheIgnoredRevisions(t *testing.T) {
 		}
 	}
 }
-
-// A merge is one commit of the branch: what it brought in is not listed.
-func TestCommitsBetweenListsAMergeAndNotWhatItBroughtIn(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	dir := t.TempDir()
-	r := Repo{Dir: dir}
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := r.Git(append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
-		if err != nil {
-			t.Fatalf("git %v: %v", args, err)
-		}
-		return strings.TrimSpace(out)
-	}
-	run("init", "--quiet", "--initial-branch=main")
-	start := commitFile(t, dir, "one\n")
-	run("checkout", "--quiet", "-b", "source")
-	commitFile(t, dir, "two\n")
-	run("checkout", "--quiet", "main")
-	run("merge", "--quiet", "--no-ff", "-m", "merge", "source")
-	merge := run("rev-parse", "HEAD")
-
-	got, err := r.CommitsBetween(start, merge)
-	if err != nil || !slices.Equal(got, []string{merge}) {
-		t.Errorf("CommitsBetween = %v (%v), want %v", got, err, []string{merge})
-	}
-}

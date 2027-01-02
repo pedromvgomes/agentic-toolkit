@@ -223,11 +223,9 @@ func (r Repo) InHistory(a, b string) (bool, error) {
 	return false, err
 }
 
-// CommitsBetween is the commits after before up to after, oldest first, along
-// after's first parents: a merge is one commit, and what it brought in is not
-// the branch's own.
+// CommitsBetween is the commits after before up to after, oldest first.
 func (r Repo) CommitsBetween(before, after string) ([]string, error) {
-	out, err := r.Git("rev-list", "--reverse", "--first-parent", "--end-of-options", before+".."+after)
+	out, err := r.Git("rev-list", "--reverse", "--end-of-options", before+".."+after)
 	if err != nil {
 		return nil, err
 	}
