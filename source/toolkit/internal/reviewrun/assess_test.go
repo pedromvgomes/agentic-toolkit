@@ -246,3 +246,16 @@ func TestAnAssessmentOnNoProviderIsRefused(t *testing.T) {
 		t.Error("a run was made")
 	}
 }
+
+func TestAnAssessmentOnAProviderWithNoToolGrantIsRefused(t *testing.T) {
+	inv := answering(mediumAnswer)
+	opts := assessedRepo(t, inv)
+	opts.Provider, opts.Model = "codex", ""
+	got, err := Assess(context.Background(), opts)
+	if got != nil || err == nil || !strings.Contains(err.Error(), "no per-tool allowlist") || errors.Is(err, ErrDiffTooLarge) {
+		t.Errorf("Assess = %+v, %v; want a refusal of the provider", got, err)
+	}
+	if len(inv.seen) != 0 {
+		t.Error("a run was made")
+	}
+}

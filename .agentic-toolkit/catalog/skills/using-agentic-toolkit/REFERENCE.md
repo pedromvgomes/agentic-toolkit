@@ -581,7 +581,8 @@ argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with 
 rates `high`.
 
 The model is Claude Sonnet through the `claude` CLI unless `merge.assessment` (`provider`, `model`,
-`prompt`, a file under `.agentic-toolkit/`) says otherwise. It runs even when the facts force `high`. A
+`prompt`, a file under `.agentic-toolkit/`) says otherwise. `codex` is refused as `provider`, as a failed
+run: it takes no per-tool grant, so its run could read any file the user can. The model runs even when the facts force `high`. A
 run that fails, is blocked or gives no usable answer exits 1, except where the facts force `high`: the
 rating is then printed with the failure in `model_error`. A diff over 256 KiB is not cut and rates `high`.
 

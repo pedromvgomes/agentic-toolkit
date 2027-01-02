@@ -50,8 +50,10 @@ const (
 		"\n" +
 		"The model is Claude Sonnet through the claude CLI, which must be installed and\n" +
 		"signed in. It reads the title, description, whole diff and a copy of the code,\n" +
-		"with no credential and no write access. A diff too large to give it whole is\n" +
-		"not cut: the level is high. A run that fails, is blocked or gives no usable\n" +
+		"with no credential and no write access. A provider that cannot be granted\n" +
+		"tools one by one, codex among them, is refused as a failed run is: it could\n" +
+		"read any file you can. A diff too large to give the model whole is not cut:\n" +
+		"the level is high. A run that fails, is blocked or gives no usable\n" +
 		"answer is no rating, except where the facts already rate high: the rating is\n" +
 		"then printed, with the failure in model_error.\n" +
 		"\n" +
@@ -249,11 +251,7 @@ func assessWithModel(ctx context.Context, env *Env, settings *stack.MergeConfig,
 		configured = *settings.Assessment
 	}
 	opts.Provider = cmp.Or(configured.Provider, prAssessProvider)
-	opts.Model = configured.Model
-	// Another provider does not know the default model, and runs its own.
-	if opts.Provider == prAssessProvider {
-		opts.Model = cmp.Or(opts.Model, prAssessModel)
-	}
+	opts.Model = cmp.Or(configured.Model, prAssessModel)
 	if configured.Prompt != "" {
 		prompt, err := assessmentPrompt(opts.Dir, tip, landing, settings)
 		if err != nil {

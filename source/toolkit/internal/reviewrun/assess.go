@@ -65,8 +65,11 @@ type Assessment struct {
 }
 
 // Assess has a model rate the risk of merging a change. The run is confined as
-// a review's is, and the credentials it withholds stay out of this process's
-// environment after it returns.
+// a review's is, except that a provider that cannot be granted tools one by one
+// is refused: its sandbox lets a run read every file the user can, and the
+// change's author wrote what would steer it there. The credentials it withholds stay out of this process's
+// environment after
+// it returns.
 //
 // A run that fails, is blocked or gives no usable answer is an error and never
 // a level, and ErrDiffTooLarge is the error for a diff no run can be given.
@@ -75,6 +78,18 @@ func Assess(ctx context.Context, opts AssessOptions) (*Assessment, error) {
 	provider.WithholdCredentials()
 	if len(opts.Diff) > maxAssessedDiff {
 		return nil, fmt.Errorf("%w: it is %d bytes, and the most is %d", ErrDiffTooLarge, len(opts.Diff), maxAssessedDiff)
+	}
+	p, err := provider.New(opts.Provider, provider.Session{})
+	if err != nil {
+		return nil, err
+	}
+	granted, err := provider.GrantsTools(p, "", review.ReadOnlyTools)
+	if err != nil {
+		return nil, err
+	}
+	if !granted {
+		return nil, fmt.Errorf("%s has no per-tool allowlist, so a run that rates a pull request could read any file you can: "+
+			"set merge.assessment.provider to claudecode", p.Descriptor().ID)
 	}
 	body := opts.Prompt
 	if body == "" {

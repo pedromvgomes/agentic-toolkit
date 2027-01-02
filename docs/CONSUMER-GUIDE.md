@@ -948,11 +948,14 @@ only once every `agtk` that reads it is a release that carries it. The same hold
 for each key added inside the block.
 
 `ceiling` is the highest level at which a pull request may be merged. `assessment`
-configures the model run: `provider` (`claudecode`, the default, or `codex`),
-`model` (`sonnet` for `claudecode`, and the provider's own default otherwise) and
-`prompt`, a file under `.agentic-toolkit/` that replaces the built-in prompt. The
+configures the model run: `provider` (`claudecode`, the default), `model`
+(`sonnet` by default) and `prompt`, a file under `.agentic-toolkit/` that replaces the built-in prompt. The
 prompt is read at the same commit as the block, and one that is missing or empty
 fails the run.
+
+`codex` is refused as `provider`, and counts as a failed run. Codex takes no
+per-tool grant, so its run could read any file you can, and text in the pull
+request could have it print a secret in `model_reasons`.
 
 These paths are dangerous in every repository: `.github/workflows/**`,
 `.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the
