@@ -17,6 +17,11 @@ only when the rating is within the repository's maximum.**
 rule forces a lowest level on its own, so no fact is weighed away by another. The model may raise
 the level and never lowers it.
 
+**Each of these forces `high`:** an unresolved comment thread, no approval of the head by the
+review App the repository names, and a change to a dangerous path. CI workflows and actions,
+`.lydite/`, the entry manifest and the assessment prompt are dangerous in every repository; the
+repository adds its own, the paths that trigger a release among them.
+
 **A check or status that is not green forces `high`, one still pending or running included**,
 because an identity allowed to bypass branch protection can merge past it.
 
