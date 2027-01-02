@@ -32,6 +32,8 @@ type assessPR struct {
 	pushed string
 	// reviewsRead is set by the reviews query.
 	reviewsRead bool
+	// comment is the body of the one unresolved review thread, and empty for none.
+	comment string
 }
 
 // newAssessPR builds the checkout. main holds manifest, when it is not empty, and
@@ -96,8 +98,16 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 		}
 		review := `{"databaseId":1,"author":{"__typename":"` + g.reviewerType + `","login":"` + strings.TrimSuffix(g.reviewer, "[bot]") + `"},` +
 			`"state":"APPROVED","submittedAt":"2026-01-01T00:00:00Z","body":"","commit":{"oid":"` + g.head + `"},"viewerDidAuthor":false}`
+		thread := ""
+		if g.comment != "" {
+			body, _ := json.Marshal(g.comment)
+			author := `{"author":{"__typename":"User","login":"someone"}`
+			thread = `{"path":"app/start.sh","isResolved":false,"isOutdated":false,` +
+				`"comments":{"nodes":[` + author + `,"fullDatabaseId":"2","body":` + string(body) + `,"viewerDidAuthor":false}]},` +
+				`"latest":{"nodes":[` + author + `}]}}`
+		}
 		page := `{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":`
-		return 200, `{"data":{"repository":{"pullRequest":{"reviewThreads":` + page + `[]},"reviews":` + page + `[` + review + `]}}}}}`
+		return 200, `{"data":{"repository":{"pullRequest":{"reviewThreads":` + page + `[` + thread + `]},"reviews":` + page + `[` + review + `]}}}}}`
 	}
 	return 404, `{"message":"Not Found"}`
 }
@@ -171,6 +181,26 @@ func TestPRAssessDoesNotTakeAUserHoldingTheAppsSlugForTheReviewApp(t *testing.T)
 	got := pr.rating(t)
 	if got.Level != "high" || len(got.Reasons) != 1 || got.Reasons[0].Rule != "approval" {
 		t.Errorf("level %s, reasons %q, want high for want of an approval", got.Level, got.rules())
+	}
+}
+
+// A comment is anybody's text, and a terminal acts on a raw C1 control in it.
+func TestPRAssessEscapesControlCharactersInAQuotedComment(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	pr.comment = "before\u009b2Jafter"
+	code, stdout, stderr := pr.assess(t, "o/r#7")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	if strings.ContainsFunc(stdout, func(r rune) bool { return r >= 0x80 && r <= 0x9f }) {
+		t.Errorf("stdout holds a raw C1 control: %q", stdout)
+	}
+	var got assessment
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%q", err, stdout)
+	}
+	if want := []string{"threads unresolved thread on app/start.sh: " + pr.comment}; !slices.Equal(got.rules(), want) {
+		t.Errorf("reasons %q, want %q", got.rules(), want)
 	}
 }
 

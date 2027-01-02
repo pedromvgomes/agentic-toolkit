@@ -137,7 +137,7 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 		return fmt.Errorf("pull request %d changed while it was read: run the command again", number)
 	}
 
-	return writeJSON(env, prAssessJSON{
+	return writeSafeJSON(env, prAssessJSON{
 		Version: 1, Repo: repo, Number: number, Head: head.HeadSHA, Base: landing,
 		Assessment: riskassess.Assess(riskassess.Facts{
 			Settings: settings, Head: head, Reviews: reviews, ChangedFiles: files,
