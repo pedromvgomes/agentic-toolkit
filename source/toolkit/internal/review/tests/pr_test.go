@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,10 +17,10 @@ import (
 func TestAHeadThatIsNotACommitIDIsRefusedBeforeGitIsRun(t *testing.T) {
 	r := newRepo(t)
 	for _, sha := range []string{"main", "--upload-pack=touch /tmp/x", "HEAD~1", "abc", ""} {
-		if _, err := review.FetchPullRequest(r.dir, 7, sha); err == nil {
+		if _, err := review.FetchPullRequest(context.Background(), r.dir, 7, sha); err == nil {
 			t.Errorf("%q was accepted as a commit id", sha)
 		}
-		if err := review.FetchCommit(r.dir, sha); err == nil {
+		if err := review.FetchCommit(context.Background(), r.dir, sha); err == nil {
 			t.Errorf("%q was accepted as a commit id", sha)
 		}
 	}
@@ -29,7 +30,7 @@ func TestAPullRequestNumberBelowOneIsRefused(t *testing.T) {
 	r := newRepo(t)
 	sha := strings.Repeat("a", 40)
 	for _, n := range []int{0, -1} {
-		if _, err := review.FetchPullRequest(r.dir, n, sha); err == nil {
+		if _, err := review.FetchPullRequest(context.Background(), r.dir, n, sha); err == nil {
 			t.Errorf("%d was accepted as a pull request number", n)
 		}
 	}
@@ -51,7 +52,7 @@ func TestACommitAlreadyPresentIsNotFetched(t *testing.T) {
 	r.git("remote", "add", "origin", filepath.Join(t.TempDir(), "no-such-repository"))
 
 	log := spyOnGit(t)
-	if err := review.FetchCommit(r.dir, sha); err != nil {
+	if err := review.FetchCommit(context.Background(), r.dir, sha); err != nil {
 		t.Fatalf("a commit already in the repository could not be resolved: %v", err)
 	}
 	for _, line := range log() {
@@ -72,7 +73,7 @@ func TestACommitTheRepositoryLacksIsFetched(t *testing.T) {
 
 	absent := strings.Repeat("d", 40)
 	log := spyOnGit(t)
-	err := review.FetchCommit(r.dir, absent)
+	err := review.FetchCommit(context.Background(), r.dir, absent)
 	if err == nil {
 		t.Fatal("a commit the repository does not hold was reported as present")
 	}

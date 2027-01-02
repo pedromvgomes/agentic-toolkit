@@ -5,6 +5,7 @@ package reviewgit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,12 +15,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Repo is the repository git runs in.
 type Repo struct {
 	// Dir is the repository's directory; empty is the process's own.
 	Dir string
+	// Context, when set, kills a git Run has started once it ends; nil runs git
+	// for as long as it takes.
+	Context context.Context
 }
 
 // Error is a git call that failed, naming the call and git's own complaint.
@@ -57,12 +62,25 @@ func (r Repo) Git(args ...string) (string, error) {
 // Run is Git with env added to the process's environment and stdin as git's
 // input, its output returned byte for byte.
 func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
+	ctx := r.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
 	cmd.Env = append(cmd.Environ(), env...)
+	// A child of a killed git holds the output pipes open, and without this Run
+	// waits for that child however long it lives.
+	if ctx.Done() != nil {
+		cmd.WaitDelay = time.Second
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		// git's own complaint names only the signal that killed it.
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), ctx.Err())
+		}
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return nil, failed("git %s: %v", strings.Join(args, " "), err)
@@ -105,7 +123,7 @@ func KeepForRemotes(names ...string) {
 
 // Network is Git for a command that talks to a remote, which fails where git
 // would otherwise ask for a password. What ssh asks, and a remote that goes
-// silent, hold it as they hold any git command. Git is given the variables
+// silent, hold it until Context ends. Git is given the variables
 // KeepForRemotes kept, except one the process's environment holds, whose value
 // there wins.
 func (r Repo) Network(args ...string) (string, error) {

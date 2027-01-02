@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.pedromvgomes.dev/agentic-toolkit/prwait"
@@ -17,6 +18,10 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/riskassess"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
+
+// prAssessGitTimeout bounds all of a rating's reads through git. It is sized for
+// fetching the history a shallow clone of a large repository leaves out.
+const prAssessGitTimeout = 30 * time.Minute
 
 const (
 	prAssessSummary = "Rate the risk of merging a pull request, and print the rating as JSON"
@@ -126,17 +131,20 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 		return fmt.Errorf("read the reviews of pull request %d: %w", number, err)
 	}
 	landing := cmp.Or(pr.StackBaseRef, pr.BaseRef)
-	tip, err := baseTip(root, landing)
+	gitCtx, cancel := context.WithTimeout(ctx, prAssessGitTimeout)
+	defer cancel()
+	git := reviewgit.Repo{Dir: root, Context: gitCtx}
+	tip, err := baseTip(gitCtx, root, landing)
 	if err != nil {
 		return err
 	}
-	settings, err := mergeSettings(root, tip, landing)
+	settings, err := mergeSettings(git, tip, landing)
 	if err != nil {
 		return err
 	}
 	// Measured from the landing branch as it is now: GitHub's stored base stays put
 	// when that branch is rewound, and in a stack it is an unmerged branch.
-	files, err := pullRequestFiles(root, number, tip, head.HeadSHA)
+	files, err := pullRequestFiles(git, number, tip, head.HeadSHA)
 	if err != nil {
 		return err
 	}
@@ -160,8 +168,8 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 // mergeSettings is the merge block of the entry manifest at tip, the commit
 // branch is at on origin, and nil when that commit has no manifest or the
 // manifest no block.
-func mergeSettings(root, tip, branch string) (*stack.MergeConfig, error) {
-	raw, found, err := reviewgit.Repo{Dir: root}.Blob(tip, ConfigFileName)
+func mergeSettings(repo reviewgit.Repo, tip, branch string) (*stack.MergeConfig, error) {
+	raw, found, err := repo.Blob(tip, ConfigFileName)
 	if err != nil {
 		return nil, fmt.Errorf("read %s on %s: %w", ConfigFileName, branch, err)
 	}
@@ -175,14 +183,13 @@ func mergeSettings(root, tip, branch string) (*stack.MergeConfig, error) {
 // base and head, sorted. Branches merged into each other can have several merge
 // bases, and a path counts when it differs from any of them: one merge base alone
 // can hold the same file as head and hide a change to what base holds.
-func pullRequestFiles(root string, number int, base, head string) ([]string, error) {
-	if _, err := review.FetchPullRequest(root, number, head); err != nil {
+func pullRequestFiles(repo reviewgit.Repo, number int, base, head string) ([]string, error) {
+	if _, err := review.FetchPullRequest(repo.Context, repo.Dir, number, head); err != nil {
 		return nil, err
 	}
-	if err := review.FetchCommit(root, base); err != nil {
+	if err := review.FetchCommit(repo.Context, repo.Dir, base); err != nil {
 		return nil, err
 	}
-	repo := reviewgit.Repo{Dir: root}
 	// A shallow clone lacks the history the merge bases are found in.
 	if err := repo.CompleteHistory(gitremote.DefaultRemote); err != nil {
 		return nil, err

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
@@ -320,6 +323,59 @@ func TestPRAssessRatesABranchWithNoMergeBlockHigh(t *testing.T) {
 			got := newAssessPR(t, manifest, "app/run.sh", "app/start.sh").rating(t)
 			if got.Level != "high" || len(got.Reasons) != 1 || got.Reasons[0].Rule != "merge_block" {
 				t.Errorf("level %s, reasons %q", got.Level, got.rules())
+			}
+		})
+	}
+}
+
+// A remote that goes silent holds git for as long as it stays connected.
+func TestPRAssessStopsAGitThatNeverAnswersWhenInterrupted(t *testing.T) {
+	for _, command := range []string{"ls-remote", "fetch"} {
+		t.Run(command, func(t *testing.T) {
+			pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+			real, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			asked := filepath.Join(dir, "asked")
+			shim := "#!/bin/sh\nif [ \"$1\" = " + command + " ]; then : >" + asked + "; exec sleep 60; fi\nexec " + real + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o700); err != nil { // #nosec G306 -- an executable shim in a temp dir
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			useGitHub(t, pr.handle)
+			var out, errOut bytes.Buffer
+			env := isolatedEnv(t, pr.work, strings.NewReader(""), &out, &errOut)
+			interrupts := make(chan struct{}, 1)
+			env.Interrupts = interrupts
+			done := make(chan int, 1)
+			go func() { done <- cli.ExecuteApp(cli.Options{Env: env}, []string{"pr", "assess", "o/r#7"}) }()
+
+			deadline := time.After(30 * time.Second)
+			for {
+				if _, err := os.Stat(asked); err == nil {
+					break
+				}
+				select {
+				case code := <-done:
+					t.Fatalf("exit %d before git %s ran, stderr:\n%s", code, command, errOut.String())
+				case <-deadline:
+					t.Fatalf("git %s never ran", command)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			interrupts <- struct{}{}
+
+			select {
+			case code := <-done:
+				// 130 is the exit of an interrupted run.
+				if code != 130 || out.Len() != 0 {
+					t.Errorf("exit %d, stdout %q, stderr %q, want 130 and no rating", code, out.String(), errOut.String())
+				}
+			case <-deadline:
+				t.Fatalf("pr assess still waits for git %s", command)
 			}
 		})
 	}

@@ -2,6 +2,7 @@ package review
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // git runs one git command in dir and returns its stdout.
@@ -23,6 +25,12 @@ func git(dir string, args ...string) ([]byte, error) {
 	return out, err
 }
 
+// gitWithin is git that is killed when ctx ends.
+func gitWithin(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	out, _, err := gitStatusWithin(ctx, dir, args...)
+	return out, err
+}
+
 // gitStatus is git plus the exit status, and it returns stdout whether or not
 // the command succeeded.
 //
@@ -32,7 +40,12 @@ func git(dir string, args ...string) ([]byte, error) {
 // those two indistinguishable, so a failed search would read as an answer of
 // zero — and a count that is really unknown must never read as low.
 func gitStatus(dir string, args ...string) (stdout []byte, exitCode int, err error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- arguments are built here, never interpolated from a diff
+	return gitStatusWithin(context.Background(), dir, args...)
+}
+
+// gitStatusWithin is gitStatus that is killed when ctx ends.
+func gitStatusWithin(ctx context.Context, dir string, args ...string) (stdout []byte, exitCode int, err error) {
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- arguments are built here, never interpolated from a diff
 	cmd.Dir = dir
 	// `--` ends option parsing; it does not end pathspec magic. A file named
 	// `:(exclude)a.go` on the branch under review would otherwise remove a.go
@@ -44,9 +57,18 @@ func gitStatus(dir string, args ...string) (stdout []byte, exitCode int, err err
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
+	// A child of a killed git holds the output pipes open, and without this Run
+	// waits for that child however long it lives.
+	if ctx.Done() != nil {
+		cmd.WaitDelay = time.Second
+	}
 	runErr := cmd.Run()
 	if runErr == nil {
 		return out.Bytes(), 0, nil
+	}
+	// git's own complaint names only the signal that killed it.
+	if ctx.Err() != nil {
+		return out.Bytes(), -1, fmt.Errorf("git %s: %w", strings.Join(args, " "), ctx.Err())
 	}
 	msg := strings.TrimSpace(stderr.String())
 	if msg == "" {
