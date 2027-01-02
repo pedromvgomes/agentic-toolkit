@@ -116,9 +116,10 @@ func (r *ReadClient) ReadPullRequest(ctx context.Context, number int) (PullReque
 	}, nil
 }
 
-// pullsPerPage bounds one page of a pull request list, for the reason
-// issuesPerPage bounds an issue page.
-const pullsPerPage = 25
+// pullsPerPage bounds one page of a pull request list, which has to fit the
+// response cap: each item carries two repository objects and a body of up to
+// 65536 characters.
+const pullsPerPage = 10
 
 // ReadPullRequestsAtHead reads the number of every pull request, open or
 // closed, from the branch headRef of a repository of owner whose head is the

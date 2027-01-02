@@ -13,7 +13,7 @@ import (
 
 const (
 	pullsPath       = "/repos/acme/widgets/pulls"
-	pullsPageLength = 25
+	pullsPageLength = 10
 )
 
 // pullsJSON renders a page of count pull requests numbered from first, each at sha.
