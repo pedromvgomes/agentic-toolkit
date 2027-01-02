@@ -192,7 +192,7 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	// The run copies the code, fetching any blob the clone lacks, and then
 	// withholds the GitHub tokens from this process's environment. So the token
 	// is resolved before it, and no git call after it reaches a remote.
-	rated, modelErr := assessWithModel(ctx, env, settings, tip, landing, reviewrun.AssessOptions{
+	rated, modelErr := assessWithModel(ctx, env, git, settings, tip, landing, reviewrun.AssessOptions{
 		Dir: root, Head: pr.HeadSHA, GitDeadline: gitDeadline, Title: pr.Title, Description: issue.Body, Diff: diff,
 	})
 	if err := ctx.Err(); err != nil {
@@ -251,8 +251,8 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 // assessWithModel has the model settings names rate the change in opts. The
 // provider, the model and the prompt are the merge block's, read at tip, and the
 // defaults where it names none.
-func assessWithModel(ctx context.Context, env *Env, settings *stack.MergeConfig, tip, landing string,
-	opts reviewrun.AssessOptions,
+func assessWithModel(ctx context.Context, env *Env, git reviewgit.Repo, settings *stack.MergeConfig,
+	tip, landing string, opts reviewrun.AssessOptions,
 ) (*reviewrun.Assessment, error) {
 	var configured stack.MergeAssessment
 	if settings != nil && settings.Assessment != nil {
@@ -261,7 +261,7 @@ func assessWithModel(ctx context.Context, env *Env, settings *stack.MergeConfig,
 	opts.Provider = cmp.Or(configured.Provider, prAssessProvider)
 	opts.Model = cmp.Or(configured.Model, prAssessModel)
 	if configured.Prompt != "" {
-		prompt, err := assessmentPrompt(opts.Dir, tip, landing, settings)
+		prompt, err := assessmentPrompt(git, tip, landing, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -272,17 +272,22 @@ func assessWithModel(ctx context.Context, env *Env, settings *stack.MergeConfig,
 }
 
 // assessmentPrompt is the body of the prompt the merge block names, at tip. An
-// empty file is an error, since a run with no prompt takes the built-in one.
-func assessmentPrompt(root, tip, landing string, settings *stack.MergeConfig) (string, error) {
+// empty file is an error, since a run with no prompt takes the built-in one. A
+// symlink counts as missing: its blob is the path it points at, not a prompt.
+func assessmentPrompt(repo reviewgit.Repo, tip, landing string, settings *stack.MergeConfig) (string, error) {
 	file := riskassess.PromptPath(settings)
 	if file == "" {
 		return "", fmt.Errorf("merge.assessment.prompt %q is not a file under .agentic-toolkit/", settings.Assessment.Prompt)
 	}
-	tree, err := reviewrun.NewNamedBaseFS(root, tip, "tip of "+landing)
-	if err != nil {
-		return "", err
+	raw, found, err := repo.Blob(tip, file)
+	if found {
+		var entry string
+		entry, err = repo.Git("ls-tree", "--full-tree", "--end-of-options", tip, "--", file)
+		found = !strings.HasPrefix(entry, "120000 ")
 	}
-	raw, err := fs.ReadFile(tree, file)
+	if err == nil && !found {
+		err = fs.ErrNotExist
+	}
 	if err != nil {
 		return "", fmt.Errorf("read the assessment prompt %s on %s: %w", file, landing, err)
 	}

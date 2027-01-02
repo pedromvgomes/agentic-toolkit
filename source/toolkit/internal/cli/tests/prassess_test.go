@@ -530,11 +530,20 @@ func failGit(t *testing.T, pattern string) {
 
 // A remote that goes silent holds git for as long as it stays connected.
 func TestPRAssessStopsAGitThatNeverAnswersWhenInterrupted(t *testing.T) {
-	for _, command := range []string{"ls-remote", "fetch"} {
+	for _, command := range []string{"ls-remote", "fetch", "cat-file of the prompt"} {
 		t.Run(command, func(t *testing.T) {
-			pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+			pr := newAssessPR(t, assessManifest+"  assessment:\n    prompt: assess.md\n", "app/run.sh", "app/start.sh")
+			runGit(t, pr.work, "checkout", "main")
+			writeIn(t, pr.work, ".agentic-toolkit/assess.md", "Rate it our way.\n")
+			runGit(t, pr.work, "add", "-A")
+			runGit(t, pr.work, "commit", "-m", "prompt")
+			runGit(t, pr.work, "push", "origin", "main")
+			pattern := `"` + command + ` "*`
+			if command == "cat-file of the prompt" {
+				pattern = `"cat-file blob ` + revParse(t, pr.work, "main:.agentic-toolkit/assess.md") + `"`
+			}
 			asked := filepath.Join(t.TempDir(), "asked")
-			gitShim(t, "if [ \"$1\" = "+command+" ]; then : >"+asked+"; exec sleep 60; fi")
+			gitShim(t, `case "$*" in `+pattern+`) : >`+asked+`; exec sleep 60 ;; esac`)
 
 			useGitHub(t, pr.handle)
 			var out, errOut bytes.Buffer
@@ -632,8 +641,17 @@ esac`)
 		"unknown level":     {assessManifest, func(t *testing.T, pr *assessPR) { pr.rates(t, "none", "fine") }, "unknown level"},
 		"unreadable answer": {assessManifest, func(t *testing.T, pr *assessPR) { pr.claudeAnswering(t, "not json") }, "the model gave no rating"},
 		"missing prompt":    {assessManifest + "  assessment:\n    prompt: assess.md\n", nil, "read the assessment prompt .agentic-toolkit/assess.md on main"},
-		"closed":            {assessManifest, func(_ *testing.T, pr *assessPR) { pr.state = "closed" }, "not open"},
-		"invalid block":     {"merge:\n  ceiling: high\n  review_app: reviewer\n", nil, "merge.ceiling"},
+		"symlinked prompt": {assessManifest + "  assessment:\n    prompt: assess.md\n", func(t *testing.T, pr *assessPR) {
+			runGit(t, pr.work, "checkout", "main")
+			if err := os.Symlink("manifest.yaml", filepath.Join(pr.work, ".agentic-toolkit", "assess.md")); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, pr.work, "add", "-A")
+			runGit(t, pr.work, "commit", "-m", "prompt")
+			runGit(t, pr.work, "push", "origin", "main")
+		}, "read the assessment prompt .agentic-toolkit/assess.md on main: file does not exist"},
+		"closed":        {assessManifest, func(_ *testing.T, pr *assessPR) { pr.state = "closed" }, "not open"},
+		"invalid block": {"merge:\n  ceiling: high\n  review_app: reviewer\n", nil, "merge.ceiling"},
 		"another repository": {assessManifest, func(t *testing.T, pr *assessPR) {
 			runGit(t, pr.work, "config", "remote.origin.url", "https://github.com/o/other.git")
 		}, "o/other"},
