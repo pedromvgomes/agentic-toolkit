@@ -236,3 +236,13 @@ func TestAssessmentJSON(t *testing.T) {
 		t.Error("an assessment with no level was encoded")
 	}
 }
+
+// Only a configured prompt under the namespace adds a dangerous path of its own.
+func TestWithoutAPromptNoFurtherPathIsDangerous(t *testing.T) {
+	f := clean()
+	f.Settings.Assessment = nil
+	f.ChangedFiles = []string{"lydite", "prompts/merge.md"}
+	if got := riskassess.Assess(f); len(got.Reasons) != 0 {
+		t.Errorf("reasons = %+v, want none", got.Reasons)
+	}
+}
