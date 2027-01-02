@@ -341,6 +341,37 @@ func TestLoopRunReviewsTheWholeBranchWhenTheDefaultBranchIsMergedIn(t *testing.T
 	}
 }
 
+// With no default branch to compare against there is nothing to have merged, and
+// a base git cannot resolve fails the pass rather than narrowing it unnoticed.
+func TestMergedSinceBaseFailsOnWhatGitCannotResolve(t *testing.T) {
+	t.Parallel()
+	work, baseSHA, _ := loopRepo(t, "feature/x")
+	head := localChange(t, work)
+	unknown := strings.Repeat("0", 40)
+	for _, c := range []struct{ name, dir, whole, reviewBase, head string }{
+		{"not a repository", t.TempDir(), "", baseSHA, head},
+		{"an unknown whole branch", work, "no-such-branch", baseSHA, head},
+		{"an unknown head", work, "", baseSHA, unknown},
+	} {
+		if base, err := mergedSinceBase(c.dir, c.whole, c.reviewBase, c.head); err == nil {
+			t.Errorf("%s: mergedSinceBase = %q, want an error", c.name, base)
+		}
+	}
+
+	env := &Env{WorkDir: work, Stdout: io.Discard, Stderr: io.Discard}
+	pass := reviewloop.Pass{ReviewBase: unknown, OriginBase: baseSHA, Head: head}
+	engine := &cannedEngine{review: reviewFor(true)}
+	if _, err := reviewLoopPass(context.Background(), env, loopRunArgs{}, pass, "local", clientSeam{}, engine.run); err == nil || len(engine.calls) != 0 {
+		t.Errorf("a pass whose review base is unknown ran %d reviews with error %v, want none and an error", len(engine.calls), err)
+	}
+
+	loopGit(t, work, "update-ref", "-d", "refs/remotes/origin/main")
+	loopGit(t, work, "branch", "--quiet", "-D", "main")
+	if base, err := mergedSinceBase(work, "", baseSHA, head); err != nil || base != "" {
+		t.Errorf("with no default branch mergedSinceBase = %q (%v), want nothing merged", base, err)
+	}
+}
+
 // writeTestFile writes body to name in dir.
 func writeTestFile(t *testing.T, dir, name, body string) {
 	t.Helper()
