@@ -580,7 +580,7 @@ rates `high`.
 
 The level is `high` when a check is not green or there is none (`lydite/referral`
 and skipped checks alone are none), a thread is unresolved, the review App
-has not approved the head, a dangerous path changed, or there is no `merge:` block. A thread wholly by
+has not approved the head since the base branch last changed, a dangerous path changed, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 
 A stacked pull request's changed files include those of the unmerged pull requests below it. Approval,

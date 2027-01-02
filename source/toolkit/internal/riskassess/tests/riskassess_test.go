@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/riskassess"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
@@ -48,6 +49,15 @@ func TestAssess(t *testing.T) {
 	}
 	prompt := func(path string) func(*facts) {
 		return func(f *facts) { f.Settings.Assessment.Prompt = path }
+	}
+	approvedAt := func(at, baseChanged string) func(*facts) {
+		return func(f *facts) {
+			changed, err := time.Parse(time.RFC3339, baseChanged)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.Reviews, f.BaseChangedAt = []github.SubmittedReview{appReview("APPROVED", head, at)}, changed
+		}
 	}
 	user := appReview("APPROVED", head, t2)
 	user.Author, user.Bot = "review-app", false
@@ -103,6 +113,12 @@ func TestAssess(t *testing.T) {
 		"comment after the approval":        {change: reviews(appReview("APPROVED", head, t2), appReview("COMMENTED", head, t3))},
 		"App named by its bare slug":        {change: reviews(bareSlug)},
 		"user's rejection is not the App's": {change: reviews(appReview("APPROVED", head, t2), github.SubmittedReview{Author: "review-app", State: "CHANGES_REQUESTED", SubmittedAt: t3})},
+
+		"approval before the base changed":         {approvedAt(t1, t2), riskassess.RuleApproval, "before the base branch was changed"},
+		"approval in the second the base changed":  {approvedAt(t2, t2), riskassess.RuleApproval, "before the base branch was changed"},
+		"approval after the base changed":          {change: approvedAt(t3, t2)},
+		"approval earlier, in another time offset": {approvedAt("2026-01-02T01:00:00+02:00", t2), riskassess.RuleApproval, "before the base branch was changed"},
+		"approval with an unreadable time":         {reviews(appReview("APPROVED", head, "soon")), riskassess.RuleApproval, `unreadable time "soon"`},
 
 		"workflow":          {changed(".github/workflows/ci.yml"), riskassess.RuleDangerousPath, ".github/workflows/ci.yml"},
 		"action":            {changed(".github/actions/changes/affected.sh"), riskassess.RuleDangerousPath, ".github/actions/changes/affected.sh"},

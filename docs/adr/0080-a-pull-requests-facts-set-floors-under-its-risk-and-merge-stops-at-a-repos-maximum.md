@@ -19,7 +19,9 @@ rule forces a lowest level on its own, so no fact is weighed away by another. Th
 the level and never lowers it.
 
 **Each of these forces `high`:** an unresolved comment thread, no approval of the head by the
-review App the repository names, and a change to a dangerous path. CI workflows and actions,
+review App the repository names, submitted after the base branch last changed, and a change to a
+dangerous path. Changing the base keeps the head and its reviews but gives the pull request another
+diff, so an approval from before it, or from the same second, does not count. CI workflows and actions,
 `.lydite/`, the entry manifest and the assessment prompt are dangerous in every repository; the
 repository adds its own, the paths that trigger a release among them.
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
@@ -71,6 +72,9 @@ type Facts struct {
 	Head     prwait.HeadReading
 	// Reviews is every review submitted on the pull request.
 	Reviews []github.SubmittedReview
+	// BaseChangedAt is when the pull request's base branch last changed, and
+	// zero when it never has.
+	BaseChangedAt time.Time
 	// ChangedFiles is every changed path, relative to the repository root:
 	// deleted files and both names of a renamed one included.
 	ChangedFiles []string
@@ -97,7 +101,7 @@ func Assess(f Facts) Assessment {
 
 	if f.Settings == nil {
 		high(RuleMergeBlock, "the entry manifest has no merge block")
-	} else if problem := approvalProblem(f.Reviews, f.Settings.ReviewApp, f.Head.HeadSHA); problem != "" {
+	} else if problem := approvalProblem(f.Reviews, f.Settings.ReviewApp, f.Head.HeadSHA, f.BaseChangedAt); problem != "" {
 		high(RuleApproval, problem)
 	}
 
@@ -132,9 +136,13 @@ func Assess(f Facts) Assessment {
 }
 
 // approvalProblem says why the review App does not approve head, and is empty
-// when it does.
-func approvalProblem(reviews []github.SubmittedReview, slug, head string) string {
+// when it does. An approval counts only when it was submitted after the base
+// branch last changed: a change of base keeps the head and its reviews, and
+// gives the pull request a diff the App did not see. GitHub's times are whole
+// seconds, so an approval in the same second may be the earlier of the two.
+func approvalProblem(reviews []github.SubmittedReview, slug, head string, baseChangedAt time.Time) string {
 	var latest *github.SubmittedReview
+	var latestAt time.Time
 	for i := range reviews {
 		r := &reviews[i]
 		if !r.Bot || !github.SameLogin(r.Author, slug) {
@@ -142,9 +150,12 @@ func approvalProblem(reviews []github.SubmittedReview, slug, head string) string
 		}
 		switch r.State {
 		case "APPROVED", "CHANGES_REQUESTED", "DISMISSED":
-			// RFC 3339 UTC times of one precision order as strings.
-			if latest == nil || r.SubmittedAt >= latest.SubmittedAt {
-				latest = r
+			at, err := time.Parse(time.RFC3339, r.SubmittedAt)
+			if err != nil {
+				return fmt.Sprintf("a review of the review App %s has the unreadable time %q", slug, r.SubmittedAt)
+			}
+			if latest == nil || !at.Before(latestAt) {
+				latest, latestAt = r, at
 			}
 		}
 	}
@@ -155,6 +166,8 @@ func approvalProblem(reviews []github.SubmittedReview, slug, head string) string
 		return fmt.Sprintf("the latest deciding review of the review App %s is %s", slug, latest.State)
 	case latest.CommitSHA != head:
 		return fmt.Sprintf("the review App %s approved %s, and the head is %s", slug, latest.CommitSHA, head)
+	case !latestAt.After(baseChangedAt):
+		return fmt.Sprintf("the review App %s approved before the base branch was changed", slug)
 	}
 	return ""
 }

@@ -42,6 +42,13 @@ type assessPR struct {
 	// below is the branch of the pull request under this one in a stack that
 	// lands on main, and empty for an unstacked pull request.
 	below string
+	// events is the pull request's issue events, and empty for none.
+	events string
+	// retargeted is the base branch GitHub reports once the events have been
+	// read, when it is not empty.
+	retargeted string
+	// eventsRead is set by the events read.
+	eventsRead bool
 }
 
 // newAssessPR builds the checkout. main holds manifest, when it is not empty, and
@@ -91,8 +98,14 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 		if g.below != "" {
 			ref, stack = g.below, `,"stack":{"number":3,"base":{"ref":"main"}}`
 		}
+		if g.eventsRead && g.retargeted != "" {
+			ref = g.retargeted
+		}
 		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + g.base + `","ref":"` + ref + `","repo":{"full_name":"o/r"}},` +
 			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r","owner":{"login":"o"}}}` + stack + `}`
+	case "/repos/o/r/issues/7/events":
+		g.eventsRead = true
+		return 200, "[" + g.events + "]"
 	case "/repos/o/r/pulls":
 		return 200, `[{"number":7,"head":{"sha":"` + g.head + `"}}]`
 	case "/repos/o/r/actions/runs":
@@ -179,6 +192,29 @@ func TestPRAssessRatesAnApprovedGreenChangeLow(t *testing.T) {
 	if got.Version != 1 || got.Repo != "o/r" || got.Number != 7 || got.Head != pr.head || got.Base != "main" ||
 		got.Level != "low" || got.Reasons == nil || len(got.Reasons) != 0 || got.ReferralPending {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// The approval of the fake pull request is submitted at 2026-01-01T00:00:00Z.
+func TestPRAssessCountsAnApprovalOnlyAfterTheBaseLastChanged(t *testing.T) {
+	for name, tc := range map[string]struct{ event, at, level string }{
+		"changed by hand after the approval":   {"base_ref_changed", "2026-01-01T00:00:01Z", "high"},
+		"changed by GitHub after the approval": {"automatic_base_change_succeeded", "2026-01-01T00:00:01Z", "high"},
+		"changed in the same second":           {"base_ref_changed", "2026-01-01T00:00:00Z", "high"},
+		"changed before the approval":          {"base_ref_changed", "2025-12-31T23:59:59Z", "low"},
+		"a failed automatic change":            {"automatic_base_change_failed", "2026-01-01T00:00:01Z", "low"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+			pr.events = `{"id":1,"event":"` + tc.event + `","created_at":"` + tc.at + `"}`
+			want := []string{}
+			if tc.level == "high" {
+				want = []string{"approval the review App reviewer approved before the base branch was changed"}
+			}
+			if got := pr.rating(t); got.Level != tc.level || !slices.Equal(got.rules(), want) {
+				t.Errorf("level %s, reasons %q, want %s with %q", got.Level, got.rules(), tc.level, want)
+			}
+		})
 	}
 }
 
@@ -392,8 +428,10 @@ func TestPRAssessPrintsNoRatingWhenItCannotBeDetermined(t *testing.T) {
 		"failed read": {assessManifest, func(_ *testing.T, pr *assessPR) {
 			pr.fail = "/repos/o/r/commits/" + pr.head + "/check-runs"
 		}, "check runs"},
-		"failed pull request list": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.fail = "/repos/o/r/pulls" }, "read the pull requests from o:feat"},
-		"failed review read":       {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failReviews = true }, "read the reviews"},
+		"failed pull request list":              {assessManifest, func(_ *testing.T, pr *assessPR) { pr.fail = "/repos/o/r/pulls" }, "read the pull requests from o:feat"},
+		"failed review read":                    {assessManifest, func(_ *testing.T, pr *assessPR) { pr.failReviews = true }, "read the reviews"},
+		"failed events read":                    {assessManifest, func(_ *testing.T, pr *assessPR) { pr.fail = "/repos/o/r/issues/7/events" }, "read when the base branch"},
+		"retargeted after the events were read": {assessManifest, func(_ *testing.T, pr *assessPR) { pr.retargeted = "other" }, "changed while it was read"},
 		"head moved": {assessManifest, func(_ *testing.T, pr *assessPR) {
 			pr.pushed = strings.Repeat("3", 40)
 		}, "changed while it was read"},

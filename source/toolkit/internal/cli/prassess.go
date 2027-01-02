@@ -30,10 +30,10 @@ const (
 		"\n" +
 		"The level is high when a check or status of the head is not green or there\n" +
 		"is none (lydite/referral and skipped checks alone are none), a review thread\n" +
-		"is unresolved, the review App has not approved the head, or a dangerous path\n" +
-		"changed, and low otherwise. A thread wholly by the --lydite-app App's bot is\n" +
-		"left out, and a pending lydite/referral is reported without raising the\n" +
-		"level.\n" +
+		"is unresolved, the review App has not approved the head since the base branch\n" +
+		"last changed, or a dangerous path changed, and low otherwise. A thread wholly\n" +
+		"by the --lydite-app App's bot is left out, and a pending lydite/referral is\n" +
+		"reported without raising the level.\n" +
 		"\n" +
 		"The review App and the repository's dangerous paths come from the merge:\n" +
 		"block of .agentic-toolkit/manifest.yaml at the tip of the branch the change\n" +
@@ -130,6 +130,10 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	if err != nil {
 		return fmt.Errorf("read the reviews of pull request %d: %w", number, err)
 	}
+	baseChangedAt, err := reader.ReadLatestBaseChange(ctx, number)
+	if err != nil {
+		return fmt.Errorf("read when the base branch of pull request %d last changed: %w", number, err)
+	}
 	landing := cmp.Or(pr.StackBaseRef, pr.BaseRef)
 	gitCtx, cancel := context.WithTimeout(ctx, prAssessGitTimeout)
 	defer cancel()
@@ -160,7 +164,7 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	return writeSafeJSON(env, prAssessJSON{
 		Version: 1, Repo: repo, Number: number, Head: head.HeadSHA, Base: landing,
 		Assessment: riskassess.Assess(riskassess.Facts{
-			Settings: settings, Head: head, Reviews: reviews, ChangedFiles: files,
+			Settings: settings, Head: head, Reviews: reviews, BaseChangedAt: baseChangedAt, ChangedFiles: files,
 		}),
 	})
 }
