@@ -582,6 +582,9 @@ The level is `high` when a check is not green or there is none, a thread is unre
 has not approved the head, a dangerous path changed, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 
+A stacked pull request's changed files include those of the unmerged pull requests below it. Approval,
+checks and threads are only the named pull request's, so rate each lower one on its own.
+
 ```yaml
 merge:                         # .agentic-toolkit/manifest.yaml
   ceiling: low                 # required: low or medium

@@ -891,7 +891,14 @@ rating.
 
 Run it in a checkout whose `origin` is `owner/repo`: it reads the changed files
 with git, fetching the commits it lacks. Both names of a renamed file and every
-deleted file count. It reads GitHub with `GH_TOKEN`, then `GITHUB_TOKEN`, then
+deleted file count.
+
+For a stacked pull request the changed files are those between where the head
+left the stack's base branch and the head, so they include the files of the
+unmerged pull requests below it. Approval, checks and threads are only the named
+pull request's, so rate each lower one on its own.
+
+It reads GitHub with `GH_TOKEN`, then `GITHUB_TOKEN`, then
 `gh auth token`; the token needs read access to contents, pull requests, checks,
 commit statuses and actions (`actions: read`). Inside a CI job of the same pull
 request, that job's own check is still running, so the rating is `high`.

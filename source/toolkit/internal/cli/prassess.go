@@ -33,6 +33,10 @@ const (
 		"lands on, a stack's base branch for a stacked pull request. No flag chooses\n" +
 		"another. A branch with no manifest or no block rates high.\n" +
 		"\n" +
+		"A stacked pull request's changed files include those of the unmerged pull\n" +
+		"requests below it. Approval, checks and threads are only the named pull\n" +
+		"request's, so rate each lower one on its own.\n" +
+		"\n" +
 		"Run it in a checkout whose origin is owner/repo: the changed files are read\n" +
 		"with git, which fetches the commits it lacks. Inside a CI job of the same\n" +
 		"pull request, that job's own check is still running, so the rating is high.\n" +
@@ -120,11 +124,21 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 		return fmt.Errorf("read the reviews of pull request %d: %w", number, err)
 	}
 	landing := cmp.Or(pr.StackBaseRef, pr.BaseRef)
-	settings, err := mergeSettings(root, landing)
+	tip, err := baseTip(root, landing)
 	if err != nil {
 		return err
 	}
-	files, err := pullRequestFiles(root, number, pr.BaseSHA, head.HeadSHA)
+	settings, err := mergeSettings(root, tip, landing)
+	if err != nil {
+		return err
+	}
+	// Above the lowest of a stack, the pull request's base is an unmerged branch,
+	// and merging lands what that branch changes too.
+	base := pr.BaseSHA
+	if landing != pr.BaseRef {
+		base = tip
+	}
+	files, err := pullRequestFiles(root, number, base, head.HeadSHA)
 	if err != nil {
 		return err
 	}
@@ -145,13 +159,10 @@ func runPRAssess(ctx context.Context, env *Env, seam clientSeam, ref, lyditeApp 
 	})
 }
 
-// mergeSettings is the merge block of the entry manifest at the tip of branch on
-// origin, and nil when that commit has no manifest or the manifest no block.
-func mergeSettings(root, branch string) (*stack.MergeConfig, error) {
-	tip, err := baseTip(root, branch)
-	if err != nil {
-		return nil, err
-	}
+// mergeSettings is the merge block of the entry manifest at tip, the commit
+// branch is at on origin, and nil when that commit has no manifest or the
+// manifest no block.
+func mergeSettings(root, tip, branch string) (*stack.MergeConfig, error) {
 	raw, found, err := reviewgit.Repo{Dir: root}.Blob(tip, ConfigFileName)
 	if err != nil {
 		return nil, fmt.Errorf("read %s on %s: %w", ConfigFileName, branch, err)

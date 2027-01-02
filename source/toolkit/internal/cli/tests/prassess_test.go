@@ -36,6 +36,9 @@ type assessPR struct {
 	reviewsRead bool
 	// comment is the body of the one unresolved review thread, and empty for none.
 	comment string
+	// below is the branch of the pull request under this one in a stack that
+	// lands on main, and empty for an unstacked pull request.
+	below string
 }
 
 // newAssessPR builds the checkout. main holds manifest, when it is not empty, and
@@ -81,8 +84,12 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 		if g.reviewsRead && g.pushed != "" {
 			head = g.pushed
 		}
-		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + g.base + `","ref":"main","repo":{"full_name":"o/r"}},` +
-			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r"}}}`
+		ref, stack := "main", ""
+		if g.below != "" {
+			ref, stack = g.below, `,"stack":{"number":3,"base":{"ref":"main"}}`
+		}
+		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + g.base + `","ref":"` + ref + `","repo":{"full_name":"o/r"}},` +
+			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"o/r"}}` + stack + `}`
 	case "/repos/o/r/actions/runs":
 		return 200, `{"total_count":0,"workflow_runs":[]}`
 	case "/repos/o/r/commits/" + g.head + "/check-runs":
@@ -174,6 +181,24 @@ func TestPRAssessCountsBothNamesOfARenamedDangerousFile(t *testing.T) {
 	got := newAssessPR(t, assessManifest, "deploy/run.sh", "app/run.sh").rating(t)
 	if want := []string{"dangerous_path deploy/run.sh"}; got.Level != "high" || !slices.Equal(got.rules(), want) {
 		t.Errorf("level %s, reasons %q, want high with %q", got.Level, got.rules(), want)
+	}
+}
+
+// Merging a stacked pull request lands the unmerged branches below it too.
+func TestPRAssessCountsTheFilesOfTheBranchesBelowAStackedPullRequest(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	runGit(t, pr.work, "checkout", "-b", "lower", "main")
+	writeIn(t, pr.work, ".github/workflows/ci.yml", "on: push\n")
+	runGit(t, pr.work, "add", "-A")
+	runGit(t, pr.work, "commit", "-m", "lower")
+	pr.below, pr.base = "lower", revParse(t, pr.work, "HEAD")
+	runGit(t, pr.work, "rebase", "lower", "feat")
+	pr.head = revParse(t, pr.work, "HEAD")
+	runGit(t, pr.work, "push", "--force", "origin", "lower", "feat", "feat:refs/pull/7/head")
+
+	got := pr.rating(t)
+	if want := []string{"dangerous_path .github/workflows/ci.yml"}; got.Base != "main" || got.Level != "high" || !slices.Equal(got.rules(), want) {
+		t.Errorf("base %s, level %s, reasons %q, want high on main with %q", got.Base, got.Level, got.rules(), want)
 	}
 }
 
