@@ -628,7 +628,8 @@ access, and drops one that does not out of the set it decides from, so the App's
 repository contents is what makes an approval an approval rather than a decoration. See ADR
 0009.
 
-Granted only when a **Review** exists for the PR's current head commit and reached a verdict,
+Granted only when a **Review** exists for the PR's current head commit, reached a verdict
+and was submitted after the base branch was last changed or force-pushed,
 every **Finding** it reports at or above the **Severity** floor is marked a **False positive**
 or was deferred or cleared by its owner in answer to an **Owner question**,
 and no **Comment thread** on the PR is unresolved. A **Review** that read only what changed since

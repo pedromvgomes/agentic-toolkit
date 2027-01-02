@@ -57,6 +57,11 @@ type ReviewThread struct {
 	// LastBot reports that LastAuthor is an App's account rather than a user's.
 	// Set and left empty as LastAuthor is.
 	LastBot bool
+	// SoleAuthor reports that every comment of the thread is by the root comment's
+	// author, compared by login and account type. It is false when that cannot be
+	// established: a deleted account wrote one, or the thread has more comments than
+	// were read. Set by ReadReviewThreads, and false in an AnsweredThread.
+	SoleAuthor bool
 }
 
 // reviewThreadsQuery reads one page of a pull request's comment threads.
@@ -66,6 +71,7 @@ type ReviewThread struct {
 // replies would fetch text no decision is made from, and enlarge a response
 // that is read under a size cap. The root is also read for its author's login and type,
 // and the latest comment for its author's login and type alone, under the alias latest.
+// The alias authors reads who wrote each comment, without its text, for SoleAuthor.
 var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String){
   repository(owner:$owner,name:$repo){
     pullRequest(number:$number){
@@ -77,11 +83,12 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
           isOutdated
           comments(first:1){nodes{fullDatabaseId body viewerDidAuthor author{login __typename}}}
           latest:comments(last:1){nodes{author{login __typename}}}
+          authors:comments(first:%d){pageInfo{hasNextPage} nodes{author{login __typename}}}
         }
       }
     }
   }
-}`, pageSize)
+}`, pageSize, CommentsPerThread)
 
 // ReviewThreadsAsViewer reads every comment thread on a pull request.
 //
@@ -152,6 +159,17 @@ func (t *Transport) readReviewThreadsGraphQL(ctx context.Context, owner, repo st
 									} `json:"author"`
 								} `json:"nodes"`
 							} `json:"latest"`
+							Authors struct {
+								PageInfo pageInfo `json:"pageInfo"`
+								Nodes    []struct {
+									// Author is null when the account has
+									// been deleted.
+									Author *struct {
+										Login string `json:"login"`
+										Type  string `json:"__typename"`
+									} `json:"author"`
+								} `json:"nodes"`
+							} `json:"authors"`
 						} `json:"nodes"`
 					} `json:"reviewThreads"`
 				} `json:"pullRequest"`
@@ -182,6 +200,12 @@ func (t *Transport) readReviewThreadsGraphQL(ctx context.Context, owner, repo st
 				thread.LastAuthor = node.Latest.Nodes[0].Author.Login
 				thread.LastBot = node.Latest.Nodes[0].Author.Type == accountBot
 			}
+			thread.SoleAuthor = thread.RootAuthor != "" && len(node.Authors.Nodes) > 0 && !node.Authors.PageInfo.HasNextPage
+			for _, comment := range node.Authors.Nodes {
+				if comment.Author == nil || comment.Author.Login != thread.RootAuthor || (comment.Author.Type == accountBot) != thread.RootBot {
+					thread.SoleAuthor = false
+				}
+			}
 			out = append(out, thread)
 		}
 		if !threads.PageInfo.HasNextPage || threads.PageInfo.EndCursor == "" {
@@ -192,9 +216,9 @@ func (t *Transport) readReviewThreadsGraphQL(ctx context.Context, owner, repo st
 }
 
 // readReviewThreadsViaProxy reads every comment thread's resolved/outdated
-// state, its root comment's body and author, and its latest comment's author,
-// over the substitute route a
-// blocked GraphQL query is told to use.
+// state, its root comment's body and author, its latest comment's author and
+// whether one account wrote it all, over the substitute route a blocked GraphQL
+// query is told to use.
 //
 // Refused, rather than answered short, when the substitute thread list does
 // not account for every comment the pull request's own paginated comment
@@ -236,6 +260,14 @@ func (t *Transport) readReviewThreadsViaProxy(ctx context.Context, login func(co
 					node.Path, lastID, t.slug, number)
 			}
 			thread.LastAuthor, thread.LastBot = last.User.Login, last.User.Type == accountBot
+			thread.SoleAuthor = thread.RootAuthor != ""
+			for _, id := range node.CommentIDs {
+				// An id on no comment leaves an empty login, which is nobody's.
+				author := comments[id].User
+				if author.Login != thread.RootAuthor || (author.Type == accountBot) != thread.RootBot {
+					thread.SoleAuthor = false
+				}
+			}
 		}
 		out = append(out, thread)
 	}

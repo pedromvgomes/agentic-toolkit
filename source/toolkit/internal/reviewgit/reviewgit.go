@@ -5,6 +5,7 @@ package reviewgit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,12 +15,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Repo is the repository git runs in.
 type Repo struct {
 	// Dir is the repository's directory; empty is the process's own.
 	Dir string
+	// Context, when set, kills a git Run has started once it ends; nil runs git
+	// for as long as it takes.
+	Context context.Context
 }
 
 // Error is a git call that failed, naming the call and git's own complaint.
@@ -57,12 +62,25 @@ func (r Repo) Git(args ...string) (string, error) {
 // Run is Git with env added to the process's environment and stdin as git's
 // input, its output returned byte for byte.
 func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
+	ctx := r.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
 	cmd.Env = append(cmd.Environ(), env...)
+	// A child of a killed git holds the output pipes open, and without this Run
+	// waits for that child however long it lives.
+	if ctx.Done() != nil {
+		cmd.WaitDelay = time.Second
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		// git's own complaint names only the signal that killed it.
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), ctx.Err())
+		}
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return nil, failed("git %s: %v", strings.Join(args, " "), err)
@@ -105,7 +123,7 @@ func KeepForRemotes(names ...string) {
 
 // Network is Git for a command that talks to a remote, which fails where git
 // would otherwise ask for a password. What ssh asks, and a remote that goes
-// silent, hold it as they hold any git command. Git is given the variables
+// silent, hold it until Context ends. Git is given the variables
 // KeepForRemotes kept, except one the process's environment holds, whose value
 // there wins.
 func (r Repo) Network(args ...string) (string, error) {
@@ -312,6 +330,32 @@ func (r Repo) ChangedSince(base string) (map[string]bool, error) {
 		}
 	}
 	return files, nil
+}
+
+// ChangedBetween is every path that differs between the trees of commits base
+// and head, read from the repository root: a deleted file and both names of a
+// renamed one included. It is plumbing with rename detection off, so no diff
+// configuration or .gitmodules setting leaves a path out.
+func (r Repo) ChangedBetween(base, head string) ([]string, error) {
+	out, err := r.Run(nil, nil, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none",
+		"--end-of-options", base, head)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(string(out), func(c rune) bool { return c == 0 }), nil
+}
+
+// Blob is what the file at path, read from the repository root, holds at commit.
+// found is false only when the commit's tree has no such path, so a git that
+// cannot read it is an error and never an absent file.
+func (r Repo) Blob(commit, path string) (content []byte, found bool, err error) {
+	entry, err := r.Git("ls-tree", "--full-tree", "--end-of-options", commit, "--", path)
+	if err != nil || entry == "" {
+		return nil, false, err
+	}
+	fields := strings.Fields(entry)
+	content, err = r.Run(nil, nil, "cat-file", "blob", fields[2])
+	return content, err == nil, err
 }
 
 // Unchanged reports whether lines start to end of path are, at HEAD, what they were

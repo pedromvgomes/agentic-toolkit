@@ -60,7 +60,7 @@ func invocationEnv(inv *spec.Invocation) *Env {
 	}
 }
 
-const prSummary = "Watch a pull request, and list its review threads"
+const prSummary = "Watch a pull request, list its review threads, and rate its risk"
 
 // newPRSpec is the pr group. It runs nothing itself: bare `agtk pr` prints its
 // help, and a word naming no subcommand is a usage error.
@@ -68,7 +68,7 @@ func newPRSpec() *spec.Command {
 	return &spec.Command{
 		Name:     "pr",
 		Summary:  prSummary,
-		Commands: []*spec.Command{newPRWaitSpec(clientSeam{}), newPRThreadsSpec(clientSeam{})},
+		Commands: []*spec.Command{newPRWaitSpec(clientSeam{}), newPRThreadsSpec(clientSeam{}), newPRAssessSpec(clientSeam{})},
 	}
 }
 

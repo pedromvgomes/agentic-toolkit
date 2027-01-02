@@ -19,7 +19,10 @@ rule forces a lowest level on its own, so no fact is weighed away by another. Th
 the level and never lowers it.
 
 **Each of these forces `high`:** an unresolved comment thread, no approval of the head by the
-review App the repository names, and a change to a dangerous path. CI workflows and actions,
+review App the repository names, submitted after the base branch was last changed or force-pushed,
+and a change to a dangerous path. Changing the base or force-pushing it keeps the head and its
+reviews but gives the pull request another diff, so an approval from before it, or from the same
+second, does not count. CI workflows and actions,
 `.lydite/`, the entry manifest and the assessment prompt are dangerous in every repository; the
 repository adds its own, the paths that trigger a release among them.
 
@@ -29,7 +32,10 @@ named, forces `high` too.
 
 **A check or status that is not green forces `high`, one still pending or running included, as does
 a commit with none**,
-because an identity allowed to bypass branch protection can merge past it.
+because an identity allowed to bypass branch protection can merge past it. A head whose only checks
+were skipped counts as having none, since nothing ran on it. A check of a `pull_request`
+workflow run created before the base branch was last changed or force-pushed, or in the same second,
+unless a newer run replaced it, forces `high` too: it tested the head against the old base.
 
 **A pending lydite referral is not a failing check.** It leaves the level alone and is reported
 beside it: a referral is a question lydite puts to a person, which a rating does not answer.

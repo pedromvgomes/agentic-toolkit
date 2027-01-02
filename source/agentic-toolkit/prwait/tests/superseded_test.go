@@ -74,6 +74,27 @@ func TestANewerRunThatFailsStillNeedsActionOverAnOlderGreenOne(t *testing.T) {
 	}
 }
 
+// A wait judges the newest run of a workflow even when all its jobs were
+// skipped, so the run it supersedes is left out.
+func TestANewerWhollySkippedRunSupersedesAnOlderOne(t *testing.T) {
+	for _, conclusion := range []string{"failure", "cancelled"} {
+		reader := &fakeReader{states: []state{{
+			pr: open(headA),
+			workflows: []github.WorkflowRun{
+				workflowRun(2, 9, 200, "pull_request", 5, "completed", "skipped"),
+				workflowRun(1, 9, 100, "pull_request", 4, "completed", conclusion),
+			},
+			runs: []github.CheckRun{
+				inSuite(200, "test", "completed", "skipped"),
+				inSuite(100, "test", "completed", conclusion),
+			},
+		}}}
+		if res := wait(t, reader, newClock()); res.Verdict != prwait.Clean {
+			t.Errorf("older %s: verdict %q, want clean: failing %+v", conclusion, res.Verdict, res.Failing)
+		}
+	}
+}
+
 // Two runs created in the same second are ordered by run ID.
 func TestBetweenRunsCreatedTogetherTheHigherIDIsTheNewest(t *testing.T) {
 	reader := &fakeReader{states: []state{{

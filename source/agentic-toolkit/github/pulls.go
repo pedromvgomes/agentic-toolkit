@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // PullRequest is what a review is posted to, as GitHub reports it.
@@ -17,6 +18,10 @@ type PullRequest struct {
 	HeadSHA string
 	BaseRef string
 	HeadRef string
+	// HeadRepo is the full name of the repository holding the head branch, and
+	// HeadOwner its owner's login. Both are empty when it has been deleted.
+	HeadRepo  string
+	HeadOwner string
 	// StackBaseRef is the branch the pull request's stack lands on, empty when
 	// it is in no stack. BaseRef is then the branch of the pull request below.
 	StackBaseRef string
@@ -56,6 +61,9 @@ func (r *ReadClient) ReadPullRequest(ctx context.Context, number int) (PullReque
 			Ref  string `json:"ref"`
 			Repo struct {
 				FullName string `json:"full_name"`
+				Owner    struct {
+					Login string `json:"login"`
+				} `json:"owner"`
 			} `json:"repo"`
 		} `json:"head"`
 		// Stack is absent or null outside a stack. Its base SHA can be null,
@@ -101,9 +109,64 @@ func (r *ReadClient) ReadPullRequest(ctx context.Context, number int) (PullReque
 		Title:   payload.Title,
 		Draft:   payload.Draft,
 
+		HeadRepo:     payload.Head.Repo.FullName,
+		HeadOwner:    payload.Head.Repo.Owner.Login,
 		StackBaseRef: stackBaseRef,
 		StackNumber:  stackNumber,
 	}, nil
+}
+
+// pullsPerPage bounds one page of a pull request list, which has to fit the
+// response cap: each item carries two repository objects and a body of up to
+// 65536 characters.
+const pullsPerPage = 10
+
+// ReadPullRequestsAtHead reads the number of every pull request, open or
+// closed, from the branch headRef of a repository of owner whose head is the
+// commit sha, oldest first.
+//
+// The whole list or an error. A page shorter than pullsPerPage is the last, and
+// a list still going after maxPages is refused rather than returned short.
+func (r *ReadClient) ReadPullRequestsAtHead(ctx context.Context, owner, headRef, sha string) ([]int, error) {
+	// GitHub ignores a head filter that names no owner or no branch.
+	if owner == "" || headRef == "" {
+		return nil, fmt.Errorf("%q is not a head branch with its owner", owner+":"+headRef)
+	}
+	if !validSHA(sha) {
+		return nil, fmt.Errorf("%q is not a full commit SHA", sha)
+	}
+	what := fmt.Sprintf("the pull requests of %s from %s:%s", r.t.slug, owner, headRef)
+	path := fmt.Sprintf("/repos/%s/pulls", r.t.slug)
+	// Oldest first, so one opened during the read moves no other between pages.
+	query := url.Values{
+		"state": {"all"}, "head": {owner + ":" + headRef}, "sort": {"created"}, "direction": {"asc"},
+		"per_page": {fmt.Sprint(pullsPerPage)},
+	}
+	out := []int{}
+	for page := 1; page <= maxPages; page++ {
+		query.Set("page", fmt.Sprint(page))
+		var batch []struct {
+			Number int `json:"number"`
+			Head   struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+		}
+		if err := r.t.Call(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &batch); err != nil {
+			return nil, classifyRead(err)
+		}
+		for _, pr := range batch {
+			if pr.Number == 0 || pr.Head.SHA == "" {
+				return nil, fmt.Errorf("GitHub reported a pull request in %s with no number or head commit", what)
+			}
+			if pr.Head.SHA == sha {
+				out = append(out, pr.Number)
+			}
+		}
+		if len(batch) < pullsPerPage {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("%s did not end after %d pages of %d", what, maxPages, pullsPerPage)
 }
 
 // Stack is a GitHub stack: pull requests each based on the head branch of the one

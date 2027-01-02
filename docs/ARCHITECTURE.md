@@ -40,12 +40,13 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | Where | Purpose | Depends on |
 |---|---|---|
 | `cli` | every command; the only package that joins the others | all of them |
-| `definitions`, `stack`, `lockfile`, `sourceref` | parse and validate the file formats | little else |
+| `definitions`, `stack`, `lockfile`, `sourceref` | parse and validate the file formats | little else; `stack` the library `backlog`, for its App slug check |
 | `resolver` | merges stacks and local content into one plan | the formats |
 | `sourcestore` | fetches and caches remote stacks | `resolver`, `linkfs`, `gitenv`, the formats |
 | `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
 | `provider` | resolves a runner's name to a model command-line tool and gives a run its session | `sessioninit` (the variable's name, the monitoring environment), `sessionreg`, `usageidentity` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote`, `linkfs` |
+| `riskassess` | rates a pull request's risk from facts `cli` gathers for `pr assess`; reads nothing (ADR 0080) | `review` (globs), `stack`, result types of library `github` and `prwait` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
 | `reviewpost`, `reviewapprove` | post a review and the loop's owner questions, and approve, as the App; `reviewpost` also applies the owner's answers to the ledger | `githubapp`, library `github` and `reviewanswers`, `reviewrun`; `reviewpost` also library `reviewloop` and `posttext`; `reviewapprove` also `review` |
 | `reviewloop`, `triagecheck` | keep the review loop's ledger, and check each triage step before recording it | library `reviewloop` and `ledgerdoc`, `reviewgit`; `reviewloop` also `loopstate`, `termsafe`; `triagecheck` also `reviewloop`, `gitremote` |
@@ -121,7 +122,8 @@ What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
   review that could not answer is never reported as a clean one.
 - **Exit codes** are part of the interface: 2 is a usage error. (ADR 0036)
 - **File formats** are decoded strictly: an unknown key is an error, so a new key or category needs a
-  released binary before a shared stack uses it.
+  released binary before a shared stack uses it. The exception is `pr assess`, which reads only the
+  entry manifest's `merge:` block strictly and ignores unknown keys elsewhere in it.
 - **Generated files**: `docs/SCHEMA.md` and `docs/CONFIG-SCHEMA.md` come from the Go structs through
   `make generate`.
 - **Testing**: a stack's rendered output and the command surface are pinned by tests in `cli/tests`.

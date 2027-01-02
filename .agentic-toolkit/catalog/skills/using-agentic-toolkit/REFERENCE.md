@@ -565,9 +565,49 @@ pushes to that branch with the user's own git credential; never edit, protect or
 can read the repository can read it, and `agtk code-review approve` never does.
 
 After `defer` or `cleared` the owner resolves the finding's thread and the question's, and
-`agtk code-review approve --pr N` passes over that finding; the head still needs a complete review.
+`agtk code-review approve --pr N` passes over that finding; the head still needs a complete review,
+submitted after the base branch was last changed or force-pushed (`agtk code-review run --pr N --force` posts one).
 Without an answer the finding keeps blocking, even with its thread resolved. Fuller reference:
 `docs/FEATURE-FLOW.md`, "When the loop asks you".
+
+## 3h. Rate a pull request's risk
+
+`agtk pr assess owner/repo#N` prints `{version, repo, number, head, base, level, reasons,
+referral_pending}`; `level` is `low`, `medium` or `high`. No model runs and nothing is written to GitHub.
+It exits 0 with a rating whatever the level, 1 when it cannot determine one, and 2 for a flag or
+argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with a token that also has
+`actions: read`. Run inside a CI job of the same pull request, its own check is still running, so it
+rates `high`.
+
+The level is `high` when a check is not green or there is none (`lydite/referral`
+and skipped checks alone are none), a check of a `pull_request` workflow run created before the base
+branch was last changed or force-pushed still counts (a re-run keeps that time: close and reopen the
+pull request, or push a commit), a thread is unresolved, the review App
+has not approved the head since the base branch was last changed or force-pushed, a dangerous path changed, or there is no `merge:` block. A thread wholly by
+lydite's bot (`--lydite-app`) is left out.
+
+A stacked pull request's changed files include those of the unmerged pull requests below it. Approval,
+checks and threads are only the named pull request's, so rate each lower one on its own.
+
+```yaml
+merge:                         # .agentic-toolkit/manifest.yaml
+  ceiling: low                 # required: low or medium
+  review_app: my-review-app    # required
+  dangerous_paths:             # globs; a plain path covers all below it
+    - deploy/**
+    - .agentic-toolkit/code-review
+    - .agentic-toolkit/lock.yaml
+```
+
+The last two are not among the paths dangerous in every repository (`.github/workflows/**`,
+`.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the `assessment.prompt` file).
+The first decides how later pull requests are reviewed, and the second pins the stacks whose hooks and MCP
+servers are rendered, so list both in a repository that merges on the rating.
+
+The block is read from the tip of the branch the change lands on, never from the pull request. An older
+`agtk` rejects a manifest carrying `merge:`, so add it only once a release carries it, and the same for
+later keys inside it. A glob whose last segment has no `*` or `?` also covers everything below that path. `**` must be a whole path segment (`dir/**/*.sh`). A glob that uses `**` any other way,
+or has brackets, braces, a backslash or a leading `!`, rates every pull request `high`. Fuller reference: `docs/CONSUMER-GUIDE.md`, "Rating a pull request's risk".
 
 ## 4. Gotchas
 

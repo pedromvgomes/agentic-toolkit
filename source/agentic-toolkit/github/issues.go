@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -138,42 +139,44 @@ func (r *ReadClient) ReadIssue(ctx context.Context, number int) (Issue, error) {
 	return payload.issue(), nil
 }
 
-// labelEventsPerPage is REST's own page maximum. An event is an account, a
+// issueEventsPerPage is REST's own page maximum. An event is an account, a
 // label and a time, with no text anybody writes at length.
-const labelEventsPerPage = 100
+const issueEventsPerPage = 100
 
-// ReadLabelEvents reads every labeled and unlabeled event on an issue over
-// REST, oldest first.
+// issueEvent is one event on an issue or pull request as REST reports it.
+type issueEvent struct {
+	ID        int64     `json:"id"`
+	Event     string    `json:"event"`
+	CreatedAt time.Time `json:"created_at"`
+	Actor     *struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"actor"`
+	Label *struct {
+		Name string `json:"name"`
+	} `json:"label"`
+}
+
+// readIssueEvents reads every event on an issue or pull request whose name is
+// one of names over REST, oldest first.
 //
 // The whole list or an error. A list that is short, repeats an event or runs
 // backwards in time would name the wrong event as the latest, so each is
-// refused. A bot's Login carries the "[bot]" suffix here, which the same
-// account's GraphQL login does not.
-func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
+// refused.
+func (r *ReadClient) readIssueEvents(ctx context.Context, number int, names ...string) ([]issueEvent, error) {
 	if number < 1 {
 		return nil, fmt.Errorf("%d is not an issue number", number)
 	}
 	what := fmt.Sprintf("the events on %s#%d", r.t.slug, number)
-	out := []LabelEvent{}
+	var out []issueEvent
 	seen := map[int64]bool{}
 	var latest time.Time
 	for page := 1; ; page++ {
 		if page > maxPages {
-			return nil, fmt.Errorf("%s did not end after %d pages of %d", what, maxPages, labelEventsPerPage)
+			return nil, fmt.Errorf("%s did not end after %d pages of %d", what, maxPages, issueEventsPerPage)
 		}
-		var batch []struct {
-			ID        int64     `json:"id"`
-			Event     string    `json:"event"`
-			CreatedAt time.Time `json:"created_at"`
-			Actor     *struct {
-				Login string `json:"login"`
-				Type  string `json:"type"`
-			} `json:"actor"`
-			Label *struct {
-				Name string `json:"name"`
-			} `json:"label"`
-		}
-		path := fmt.Sprintf("/repos/%s/issues/%d/events?per_page=%d&page=%d", r.t.slug, number, labelEventsPerPage, page)
+		var batch []issueEvent
+		path := fmt.Sprintf("/repos/%s/issues/%d/events?per_page=%d&page=%d", r.t.slug, number, issueEventsPerPage, page)
 		if err := r.t.Call(ctx, http.MethodGet, path, nil, &batch); err != nil {
 			return nil, classifyRead(err)
 		}
@@ -182,26 +185,55 @@ func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEv
 				return nil, fmt.Errorf("%s returned event %d twice or with no id", what, node.ID)
 			}
 			seen[node.ID] = true
-			if node.Event != "labeled" && node.Event != "unlabeled" {
+			if !slices.Contains(names, node.Event) {
 				continue
-			}
-			if node.Label == nil || node.Label.Name == "" {
-				return nil, fmt.Errorf("%s hold a label event naming no label", what)
 			}
 			if node.CreatedAt.IsZero() || node.CreatedAt.Before(latest) {
 				return nil, fmt.Errorf("%s are not in the order they happened", what)
 			}
 			latest = node.CreatedAt
-			event := LabelEvent{Label: node.Label.Name, Added: node.Event == "labeled", CreatedAt: node.CreatedAt}
-			if node.Actor != nil {
-				event.Actor = &Actor{Login: node.Actor.Login, Type: node.Actor.Type}
-			}
-			out = append(out, event)
+			out = append(out, node)
 		}
-		if len(batch) < labelEventsPerPage {
+		if len(batch) < issueEventsPerPage {
 			return out, nil
 		}
 	}
+}
+
+// ReadLabelEvents reads every labeled and unlabeled event on an issue over
+// REST, oldest first: the whole list or an error. A bot's Login carries the
+// "[bot]" suffix here, which the same account's GraphQL login does not.
+func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
+	nodes, err := r.readIssueEvents(ctx, number, "labeled", "unlabeled")
+	if err != nil {
+		return nil, err
+	}
+	out := []LabelEvent{}
+	for _, node := range nodes {
+		if node.Label == nil || node.Label.Name == "" {
+			return nil, fmt.Errorf("the events on %s#%d hold a label event naming no label", r.t.slug, number)
+		}
+		event := LabelEvent{Label: node.Label.Name, Added: node.Event == "labeled", CreatedAt: node.CreatedAt}
+		if node.Actor != nil {
+			event.Actor = &Actor{Login: node.Actor.Login, Type: node.Actor.Type}
+		}
+		out = append(out, event)
+	}
+	return out, nil
+}
+
+// ReadLatestBaseChange reads when the pull request's base branch was last
+// replaced or rewritten, and the zero time when it never was. GitHub names a
+// change of base somebody made base_ref_changed, one it made itself, as when the
+// branch below is merged, automatic_base_change_succeeded, and a force-push of
+// the base branch base_ref_force_pushed. Each changes the diff and keeps the
+// head and its reviews.
+func (r *ReadClient) ReadLatestBaseChange(ctx context.Context, number int) (time.Time, error) {
+	events, err := r.readIssueEvents(ctx, number, "base_ref_changed", "automatic_base_change_succeeded", "base_ref_force_pushed")
+	if err != nil || len(events) == 0 {
+		return time.Time{}, err
+	}
+	return events[len(events)-1].CreatedAt, nil
 }
 
 // Permission is one account's access to a repository.

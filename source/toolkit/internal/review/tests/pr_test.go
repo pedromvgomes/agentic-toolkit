@@ -1,11 +1,14 @@
 package tests
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -16,10 +19,10 @@ import (
 func TestAHeadThatIsNotACommitIDIsRefusedBeforeGitIsRun(t *testing.T) {
 	r := newRepo(t)
 	for _, sha := range []string{"main", "--upload-pack=touch /tmp/x", "HEAD~1", "abc", ""} {
-		if _, err := review.FetchPullRequest(r.dir, 7, sha); err == nil {
+		if _, err := review.FetchPullRequest(context.Background(), r.dir, 7, sha); err == nil {
 			t.Errorf("%q was accepted as a commit id", sha)
 		}
-		if err := review.FetchCommit(r.dir, sha); err == nil {
+		if err := review.FetchCommit(context.Background(), r.dir, sha); err == nil {
 			t.Errorf("%q was accepted as a commit id", sha)
 		}
 	}
@@ -29,7 +32,7 @@ func TestAPullRequestNumberBelowOneIsRefused(t *testing.T) {
 	r := newRepo(t)
 	sha := strings.Repeat("a", 40)
 	for _, n := range []int{0, -1} {
-		if _, err := review.FetchPullRequest(r.dir, n, sha); err == nil {
+		if _, err := review.FetchPullRequest(context.Background(), r.dir, n, sha); err == nil {
 			t.Errorf("%d was accepted as a pull request number", n)
 		}
 	}
@@ -51,7 +54,7 @@ func TestACommitAlreadyPresentIsNotFetched(t *testing.T) {
 	r.git("remote", "add", "origin", filepath.Join(t.TempDir(), "no-such-repository"))
 
 	log := spyOnGit(t)
-	if err := review.FetchCommit(r.dir, sha); err != nil {
+	if err := review.FetchCommit(context.Background(), r.dir, sha); err != nil {
 		t.Fatalf("a commit already in the repository could not be resolved: %v", err)
 	}
 	for _, line := range log() {
@@ -72,7 +75,7 @@ func TestACommitTheRepositoryLacksIsFetched(t *testing.T) {
 
 	absent := strings.Repeat("d", 40)
 	log := spyOnGit(t)
-	err := review.FetchCommit(r.dir, absent)
+	err := review.FetchCommit(context.Background(), r.dir, absent)
 	if err == nil {
 		t.Fatal("a commit the repository does not hold was reported as present")
 	}
@@ -240,4 +243,37 @@ func keys(m map[int]bool) []int {
 		out = append(out, k)
 	}
 	return out
+}
+
+// A child of a killed git holds the output pipes open, and an interrupted read
+// returns without waiting for it.
+func TestACancelledReadDoesNotWaitForGitsChildren(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	shim := "#!/bin/sh\nsleep 20 &\n: >" + started + "\nwait\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o700); err != nil { // #nosec G306 -- an executable shim in a temp dir
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- review.FetchCommit(ctx, dir, strings.Repeat("a", 40)) }()
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want the cancellation", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read still waits for git's child")
+	}
 }

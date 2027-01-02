@@ -124,7 +124,7 @@ func chooseScope(root string, t *pullRequestTarget, reviews []github.SubmittedRe
 	if since == t.pr.HeadSHA {
 		return reviewScope{reason: "the last complete review is of this head"}
 	}
-	if err := review.FetchCommit(root, since); err != nil {
+	if err := review.FetchCommit(context.Background(), root, since); err != nil {
 		return reviewScope{reason: fmt.Sprintf("%s, the last reviewed head, is not in the repository", since)}
 	}
 	if !review.IsAncestor(root, since, t.pr.HeadSHA) {
@@ -166,7 +166,7 @@ func (t *pullRequestTarget) docsBase(root string) (string, error) {
 	if t.landingTip != "" {
 		return t.landingTip, nil
 	}
-	return baseTip(root, t.pr.BaseRef)
+	return baseTip(context.Background(), root, t.pr.BaseRef)
 }
 
 // clientSeam is where the registration and the network come from.
@@ -710,10 +710,10 @@ func resolveToPost(ctx context.Context, root string, number int, flags runFlags,
 // stack lands on. Failing to resolve it is fatal: the branch below is unmerged,
 // and a review that took its rules from there would look like any other.
 func anchorPullRequest(root string, number int, slug gitremote.Slug, pr github.PullRequest) (*pullRequestTarget, error) {
-	if _, err := review.FetchPullRequest(root, number, pr.HeadSHA); err != nil {
+	if _, err := review.FetchPullRequest(context.Background(), root, number, pr.HeadSHA); err != nil {
 		return nil, err
 	}
-	if err := review.FetchCommit(root, pr.BaseSHA); err != nil {
+	if err := review.FetchCommit(context.Background(), root, pr.BaseSHA); err != nil {
 		return nil, err
 	}
 	mergeBase, err := review.MergeBase(root, pr.BaseSHA, pr.HeadSHA)
@@ -732,7 +732,7 @@ func anchorPullRequest(root string, number int, slug gitremote.Slug, pr github.P
 	if pr.StackBaseRef == "" || pr.StackBaseRef == pr.BaseRef {
 		return t, nil
 	}
-	if t.landingTip, err = baseTip(root, pr.StackBaseRef); err != nil {
+	if t.landingTip, err = baseTip(context.Background(), root, pr.StackBaseRef); err != nil {
 		return nil, fmt.Errorf("resolve %s, the branch the stack of pull request %d lands on: %w", pr.StackBaseRef, number, err)
 	}
 	if t.rulesBase, err = review.MergeBase(root, t.landingTip, pr.HeadSHA); err != nil {
@@ -828,15 +828,15 @@ func (t *pullRequestTarget) options(root string, target reviewTarget, flags runF
 // baseTip is the commit branch is at on the remote now, brought into the local
 // repository. The base commit GitHub gives for a pull request is where the
 // branch was at the last push, and stays there while the branch moves on.
-func baseTip(root, branch string) (string, error) {
-	tip, err := reviewgit.Repo{Dir: root}.RemoteHead(gitremote.DefaultRemote, branch)
+func baseTip(ctx context.Context, root, branch string) (string, error) {
+	tip, err := reviewgit.Repo{Dir: root, Context: ctx}.RemoteHead(gitremote.DefaultRemote, branch)
 	if err != nil {
 		return "", fmt.Errorf("read where %s is, for the repository's own rules: %w", branch, err)
 	}
 	if tip == "" {
 		return "", fmt.Errorf("%s has no branch %s to read the repository's own rules from", gitremote.DefaultRemote, branch)
 	}
-	return tip, review.FetchCommit(root, tip)
+	return tip, review.FetchCommit(ctx, root, tip)
 }
 
 // renderEnvelope writes what a review of this pull request would be posted as,

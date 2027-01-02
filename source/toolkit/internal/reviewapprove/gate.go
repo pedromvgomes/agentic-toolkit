@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
@@ -40,6 +41,9 @@ type Inputs struct {
 	Floor review.Severity
 	// Reviews are every review on the pull request, oldest first.
 	Reviews []github.SubmittedReview
+	// BaseChangedAt is when the base branch was last replaced or rewritten, and
+	// zero when it never was.
+	BaseChangedAt time.Time
 	// Threads are every comment thread on it, with the replies on each.
 	Threads []github.AnsweredThread
 	// Owner is what the newest Owner question about each finding came to, by
@@ -57,7 +61,7 @@ type Inputs struct {
 // because one would make each of these a checklist rather than a control, and
 // the person who would type it is the one the gate exists to slow down.
 func Check(in Inputs) []Refusal {
-	marker, found := LastReview(in.Reviews, in.Head)
+	reviewed, found := LastReview(in.Reviews, in.Head)
 	if !found {
 		// Nothing else is knowable. A pull request whose head carries no
 		// review of this installation's has no findings to weigh and no
@@ -69,12 +73,15 @@ func Check(in Inputs) []Refusal {
 		}}
 	}
 
+	marker := reviewed.ReviewMarker
 	var refusals []Refusal
 	if !marker.Complete {
 		refusals = append(refusals, Refusal{
 			Missing: "that review did not reach a verdict, so what it did not find is unknown rather than absent",
 			Remedy:  rerunRemedy(in.Number, marker.Complete),
 		})
+	} else {
+		refusals = append(refusals, outdated(in)...)
 	}
 	refusals = append(refusals, deadlocks(marker)...)
 	refusals = append(refusals, unanswered(in, marker)...)
@@ -83,6 +90,35 @@ func Check(in Inputs) []Refusal {
 	}
 	refusals = append(refusals, unresolved(in.Threads)...)
 	return refusals
+}
+
+// outdated reports a review the approval would rest on that was not submitted
+// after the base branch last changed.
+//
+// Changing or force-pushing the base keeps the head and its reviews and gives
+// the pull request a diff they did not read. Every link of the chain is held to
+// it, because a later review that read on from an earlier one leaves what the
+// new base added to the diff to that earlier one. GitHub's times are whole
+// seconds, so a review in the same second may be the earlier of the two.
+func outdated(in Inputs) []Refusal {
+	if in.BaseChangedAt.IsZero() {
+		return nil
+	}
+	chain, _ := ReviewChain(in.Reviews, in.Head)
+	for _, r := range chain {
+		at, err := time.Parse(time.RFC3339, r.SubmittedAt)
+		if err == nil && at.After(in.BaseChangedAt) {
+			continue
+		}
+		missing := fmt.Sprintf("the review of %s was not submitted after the base branch last changed, at %s, so it may have read another diff",
+			r.Head, in.BaseChangedAt.Format(time.RFC3339))
+		if err != nil {
+			missing = fmt.Sprintf("the review of %s has the unreadable time %q, and the base branch has changed, so it may have read another diff",
+				r.Head, r.SubmittedAt)
+		}
+		return []Refusal{{Missing: missing, Remedy: rerunRemedy(in.Number, true)}}
+	}
+	return nil
 }
 
 // rerunRemedy is the command that reviews this head again.
@@ -99,6 +135,14 @@ func rerunRemedy(number int, complete bool) string {
 		return fmt.Sprintf("agtk code-review run --pr %d --force", number)
 	}
 	return fmt.Sprintf("agtk code-review run --pr %d", number)
+}
+
+// MarkedReview is what a posted review's marker says, and when GitHub says the
+// review was submitted.
+type MarkedReview struct {
+	reviewrun.ReviewMarker
+	// SubmittedAt is as github.SubmittedReview gives it.
+	SubmittedAt string
 }
 
 // LastReview finds the newest review this installation posted against head,
@@ -121,9 +165,9 @@ func rerunRemedy(number int, complete bool) string {
 // checked against the commit as well as GitHub's: a body can be edited after
 // it is posted, and a marker describing another commit is not a review of this
 // one whatever the review is attached to.
-func LastReview(reviews []github.SubmittedReview, head string) (reviewrun.ReviewMarker, bool) {
+func LastReview(reviews []github.SubmittedReview, head string) (MarkedReview, bool) {
 	var (
-		found  reviewrun.ReviewMarker
+		found  MarkedReview
 		anyYet bool
 	)
 	for _, r := range reviews {
@@ -134,7 +178,7 @@ func LastReview(reviews []github.SubmittedReview, head string) (reviewrun.Review
 		if !ok || marker.Head != head {
 			continue
 		}
-		found, anyYet = marker, true
+		found, anyYet = MarkedReview{marker, r.SubmittedAt}, true
 	}
 	return found, anyYet
 }
@@ -177,12 +221,12 @@ func LastCompleteReview(reviews []github.SubmittedReview) (reviewrun.ReviewMarke
 //
 // The chain is returned newest first, the review of head included. It is
 // intact only when it ends at a review with no Since.
-func ReviewChain(reviews []github.SubmittedReview, head string) ([]reviewrun.ReviewMarker, bool) {
+func ReviewChain(reviews []github.SubmittedReview, head string) ([]MarkedReview, bool) {
 	marker, found := LastReview(reviews, head)
 	if !found {
 		return nil, false
 	}
-	chain := []reviewrun.ReviewMarker{marker}
+	chain := []MarkedReview{marker}
 	seen := map[string]bool{head: true}
 	for marker.Since != "" {
 		// A cycle cannot come from agtk, whose Since is always an ancestor of

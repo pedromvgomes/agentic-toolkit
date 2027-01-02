@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
+	"go.pedromvgomes.dev/agentic-toolkit/backlog"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 )
@@ -25,7 +26,7 @@ const DefaultContext = ".agentic-toolkit/repo.md"
 
 // EntryManifest is the deserialised entry manifest (.agentic-toolkit/manifest.yaml).
 // Its category fields mean "scan root/<category>/ by convention"; its
-// `root:`, `context:`, `memory:` and `platforms:` fields are native to the
+// `root:`, `context:`, `memory:`, `platforms:` and `merge:` fields are native to the
 // entry manifest alone and do not exist on Stack, which composes shared
 // content pulled in via `extends:` rather than a consumer's own content and
 // local scanning root.
@@ -41,6 +42,8 @@ type EntryManifest struct {
 	Memory *MemoryConfig `yaml:"memory,omitempty" agtkdoc:"Repo-resident memory store settings. The store's location is a fact about the consumer repo, not about a shareable stack."`
 
 	Bump *BumpConfig `yaml:"bump,omitempty" agtkdoc:"Dependency-bump settings of this repo."`
+
+	Merge *MergeConfig `yaml:"merge,omitempty" agtkdoc:"Settings for merging this repo's pull requests. A repository without this block is not merged by agtk."`
 }
 
 // DefaultBumpCooldownDays is the value of bump.cooldown_days when the entry
@@ -58,6 +61,73 @@ type BumpConfig struct {
 	CooldownDays *int `yaml:"cooldown_days,omitempty" agtkdoc:"Minimum age in days a tag must have before a bump to it is accepted. Defaults to 7; 0 disables the cooldown; a negative value is refused. The age is the later of the commit's date and the annotated tag's date, and whoever made the commit or tag sets those dates, not the push, so any tag, annotated ones included, can pass."`
 
 	Catalog string `yaml:"catalog,omitempty" agtkdoc:"Directory of this repo, relative to the repo root, that holds the catalog the bump scan reads. It must stay inside the repo: an absolute path or one that climbs out with .. is refused."`
+}
+
+// MergeConfig is the entry manifest's `merge:` block (ADR 0080).
+type MergeConfig struct {
+	Ceiling        string           `yaml:"ceiling"                   agtkdoc:"required;Highest risk level at which a pull request is merged: low or medium."`
+	ReviewApp      string           `yaml:"review_app"                agtkdoc:"required;Slug of the GitHub App whose approval of the head a merge needs."`
+	DangerousPaths []string         `yaml:"dangerous_paths,omitempty" agtkdoc:"Paths of this repo whose change forces a high rating, beside the ones that are dangerous in every repository."`
+	Assessment     *MergeAssessment `yaml:"assessment,omitempty"      agtkdoc:"The model run that may raise a pull request's rating."`
+}
+
+// MergeAssessment is the `merge.assessment:` block.
+type MergeAssessment struct {
+	Provider string `yaml:"provider,omitempty" agtkdoc:"Coding-agent CLI that rates the pull request."`
+	Model    string `yaml:"model,omitempty"    agtkdoc:"Model the provider runs."`
+	Prompt   string `yaml:"prompt,omitempty"   agtkdoc:"Prompt file, relative to .agentic-toolkit/."`
+}
+
+func (c *MergeConfig) validate(filePath string) error {
+	switch c.Ceiling {
+	case "low", "medium":
+	case "":
+		return newErr(filePath, ErrMissingRequired, "merge.ceiling is required: low or medium")
+	default:
+		return newErr(filePath, ErrInvalidEntry, "merge.ceiling must be low or medium, got %q", c.Ceiling)
+	}
+	if c.ReviewApp == "" {
+		return newErr(filePath, ErrMissingRequired, "merge.review_app is required")
+	}
+	if err := backlog.CheckAppSlug(c.ReviewApp); err != nil {
+		return newErr(filePath, ErrInvalidEntry, "merge.review_app: %v", err)
+	}
+	return nil
+}
+
+// ParseMergeBytes reads only the `merge:` block of an entry manifest. Unknown
+// keys elsewhere in the document are ignored, so a manifest written for another
+// version of agtk still yields its merge settings; the block itself is decoded
+// as strictly as ParseEntryManifestBytes decodes it. A document with no block,
+// or a null one, returns nil and no error. filePath is only used in error
+// messages, and an error inside the block carries no line or column.
+func ParseMergeBytes(filePath string, raw []byte) (*MergeConfig, error) {
+	var outer struct {
+		Merge yaml.RawMessage `yaml:"merge"`
+	}
+	if err := yaml.Unmarshal(raw, &outer); err != nil {
+		line, col := extractYAMLPos(err)
+		return nil, &ParseError{
+			Path: filePath, Line: line, Column: col, Kind: ErrYAMLSyntax,
+			Message: cleanYAMLMessage(err), Wrapped: err,
+		}
+	}
+	if len(outer.Merge) == 0 {
+		return nil, nil
+	}
+
+	var c MergeConfig
+	if err := yaml.UnmarshalWithOptions(outer.Merge, &c, yaml.Strict()); err != nil {
+		return nil, &ParseError{
+			Path: filePath, Kind: classifyYAMLError(err),
+			Message: "merge: " + strings.TrimSpace(yamlPosRE.ReplaceAllString(cleanYAMLMessage(err), "")),
+			Wrapped: err,
+		}
+	}
+	if err := c.validate(filePath); err != nil {
+		return nil, err
+	}
+	return &c, nil
 }
 
 // BumpCooldownDays returns the configured cooldown in days, or
@@ -181,6 +251,12 @@ func ParseEntryManifestBytes(filePath string, raw []byte) (*EntryManifest, error
 	if m.Bump != nil && m.Bump.Catalog != "" && (strings.Contains(m.Bump.Catalog, `\`) || !fs.ValidPath(m.Bump.Catalog) || m.Bump.Catalog == ".") {
 		return nil, newErr(filePath, ErrInvalidEntry,
 			"bump.catalog must be a forward-slash relative path inside the repo, got %q", m.Bump.Catalog)
+	}
+
+	if m.Merge != nil {
+		if err := m.Merge.validate(filePath); err != nil {
+			return nil, err
+		}
 	}
 
 	return &m, nil

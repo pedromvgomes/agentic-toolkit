@@ -528,12 +528,13 @@ func detectLegacyConfig(filePath string, raw []byte) error {
 
 var legacyTopLevelKeys = []string{"source", "presets", "externals", "definitions"}
 
-// detectRepoOnlyFields returns a friendly error if a stack sets `platforms:`
-// or `memory:` at the top level. Both are repo properties — where to render
-// and where the memory store lives — and belong only on the entry manifest
-// (.agentic-toolkit/manifest.yaml), never on a shareable stack. Runs before strict
-// decode, alongside detectLegacyConfig, so the error names the field instead
-// of surfacing as a generic unknown-field failure.
+// detectRepoOnlyFields returns a friendly error if a stack sets `platforms:`,
+// `memory:` or `merge:` at the top level. Each is a repo property — where to
+// render, where the memory store lives and what may be merged — and belongs
+// only on the entry manifest (.agentic-toolkit/manifest.yaml), never on a
+// shareable stack. Runs before strict decode, alongside detectLegacyConfig, so
+// the error names the field instead of surfacing as a generic unknown-field
+// failure.
 func detectRepoOnlyFields(filePath string, raw []byte) error {
 	for _, key := range repoOnlyTopLevelKeys {
 		if topLevelKeyRE(key).Match(raw) {
@@ -544,7 +545,7 @@ func detectRepoOnlyFields(filePath string, raw []byte) error {
 	return nil
 }
 
-var repoOnlyTopLevelKeys = []string{"platforms", "memory"}
+var repoOnlyTopLevelKeys = []string{"platforms", "memory", "merge"}
 
 // topLevelKeyRE returns a regex matching `<key>:` at column zero of any
 // line, ignoring lines inside YAML block scalars is not perfect — but the

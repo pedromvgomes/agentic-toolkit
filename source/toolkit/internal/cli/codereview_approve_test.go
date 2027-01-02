@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -51,6 +53,9 @@ func (d *approvalDoer) Do(req *http.Request) (*http.Response, error) {
 		d.posted = string(raw)
 		return &http.Response{StatusCode: 200, Header: http.Header{},
 			Body: io.NopCloser(strings.NewReader(`{"id": 1, "html_url": "https://github.test/r/1", "state": "APPROVED"}`))}, nil
+	}
+	if req.URL.Path == "/repos/acme/widgets/issues/7/events" {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`[]`))}, nil
 	}
 	return d.rest.Do(req)
 }
@@ -172,6 +177,36 @@ func TestApprovingAReviewedHeadPostsOneApprovalBoundToIt(t *testing.T) {
 	// approval counts — ADR 0009.
 	if !strings.Contains(out, "while the App can push") {
 		t.Errorf("a successful post is presented as an approval that counts:\n%s", out)
+	}
+}
+
+// The command approval names for a review older than a change of base posts a
+// review approval accepts, though the head already carries a complete one.
+func TestAForcedReviewAfterABaseChangeIsOneApprovalAccepts(t *testing.T) {
+	t.Parallel()
+	l := newLocalPhase(t)
+	posts := &capturingDoer{next: postingDoer(l.base, l.headSHA, reviewedBy(l.headSHA, true))}
+	result := reviewFor(true)
+	result.Threads = reviewrun.ThreadsRead(nil)
+	if _, _, err := reviewWith(t, l.work, reviewTarget{pr: 7}, runFlags{force: true}, clientSeam{dir: registration(t), doer: posts},
+		&cannedEngine{review: result}); err != nil || len(posts.bodies) != 1 {
+		t.Fatalf("the forced run posted %d reviews: %v", len(posts.bodies), err)
+	}
+	var again struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(posts.bodies[0]), &again); err != nil {
+		t.Fatal(err)
+	}
+	in := reviewapprove.Inputs{Number: 7, Head: l.headSHA, Floor: review.SeverityAmber,
+		BaseChangedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Reviews:       []github.SubmittedReview{{ByViewer: true, CommitSHA: l.headSHA, Body: markerFor(l.headSHA, true), SubmittedAt: "2026-01-01T00:00:00Z"}}}
+	if got := reviewapprove.Check(in); len(got) != 1 || !strings.Contains(got[0].Remedy, "--force") {
+		t.Errorf("a review from before the base changed is refused with %+v, want --force as the one remedy", got)
+	}
+	in.Reviews = append(in.Reviews, github.SubmittedReview{ByViewer: true, CommitSHA: l.headSHA, Body: again.Body, SubmittedAt: "2026-01-03T00:00:00Z"})
+	if got := reviewapprove.Check(in); len(got) != 0 {
+		t.Errorf("the forced review is refused with %+v", got)
 	}
 }
 

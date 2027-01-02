@@ -37,7 +37,7 @@ A stack layers other stacks (`extends:`) and lists its own definitions by name p
 
 **Path:** `.agentic-toolkit/manifest.yaml`, or another file named by `--config`/`--stack`. Every path it names is relative to the repo root, the directory holding `.agentic-toolkit/`; a manifest `--config` names outside any `.agentic-toolkit/` directory resolves its paths from its own directory.
 
-The entry manifest is its own type, not a Stack (see ADR 0016). Its category fields mean "scan `root/<category>/` by convention"; `root:`, `context:`, `memory:` and `platforms:` are native to the entry manifest alone and do not exist on a Stack reached through `extends:` or `stacks:`. Composing shared content into an entry manifest uses `stacks:`, distinct from a Stack's own `extends:`.
+The entry manifest is its own type, not a Stack (see ADR 0016). Its category fields mean "scan `root/<category>/` by convention"; `root:`, `context:`, `memory:`, `platforms:` and `merge:` are native to the entry manifest alone and do not exist on a Stack reached through `extends:` or `stacks:`. Composing shared content into an entry manifest uses `stacks:`, distinct from a Stack's own `extends:`.
 
 ### Fields
 
@@ -50,6 +50,7 @@ The entry manifest is its own type, not a Stack (see ADR 0016). Its category fie
 | `platforms` | `[]Platform` | no | Rendering targets. Omit to render Claude Code only — today's behavior, unchanged. List additional platforms (e.g. codex) to also render their on-disk layout from the same definitions; each named platform must have a render adapter. |
 | `memory` | `MemoryConfig` | no | Repo-resident memory store settings. The store's location is a fact about the consumer repo, not about a shareable stack. |
 | `bump` | `BumpConfig` | no | Dependency-bump settings of this repo. |
+| `merge` | `MergeConfig` | no | Settings for merging this repo's pull requests. A repository without this block is not merged by agtk. |
 
 ### `memory`
 
@@ -59,6 +60,25 @@ Settings for the repo-resident memory store (`agtk memory ...`): where the store
 |-------|------|----------|-------------|
 | `root` | `string` | no | Store location, relative to the repo root (the directory holding .agentic-toolkit/). Defaults to ".agentic-toolkit/memory". |
 | `agent` | `string` | no | Coding-agent CLI that 'agtk memory curate' drives, e.g. "claudecode" or "codex". No default: curation is the one operation that spends money, so the repo names its provider or curation does not run. |
+
+### `merge`
+
+The repository's limit on merging pull requests (ADR 0080). An unknown key inside the block is a parse error, and a stack cannot carry it.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `ceiling` | `string` | **yes** | Highest risk level at which a pull request is merged: low or medium. |
+| `review_app` | `string` | **yes** | Slug of the GitHub App whose approval of the head a merge needs. |
+| `dangerous_paths` | `[]string` | no | Paths of this repo whose change forces a high rating, beside the ones that are dangerous in every repository. |
+| `assessment` | `MergeAssessment` | no | The model run that may raise a pull request's rating. |
+
+`assessment` takes:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `provider` | `string` | no | Coding-agent CLI that rates the pull request. |
+| `model` | `string` | no | Model the provider runs. |
+| `prompt` | `string` | no | Prompt file, relative to .agentic-toolkit/. |
 
 ### Per-entry resolution
 

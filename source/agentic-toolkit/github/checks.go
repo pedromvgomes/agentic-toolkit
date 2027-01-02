@@ -42,6 +42,10 @@ type WorkflowRun struct {
 	WorkflowID int64
 	Path       string
 	Event      string
+	// HeadBranch is the branch the run is for, and HeadRepo the full name of
+	// the repository holding it. Each is empty when GitHub reports none.
+	HeadBranch string
+	HeadRepo   string
 	// CheckSuiteID is the check suite holding the run's check runs.
 	CheckSuiteID int64
 	// RunAttempt counts the attempts of this run, from 1; a re-run attempt
@@ -228,11 +232,15 @@ func (r *ReadClient) ReadWorkflowRuns(ctx context.Context, sha string) ([]Workfl
 		var payload struct {
 			TotalCount   *int `json:"total_count"`
 			WorkflowRuns []struct {
-				ID           int64     `json:"id"`
-				Name         string    `json:"name"`
-				WorkflowID   int64     `json:"workflow_id"`
-				Path         string    `json:"path"`
-				Event        string    `json:"event"`
+				ID         int64  `json:"id"`
+				Name       string `json:"name"`
+				WorkflowID int64  `json:"workflow_id"`
+				Path       string `json:"path"`
+				Event      string `json:"event"`
+				HeadBranch string `json:"head_branch"`
+				HeadRepo   struct {
+					FullName string `json:"full_name"`
+				} `json:"head_repository"`
 				CheckSuiteID int64     `json:"check_suite_id"`
 				RunAttempt   int       `json:"run_attempt"`
 				Status       string    `json:"status"`
@@ -265,6 +273,8 @@ func (r *ReadClient) ReadWorkflowRuns(ctx context.Context, sha string) ([]Workfl
 				WorkflowID:   run.WorkflowID,
 				Path:         run.Path,
 				Event:        run.Event,
+				HeadBranch:   run.HeadBranch,
+				HeadRepo:     run.HeadRepo.FullName,
 				CheckSuiteID: run.CheckSuiteID,
 				RunAttempt:   run.RunAttempt,
 				Status:       run.Status,

@@ -1,6 +1,7 @@
 package review
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -17,7 +18,7 @@ import (
 // commit the review is posted against has to be the one the API reported: a
 // fetch by name would follow a force-push between the two calls and review a
 // commit the review then claims is a different one.
-func FetchPullRequest(dir string, number int, headSHA string) (string, error) {
+func FetchPullRequest(ctx context.Context, dir string, number int, headSHA string) (string, error) {
 	if number < 1 {
 		return "", fmt.Errorf("%d is not a pull request number", number)
 	}
@@ -28,10 +29,10 @@ func FetchPullRequest(dir string, number int, headSHA string) (string, error) {
 	// refuses `uploadpack.allowReachableSHA1InWant` cannot be asked for a
 	// commit by name, and every GitHub pull request has this ref.
 	spec := fmt.Sprintf("refs/pull/%d/head", number)
-	if _, err := git(dir, "fetch", "--quiet", "--no-tags", gitremote.DefaultRemote, spec); err != nil {
+	if _, err := gitWithin(ctx, dir, "fetch", "--quiet", "--no-tags", gitremote.DefaultRemote, spec); err != nil {
 		return "", fmt.Errorf("fetch pull request %d: %w", number, err)
 	}
-	out, err := git(dir, "rev-parse", "--verify", "--quiet", headSHA+"^{commit}")
+	out, err := gitWithin(ctx, dir, "rev-parse", "--verify", "--quiet", headSHA+"^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("pull request %d's head %s is not in the repository after fetching %s: %w",
 			number, headSHA, spec, err)
@@ -41,14 +42,14 @@ func FetchPullRequest(dir string, number int, headSHA string) (string, error) {
 
 // FetchCommit brings one commit into the local repository, for a base the
 // pull request names that the checkout has never seen.
-func FetchCommit(dir, sha string) error {
+func FetchCommit(ctx context.Context, dir, sha string) error {
 	if !isCommitID(sha) {
 		return fmt.Errorf("%q is not a commit id", sha)
 	}
-	if _, err := git(dir, "rev-parse", "--verify", "--quiet", sha+"^{commit}"); err == nil {
+	if _, err := gitWithin(ctx, dir, "rev-parse", "--verify", "--quiet", sha+"^{commit}"); err == nil {
 		return nil
 	}
-	if _, err := git(dir, "fetch", "--quiet", "--no-tags", gitremote.DefaultRemote, sha); err != nil {
+	if _, err := gitWithin(ctx, dir, "fetch", "--quiet", "--no-tags", gitremote.DefaultRemote, sha); err != nil {
 		return fmt.Errorf("fetch %s: %w", sha, err)
 	}
 	return nil

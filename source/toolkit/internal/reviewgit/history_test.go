@@ -49,3 +49,21 @@ func TestACommitNobodyHoldsIsToldFromAFailedRead(t *testing.T) {
 		t.Errorf("CommitOf outside a repository = %q, %v; want an error", got, err)
 	}
 }
+
+// A path the commit's tree does not hold is not found, and a tree that cannot be
+// read finds nothing either, with an error.
+func TestABlobThatIsNotThereIsNotFound(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "--quiet")
+	gitIn(t, dir, "config", "user.email", "t@example.com")
+	gitIn(t, dir, "config", "user.name", "t")
+	gitIn(t, dir, "commit", "--quiet", "--allow-empty", "-m", "c")
+	r := Repo{Dir: dir}
+
+	if content, found, err := r.Blob("HEAD", "absent"); found || content != nil || err != nil {
+		t.Errorf("Blob of an absent path = %q, %v, %v; want not found", content, found, err)
+	}
+	if content, found, err := r.Blob(strings.Repeat("1", 40), "absent"); found || content != nil || err == nil {
+		t.Errorf("Blob at a commit nobody holds = %q, %v, %v; want an error", content, found, err)
+	}
+}

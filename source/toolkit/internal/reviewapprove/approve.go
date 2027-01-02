@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 
@@ -24,12 +25,13 @@ const eventApprove = "APPROVE"
 //
 // An interface rather than the client, because the decision this package makes
 // is worth exercising against a pull request nobody has to create, and because
-// naming the four calls says exactly how much of GitHub approval touches:
-// three reads and one write.
+// naming the calls says exactly how much of GitHub approval touches: reads and
+// one write.
 type GitHub interface {
 	ReadSubmittedReviews(ctx context.Context, number int) ([]github.SubmittedReview, error)
 	ReadAnsweredThreads(ctx context.Context, number int) ([]github.AnsweredThread, error)
 	ReadPermission(ctx context.Context, login string) (github.Permission, error)
+	ReadLatestBaseChange(ctx context.Context, number int) (time.Time, error)
 	CreateReview(ctx context.Context, number int, payload githubapp.ReviewPayload) (githubapp.PostedReview, error)
 }
 
@@ -78,13 +80,21 @@ func Approve(ctx context.Context, gh GitHub, opts Options) (Outcome, error) {
 		return Outcome{}, fmt.Errorf("read the comment threads on pull request %d: %w", opts.Number, err)
 	}
 
+	owner := readOwnerAnswers(ctx, threads, gh)
+	// Read last, so a change of base made during the other reads is seen.
+	baseChangedAt, err := gh.ReadLatestBaseChange(ctx, opts.Number)
+	if err != nil {
+		return Outcome{}, fmt.Errorf("read when the base branch of pull request %d last changed: %w", opts.Number, err)
+	}
+
 	refusals := Check(Inputs{
-		Number:  opts.Number,
-		Head:    opts.Head,
-		Floor:   opts.Floor,
-		Reviews: reviews,
-		Threads: threads,
-		Owner:   readOwnerAnswers(ctx, threads, gh),
+		Number:        opts.Number,
+		Head:          opts.Head,
+		Floor:         opts.Floor,
+		Reviews:       reviews,
+		BaseChangedAt: baseChangedAt,
+		Threads:       threads,
+		Owner:         owner,
 	})
 	if len(refusals) > 0 {
 		return Outcome{Refusals: refusals}, nil
@@ -110,7 +120,7 @@ func Approve(ctx context.Context, gh GitHub, opts Options) (Outcome, error) {
 func body(opts Options) string {
 	var b strings.Builder
 	b.WriteString("## Approved by `agtk`\n\n")
-	fmt.Fprintf(&b, "`%s` carries a review by this installation that reached a verdict. ", opts.Head)
+	fmt.Fprintf(&b, "`%s` carries a review by this installation that reached a verdict, submitted after any change of the base branch. ", opts.Head)
 	fmt.Fprintf(&b, "Every finding it reports at or above %s is marked a false positive on its thread by an "+
 		"account that can push, or was deferred or cleared by its owner in answer to a question. Where that review read only what changed since an earlier one, every finding "+
 		"the earlier reviews made is marked a false positive, decided the same way by its owner, or answered by an account that can push and resolved. "+

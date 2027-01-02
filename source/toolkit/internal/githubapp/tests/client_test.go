@@ -345,3 +345,13 @@ func TestTheAppsClientKnowsWhatItWrote(t *testing.T) {
 	}
 	net.done()
 }
+
+func TestTheAppsClientReadsTheLatestBaseChange(t *testing.T) {
+	c, net := client(t, append(auth(far()), exchange{method: http.MethodGet, path: "/repos/acme/widgets/issues/7/events", status: 200,
+		body: `[{"id":1,"event":"base_ref_changed","created_at":"2026-01-02T03:04:05Z"}]`})...)
+	got, err := c.ReadLatestBaseChange(context.Background(), 7)
+	if want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC); err != nil || !got.Equal(want) {
+		t.Errorf("got %v, %v, want %v", got, err, want)
+	}
+	net.done()
+}

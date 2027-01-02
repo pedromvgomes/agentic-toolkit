@@ -99,7 +99,8 @@ type AnsweredThread struct {
 // replies.
 //
 // Its own query rather than more fields on the one a review run makes. That
-// one asks for a single comment per thread and is read under a size cap; a
+// one reads one comment's text per thread, beside the authors' logins without
+// their text, and is read under a size cap; a
 // pull request argued over for a week carries more comment text than the
 // change, and enlarging every run's read to serve a command nobody has typed
 // is how a review starts failing on a busy pull request.
@@ -370,7 +371,7 @@ var submittedReviewsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$num
     pullRequest(number:$number){
       reviews(first:%d,after:$cursor){
         pageInfo{hasNextPage endCursor}
-        nodes{body commit{oid} viewerDidAuthor}
+        nodes{body commit{oid} viewerDidAuthor state submittedAt author{login __typename}}
       }
     }
   }
@@ -394,6 +395,18 @@ type SubmittedReview struct {
 	// ever believed from the account that writes it: anyone who can review a
 	// pull request can type the characters that open one.
 	ByViewer bool
+	// Author is the login of whoever wrote the review, in either form
+	// ThreadReply.Author describes, and empty when that account has been
+	// deleted. Bot reports that it is an App's account rather than a user's.
+	Author string
+	Bot    bool
+	// State is APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING, as
+	// GitHub gives it now: dismissing a review replaces the state it was
+	// submitted with.
+	State string
+	// SubmittedAt is when the review was submitted, in RFC 3339 UTC as GitHub
+	// gives it, and empty for a PENDING one.
+	SubmittedAt string
 }
 
 // SubmittedReviewsAsViewer reads every review on a pull request, in the order they
@@ -446,7 +459,13 @@ func (t *Transport) readSubmittedReviewsGraphQL(ctx context.Context, owner, repo
 							Commit *struct {
 								OID string `json:"oid"`
 							} `json:"commit"`
-							ViewerDidAuthor bool `json:"viewerDidAuthor"`
+							ViewerDidAuthor bool   `json:"viewerDidAuthor"`
+							State           string `json:"state"`
+							SubmittedAt     string `json:"submittedAt"`
+							Author          struct {
+								Login string `json:"login"`
+								Type  string `json:"__typename"`
+							} `json:"author"`
 						} `json:"nodes"`
 					} `json:"reviews"`
 				} `json:"pullRequest"`
@@ -464,7 +483,14 @@ func (t *Transport) readSubmittedReviewsGraphQL(ctx context.Context, owner, repo
 		}
 		reviews := answer.Repository.PullRequest.Reviews
 		for _, node := range reviews.Nodes {
-			review := SubmittedReview{Body: node.Body, ByViewer: node.ViewerDidAuthor}
+			review := SubmittedReview{
+				Body:        node.Body,
+				ByViewer:    node.ViewerDidAuthor,
+				Author:      node.Author.Login,
+				Bot:         node.Author.Type == accountBot,
+				State:       node.State,
+				SubmittedAt: node.SubmittedAt,
+			}
 			if node.Commit != nil {
 				review.CommitSHA = node.Commit.OID
 			}
@@ -495,10 +521,13 @@ func (t *Transport) readSubmittedReviewsREST(ctx context.Context, login func(con
 				t.slug, number, maxPages, reviewsPerPage)
 		}
 		var batch []struct {
-			Body     string `json:"body"`
-			CommitID string `json:"commit_id"`
-			User     struct {
+			Body        string `json:"body"`
+			CommitID    string `json:"commit_id"`
+			State       string `json:"state"`
+			SubmittedAt string `json:"submitted_at"`
+			User        struct {
 				Login string `json:"login"`
+				Type  string `json:"type"`
 			} `json:"user"`
 		}
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews?per_page=%d&page=%d", owner, repo, number, reviewsPerPage, page)
@@ -507,9 +536,13 @@ func (t *Transport) readSubmittedReviewsREST(ctx context.Context, login func(con
 		}
 		for _, node := range batch {
 			out = append(out, SubmittedReview{
-				CommitSHA: node.CommitID,
-				Body:      node.Body,
-				ByViewer:  viewer != "" && node.User.Login == viewer,
+				CommitSHA:   node.CommitID,
+				Body:        node.Body,
+				ByViewer:    viewer != "" && node.User.Login == viewer,
+				Author:      node.User.Login,
+				Bot:         node.User.Type == accountBot,
+				State:       node.State,
+				SubmittedAt: node.SubmittedAt,
 			})
 		}
 		if len(batch) < reviewsPerPage {
