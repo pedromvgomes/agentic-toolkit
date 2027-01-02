@@ -19,6 +19,8 @@ const assessManifest = "merge:\n  ceiling: low\n  review_app: reviewer\n  danger
 // app/start.sh and deletes nothing else, and what GitHub answers about it.
 type assessPR struct {
 	work, base, head string
+	// remote is the bare repository origin's URL resolves to.
+	remote string
 	// reviewer is the account that approved the head, as the reviews API names it.
 	reviewer, reviewerType string
 	// fail is the path GitHub answers 500 for.
@@ -66,7 +68,7 @@ func newAssessPR(t *testing.T, manifest, moved, to string) *assessPR {
 	// A reader's configuration that folds a rename into its new name.
 	runGit(t, work, "config", "diff.renames", "true")
 
-	return &assessPR{work: work, base: base, head: head, reviewer: "reviewer[bot]", reviewerType: "Bot", state: "open"}
+	return &assessPR{work: work, remote: remote, base: base, head: head, reviewer: "reviewer[bot]", reviewerType: "Bot", state: "open"}
 }
 
 func (g *assessPR) handle(r *http.Request) (int, string) {
@@ -181,6 +183,27 @@ func TestPRAssessDoesNotTakeAUserHoldingTheAppsSlugForTheReviewApp(t *testing.T)
 	got := pr.rating(t)
 	if got.Level != "high" || len(got.Reasons) != 1 || got.Reasons[0].Rule != "approval" {
 		t.Errorf("level %s, reasons %q, want high for want of an approval", got.Level, got.rules())
+	}
+}
+
+// A depth-1 clone holds the base and not the older commit the branch left it at.
+func TestPRAssessCompletesAShallowClonesHistory(t *testing.T) {
+	pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	runGit(t, pr.work, "checkout", "main")
+	writeIn(t, pr.work, "deploy/run.sh", "later\n")
+	runGit(t, pr.work, "add", "-A")
+	runGit(t, pr.work, "commit", "-m", "main moves on")
+	pr.base = revParse(t, pr.work, "HEAD")
+	runGit(t, pr.work, "push", "origin", "main")
+
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	runGit(t, pr.work, "clone", "--depth", "1", "--branch", "main", "file://"+pr.remote, shallow)
+	runGit(t, shallow, "remote", "set-url", "origin", "https://github.com/o/r.git")
+	runGit(t, shallow, "config", "url."+pr.remote+".insteadOf", "https://github.com/o/r.git")
+	pr.work = shallow
+
+	if got := pr.rating(t); got.Level != "low" {
+		t.Errorf("level %s, reasons %q, want low", got.Level, got.rules())
 	}
 }
 

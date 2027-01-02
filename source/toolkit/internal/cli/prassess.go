@@ -171,9 +171,14 @@ func pullRequestFiles(root string, number int, base, head string) ([]string, err
 	if err := review.FetchCommit(root, base); err != nil {
 		return nil, err
 	}
+	repo := reviewgit.Repo{Dir: root}
+	// A shallow clone lacks the history the merge base is found in.
+	if err := repo.CompleteHistory(gitremote.DefaultRemote); err != nil {
+		return nil, err
+	}
 	mergeBase, err := review.MergeBase(root, base, head)
 	if err != nil {
 		return nil, fmt.Errorf("find where pull request %d left its base: %w", number, err)
 	}
-	return reviewgit.Repo{Dir: root}.ChangedBetween(mergeBase, head)
+	return repo.ChangedBetween(mergeBase, head)
 }
