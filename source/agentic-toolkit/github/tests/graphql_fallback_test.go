@@ -116,6 +116,40 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 	}
 }
 
+// The substitute route names every comment of a thread, so one by another
+// account between two of the root author's is seen, and an id on no comment
+// vouches for nobody.
+func TestAThreadReadOverTheSubstituteRouteSaysWhetherOneAccountWroteItAll(t *testing.T) {
+	c, net := client(t, blockedByProxy(),
+		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[` +
+			`{"path":"alone.go","comment_ids":[1,2]},{"path":"between.go","comment_ids":[3,4,5]},` +
+			`{"path":"unknown.go","comment_ids":[6,99,7]},{"path":"deleted.go","comment_ids":[8]},` +
+			`{"path":"type.go","comment_ids":[9,10,11]}]`},
+		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: prComments(
+			prComment(1, "x", "lydite[bot]", ""), prComment(2, "x", "lydite[bot]", ""),
+			prComment(3, "x", "lydite[bot]", ""), prComment(4, "x", "alice", ""), prComment(5, "x", "lydite[bot]", ""),
+			prComment(6, "x", "lydite[bot]", ""), prComment(7, "x", "lydite[bot]", ""),
+			`{"id":8,"body":"x","user":null}`,
+			`{"id":9,"body":"x","user":{"login":"lydite","type":"Bot"}}`,
+			`{"id":10,"body":"x","user":{"login":"lydite","type":"User"}}`,
+			`{"id":11,"body":"x","user":{"login":"lydite","type":"Bot"}}`,
+		)})
+
+	threads, err := c.ReadReviewThreads(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net.done()
+	if len(threads) != 5 {
+		t.Fatalf("read %d threads, want 5: %+v", len(threads), threads)
+	}
+	for _, thread := range threads {
+		if want := thread.Path == "alone.go"; thread.SoleAuthor != want {
+			t.Errorf("%s: SoleAuthor = %v, want %v", thread.Path, thread.SoleAuthor, want)
+		}
+	}
+}
+
 // A ReadClient's viewer is whoever owns its token, never the App, so a
 // thread read over the substitute route must clear ByViewer exactly as one
 // read over GraphQL does — and without resolving an App login it has no use

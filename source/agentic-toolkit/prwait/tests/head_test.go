@@ -101,6 +101,10 @@ func TestAReadingCountsEveryUnresolvedThreadButLyditesOwn(t *testing.T) {
 	replied.Path, replied.LastAuthor = "replied.go", "alice"
 	other := mutantThread("other[bot]")
 	other.Path = "other.go"
+	between := mutantThread("lydite[bot]")
+	between.Path = "between.go"
+	lydites := mutantThread("lydite[bot]")
+	lydites.SoleAuthor, userNamedLydite.SoleAuthor, other.SoleAuthor = true, true, true
 	reader := func() *fakeReader {
 		return &fakeReader{states: []state{{
 			pr:   open(headA),
@@ -111,14 +115,14 @@ func TestAReadingCountsEveryUnresolvedThreadButLyditesOwn(t *testing.T) {
 				{Path: "review-app.go", RootAuthor: "reviewer", RootBot: true, LastAuthor: "reviewer", LastBot: true},
 				{Path: "deleted.go"},
 				{Path: "resolved.go", Resolved: true},
-				mutantThread("lydite[bot]"), userNamedLydite, replied, other,
+				lydites, userNamedLydite, replied, other, between,
 			},
 		}}}
 	}
 	always := []string{"answered.go", "outdated.go", "review-app.go", "deleted.go"}
 	for app, more := range map[string][]string{
-		"":      {"user.go", "replied.go", "other.go"},
-		"other": {"calc.go", "user.go", "replied.go"},
+		"":      {"user.go", "replied.go", "other.go", "between.go"},
+		"other": {"calc.go", "user.go", "replied.go", "between.go"},
 	} {
 		got, err := prwait.ReadHead(context.Background(), reader(), 7, app)
 		if err != nil {

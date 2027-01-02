@@ -538,7 +538,7 @@ func (s *State) take(poll polled, now time.Time, opts Options) Verdict {
 	s.Failures = 0
 	s.Result.Err = nil
 	lyditeApp := cmp.Or(opts.LyditeApp, DefaultLyditeApp)
-	j := judge(poll, s.Result.Viewer, lyditeApp, opts)
+	j := judge(poll, s.Result.Viewer, func(t github.ReviewThread) bool { return lyditeThread(t, lyditeApp) }, opts)
 	s.Result.Failing, s.Result.Pending, s.Result.WaitingThreads, s.Result.ReferralPending = j.failing, j.pending, j.waiting, j.referral
 	s.Result.AnsweredUnresolved, s.Result.Questions = j.answered, j.questions
 	if j.lyditeRunning {
@@ -658,7 +658,8 @@ type judgement struct {
 // passingConclusions are the check run conclusions a clean head may carry.
 var passingConclusions = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
+// judge reads one poll. A thread lyditeOwn accepts is neither waiting nor answered.
+func judge(p polled, viewer string, lyditeOwn func(github.ReviewThread) bool, opts Options) judgement {
 	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}, questions: []Thread{}}
 	runs, bare := current(p.runs, p.workflows)
 	for _, run := range runs {
@@ -708,7 +709,7 @@ func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
 		case q.Open:
 			j.questions = append(j.questions, named)
 		case thread.Resolved:
-		case lyditeThread(thread, lyditeApp):
+		case lyditeOwn(thread):
 		case asked || answeredBy(thread, viewer):
 			j.answered++
 		default:

@@ -24,9 +24,9 @@ const (
 		"\n" +
 		"The level is high when a check or status of the head is not green or there\n" +
 		"is none, a review thread is unresolved, the review App has not approved the\n" +
-		"head, or a dangerous path changed, and low otherwise. A thread the\n" +
-		"--lydite-app App's bot both opened and spoke last on is left out, and a\n" +
-		"pending lydite/referral is reported without raising the level.\n" +
+		"head, or a dangerous path changed, and low otherwise. A thread wholly\n" +
+		"by the --lydite-app App's bot is left out, and a pending lydite/referral is\n" +
+		"reported without raising the level.\n" +
 		"\n" +
 		"The review App and the repository's dangerous paths come from the merge:\n" +
 		"block of .agentic-toolkit/manifest.yaml at the tip of the branch the change\n" +

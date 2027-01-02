@@ -167,6 +167,49 @@ func TestAThreadCarriesItsRootCommentsAuthor(t *testing.T) {
 	}
 }
 
+// A thread is one account's only when every comment was read and each names
+// the root's author, login and account type both.
+func TestAThreadIsOneAuthorsOnlyWhenEveryCommentIsReadAsTheirs(t *testing.T) {
+	const bot, user, alice = `{"login":"lydite","__typename":"Bot"}`, `{"login":"lydite","__typename":"User"}`, `{"login":"alice","__typename":"User"}`
+	for name, tc := range map[string]struct {
+		root    string
+		authors []string
+		more    bool
+		want    bool
+	}{
+		"only the root":               {root: bot, authors: []string{bot}, want: true},
+		"every comment the root's":    {root: alice, authors: []string{alice, alice}, want: true},
+		"another account between":     {root: bot, authors: []string{bot, alice, bot}},
+		"a user holding the App slug": {root: bot, authors: []string{bot, user, bot}},
+		"a deleted account between":   {root: bot, authors: []string{bot, `null`, bot}},
+		"a deleted root":              {root: `null`, authors: []string{`null`}},
+		"more comments than read":     {root: bot, authors: []string{bot, bot}, more: true},
+		"no authors read":             {root: bot},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var nodes []string
+			for _, author := range tc.authors {
+				nodes = append(nodes, `{"author":`+author+`}`)
+			}
+			node := strings.TrimSuffix(threadNodeAuthors("a.go", false, false, false, "x", tc.root, tc.root), "}") +
+				`,"authors":{"pageInfo":{"hasNextPage":` + boolText(tc.more) + `},"nodes":[` + strings.Join(nodes, ",") + `]}}`
+			c, net := client(t, query(threadsPage(node, false, "")))
+			threads, err := c.ReadReviewThreads(context.Background(), 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			net.done()
+			if len(threads) != 1 || threads[0].SoleAuthor != tc.want {
+				t.Errorf("read %+v, want SoleAuthor %v", threads, tc.want)
+			}
+			sent := net.bodies[len(net.bodies)-1]
+			if !regexp.MustCompile(`authors:\s*comments\(first:\d+\)\{pageInfo\{hasNextPage\} nodes\{author\{login __typename\}\}\}`).MatchString(sent) {
+				t.Errorf("the query does not ask who wrote every comment: %s", sent)
+			}
+		})
+	}
+}
+
 // A GraphQL refusal arrives inside a 200. Read by status alone it is a
 // successful query that found nothing — which for the read that decides what a
 // review withholds is the difference between "already on the pull request" and

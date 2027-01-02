@@ -880,9 +880,9 @@ The level is `high` when any of these holds, and `low` otherwise:
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
 
-A thread that the bot of lydite's App (`--lydite-app`) both opened and spoke last
-on is left out. A pending `lydite/referral` sets `referral_pending` and leaves the
-level alone.
+A thread wholly by the bot of lydite's App (`--lydite-app`) is left out; one that
+anybody else wrote in counts. A pending `lydite/referral` sets `referral_pending` and
+leaves the level alone.
 
 The command exits 0 with a rating whatever the level, 1 when it cannot determine
 one (it then prints none), and 2 for a flag or argument-count error. A pull

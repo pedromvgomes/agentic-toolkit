@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+
+	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
 
 // HeadReading is what one reading of a pull request's head found.
@@ -21,7 +23,8 @@ type HeadReading struct {
 	// ReferralPending reports that lydite/referral is pending.
 	ReferralPending bool
 	// UnresolvedThreads is every unresolved review thread, outdated and answered ones
-	// included, except those lydite's bot both opened and spoke last on.
+	// included, except those wholly by lydite's bot. A thread whose every author
+	// cannot be read is included.
 	UnresolvedThreads []Thread
 }
 
@@ -64,7 +67,8 @@ func ReadHead(ctx context.Context, reader Reader, number int, lyditeApp string) 
 		return HeadReading{}, fmt.Errorf("the head of pull request %d moved from %s to %s while it was read", number, pr.HeadSHA, after.HeadSHA)
 	}
 	// An empty viewer answers no thread, so every unresolved one is waiting.
-	j := judge(p, "", cmp.Or(lyditeApp, DefaultLyditeApp), Options{})
+	app := cmp.Or(lyditeApp, DefaultLyditeApp)
+	j := judge(p, "", func(t github.ReviewThread) bool { return t.SoleAuthor && lyditeThread(t, app) }, Options{})
 	return HeadReading{
 		HeadSHA: pr.HeadSHA, Failing: j.failing, Pending: j.pending, NoChecks: j.empty,
 		ReferralPending: j.referral, UnresolvedThreads: j.waiting,
