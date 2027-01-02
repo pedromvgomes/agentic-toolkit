@@ -52,3 +52,42 @@ func TestPatchHidesTheCodeOfAChangedSubmodule(t *testing.T) {
 		t.Errorf("the patch lacks the moved submodule's commits:\n%s", patch)
 	}
 }
+
+// A Git LFS pointer's diff is only the pointer, so the file it stands for is hidden.
+func TestPatchHidesTheContentsOfAChangedLFSPointer(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "--quiet")
+	gitIn(t, dir, "config", "user.email", "t@example.com")
+	gitIn(t, dir, "config", "user.name", "t")
+	pointer := func(digit string) string {
+		return "version https://git-lfs.github.com/spec/v1\noid sha256:" + strings.Repeat(digit, 64) + "\nsize 12\n"
+	}
+	write := func(path, body string) {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "add", "--", path)
+	}
+	commit := func() string {
+		gitIn(t, dir, "commit", "--quiet", "-m", "c")
+		return gitIn(t, dir, "rev-parse", "HEAD")
+	}
+	write("changed", pointer("1"))
+	write("removed", pointer("2"))
+	write("converted", "text\n")
+	base := commit()
+	write("added", pointer("3"))
+	write("changed", pointer("4"))
+	gitIn(t, dir, "rm", "--quiet", "removed")
+	write("converted", pointer("5"))
+	write("prose", "the oid sha256: line\n")
+	head := commit()
+
+	patch, hidden, err := Repo{Dir: dir}.Patch(base, head)
+	if want := []string{"added", "changed", "converted", "removed"}; err != nil || !slices.Equal(hidden, want) {
+		t.Errorf("hidden = %q (%v), want %q", hidden, err, want)
+	}
+	if want := "+oid sha256:" + strings.Repeat("4", 64) + "\n"; !strings.Contains(patch, want) {
+		t.Errorf("the patch lacks the changed pointer:\n%s", patch)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -278,8 +279,10 @@ func (r Repo) diff(args ...string) (string, error) {
 // whatever .gitattributes calls the file. A file whose diff holds a NUL byte is
 // binary: it keeps its header lines, and one line stands for its contents. An
 // added, moved or removed submodule is in patch as the commits it names, without
-// the code they hold. hidden names the binary files and the submodules, from the
-// repository root: what changed in them is not in patch.
+// the code they hold, and an added, changed or removed Git LFS pointer is in patch as
+// the pointer, without the file it stands for. hidden names the binary files, the
+// submodules and the LFS pointers, each once, from the repository root: what
+// changed in them is not in patch.
 func (r Repo) Patch(base, head string) (patch string, hidden []string, err error) {
 	// The prefixes are fixed so that a header can be read for its file's name,
 	// whatever the reader's configuration.
@@ -288,6 +291,12 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 		return "", nil, err
 	}
 	var b strings.Builder
+	// A file that changes type has two sections.
+	hide := func(section string) {
+		if name := headerName(section); !slices.Contains(hidden, name) {
+			hidden = append(hidden, name)
+		}
+	}
 	for out != "" {
 		// diff shows every line of content behind +, - or a space, so a line
 		// that starts with the header is always the next file's.
@@ -300,12 +309,13 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 		if at >= 0 && strings.IndexByte(section, 0) >= 0 {
 			fmt.Fprintf(&b, "%sBinary file: its contents are not shown (%d bytes of diff left out).\n",
 				section[:at+1], len(section)-at-1)
-			hidden = append(hidden, headerName(section))
+			hide(section)
 			continue
 		}
 		// A file's own lines can spell a submodule's header, and follow the first @@.
-		if at >= 0 && gitlink.MatchString(section[:at]) {
-			hidden = append(hidden, headerName(section))
+		// A text file that holds an LFS oid line rates high too, which only raises the level.
+		if at >= 0 && (gitlink.MatchString(section[:at]) || lfsOID.MatchString(section[at:])) {
+			hide(section)
 		}
 		b.WriteString(section)
 	}
@@ -315,6 +325,10 @@ func (r Repo) Patch(base, head string) (patch string, hidden []string, err error
 // gitlink is the header line that gives a file of a diff the mode of a submodule:
 // one moved, added or removed.
 var gitlink = regexp.MustCompile(`(?m)^(?:index [0-9a-f]+\.\.[0-9a-f]+|new file mode|deleted file mode) 160000$`)
+
+// lfsOID is a changed line of a Git LFS pointer, which names the content the
+// repository does not hold.
+var lfsOID = regexp.MustCompile(`(?m)^[-+]oid sha256:`)
 
 // headerName is the file a section of a diff without renames is of. Its first
 // line names the file twice, as `a/name b/name`, both quoted when the name

@@ -22,7 +22,7 @@ the level and never lowers it.
 review App the repository names, submitted after the base branch was last changed or force-pushed,
 a change to a dangerous path, and a changed file whose contents the model
 is not given: a binary file, whose bytes the change's author chooses, a submodule, whose diff is only
-the commits it names, or a diff too large to give whole. Changing the base or force-pushing it keeps the head and its
+the commits it names, a Git LFS pointer, whose diff is only the pointer, or a diff too large to give whole. Changing the base or force-pushing it keeps the head and its
 reviews but gives the pull request another diff, so an approval from before it, or from the same
 second, does not count. CI workflows and actions,
 `.lydite/`, the entry manifest and the assessment prompt are dangerous in every repository; the

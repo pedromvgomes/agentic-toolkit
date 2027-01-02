@@ -886,7 +886,7 @@ any of these holds, and `low` otherwise:
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
 | `diff_size` | the diff is over 256 KiB, too large to give the model whole. No run is made, and nothing is cut |
-| `hidden_contents` | the model is not given a changed file's contents: its diff holds a NUL byte, or it is an added, moved or removed submodule. One reason per file, a real binary file included |
+| `hidden_contents` | the model is not given a changed file's contents: its diff holds a NUL byte, it is an added, moved or removed submodule, or its diff adds or removes a line starting `oid sha256:`, as a Git LFS pointer does. One reason per file, a real binary file included |
 
 A model also rates the change, and may raise the level the facts give, never
 lower it: `model_level` and `model_reasons` are its answer. It is Claude Sonnet
@@ -898,7 +898,9 @@ contents, and rates the pull request `high` under `hidden_contents`. The author 
 change can put that byte in any text file, so a real image or other binary file rates
 `high` too. Those bytes do not count towards the 256 KiB of `diff_size`.
 An added, moved or removed submodule is in the diff as its commit ids, without the
-code they hold, and rates `high` under `hidden_contents` as well.
+code they hold, and rates `high` under `hidden_contents` as well. So does an
+added, changed or removed Git LFS pointer, which is in the diff without the file it
+stands for. A text file with a changed line starting `oid sha256:` is taken for one.
 It runs even when the facts already rate `high`, for its reasons.
 
 A run that fails, is blocked or gives no usable answer leaves no rating. Where the
