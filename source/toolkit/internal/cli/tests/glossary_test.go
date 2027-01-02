@@ -38,6 +38,8 @@ var glossaryScope = []string{
 	"source/toolkit/internal/reviewrun",
 	"source/toolkit/internal/review",
 	"source/toolkit/internal/reviewpost",
+	libraryDir + "/reviewanswers",
+	libraryDir + "/posttext",
 	"source/toolkit/internal/githubapp",
 	clientPackage,
 }

@@ -3,6 +3,8 @@ package reviewloop
 import (
 	"slices"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
 
 // openAt is what the local phase leaves open for pull request pr, as
@@ -88,8 +90,8 @@ func TestAnOpenFindingNamesTheCommitItsReviewRead(t *testing.T) {
 	if err != nil || len(found) != 1 || found[0].Finding["reviewed_head"] != first {
 		t.Errorf("the finding is left open as %+v (%v), want it read at %v", found, err, first)
 	}
-	l := &Ledger{doc: obj{"open": obj{"step": "pass", "pass": int64(2), "head": "two"}}}
-	if got := l.passHead(2); got != "two" {
+	l := newLedger(reviewgit.Repo{}, &fileHome{}, obj{"open": obj{"step": "pass", "pass": int64(2), "head": "two"}})
+	if got := l.PassHead(2); got != "two" {
 		t.Errorf("the open pass read %q, want two", got)
 	}
 }

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/ledgerdoc"
 	"go.vipengele.org/cli/spec"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"

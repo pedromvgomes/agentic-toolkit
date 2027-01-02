@@ -6,10 +6,18 @@ import (
 	"testing"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
+
+// access is the permission of each account.
+type access map[string]string
+
+func (a access) ReadPermission(_ context.Context, login string) (github.Permission, error) {
+	return github.Permission{Permission: a[login]}, nil
+}
 
 // Every question decided before one the ledger does not take is still returned, and
 // that one says it was not recorded.
@@ -34,11 +42,11 @@ func TestAnAnswerTheLedgerDoesNotTakeIsReturnedUnrecorded(t *testing.T) {
 	}
 	defer ledger.Release()
 
-	asking := reviewpost.Asking{Questions: []reviewpost.Question{
-		{QuestionRef: reviewpost.QuestionRef{Finding: "unposted", Options: []string{reviewpost.OptionStop}}},
-		{QuestionRef: reviewpost.QuestionRef{Finding: "unanswered", Options: []string{reviewpost.OptionStop}}},
-		{QuestionRef: reviewpost.QuestionRef{Pass: 1, Options: []string{reviewpost.OptionMore}}, Step: "pass"},
-		{QuestionRef: reviewpost.QuestionRef{Finding: "unreached", Options: []string{reviewpost.OptionStop}}},
+	asking := reviewanswers.Asking{Questions: []reviewanswers.Question{
+		{QuestionRef: reviewanswers.QuestionRef{Finding: "unposted", Options: []string{reviewanswers.OptionStop}}},
+		{QuestionRef: reviewanswers.QuestionRef{Finding: "unanswered", Options: []string{reviewanswers.OptionStop}}},
+		{QuestionRef: reviewanswers.QuestionRef{Pass: 1, Options: []string{reviewanswers.OptionMore}}, Step: "pass"},
+		{QuestionRef: reviewanswers.QuestionRef{Finding: "unreached", Options: []string{reviewanswers.OptionStop}}},
 	}}
 	for i, q := range asking.Questions {
 		saved := ledger.Ask(q.Saved())
@@ -52,7 +60,7 @@ func TestAnAnswerTheLedgerDoesNotTakeIsReturnedUnrecorded(t *testing.T) {
 	}
 	// More asks git for HEAD, which then names no commit.
 	git("update-ref", "-d", "refs/heads/feat")
-	decisions, _, err := reviewpost.DecideAnswers(context.Background(), ledger, asking, threads, access{"owner": "write", "reader": "read"})
+	decisions, _, err := reviewpost.DecideAnswers(context.Background(), ledger.Ledger, asking, threads, access{"owner": "write", "reader": "read"})
 	if err == nil || len(decisions) != 3 {
 		t.Fatalf("got %+v, %v; want three decisions and an error", decisions, err)
 	}

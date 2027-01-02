@@ -160,13 +160,13 @@ func TestCodeReviewLoopRaiseReopensACappedPhase(t *testing.T) {
 }
 
 // --pr 1 names the first pull request, so the flag check lets it through and
-// the run goes on to read the branch's head on GitHub: the repository has no
+// the run goes on to read the shared state: the repository has no
 // origin remote, and the run says so.
 func TestCodeReviewLoopRunAcceptsPullRequestNumberOne(t *testing.T) {
 	work := gitProject(t, nil)
 	_, stderr, err := runCLI(t, work, "code-review", "loop", "run", "--pr", "1")
-	if err == nil || !strings.Contains(stderr, "git ls-remote origin refs/heads/main") {
-		t.Errorf("--pr 1 did not reach the branch on GitHub: %v\n%s", err, stderr)
+	if err == nil || !strings.Contains(stderr, "git ls-remote origin refs/heads/agtk-state") {
+		t.Errorf("--pr 1 did not reach the shared state: %v\n%s", err, stderr)
 	}
 }
 

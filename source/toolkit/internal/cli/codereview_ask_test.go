@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
+	"go.pedromvgomes.dev/agentic-toolkit/reviewanswers"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
@@ -265,10 +266,10 @@ func (n *askNet) comments(page url.Values) string {
 }
 
 // questions is every question the pull request holds.
-func (n *askNet) questions() []reviewpost.QuestionRef {
-	var out []reviewpost.QuestionRef
+func (n *askNet) questions() []reviewanswers.QuestionRef {
+	var out []reviewanswers.QuestionRef
 	for _, t := range n.threads {
-		if ref, ok := reviewpost.ParseQuestionMarker(t.body); ok {
+		if ref, ok := reviewanswers.ParseQuestionMarker(t.body); ok {
 			out = append(out, ref)
 		}
 	}
@@ -288,7 +289,7 @@ func askWith(p prPhase, seam clientSeam) (string, error) {
 }
 
 // asks runs ask and returns the one question it posted.
-func (n *askNet) asks() (reviewpost.QuestionRef, string) {
+func (n *askNet) asks() (reviewanswers.QuestionRef, string) {
 	n.t.Helper()
 	out, err := n.ask()
 	if err != nil {
@@ -603,7 +604,7 @@ func (n *askNet) wantPostedOnce(why string) {
 		n.t.Errorf("%s: %d questions are posted and %d saved, want one", why, len(posted), len(asked))
 		return
 	}
-	at := slices.IndexFunc(n.threads, func(t askThread) bool { return t.root == appLogin && reviewpost.Asks(t.body, posted[0].ID) })
+	at := slices.IndexFunc(n.threads, func(t askThread) bool { return t.root == appLogin && reviewanswers.Asks(t.body, posted[0].ID) })
 	if got := asked[0]; at < 0 || got.ID != posted[0].ID || got.Thread != n.threads[at].id || got.Bot != appLogin+"[bot]" || got.Closed {
 		n.t.Errorf("%s: the ledger holds %+v, want thread %d of question %s", why, got, at, posted[0].ID)
 	}
@@ -686,7 +687,7 @@ func TestAForgedThreadIsNotTheQuestions(t *testing.T) {
 		t.Fatal("a refused post is no error")
 	}
 	id := storedQuestions(t, p.work)[0].ID
-	marker := reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: id, Pass: 3, Options: []string{"stop"}})
+	marker := reviewanswers.QuestionMarker(reviewanswers.QuestionRef{ID: id, Pass: 3, Options: []string{"stop"}})
 	n.refused, n.threads = nil, []askThread{{path: "a.go", body: marker, root: "mallory"}, {path: "a.go", body: "> " + marker, root: appLogin}}
 	if out, err := n.ask(); err != nil || len(n.reviews) != 1 {
 		t.Fatalf("a forged thread silenced the question: %v\n%s", err, out)

@@ -275,28 +275,6 @@ func verdict(f reviewrun.Finding) string {
 	return ""
 }
 
-// prose renders a finding's own words, with nothing in them able to open an
-// HTML comment.
-//
-// A body carries exactly one fingerprint marker, and a later run reads
-// identity back off the pull request from it. The words around it are written
-// by a model that read a diff somebody else wrote, so text arriving as an
-// issue or a suggestion can carry a marker of its own choosing — and a reader
-// that found two would have no way to tell which one this review meant.
-// Breaking the opening delimiter is enough: what is left renders as the four
-// characters a person sees, and matches nothing.
-func prose(s string) string {
-	return strings.ReplaceAll(strings.TrimSpace(s), "<!--", "&lt;!--")
-}
-
-// label renders a short model-supplied field — a category or a path — for a
-// heading or a code span: on one line, through prose, and with no backtick
-// that could close the span it sits in. A category and a path are as much a
-// model's words as an issue is, and either can carry a marker of its own.
-func label(s string) string {
-	return prose(strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "`", "'"))
-}
-
 // attribution says who reported a finding and how many reached it, so a reader
 // can weigh a claim one reviewer made alone against one three reached
 // independently.

@@ -405,7 +405,9 @@ Reply on the question's thread, from any account that can push, with one of the 
 Then run `review-pull-request` or `/implement-backlog-item` again. It starts with
 `agtk code-review answers --pr <N> --apply`, which reads the newest reply that counts, writes its effect
 to the loop's ledger and takes the label off once no question waits. Without `--apply` it only says what
-it would do. A reply from an account whose write access cannot be confirmed is listed and not applied. The
+it would do. A reply from an account whose write access cannot be confirmed is listed and not applied. When the
+access could not be read, no older reply on that question is applied either: the question keeps waiting
+and the command exits 1, so run it again. The
 label is only a signal: taking it off by hand changes nothing. With a person in the session, the loop asks
 there too and posts the choice as the reply.
 

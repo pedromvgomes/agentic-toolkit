@@ -16,12 +16,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"go.pedromvgomes.dev/agentic-toolkit/reviewloop"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
 
 const (
 	// Branch is the branch the state is kept on.
-	Branch = "agtk-state"
+	Branch = reviewloop.StateBranch
 	// Remote is the git remote that holds Branch.
 	Remote = "origin"
 
@@ -75,7 +77,7 @@ func Open(repo reviewgit.Repo) *Store {
 
 // Name is where branch's state is kept, as git show takes it once Branch is
 // fetched.
-func Name(branch string) string { return Branch + ":" + Path(branch) }
+func Name(branch string) string { return Branch + ":" + reviewloop.StatePath(branch) }
 
 // Read is branch's state on the remote, and false when it has none. State that
 // could not be read is an error, never false.
@@ -92,7 +94,7 @@ func (s *Store) read(branch string) (data []byte, found bool, err error) {
 	if err != nil {
 		return
 	}
-	blob, err := s.blobAt(tip, Path(branch))
+	blob, err := s.blobAt(tip, reviewloop.StatePath(branch))
 	if err != nil {
 		return
 	}
@@ -169,7 +171,7 @@ func (s *Store) moveOn(tip string, pushErr error) error {
 	if tip == s.tip {
 		return pushErr
 	}
-	blob, err := s.blobAt(tip, Path(s.branch))
+	blob, err := s.blobAt(tip, reviewloop.StatePath(s.branch))
 	if err != nil {
 		return err
 	}
@@ -224,7 +226,7 @@ func (s *Store) changes(blob string) []byte {
 			fmt.Fprintf(&b, "0 %s\t%s\x00", strings.Repeat("0", len(blob)), path)
 		}
 	}
-	fmt.Fprintf(&b, "100644 %s\t%s\x00", blob, Path(s.branch))
+	fmt.Fprintf(&b, "100644 %s\t%s\x00", blob, reviewloop.StatePath(s.branch))
 	return b.Bytes()
 }
 
@@ -238,14 +240,14 @@ func (s *Store) stale() []string {
 	if filesErr != nil || headsErr != nil {
 		return nil
 	}
-	live := map[string]bool{Path(s.branch): true}
+	live := map[string]bool{reviewloop.StatePath(s.branch): true}
 	for line := range strings.SplitSeq(heads, "\n") {
 		_, ref, _ := strings.Cut(line, "\t")
-		live[Path(strings.TrimPrefix(ref, "refs/heads/"))] = true
+		live[reviewloop.StatePath(strings.TrimPrefix(ref, "refs/heads/"))] = true
 	}
 	var stale []string
 	for path := range strings.SplitSeq(string(files), "\x00") {
-		if isState(path) && !live[path] {
+		if reviewloop.IsStatePath(path) && !live[path] {
 			stale = append(stale, path)
 		}
 	}
@@ -283,16 +285,4 @@ func (s *Store) blobAt(commit, path string) (string, error) {
 		return "", err
 	}
 	return strings.Fields(out)[2], nil // <mode> <type> <object>	<path>
-}
-
-const (
-	stateDir  = "loops/"
-	stateFile = "/pr.json"
-)
-
-// Path is the file of Branch that holds branch's state.
-func Path(branch string) string { return stateDir + branch + stateFile }
-
-func isState(path string) bool {
-	return strings.HasPrefix(path, stateDir) && strings.HasSuffix(path, stateFile)
 }
