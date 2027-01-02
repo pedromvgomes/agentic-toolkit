@@ -875,7 +875,7 @@ The level is `high` when any of these holds, and `low` otherwise:
 | `rule` | Holds when |
 |---|---|
 | `merge_block` | the branch has no manifest, or no `merge:` block |
-| `approval` | the latest deciding review of the review App is not an approval of the head, or was not submitted after the base branch last changed, by hand or by GitHub |
+| `approval` | the latest deciding review of the review App is not an approval of the head, or was not submitted after the base branch was last changed, by hand or by GitHub, or force-pushed |
 | `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` and skipped checks alone are none) |
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |

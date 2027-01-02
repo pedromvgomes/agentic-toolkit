@@ -222,12 +222,14 @@ func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEv
 	return out, nil
 }
 
-// ReadLatestBaseChange reads when the pull request's base branch last changed,
-// and the zero time when it never has. GitHub names a change somebody made
-// base_ref_changed and one it made itself, as when the branch below is merged,
-// automatic_base_change_succeeded.
+// ReadLatestBaseChange reads when the pull request's base branch was last
+// replaced or rewritten, and the zero time when it never was. GitHub names a
+// change of base somebody made base_ref_changed, one it made itself, as when the
+// branch below is merged, automatic_base_change_succeeded, and a force-push of
+// the base branch base_ref_force_pushed. Each changes the diff and keeps the
+// head and its reviews.
 func (r *ReadClient) ReadLatestBaseChange(ctx context.Context, number int) (time.Time, error) {
-	events, err := r.readIssueEvents(ctx, number, "base_ref_changed", "automatic_base_change_succeeded")
+	events, err := r.readIssueEvents(ctx, number, "base_ref_changed", "automatic_base_change_succeeded", "base_ref_force_pushed")
 	if err != nil || len(events) == 0 {
 		return time.Time{}, err
 	}

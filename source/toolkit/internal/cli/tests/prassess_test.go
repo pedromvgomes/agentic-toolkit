@@ -202,6 +202,8 @@ func TestPRAssessCountsAnApprovalOnlyAfterTheBaseLastChanged(t *testing.T) {
 		"changed by GitHub after the approval": {"automatic_base_change_succeeded", "2026-01-01T00:00:01Z", "high"},
 		"changed in the same second":           {"base_ref_changed", "2026-01-01T00:00:00Z", "high"},
 		"changed before the approval":          {"base_ref_changed", "2025-12-31T23:59:59Z", "low"},
+		"force-pushed after the approval":      {"base_ref_force_pushed", "2026-01-01T00:00:01Z", "high"},
+		"force-pushed before the approval":     {"base_ref_force_pushed", "2025-12-31T23:59:59Z", "low"},
 		"a failed automatic change":            {"automatic_base_change_failed", "2026-01-01T00:00:01Z", "low"},
 	} {
 		t.Run(name, func(t *testing.T) {
