@@ -59,6 +59,17 @@ func TestAssess(t *testing.T) {
 			f.Reviews, f.BaseChangedAt = []github.SubmittedReview{appReview("APPROVED", head, at)}, changed
 		}
 	}
+	// The approval is after the change of base, so only the check can fire.
+	checkedAt := func(at, baseChanged string) func(*facts) {
+		return func(f *facts) {
+			approvedAt(t3, baseChanged)(f)
+			checked, err := time.Parse(time.RFC3339, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.Head.OldestPullRequestCheckAt = checked
+		}
+	}
 	user := appReview("APPROVED", head, t2)
 	user.Author, user.Bot = "review-app", false
 	otherApp := appReview("APPROVED", head, t2)
@@ -93,6 +104,14 @@ func TestAssess(t *testing.T) {
 			f.Head.NoChecks = true
 			f.Head.Pending = []prwait.Item{{Kind: "none", Name: "placeholder", State: "pending"}}
 		}, riskassess.RuleChecks, "no check"},
+
+		"check before the base changed":        {checkedAt(t1, t2), riskassess.RuleChecks, "before the base branch was changed"},
+		"check in the second the base changed": {checkedAt(t2, t2), riskassess.RuleChecks, "before the base branch was changed"},
+		"check after the base changed":         {change: checkedAt(t3, t2)},
+		"check on a base that never changed": {change: func(f *facts) {
+			checkedAt(t1, t2)(f)
+			f.BaseChangedAt = time.Time{}
+		}},
 
 		"unresolved thread": {func(f *facts) {
 			f.Head.UnresolvedThreads = []prwait.Thread{{Path: "a.go", Excerpt: "why?"}}

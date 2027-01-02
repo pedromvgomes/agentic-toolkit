@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 )
@@ -29,6 +30,11 @@ type HeadReading struct {
 	// included, except those wholly by lydite's bot. A thread whose every author
 	// cannot be read is included.
 	UnresolvedThreads []Thread
+	// OldestPullRequestCheckAt is the earliest creation time among the workflow runs
+	// a pull_request* event triggered that hold a check run judged here and not
+	// skipped, and zero when there is none. Such a run tests the head against the
+	// base branch of that time, and a re-run keeps its creation time.
+	OldestPullRequestCheckAt time.Time
 }
 
 // HeadReader is every read ReadHead makes. A token's github.ReadClient satisfies
@@ -105,7 +111,25 @@ func ReadHead(ctx context.Context, reader HeadReader, number int, lyditeApp stri
 	return HeadReading{
 		HeadSHA: pr.HeadSHA, Failing: j.failing, Pending: j.pending, NoChecks: j.empty,
 		ReferralPending: j.referral, UnresolvedThreads: j.waiting,
+		OldestPullRequestCheckAt: oldestPullRequestCheck(runs, p.workflows),
 	}, nil
+}
+
+// oldestPullRequestCheck is HeadReading.OldestPullRequestCheckAt for the check runs
+// standing kept.
+//
+// Known limit: commit statuses and other Apps' check runs are not dated.
+func oldestPullRequestCheck(kept []github.CheckRun, workflows []github.WorkflowRun) time.Time {
+	var oldest time.Time
+	for _, w := range workflows {
+		counts := strings.HasPrefix(w.Event, "pull_request") && slices.ContainsFunc(kept, func(run github.CheckRun) bool {
+			return run.CheckSuiteID == w.CheckSuiteID && run.Conclusion != "skipped"
+		})
+		if counts && (oldest.IsZero() || w.CreatedAt.Before(oldest)) {
+			oldest = w.CreatedAt
+		}
+	}
+	return oldest
 }
 
 // standing is the check runs and bare workflow runs a reading judges, in the order

@@ -579,7 +579,9 @@ argument-count error. Run it in a checkout whose `origin` is `owner/repo`, with 
 rates `high`.
 
 The level is `high` when a check is not green or there is none (`lydite/referral`
-and skipped checks alone are none), a thread is unresolved, the review App
+and skipped checks alone are none), a check of a `pull_request` workflow run created before the base
+branch was last changed or force-pushed still counts (a re-run keeps that time: close and reopen the
+pull request, or push a commit), a thread is unresolved, the review App
 has not approved the head since the base branch was last changed or force-pushed, a dangerous path changed, or there is no `merge:` block. A thread wholly by
 lydite's bot (`--lydite-app`) is left out.
 

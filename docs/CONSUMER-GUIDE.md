@@ -876,9 +876,14 @@ The level is `high` when any of these holds, and `low` otherwise:
 |---|---|
 | `merge_block` | the branch has no manifest, or no `merge:` block |
 | `approval` | the latest deciding review of the review App is not an approval of the head, or was not submitted after the base branch was last changed, by hand or by GitHub, or force-pushed |
-| `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` and skipped checks alone are none). A check of an older run of a workflow is left out only when a newer run of it for the pull request has a check of the same name that is not skipped |
+| `checks` | a check run, status or workflow run of the head is not green, or the head has none (`lydite/referral` and skipped checks alone are none). A check of an older run of a workflow is left out only when a newer run of it for the pull request has a check of the same name that is not skipped. Also when a check that is not left out or skipped belongs to a `pull_request` workflow run created before the base branch was last changed or force-pushed |
 | `threads` | a review thread is unresolved |
 | `dangerous_path` | a dangerous path changed, or a setting that names one cannot match |
+
+A re-run keeps the creation time of its workflow run, so re-running checks after the
+base branch changed does not lower the level. Close and reopen the pull request, or
+push a commit. Commit statuses and the check runs of other Apps are not dated, so a
+green one from before the change still counts as green.
 
 A thread wholly by the bot of lydite's App (`--lydite-app`) is left out; one that
 anybody else wrote in counts. A pending `lydite/referral` sets `referral_pending` and

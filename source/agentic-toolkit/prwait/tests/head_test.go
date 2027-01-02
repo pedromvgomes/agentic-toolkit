@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"go.pedromvgomes.dev/agentic-toolkit/github"
 	"go.pedromvgomes.dev/agentic-toolkit/prwait"
@@ -255,6 +256,40 @@ func TestAReadingHidesABareCancelledRunOnlyBehindANewerAllGreenOne(t *testing.T)
 				want = []string{}
 			}
 			expect(t, "failing", names(got.Failing), want)
+		})
+	}
+}
+
+// A run a pull request event triggered tests the head against the base branch of its
+// time, and a push run tests the head alone.
+func TestAReadingDatesTheOldestPullRequestCheckItJudges(t *testing.T) {
+	old := from("o/r", "feat", workflowRun(1, 9, 100, "pull_request", 4, "completed", "success"))
+	newer := from("o/r", "feat", workflowRun(2, 9, 200, "pull_request", 5, "completed", "success"))
+	target := from("o/r", "feat", workflowRun(3, 8, 300, "pull_request_target", 3, "completed", "success"))
+	push := from("o/r", "feat", workflowRun(4, 9, 400, "push", 2, "completed", "success"))
+	passed := func(suite int64, name string) github.CheckRun { return inSuite(suite, name, "completed", "success") }
+	for name, tc := range map[string]struct {
+		runs []github.CheckRun
+		want time.Time
+	}{
+		"the newer run replaced the older one's check": {[]github.CheckRun{passed(100, "test"), passed(200, "test")}, newer.CreatedAt},
+		"the newer run replaced one check of two":      {[]github.CheckRun{passed(100, "test"), passed(100, "lint"), passed(200, "test")}, old.CreatedAt},
+		"the newer run skipped the check":              {[]github.CheckRun{passed(100, "test"), inSuite(200, "test", "completed", "skipped")}, old.CreatedAt},
+		"the older run's check is skipped":             {[]github.CheckRun{inSuite(100, "lint", "completed", "skipped"), passed(200, "test")}, newer.CreatedAt},
+		"a pull_request_target run":                    {[]github.CheckRun{passed(300, "label"), passed(200, "test")}, target.CreatedAt},
+		"an older push run":                            {[]github.CheckRun{passed(400, "test"), passed(200, "test")}, newer.CreatedAt},
+		"only a push run and another App's check":      {[]github.CheckRun{passed(400, "test"), run("scan", "completed", "success")}, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &fakeReader{states: []state{{
+				pr: open(headA), atHead: []int{7},
+				workflows: []github.WorkflowRun{newer, old, target, push},
+				runs:      tc.runs,
+			}}}
+			got, err := prwait.ReadHead(context.Background(), reader, 7, "")
+			if err != nil || !got.OldestPullRequestCheckAt.Equal(tc.want) {
+				t.Errorf("dated %s, %v; want %s", got.OldestPullRequestCheckAt, err, tc.want)
+			}
 		})
 	}
 }

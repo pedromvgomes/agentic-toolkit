@@ -117,6 +117,12 @@ func Assess(f Facts) Assessment {
 		}
 	}
 
+	// A change of base keeps the head's checks, which tested it against the old base.
+	// GitHub's times are whole seconds, so one in the same second may be the earlier.
+	if at := f.Head.OldestPullRequestCheckAt; !at.IsZero() && !at.After(f.BaseChangedAt) {
+		high(RuleChecks, "a check ran before the base branch was changed")
+	}
+
 	for _, thread := range f.Head.UnresolvedThreads {
 		high(RuleThreads, fmt.Sprintf("unresolved thread on %s: %s", thread.Path, thread.Excerpt))
 	}

@@ -44,6 +44,9 @@ type assessPR struct {
 	below string
 	// events is the pull request's issue events, and empty for none.
 	events string
+	// checkedAt is when the pull_request workflow run holding the check was
+	// created, and empty when no workflow run holds it.
+	checkedAt string
 	// retargeted is the base branch GitHub reports once the events have been
 	// read, when it is not empty.
 	retargeted string
@@ -139,9 +142,13 @@ func (g *assessPR) handle(r *http.Request) (int, string) {
 	case "/repos/o/r/pulls":
 		return 200, `[{"number":7,"head":{"sha":"` + g.head + `"}}]`
 	case "/repos/o/r/actions/runs":
-		return 200, `{"total_count":0,"workflow_runs":[]}`
+		if g.checkedAt == "" {
+			return 200, `{"total_count":0,"workflow_runs":[]}`
+		}
+		return 200, `{"total_count":1,"workflow_runs":[{"id":1,"name":"CI","workflow_id":9,"event":"pull_request","head_branch":"feat",` +
+			`"check_suite_id":100,"run_attempt":1,"status":"completed","conclusion":"success","created_at":"` + g.checkedAt + `"}]}`
 	case "/repos/o/r/commits/" + g.head + "/check-runs":
-		return 200, `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`
+		return 200, `{"total_count":1,"check_runs":[{"name":"build","check_suite":{"id":100},"status":"completed","conclusion":"success"}]}`
 	case "/repos/o/r/commits/" + g.head + "/status":
 		return 200, `{"state":"success","total_count":0,"statuses":[]}`
 	case "/graphql":
@@ -251,6 +258,20 @@ func TestPRAssessCountsAnApprovalOnlyAfterTheBaseLastChanged(t *testing.T) {
 				t.Errorf("level %s, reasons %q, want %s with %q", got.Level, got.rules(), tc.level, want)
 			}
 		})
+	}
+}
+
+func TestPRAssessCountsACheckOnlyAfterTheBaseLastChanged(t *testing.T) {
+	for at, want := range map[string][]string{
+		"2025-12-31T23:59:57Z": {"checks a check ran before the base branch was changed"},
+		"2025-12-31T23:59:59Z": {},
+	} {
+		pr := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+		pr.events = `{"id":1,"event":"base_ref_changed","created_at":"2025-12-31T23:59:58Z"}`
+		pr.checkedAt = at
+		if got := pr.rating(t); !slices.Equal(got.rules(), want) {
+			t.Errorf("checked at %s: reasons %q, want %q", at, got.rules(), want)
+		}
 	}
 }
 

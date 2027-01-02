@@ -29,11 +29,15 @@ const (
 		"JSON object. No model runs and nothing is written to GitHub.\n" +
 		"\n" +
 		"The level is high when a check or status of the head is not green or there\n" +
-		"is none (lydite/referral and skipped checks alone are none), a review thread\n" +
-		"is unresolved, the review App has not approved the head since the base branch\n" +
-		"last changed, or a dangerous path changed, and low otherwise. A thread wholly\n" +
-		"by the --lydite-app App's bot is left out, and a pending lydite/referral is\n" +
-		"reported without raising the level.\n" +
+		"is none (lydite/referral and skipped checks alone are none), a check of a\n" +
+		"pull_request workflow run created before the base branch last changed still\n" +
+		"counts, a review thread is unresolved, the review App has not approved the\n" +
+		"head since the base branch last changed, or a dangerous path changed, and low\n" +
+		"otherwise. A thread wholly by the --lydite-app App's bot is left out, and a\n" +
+		"pending lydite/referral is reported without raising the level.\n" +
+		"\n" +
+		"A re-run keeps its run's creation time. After a change of base, close and\n" +
+		"reopen the pull request or push a commit to run its checks again.\n" +
 		"\n" +
 		"The review App and the repository's dangerous paths come from the merge:\n" +
 		"block of .agentic-toolkit/manifest.yaml at the tip of the branch the change\n" +

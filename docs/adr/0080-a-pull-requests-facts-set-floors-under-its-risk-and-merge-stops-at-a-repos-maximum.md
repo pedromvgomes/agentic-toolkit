@@ -33,7 +33,9 @@ named, forces `high` too.
 **A check or status that is not green forces `high`, one still pending or running included, as does
 a commit with none**,
 because an identity allowed to bypass branch protection can merge past it. A head whose only checks
-were skipped counts as having none, since nothing ran on it.
+were skipped counts as having none, since nothing ran on it. A check of a `pull_request`
+workflow run created before the base branch was last changed or force-pushed, or in the same second,
+unless a newer run replaced it, forces `high` too: it tested the head against the old base.
 
 **A pending lydite referral is not a failing check.** It leaves the level alone and is reported
 beside it: a referral is a question lydite puts to a person, which a rating does not answer.
