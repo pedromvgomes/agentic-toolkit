@@ -21,3 +21,22 @@ exemptions:
       - source/toolkit/go.mod
       - source/toolkit/go.sum
     versions: patch-and-minor
+  - name: product-code
+    reason: Product code, contracts and their docs, covered by CI, lydite's gates and the posted panel review.
+    paths:
+      - source/toolkit/cmd/**
+      - source/toolkit/internal/**
+      - source/agentic-toolkit/**
+      - source/worker/src/**
+      - source/worker/test/**
+      - source/worker/migrations/**
+      - contracts/**
+      - docs/adr/**
+      - docs/CONSUMER-GUIDE.md
+      - docs/SCHEMA.md
+      - docs/CONFIG-SCHEMA.md
+      - docs/FEATURE-FLOW.md
+      - docs/USAGE-MONITORING.md
+      - .agentic-toolkit/**
+      - README.md
+      - CONTEXT.md
