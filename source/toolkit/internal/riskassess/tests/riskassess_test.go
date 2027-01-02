@@ -124,6 +124,7 @@ func TestAssess(t *testing.T) {
 		"unclosed class":         {dangerous("release/[a"), riskassess.RuleDangerousPath, `"release/[a"`},
 		"braces":                 {dangerous("{a,b}/**"), riskassess.RuleDangerousPath, `"{a,b}/**"`},
 		"negation":               {dangerous("!release/**"), riskassess.RuleDangerousPath, `"!release/**"`},
+		"** inside a segment":    {dangerous("release/**.md"), riskassess.RuleDangerousPath, `"release/**.md"`},
 
 		"prompt outside the namespace": {prompt("../prompt.md"), riskassess.RuleDangerousPath, `"../prompt.md"`},
 		"prompt in a sibling":          {prompt("../.agentic-toolkit-x/p.md"), riskassess.RuleDangerousPath, `"../.agentic-toolkit-x/p.md"`},

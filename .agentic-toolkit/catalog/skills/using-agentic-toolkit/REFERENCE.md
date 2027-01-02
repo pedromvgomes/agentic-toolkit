@@ -594,8 +594,8 @@ merge:                         # .agentic-toolkit/manifest.yaml
 
 The block is read from the tip of the branch the change lands on, never from the pull request. An older
 `agtk` rejects a manifest carrying `merge:`, so add it only once a release carries it, and the same for
-later keys inside it. A glob with brackets, braces, a backslash or a leading `!` rates every pull request
-`high`. Fuller reference: `docs/CONSUMER-GUIDE.md`, "Rating a pull request's risk".
+later keys inside it. `**` must be a whole path segment (`dir/**/*.sh`). A glob that uses `**` any other way,
+or has brackets, braces, a backslash or a leading `!`, rates every pull request `high`. Fuller reference: `docs/CONSUMER-GUIDE.md`, "Rating a pull request's risk".
 
 ## 4. Gotchas
 

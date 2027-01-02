@@ -192,13 +192,14 @@ func dangerousPatterns(settings *stack.MergeConfig) (patterns, problems []string
 // nothing its author meant: it has no error to return, and compares every
 // character but `*` and `?` literally. Brackets, braces, a backslash and a
 // leading `!` are syntax in other glob dialects; `?` matches a path that really
-// holds one.
+// holds one. `**` crosses segments only as a whole segment and acts as `*`
+// inside a longer one.
 func malformed(pattern string) bool {
 	if strings.TrimSpace(pattern) != pattern || strings.HasPrefix(pattern, "!") || strings.ContainsAny(pattern, `[]{}\`) {
 		return true
 	}
 	for _, segment := range strings.Split(pattern, "/") {
-		if segment == "" || segment == "." || segment == ".." {
+		if segment == "" || segment == "." || segment == ".." || (strings.Contains(segment, "**") && segment != "**") {
 			return true
 		}
 	}

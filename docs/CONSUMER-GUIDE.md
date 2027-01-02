@@ -929,8 +929,10 @@ make.
 These paths are dangerous in every repository: `.github/workflows/**`,
 `.github/actions/**`, `.lydite/**`, `.agentic-toolkit/manifest.yaml` and the
 `assessment.prompt` file. `dangerous_paths` adds globs: `*` stays within one path
-segment and `**` crosses them, so a directory needs `dir/**`. A pattern with
-brackets, braces, a backslash or a leading `!` rates every pull request `high`.
+segment and `**` crosses them, so a directory needs `dir/**`. `**` must be a
+whole path segment (`dir/**/*.sh`). A pattern that uses `**` any other way, or
+has brackets, braces, a backslash or a leading `!`, rates every pull request
+`high`.
 
 ## Memory store
 
