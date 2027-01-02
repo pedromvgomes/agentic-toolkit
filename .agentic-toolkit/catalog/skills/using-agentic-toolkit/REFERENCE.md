@@ -585,6 +585,7 @@ The model is Claude Sonnet through the `claude` CLI unless `merge.assessment` (`
 run: it takes no per-tool grant, so its run could read any file the user can. The model runs even when the facts force `high`. A
 run that fails, is blocked or gives no usable answer exits 1, except where the facts force `high`: the
 rating is then printed with the failure in `model_error`. A diff over 256 KiB is not cut and rates `high`.
+A binary file, one whose diff holds a NUL byte, is named in the diff without its contents.
 
 The facts force `high` when a check is not green or there is none (`lydite/referral`
 and skipped checks alone are none), a check of a `pull_request` workflow run created before the base

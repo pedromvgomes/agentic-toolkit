@@ -273,10 +273,32 @@ func (r Repo) diff(args ...string) (string, error) {
 	return string(out), err
 }
 
-// Patch is the whole diff from commit base to commit head. Every changed file's
-// lines are in it, whatever .gitattributes calls the file.
+// Patch is the diff from commit base to commit head, to be read as text. Every
+// changed file is named in it, and a text file's changed lines are all there,
+// whatever .gitattributes calls the file. A file whose diff holds a NUL byte is
+// binary: it keeps its header lines, and one line stands for its contents.
 func (r Repo) Patch(base, head string) (string, error) {
-	return r.diff("--end-of-options", base, head)
+	out, err := r.diff("--end-of-options", base, head)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for out != "" {
+		// diff shows every line of content behind +, - or a space, so a line
+		// that starts with the header is always the next file's.
+		section := out
+		if next := strings.Index(out, "\ndiff --git "); next >= 0 {
+			section = out[:next+1]
+		}
+		out = out[len(section):]
+		if at := strings.Index(section, "\n@@"); at >= 0 && strings.IndexByte(section, 0) >= 0 {
+			fmt.Fprintf(&b, "%sBinary file: its contents are not shown (%d bytes of diff left out).\n",
+				section[:at+1], len(section)-at-1)
+			continue
+		}
+		b.WriteString(section)
+	}
+	return b.String(), nil
 }
 
 // Hunk is one changed region of a file: Added lines from line First at HEAD, in

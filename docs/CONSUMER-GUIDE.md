@@ -892,6 +892,8 @@ lower it: `model_level` and `model_reasons` are its answer. It is Claude Sonnet
 through the `claude` CLI, which must be installed and signed in, unless
 `merge.assessment` says otherwise. It reads the title, the description, the whole
 diff and a copy of the code at the head, with no credential and no write access.
+A binary file, one whose diff holds a NUL byte, is named in the diff without its
+contents.
 It runs even when the facts already rate `high`, for its reasons.
 
 A run that fails, is blocked or gives no usable answer leaves no rating. Where the

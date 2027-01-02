@@ -802,3 +802,23 @@ func TestPRAssessRegistersItsRun(t *testing.T) {
 	pr.rating(t)
 	wantOneRegistration(t, registered(), pr.work)
 }
+
+func TestAssessGivesTheModelTextInFullAndNoBinaryContent(t *testing.T) {
+	g := newAssessPR(t, assessManifest, "app/run.sh", "app/start.sh")
+	g.commitOnHead(t, ".gitattributes", "*.txt -diff\n")
+	g.commitOnHead(t, "app/logo.png", "PNG\x00binary-payload\n")
+	g.commitOnHead(t, "app/note.txt", "first line\nlast line\n")
+
+	if code, _, stderr := g.assess(t, "o/r#7"); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	prompt := g.model.Stdin(t)
+	for _, want := range []string{"b/app/logo.png", "Binary file: its contents are not shown", "+first line\n+last line\n"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "binary-payload") {
+		t.Errorf("the prompt holds a binary file's contents:\n%s", prompt)
+	}
+}
