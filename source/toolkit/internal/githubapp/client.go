@@ -63,6 +63,12 @@ func (c *Client) ReadPermission(ctx context.Context, login string) (github.Permi
 	return c.read.ReadPermission(ctx, login)
 }
 
+// ReadLatestBaseChange reads when the pull request's base branch was last
+// replaced or rewritten, and the zero time when it never was.
+func (c *Client) ReadLatestBaseChange(ctx context.Context, number int) (time.Time, error) {
+	return c.read.ReadLatestBaseChange(ctx, number)
+}
+
 // ReadReviewThreads reads every comment thread on a pull request, ByViewer set
 // on each the App opened.
 func (c *Client) ReadReviewThreads(ctx context.Context, number int) ([]github.ReviewThread, error) {

@@ -22,7 +22,8 @@ const (
 		"already-registered machine, and this command waits on that run instead.\n" +
 		"\n" +
 		"Granted only when the head carries a review by this installation that reached\n" +
-		"a verdict, every finding at or above the manifest's approval floor is marked a\n" +
+		"a verdict and was submitted after the base branch was last changed or\n" +
+		"force-pushed, every finding at or above the manifest's approval floor is marked a\n" +
 		"false positive on its thread by an account that can push, and every comment\n" +
 		"thread is resolved. A finding also clears when its owner answered\n" +
 		"`agtk: defer` or `agtk: cleared` on the question `code-review ask` posted\n" +

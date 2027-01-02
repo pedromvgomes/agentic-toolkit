@@ -51,11 +51,13 @@ is the one place where an injected instruction in a diff would convert directly 
 - The judge writes comment bodies and severities and does not lose expressiveness; it loses
   only the ability to transmit them.
 - `--dry-run` costs nothing to build, because rendering and posting are already separate.
-- Approval is granted only when a review exists for the PR's current head commit and reached a
-  verdict, every finding it reports at or above the configured severity floor is marked a false
-  positive, and no comment thread on the pull request is unresolved. A
+- Approval is granted only when a review exists for the PR's current head commit, reached a
+  verdict and was submitted after the base branch was last changed or force-pushed, every finding
+  it reports at or above the configured severity floor is marked a false positive, and no comment thread on the pull request is unresolved. A
   `security:prompt-injection` finding agtk could not attach to the pull request blocks
-  regardless of all of it.
+  regardless of all of it. Changing or force-pushing the base keeps the head and its reviews but
+  gives the pull request a diff they did not read, so every review in the chain approval rests on
+  (ADR 0018) is held to it, and one in the same second does not count.
 - Nothing overrides the gate. There is no `--force`, because a flag that approves anyway makes
   every clause above a checklist rather than a control, and the operator who would type it is
   the one person the gate exists to slow down. Both ways past a finding are acts on the pull
