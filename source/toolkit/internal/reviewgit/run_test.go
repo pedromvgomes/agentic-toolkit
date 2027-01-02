@@ -1,10 +1,14 @@
 package reviewgit
 
 import (
+	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRunPassesEnvironmentAndInputAndKeepsTheOutputWhole(t *testing.T) {
@@ -48,5 +52,35 @@ func TestAGitThatCannotStartIsARefusal(t *testing.T) {
 	var refusal *Error
 	if !errors.As(err, &refusal) || !strings.Contains(err.Error(), exec.ErrNotFound.Error()) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A child of a killed git holds the output pipes open, and an interrupted run
+// returns without waiting for it.
+func TestACancelledRunDoesNotWaitForGitsChildren(t *testing.T) {
+	t.Parallel()
+	started := filepath.Join(t.TempDir(), "started")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Repo{Dir: t.TempDir(), Context: ctx}.Run(nil, nil, "-c", "alias.hold=!sleep 20 & : >'"+started+"'; wait", "hold")
+		done <- err
+	}()
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want the cancellation", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run still waits for git's child")
 	}
 }
